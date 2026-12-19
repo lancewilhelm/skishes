@@ -831,6 +831,31 @@ describe("Manage other agents (list_agents, get_agent, create_agent, update_agen
     await app.chat.idle();
   });
 
+  test("create_agent starts with the person's default model, and list_agents shows it", async () => {
+    const codex = new GateHarness("codex", "ChatGPT");
+    const claude = new GateHarness("claude", "Claude");
+    const { app, client } = start({ harnesses: [codex, claude] });
+    await client.updateAgent("default", { tools: { manage_agents: true } });
+    const thread = await client.createThread({ agentId: "default" });
+    const req = await codex.send(client, thread.id, "Make some agents");
+    const create = async (args: Record<string, unknown>) => (await callTool(req, "create_agent", args)).data.profile;
+
+    const before = (await callTool(req, "list_agents")).data.newAgentDefault;
+    expect(before).toMatchObject({ model: null, effort: null, fast: false, chosenByPerson: false });
+
+    const choice = { harness: "claude", model: "opus", effort: "high", fast: true };
+    await client.updatePreferences({ newAgentModel: choice });
+    expect((await callTool(req, "list_agents")).data.newAgentDefault).toEqual({ ...choice, chosenByPerson: true });
+    expect(await create({ name: "Plain", instructions: "Teach me things." })).toMatchObject(choice);
+    expect(await create({ name: "Same provider", harness: "claude" })).toMatchObject(choice);
+    expect(await create({ name: "Lower effort", effort: "low" })).toMatchObject({ ...choice, effort: "low" });
+    // Another model or provider does not take the default's reasoning level or fast mode.
+    expect(await create({ name: "Other model", model: "haiku" })).toMatchObject({ harness: "claude", model: "haiku", effort: null, fast: false });
+    expect(await create({ name: "Other provider", harness: "codex" })).toMatchObject({ harness: "codex", model: null, effort: null, fast: false });
+    codex.release();
+    await app.chat.idle();
+  });
+
   test("requires approval for create_agent and update_agent during scheduled runs and blocks scripts", async () => {
     const codex = new GateHarness("codex", "ChatGPT");
     const { app, client, url } = start({ harnesses: [codex] });

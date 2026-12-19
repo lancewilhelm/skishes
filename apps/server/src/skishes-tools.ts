@@ -30,6 +30,7 @@ import {
   type CreateScheduledTaskRequest,
   type EffectiveAccess,
   type MemoryBlock,
+  type NewAgentModel,
   type ScheduledTask,
   type SecretRequestField,
   type SkishesToolId,
@@ -433,23 +434,24 @@ const SKISHES_TOOLS = [
   {
     name: "skill_manage",
     description:
-      "Create or change a skill in the person's library, only when the person asks you to in this chat. A skill is a SKILL.md file that starts with YAML frontmatter (name: lowercase-with-hyphens; description: what it does and when to use it, in one or two sentences), then Markdown instructions: when to use it, the steps, and the pitfalls. " +
+      "Create or change a skill in the person's library, or turn one on or off for an agent, only when the person asks you to in this chat. A skill is a SKILL.md file that starts with YAML frontmatter (name: lowercase-with-hyphens; description: what it does and when to use it, in one or two sentences), then Markdown instructions: when to use it, the steps, and the pitfalls. " +
       "Write the reusable method for a kind of task, not a log of one conversation. Put long detail in references/ files and repeatable code in scripts/ files, and point to them from SKILL.md. " +
-      "Skills that you create are turned on for you, and you can change only skills that are turned on for you. Prefer patch for small fixes.",
+      "Skills that you create are turned on for you, and you can change the text only of skills that are turned on for you. Prefer patch for small fixes. turn_on may show the person an approval card first.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: objectSchema(["action"], {
       action: {
         type: "string",
-        enum: ["create", "edit", "patch", "write_file", "remove_file"],
-        description: "create: a new skill from content. edit: replace SKILL.md with content. patch: replace exact text in SKILL.md, or in file_path. write_file: add or replace a file. remove_file: delete a file.",
+        enum: ["list", "create", "edit", "patch", "write_file", "remove_file", "turn_on", "turn_off"],
+        description: "list: every skill in the library, and who has each one on. create: a new skill from content. edit: replace SKILL.md with content. patch: replace exact text in SKILL.md, or in file_path. write_file: add or replace a file. remove_file: delete a file. turn_on and turn_off: let an agent use a skill, or stop it.",
       },
-      name: { type: "string", description: "The skill to change. Required for every action except create." },
+      name: { type: "string", description: "The skill to change. Required for every action except list and create." },
       content: { type: "string", description: "The whole SKILL.md text, with frontmatter (create and edit)." },
       old_string: { type: "string", description: "The exact text to replace (patch). It must be unique unless replace_all is true." },
       new_string: { type: "string", description: "The replacement text (patch)." },
       replace_all: { type: "boolean", description: "Replace every match (patch)." },
       file_path: { type: "string", description: "A path inside the skill's folder, such as scripts/fetch.py (write_file, remove_file, and patch of a file other than SKILL.md)." },
       file_content: { type: "string", description: "The file's text (write_file)." },
+      agentId: { type: "string", description: "The agent to turn the skill on or off for. Leave it out for yourself. Another agent needs your Manage other Skishes tool." },
     }),
   },
   {
@@ -789,7 +791,7 @@ const SKISHES_TOOLS = [
   {
     name: "create_agent",
     description:
-      "Create an agent for this person. It cannot set writableFolders or readOnlyFolders, or grant manage_agents. It applies at once in chat and waits for the person's approval in scheduled runs.",
+      "Create an agent for this person. Leave out harness, model, effort, and fast so that it starts with the person's default for new agents (newAgentDefault in list_agents). Set them only when the person asks for something else. It cannot set writableFolders or readOnlyFolders, or grant manage_agents. It applies at once in chat and waits for the person's approval in scheduled runs.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: objectSchema(["name"], {
       id: {
@@ -1384,7 +1386,7 @@ export class SkishesTools {
         case "skill_view":
           return success(this.handleSkillView(run, args));
         case "skill_manage":
-          return success(this.handleSkillManage(run, args));
+          return await this.handleSkillManage(run, args);
         case "app_records_list":
           return success(this.appRecordsList(run, args));
         case "app_records_put":
@@ -2178,7 +2180,7 @@ export class SkishesTools {
   private requireSkillOn(agent: Agent, name: string): void {
     if (!agent.skills.includes(name)) {
       throw new ToolInputError(
-        `The skill "${name}" is not turned on for you. Use a skill from the list in your instructions, or ask the person to turn "${name}" on for you in Settings → Skills.`,
+        `The skill "${name}" is not turned on for you. Use a skill from the list in your instructions, or, if the person wants you to use "${name}", turn it on with skill_manage.`,
       );
     }
   }
@@ -2204,12 +2206,14 @@ export class SkishesTools {
     };
   }
 
-  private handleSkillManage(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
+  private async handleSkillManage(run: RunContext, args: Record<string, unknown>): Promise<ToolResult> {
     const { library, agent } = this.skillScope(run);
     if (run.trigger !== "chat") {
       throw new ToolInputError("Skills change only when the person asks in a chat. Mention the change in your report instead, and the person can ask for it.");
     }
     const action = args.action;
+    if (action === "list") return success(this.listSkills(run, library, agent));
+    if (action === "turn_on" || action === "turn_off") return this.switchSkill(run, args, action === "turn_on");
     let skill;
     if (action === "create") {
       if (typeof args.content !== "string") throw new ToolInputError("Pass the whole SKILL.md text as content.");
@@ -2246,17 +2250,106 @@ export class SkishesTools {
           skill = library.removeFile(run.personId, name, filePath);
           break;
         default:
-          throw new ToolInputError('action must be "create", "edit", "patch", "write_file", or "remove_file".');
+          throw new ToolInputError('action must be "list", "create", "edit", "patch", "write_file", "remove_file", "turn_on", or "turn_off".');
       }
     }
     this.deps.bus.publish({ type: "skills.changed" }, run.personId);
-    return {
+    return success({
       saved: true,
       name: skill.name,
       folder: library.folder(run.personId, skill.name),
       ...(skill.problem ? { problem: skill.problem } : {}),
       files: skill.files,
+    });
+  }
+
+  /** The person's whole library. An agent that manages the others also sees who has each skill on. */
+  private listSkills(run: RunContext, library: SkillLibrary, agent: Agent): Record<string, unknown> {
+    const others = isMcpToolEnabled("list_agents", agent.tools) ? this.deps.agents.list(run.personId) : null;
+    return {
+      skills: library.list(run.personId).map((skill) => ({
+        name: skill.name,
+        description: skill.description,
+        onForYou: agent.skills.includes(skill.name),
+        ...(others ? { onFor: others.filter((other) => other.skills.includes(skill.name)).map(({ id, name }) => ({ id, name })) } : {}),
+        ...(skill.problem ? { problem: skill.problem } : {}),
+      })),
     };
+  }
+
+  /** The agent that a skill is turned on or off for: this agent, or another one that it manages. */
+  private skillTarget(run: RunContext, agent: Agent, agentId: string | undefined): Agent {
+    if (!agentId || agentId === agent.id) return agent;
+    if (!isMcpToolEnabled("update_agent", agent.tools)) {
+      throw new ToolInputError("You can turn skills on and off only for yourself. The person can turn on Manage other Skishes for you, under Tools in your settings.");
+    }
+    return this.agentById(agentId, run.personId);
+  }
+
+  /**
+   * Turns a library skill on or off for this agent or one that it manages. Turning one on shows a
+   * card, unless the person chose not to be asked: for this agent, or else for all of their agents.
+   * Turning one off takes something away, so it applies at once.
+   */
+  private async switchSkill(run: RunContext, args: ToolArguments, on: boolean): Promise<ToolResult> {
+    const name = requireString(args.name, "Name the skill.");
+    const agentId = optionalString(args.agentId, "agentId");
+    // The person can change settings while a card waits, so each step reads them again.
+    const read = () => {
+      const { library, agent } = this.skillScope(run);
+      const target = this.skillTarget(run, agent, agentId);
+      const skill = library.list(run.personId).find((item) => item.name === name);
+      if (on && !skill) throw new ToolInputError(`There is no skill named "${name}" in the person's library. Use the list action to see them.`);
+      if (on && skill?.problem) throw new ToolInputError(`The skill "${name}" has a problem, so it cannot run: ${skill.problem}`);
+      if (on && !target.tools.skills) throw new ToolInputError(`The Skills tool is off for ${target.name}, so it cannot use any skill. The person can turn it on under Tools in ${target.name}'s settings.`);
+      return { agent, target, skill };
+    };
+    const { agent, target, skill } = read();
+    const result = { name, agentId: target.id, agentName: target.name, on };
+    if (target.skills.includes(name) === on) return success({ ...result, changed: false });
+
+    const allowed = (agent.skillPermission ?? this.deps.store.getPreferences(run.personId).skillPermission) === "allow";
+    if (on && !allowed) {
+      const self = target.id === agent.id;
+      const decision = await this.deps.requests.requestApproval(run, {
+        toolName: "skill_manage",
+        title: self ? `Turn on ${name}` : `Turn on ${name} for ${target.name}`,
+        summary: `${agent.name} wants to turn on this skill for ${self ? "itself" : target.name}.`,
+        details: [
+          { label: "Skill", value: name },
+          { label: "What it does", value: skill!.description },
+          { label: "Files", value: ["SKILL.md", ...skill!.files].join(", ") },
+        ],
+        always: skillAlwaysOptions(agent),
+      });
+      if (decision.decision !== "approved") {
+        return success(
+          { ...result, on: false, changed: false, decision: decision.decision, reason: decision.note ?? "The person did not approve turning on this skill." },
+          { title: `Did not turn on skill ${name}` },
+        );
+      }
+      this.requireToolAccess(run, "skill_manage");
+      read();
+      if (decision.always === "agent") {
+        this.deps.agents.update(agent.id, { skillPermission: "allow" }, run.personId);
+      } else if (decision.always === "everyone") {
+        const preferences = this.deps.store.updatePreferences({ skillPermission: "allow" }, run.personId);
+        this.deps.bus.publish({ type: "preferences.changed", preferences }, run.personId);
+        // This agent's own "ask" would keep the choice from covering it.
+        if (agent.skillPermission) this.deps.agents.update(agent.id, { skillPermission: null }, run.personId);
+      }
+    }
+    const current = read().target.skills.filter((item) => item !== name);
+    this.deps.agents.update(target.id, { skills: on ? [...current, name] : current }, run.personId);
+    this.deps.bus.publish({ type: "agents.changed" }, run.personId);
+    return success(
+      {
+        ...result,
+        changed: true,
+        ...(on ? { note: `${target.id === agent.id ? "You" : target.name} can load it with skill_view now.` } : {}),
+      },
+      on && allowed ? { detail: `${agent.name} turned this on for ${target.id === agent.id ? "itself" : target.name} without asking, because you allowed it.` } : undefined,
+    );
   }
 
   private handleMemory(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
@@ -2611,6 +2704,7 @@ export class SkishesTools {
             .map(([id]) => id),
         };
       }),
+      newAgentDefault: this.newAgentDefault(run.personId),
       ...this.profileCatalogMetadata(),
     };
   }
@@ -2624,11 +2718,19 @@ export class SkishesTools {
     };
   }
 
+  /** What a new agent starts with: the person's choice in Settings → Defaults, or else Skishes' own. */
+  private newAgentDefault(personId: string): NewAgentModel & { chosenByPerson: boolean } {
+    const preferred = this.deps.store.getPreferences(personId).newAgentModel;
+    return preferred && this.deps.harnesses.has(preferred.harness)
+      ? { ...preferred, chosenByPerson: true }
+      : { harness: this.deps.agents.defaultHarness(), model: null, effort: null, fast: false, chosenByPerson: false };
+  }
+
   private async handleCreateAgent(
     run: RunContext,
     args: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
-    const { input, exactId } = parseAgentCreate(args, this.deps.agents.defaultHarness());
+    const { input, exactId } = parseAgentCreate(args, this.newAgentDefault(run.personId));
     checkNonDelegableTools(undefined, input.tools);
     this.deps.chat.checkHarness(input.harness, null);
     this.deps.agents.validateCreate(input, run.personId, exactId);
@@ -3195,6 +3297,7 @@ export class SkishesTools {
       instructions: agent.instructions,
       memory: agent.memory,
       tools: agent.tools,
+      skills: agent.skills,
       writableFolders: agent.access.writableFolders,
       readOnlyFolders: agent.access.readOnlyFolders ?? [],
     };
@@ -3644,6 +3747,24 @@ function describeFleetTaskUpdate(
   return rows;
 }
 
+/** How the person can approve turning on a skill and stop being asked, for one agent or for all. */
+function skillAlwaysOptions(agent: Agent): ApprovalAlwaysOption[] {
+  const manages = isMcpToolEnabled("update_agent", agent.tools);
+  const risk = "A skill can hold instructions and scripts that the Skish then follows, and only skills that are already in your library can be turned on.";
+  return [
+    {
+      id: "agent",
+      label: "Always allow",
+      description: `${agent.name} turns on skills ${manages ? "for itself and for your other Skishes" : "for itself"} in your chats without asking first. ${risk} You can change this under Tools in ${agent.name}'s settings.`,
+    },
+    {
+      id: "everyone",
+      label: "Allow for all Skishes",
+      description: `All of your Skishes, including ones that you make later, turn on skills in your chats without asking first, except a Skish that you set to ask. ${risk} You can change this in Settings → Skills.`,
+    },
+  ];
+}
+
 /** Prevents any agent from granting manage_agents to itself or to another agent. */
 function checkNonDelegableTools(
   currentTools: Partial<Record<SkishesToolId, boolean>> | undefined,
@@ -3659,7 +3780,7 @@ type AgentCreateInput = Required<Pick<AgentEdit, "name" | "harness" | "model" | 
 
 function parseAgentCreate(
   args: Record<string, unknown>,
-  defaultHarness: string,
+  defaults: NewAgentModel,
 ): { input: AgentCreateInput; exactId?: string } {
   const { id: rawId, ...rest } = args;
   const exactId = optionalString(rawId, "id");
@@ -3667,14 +3788,17 @@ function parseAgentCreate(
     throw new ToolInputError("Give the new agent a name.");
   }
   const { edit } = parseProfileEdit(rest);
+  // Another provider starts on its own defaults, and so does another model.
+  const sameProvider = edit.harness === undefined || edit.harness === defaults.harness;
+  const sameModel = sameProvider && (edit.model === undefined || edit.model === defaults.model);
   return {
     exactId,
     input: {
       name: edit.name!,
-      harness: edit.harness ?? defaultHarness,
-      model: edit.model ?? null,
-      effort: edit.effort ?? null,
-      fast: edit.fast ?? false,
+      harness: edit.harness ?? defaults.harness,
+      model: edit.model !== undefined ? edit.model : sameProvider ? defaults.model : null,
+      effort: edit.effort !== undefined ? edit.effort : sameModel ? defaults.effort : null,
+      fast: edit.fast ?? (sameModel && defaults.fast),
       instructions: edit.instructions ?? "",
       ...(edit.network !== undefined ? { network: edit.network } : {}),
       ...(edit.memory ? { memory: edit.memory } : {}),

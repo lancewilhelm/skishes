@@ -11,6 +11,7 @@ import {
   isVoiceInterruption,
   isConfettiIntensity,
   isFollowUpMode,
+  isSkillPermission,
   readNewAgentModel,
   readPinnedAgents,
   isPalette,
@@ -3544,6 +3545,7 @@ export class Store {
       confettiIntensity: patch.confettiIntensity ?? current.confettiIntensity,
       followUp: patch.followUp ?? current.followUp,
       newAgentModel: patch.newAgentModel !== undefined ? patch.newAgentModel : current.newAgentModel,
+      skillPermission: patch.skillPermission ?? current.skillPermission,
       pinnedAgents: patch.pinnedAgents ?? current.pinnedAgents,
     };
     this.db
@@ -4268,6 +4270,7 @@ function normalizePreferences(value: unknown): UserPreferences {
     confettiIntensity: isConfettiIntensity(data.confettiIntensity) ? data.confettiIntensity : DEFAULT_PREFERENCES.confettiIntensity,
     followUp: isFollowUpMode(data.followUp) ? data.followUp : DEFAULT_PREFERENCES.followUp,
     newAgentModel: readNewAgentModel(data.newAgentModel),
+    skillPermission: isSkillPermission(data.skillPermission) ? data.skillPermission : DEFAULT_PREFERENCES.skillPermission,
     pinnedAgents: readPinnedAgents(data.pinnedAgents),
   };
 }
