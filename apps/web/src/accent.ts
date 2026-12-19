@@ -1,9 +1,11 @@
-// The accent that follows an agent's avatar (Settings → Appearance → Match the Skish's avatar).
+// The accent that follows an agent's avatar: across the app (Settings → Appearance → Match the
+// Skish's avatar), and in the New Skish window, which always matches the avatar being made.
 // A palette glow uses the hand-tuned accent of its palette in styles.css. A solid color, or a
 // custom glow's top-left color, becomes a deeper tone for light mode and a brighter one for
 // dark mode, each readable under its text.
 
 import { customGlowColors, isGlowColor, type AgentAvatar, type Palette } from "@skishes/protocol";
+import type { CSSProperties } from "react";
 import { fromHsl, luminance, paintFor, toHsl } from "./avatar/palette.ts";
 
 export type AvatarAccent = { palette: Palette } | { light: string; dark: string };
@@ -25,6 +27,17 @@ export function avatarAccent(avatar: AgentAvatar | undefined): AvatarAccent | nu
   // Ink follows the theme, so Mono, the gray palette, matches it.
   if (paint.kind !== "solid" || !/^#[0-9a-f]{6}$/i.test(paint.fill)) return { palette: "mono" };
   return solidAccent(paint.fill);
+}
+
+/**
+ * Props that give one element, and everything inside it, the accent of an avatar. An avatar
+ * with no single color keeps the accent of the page. styles.css picks the tone for the theme.
+ */
+export function accentScope(avatar: AgentAvatar): { "data-palette"?: string; style?: CSSProperties } {
+  const accent = avatarAccent(avatar);
+  if (!accent) return {};
+  if ("palette" in accent) return { "data-palette": accent.palette };
+  return { "data-palette": "custom", style: { "--accent-light": accent.light, "--accent-dark": accent.dark } as CSSProperties };
 }
 
 /** A solid color's accent in each theme, keeping its hue and changing only its lightness. */

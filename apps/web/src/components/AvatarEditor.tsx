@@ -28,6 +28,7 @@ import {
 } from "@skishes/protocol";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { accentScope } from "../accent.ts";
 import { SHAPES } from "../avatar/engine.ts";
 import { lettersLook } from "../avatar/letters.ts";
 import { LITTLE_FACE_LABELS, LITTLE_SHAPE_INFO } from "../avatar/little.ts";
@@ -258,6 +259,8 @@ export function AvatarEditor({
         <dialog
           ref={dialog}
           className="avatar-editor-dialog"
+          // A Skish that is being made has no page yet, so its editor shows its color, like the New Skish window.
+          {...(agent ? {} : accentScope(value))}
           aria-labelledby={titleId}
           onClose={() => setEditing(false)}
           // Let the native dialog close on Escape without closing agent settings too.
