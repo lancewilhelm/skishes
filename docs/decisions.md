@@ -3,6 +3,12 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-19. Disk and Drop
+
+Disk replaces Coin in the picker and has a smooth face. We keep the saved value
+`coin` so that existing avatars still load. Drop has a spherical base so that it
+keeps its width when it turns sideways. Its eyes and mouth follow the curve.
+
 ## 2026-12-19. Website icons on links start on
 
 **Links show website icons unless a person turns them off. This replaces the part of the entry
