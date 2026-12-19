@@ -3,6 +3,28 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-19. An agent can start a thread for the person
+
+**When the person asks for a new thread, the agent starts it, writes the first message there, and
+answers with a link.** Until now an agent could only tell the person to open the Threads tab, make
+a thread, and say "Let's resume".
+
+- **The agent writes a brief, and a real turn answers it.** A message that the agent only posted
+  would be enough to move a lesson, but a thread about a piece of work would then hold a promise
+  and no work. With a turn, both start at once.
+- **The brief is folded.** At first it showed in full. In a live check with Claude Opus 5.5 it
+  filled the screen, spoke of "the person", and gave away a tutor's notes about a wrong answer.
+  Scheduled runs already fold their prompt, so this looks the same.
+- **It is a brief to itself, not a message to the person.** With the first wording, GPT-6.2-Sol
+  asked the person a question in the brief and then went past it in its answer.
+- **The first turn has the rules of a message between agents.** The agent wrote the brief, and
+  outside content could have shaped it.
+- **It notifies the person when it ends.** They may have asked for work that takes a while.
+- **Sol and Opus both did it right.** In two live rounds, each gave a working link and went on at
+  the right question. Neither started a thread for an unrelated question that had the word in it.
+  Once, Opus started one without being asked, because its memory said that the person wants a
+  thread for each topic.
+
 ## 2026-12-19. Names and places in a chat are links
 
 **An agent's name opens its feed, in the agent's color, and an answer can link to a place in

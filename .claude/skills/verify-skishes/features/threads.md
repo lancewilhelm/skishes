@@ -127,6 +127,14 @@ Preconditions:
 - **Proof.** Save a screenshot of the Threads tab and of the shared thread under
   `$SKISHES_VERIFY_RUN/evidence/threads/`.
 
+### A thread that an agent starts
+
+- Send `fake start_thread {"title":"Trains","message":"Compare the night trains"}` in the feed.
+  The answer is `The thread is ready:` with `link: Trains`. Click it. The address is `/t/<id>`, and
+  the thread opens with the collapsed `button: Started by Skish · Brief` above the first answer.
+  Click the button: the brief shows. Reply: the answer is an ordinary one.
+- The same message in a Discord conversation answers that a thread can start only in the Skishes app.
+
 ### Group chats
 
 - **Setup.** Create two more agents named `Atlas` and `Paper` next to `Skish`, and set
