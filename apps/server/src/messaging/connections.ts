@@ -58,8 +58,8 @@ interface Running {
   botName: string | null;
   /** Inbound events run one at a time per connection. */
   queue: Promise<void>;
-  /** Scheduled posts that may already be visible before we receive their message IDs. */
-  deliveries: Set<Promise<void>>;
+  /** Scheduled results and memory cards that may already be visible before we receive their message IDs. */
+  deliveries: Set<Promise<unknown>>;
 }
 
 /** An approval card that a bot posted for a pending request. */
@@ -426,7 +426,7 @@ export class ConnectionService {
       let found = store.findConversation(connection.id, key);
       const run = this.running.get(connection.id);
       if (!found && key === event.replyKey && run?.deliveries.size) {
-        // A Gateway reply can beat the HTTP receipt. Wait for the scheduled posts already
+        // A Gateway reply can beat the HTTP receipt. Wait for the posts already
         // in flight before falling back to another conversation or creating a thread.
         await Promise.allSettled(run.deliveries);
         if (this.running.get(connection.id) !== run || store.getConnection(connection.id)?.linkedUserId !== event.userId) return;
@@ -529,13 +529,7 @@ export class ConnectionService {
         const delivery = new LiveReply(adapter, target, (posted) => {
           if (!notice) for (const key of posted.keys) this.options.store.bindConversation(connection.id, key, thread.id);
         });
-        const pending = delivery.finish(notice ? message.text : `**${thread.title}**\n\n${finalText(message, adapter)}`);
-        run.deliveries.add(pending);
-        try {
-          await pending;
-        } finally {
-          run.deliveries.delete(pending);
-        }
+        await track(run, delivery.finish(notice ? message.text : `**${thread.title}**\n\n${finalText(message, adapter)}`));
         // The run's memory proposals follow its result. A failed run's card stands in for its answer.
         if (!notice) await this.postMemoryCards(connection.id, adapter, target, thread.id, message.role === "assistant" ? message.id : null);
       } catch (error) {
@@ -558,7 +552,8 @@ export class ConnectionService {
     messageId: string | null,
   ): Promise<void> {
     // The bot stopped, or the host shut down, while the answer was posted.
-    if (this.running.get(connectionId)?.adapter !== adapter) return;
+    const run = this.running.get(connectionId);
+    if (run?.adapter !== adapter) return;
     try {
       const proposals = this.options.memory
         .listThreadProposals(threadId)
@@ -567,16 +562,20 @@ export class ConnectionService {
       for (const proposal of proposals.slice(0, MAX_MEMORY_CARDS)) {
         const card: MemoryCard = { connectionId, message: null, settled: null };
         this.memoryCards.set(proposal.id, [...(this.memoryCards.get(proposal.id) ?? []), card]);
+        const post = async () => {
+          const posted = await adapter.postApproval(target, memoryCardText(proposal), proposal.id, "memory");
+          card.message = posted;
+          // A reply to the card continues the answer's thread.
+          for (const key of posted.keys) this.options.store.bindConversation(connectionId, key, threadId);
+          return posted;
+        };
         let posted: Posted;
         try {
-          posted = await adapter.postApproval(target, memoryCardText(proposal), proposal.id, "memory");
+          posted = await track(run, post());
         } catch (error) {
           this.forgetMemoryCard(proposal.id, card);
           throw error;
         }
-        card.message = posted;
-        // A reply to the card continues the answer's thread.
-        for (const key of posted.keys) this.options.store.bindConversation(connectionId, key, threadId);
         // The person may have answered in the web app while the card was on its way.
         if (card.settled) {
           this.forgetMemoryCard(proposal.id, card);
@@ -666,6 +665,16 @@ export class ConnectionService {
 
   private publish(connection: StoredConnection): void {
     this.options.bus.publish({ type: "connections.changed", agentId: connection.agentId }, connection.personId);
+  }
+}
+
+/** Counts a post as in flight until its message IDs are known, so that a fast reply to it can wait for them. */
+async function track<T>(run: Running, post: Promise<T>): Promise<T> {
+  run.deliveries.add(post);
+  try {
+    return await post;
+  } finally {
+    run.deliveries.delete(post);
   }
 }
 

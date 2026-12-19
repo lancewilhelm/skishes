@@ -478,7 +478,7 @@ describe("memory proposals in a bot conversation", () => {
   });
 
   test("a scheduled run's proposal follows its result, and a card for a large change fits Discord", async () => {
-    const ctx = start(new ProposingHarness({ delayMs: 10 }));
+    const ctx = start(new ProposingHarness({ delayMs: 0 }));
     const created = await linkDiscord(ctx);
     await ctx.client.updateConnection(created.id, { deliverScheduled: true });
     const long = `Notes from the inbox: ${"a long line of detail. ".repeat(80)}`.slice(0, 1990);
@@ -502,6 +502,36 @@ describe("memory proposals in a bot conversation", () => {
     await finishedDiscordReply(ctx.discord, reply.id);
     const all = await threads(ctx.client);
     expect(all.map((t) => t.source)).toEqual(["schedule"]);
+  });
+
+  test("an early reply to a card continues the run's thread", async () => {
+    const ctx = start(new ProposingHarness({ delayMs: 10 }));
+    const created = await linkDiscord(ctx);
+    await ctx.client.updateConnection(created.id, { deliverScheduled: true });
+    const task = await ctx.client.createScheduledTask("default", {
+      name: "Inbox sweep",
+      prompt: remember({ action: "add", block: "notes", text: "The side gate code is 4512." }),
+      schedule: { type: "daily", timeOfDay: "05:30" },
+    });
+
+    // Discord shows the card and forwards a reply before it returns the card's ID.
+    const result = Promise.withResolvers<void>();
+    const card = Promise.withResolvers<void>();
+    defer(() => (result.resolve(), card.resolve()));
+    ctx.discord.postReceipt = result.promise;
+    await ctx.client.runScheduledTask(task.id);
+    await ctx.discord.waitFor(() => ctx.discord.botMessages().find((m) => m.content.includes("Inbox sweep")));
+    ctx.discord.postReceipt = card.promise;
+    result.resolve();
+    const shown = await ctx.discord.waitFor(() => ctx.discord.botMessages().find((m) => m.content.startsWith("**Memory proposal")));
+    const events = spyOn(ctx.app.store, "recordConnectionEvent");
+    defer(() => events.mockRestore());
+    const reply = ctx.discord.sendDm(PERSON, "why that change?", { replyTo: shown.id });
+    await until(() => events.mock.calls.some(([, id]) => id === `message:${reply.id}`));
+    card.resolve();
+    await finishedDiscordReply(ctx.discord, reply.id);
+
+    expect((await threads(ctx.client)).map((t) => t.source)).toEqual(["schedule"]);
   });
 
   test("one answer shows at most five cards, and a card from before a restart still works", async () => {

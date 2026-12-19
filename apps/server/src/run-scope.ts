@@ -138,8 +138,9 @@ function marker(path: string): string {
 }
 
 /**
- * Kills every live process that `match` accepts, and looks again until a pass finds no new
- * ones, so that a process that forked just before it died is found too.
+ * Kills every live process that `match` accepts, and looks again until a pass finds none. That
+ * finds a process that forked just before it died. It also waits for the killed ones to end,
+ * because on a busy computer a process can run for a moment after SIGKILL was sent.
  */
 function stopMatching(match: (pid: number) => boolean): number {
   const signaled = new Set<number>();
@@ -153,9 +154,12 @@ function stopMatching(match: (pid: number) => boolean): number {
   return signaled.size;
 }
 
+/** With 5 ms between passes, a process that does not end holds the host up for about 0.2 seconds. */
+const MAX_PASSES = 40;
+
 function sweepPasses(match: (pid: number) => boolean, signaled: Set<number>): void {
-  for (let pass = 0; pass < 20; pass++) {
-    let fresh = 0;
+  for (let pass = 0; pass < MAX_PASSES; pass++) {
+    let found = false;
     for (const pid of livePids()) {
       if (pid <= 1 || pid === process.pid || pid === process.ppid || !match(pid)) continue;
       try {
@@ -163,12 +167,10 @@ function sweepPasses(match: (pid: number) => boolean, signaled: Set<number>): vo
       } catch {
         continue;
       }
-      if (!signaled.has(pid)) {
-        signaled.add(pid);
-        fresh++;
-      }
+      signaled.add(pid);
+      found = true;
     }
-    if (fresh === 0) break;
+    if (!found) break;
     Bun.sleepSync(5);
   }
 }
