@@ -4,6 +4,7 @@
 import type { AgentAvatar } from "./avatar.ts";
 import type { Palette } from "./palette.ts";
 import type { LocalSpeechVoice, SpeechEngine, VoiceInterruption } from "./preferences.ts";
+import type { MessageReaction } from "./reactions.ts";
 import type { SkillScan } from "./skills.ts";
 import type { GoogleServiceId, SkishesToolId, TaskPreauthorization } from "./tools.ts";
 
@@ -442,10 +443,10 @@ export interface Message {
   /** A group chat that the agent suggested with this answer. It starts only if the person starts it. */
   groupSuggestion?: GroupSuggestion;
   /**
-   * The other side's emoji reaction: the person's on an assistant message, and the agent's on a
-   * user message. Cards and streaming messages have none.
+   * The other side's reactions, oldest first: the person's on an assistant message or a report
+   * card, and the agents' on a user message. Left out when there are none.
    */
-  reaction?: string;
+  reactions?: MessageReaction[];
   createdAt: number;
   completedAt?: number;
 }
@@ -1400,8 +1401,8 @@ export type StreamEvent =
   | { type: "message.completed"; message: Message; notify?: false }
   /** A thread's pending follow-ups changed. `followUps` holds them as they are now. */
   | { type: "thread.followups"; threadId: string; followUps: PendingFollowUp[] }
-  /** A message's reaction was set, changed, or removed (null). */
-  | { type: "message.reaction"; threadId: string; messageId: string; reaction: string | null }
+  /** A message's reactions changed. The event has all that are left. */
+  | { type: "message.reactions"; threadId: string; messageId: string; reactions: MessageReaction[] }
   /** The person started or turned down the group that a message suggests. */
   | { type: "message.suggestion"; threadId: string; messageId: string; suggestion: GroupSuggestion }
   /** Agents were added, changed, or removed. */
@@ -1418,6 +1419,8 @@ export type StreamEvent =
   | { type: "app.records.changed"; agentId: string; slug: string; collection: string }
   /** A skill in the person's library was added, changed, or removed. */
   | { type: "skills.changed" }
+  /** Someone on the host added, changed, or deleted a custom emoji. */
+  | { type: "emoji.changed" }
   /** Active memories or memory proposals changed. Only edits to saved entries set activeChanged. */
   /**
    * The memory that an agent shows changed. A change to the person's About you block, which all of

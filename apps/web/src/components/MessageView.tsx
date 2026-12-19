@@ -29,7 +29,7 @@ import { Icon } from "./Icon.tsx";
 import { MarkdownBody } from "./MarkdownBody.tsx";
 import { MemoryProposalCard } from "./MemoryProposals.tsx";
 import { MentionMark } from "./MentionMark.tsx";
-import { MessageActions, ReactionBadge } from "./MessageActions.tsx";
+import { MessageActions } from "./MessageActions.tsx";
 import { PageReplyCard } from "./PageReplyCard.tsx";
 import { PendingRequestCard } from "./PendingRequestCard.tsx";
 import { openThread, useStore } from "../store.ts";
@@ -153,7 +153,6 @@ function UserMessage({ message, agentId, agentChat }: { message: Message; agentI
           </div>
         )}
         {agentId && attachments}
-        <ReactionBadge reaction={message.reaction} />
       </div>
       <MessageActions message={message} menuOpen={menuOpen} onMenuClose={() => setMenuOpen(false)} />
     </div>
@@ -380,10 +379,6 @@ function AssistantMessage({
   const segments = splitAroundQuestions(otherActivities, answered);
   const lastSteps = segments.findLastIndex((segment) => segment.kind === "steps");
 
-  // The person's reaction sits on the first block of text, or on the answer when it has none.
-  const reaction = message.reaction ? <ReactionBadge reaction={message.reaction} mine /> : null;
-  const reactionBlock = blocks.findIndex((block) => block.kind === "markdown");
-
   return (
     <div className="message assistant" data-message-id={message.id} {...longPress}>
       {speaker && <Speaker message={message} agentId={message.fromAgentId} />}
@@ -432,14 +427,7 @@ function AssistantMessage({
             />
           );
         }
-        const body = <MarkdownBody key={index} html={block.html} onClick={loadExternalImage} />;
-        if (!reaction || index !== reactionBlock) return body;
-        return (
-          <div key={index} className="reaction-anchor">
-            {body}
-            {reaction}
-          </div>
-        );
+        return <MarkdownBody key={index} html={block.html} onClick={loadExternalImage} />;
       })}
       {message.attachments.length > 0 && <Attachments attachments={message.attachments} />}
       {requestsAfter.length > 0 && (
@@ -463,7 +451,6 @@ function AssistantMessage({
       )}
       {message.status === "failed" && <ErrorNotice error={message.error ?? "Skishes could not answer."} />}
       {message.status === "interrupted" && <div className="stopped">{message.error ?? "Stopped"}</div>}
-      {reactionBlock === -1 && reaction}
       <MessageActions message={message} menuOpen={menuOpen} onMenuClose={() => setMenuOpen(false)} />
     </div>
   );

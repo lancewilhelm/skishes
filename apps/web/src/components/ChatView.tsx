@@ -351,7 +351,7 @@ export function Conversation({
                   message={message}
                   scheduledTrigger={thread?.source === "schedule" && index === 0 && !earlier}
                   agentChat={thread?.memberIds !== undefined || thread?.source === "agent"}
-                  reacted={shared && !message.text && messages.findLast((sent, at) => at < index && sent.role === "user")?.reaction !== undefined}
+                  reacted={shared && !message.text && messages.findLast((sent, at) => at < index && sent.role === "user")?.reactions?.some((reaction) => reaction.agentId === (message.fromAgentId ?? thread?.agentId))}
                   proposals={proposalsByMessage.get(message.id)}
                   requests={requestsByMessage.get(message.id)}
                 />

@@ -7,6 +7,7 @@ export const SETTINGS_SECTIONS = {
   voice: "Voice",
   defaults: "Defaults",
   skills: "Skills",
+  emoji: "Emoji",
   labs: "Labs",
   google: "Google",
   mcp: "MCP servers",

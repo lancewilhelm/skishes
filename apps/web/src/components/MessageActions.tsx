@@ -1,31 +1,79 @@
-import { QUICK_REACTIONS, type Message } from "@skishes/protocol";
-import { useEffect, useId, useRef, useState } from "react";
+import { customEmojiName, type Message } from "@skishes/protocol";
+import { type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useDismiss } from "../hooks.ts";
+import { quickReactions, reactionChips, recentReactions, rememberReaction } from "../reactions.ts";
 import { selectMessageText } from "../select-text.ts";
-import { reactToMessage } from "../store.ts";
+import { reactToMessage, useStore } from "../store.ts";
+import { Deferred, lazyView } from "./Deferred.tsx";
+import { EmojiGlyph } from "./EmojiGlyph.tsx";
 import { Icon } from "./Icon.tsx";
 
-/** The reaction on a message, which reads "You reacted" when `mine` is set. */
-export function ReactionBadge({ reaction, mine = false }: { reaction: string | null | undefined; mine?: boolean }) {
-  if (!reaction) return null;
+/** The whole emoji list is large, so it loads when someone first asks for it. */
+const EmojiPicker = lazyView(() => import("./EmojiPicker.tsx").then((module) => module.EmojiPicker));
+
+type ReactableMessage = Pick<Message, "id" | "threadId" | "role" | "status" | "text" | "reactions" | "card">;
+
+/** The reactions on a message, as chips. Choosing one of the person's own removes it. */
+function Reactions({ message }: { message: ReactableMessage }) {
+  const agents = useStore((s) => s.agents);
+  const custom = useStore((s) => s.emoji);
+  const chips = reactionChips(message.reactions);
+  if (!chips.length) return null;
   return (
-    <span className="reaction-badge" role="img" aria-label={`${mine ? "You reacted" : "Reacted"} ${reaction}`}>
-      {reaction}
-    </span>
+    <div className="reactions">
+      {chips.map(({ emoji, mine, agentIds }) => {
+        const names = agentIds.map((id) => agents.find((agent) => agent.id === id)?.name ?? "A Skish");
+        const people = mine ? ["You", ...names] : names;
+        const name = customEmojiName(emoji);
+        const meaning = name && custom.find((item) => item.name === name)?.description;
+        const title = `${people.join(", ")} reacted ${emoji}${meaning ? ` — ${meaning}` : ""}`;
+        const content = (
+          <>
+            <EmojiGlyph emoji={emoji} />
+            {people.length > 1 && <span className="reaction-count">{people.length}</span>}
+          </>
+        );
+        return mine ? (
+          <button
+            key={emoji}
+            type="button"
+            className="reaction mine"
+            aria-label={`Remove your reaction ${emoji}`}
+            title={title}
+            onClick={() => void reactToMessage(message.threadId, message.id, emoji, false)}
+          >
+            {content}
+          </button>
+        ) : (
+          <span key={emoji} className="reaction" role="img" aria-label={title} title={title}>
+            {content}
+          </span>
+        );
+      })}
+    </div>
   );
 }
 
 /**
- * A message's reaction and copy actions. With a mouse or keyboard they sit in a footer that
- * hover reveals. On a touch screen, a long press on the message sets `menuOpen`, and they open
- * in a sheet at the bottom of the screen instead.
+ * The line under a message: its reactions, then the buttons to react and to copy. With a mouse or
+ * keyboard, hover reveals the buttons. On a touch screen, a long press on the message sets
+ * `menuOpen`, and they open in a sheet at the bottom of the screen instead.
  */
-export function MessageActions({
+export function MessageActions(props: { message: ReactableMessage; menuOpen: boolean; onMenuClose: () => void }) {
+  return (
+    <div className="message-foot">
+      <Reactions message={props.message} />
+      <ActionButtons {...props} />
+    </div>
+  );
+}
+
+function ActionButtons({
   message,
   menuOpen,
   onMenuClose,
 }: {
-  message: Pick<Message, "id" | "threadId" | "role" | "status" | "text" | "reaction" | "card">;
+  message: ReactableMessage;
   menuOpen: boolean;
   onMenuClose: () => void;
 }) {
@@ -35,20 +83,22 @@ export function MessageActions({
   const canCopy =
     (message.role === "user" || report || (assistant && message.status !== "streaming")) &&
     message.text.trim().length > 0;
-  const [picking, setPicking] = useState(false);
+  const [picking, setPicking] = useState<"quick" | "all" | null>(null);
   const [copyStatus, setCopyStatus] = useState<"idle" | "copying" | "copied" | "failed">("idle");
   const pickerId = useId();
   const reactionControl = useRef<HTMLDivElement>(null);
   const reactionButton = useRef<HTMLButtonElement>(null);
   const sheet = useRef<HTMLDialogElement>(null);
+  const custom = useStore((s) => s.emoji);
 
-  useDismiss(picking, reactionControl, () => setPicking(false));
+  useDismiss(picking !== null && !menuOpen, reactionControl, () => setPicking(null));
   useEffect(() => {
-    if (!picking) return;
+    // The full picker stays until a choice or a press outside, because it takes longer to use.
+    if (picking !== "quick") return;
     const row = reactionControl.current?.closest(".message");
     if (!row) return;
     const closeOnLeave = () => {
-      if (!reactionControl.current?.querySelector(":focus-visible")) setPicking(false);
+      if (!reactionControl.current?.querySelector(":focus-visible")) setPicking(null);
     };
     row.addEventListener("mouseleave", closeOnLeave);
     return () => row.removeEventListener("mouseleave", closeOnLeave);
@@ -65,16 +115,18 @@ export function MessageActions({
 
   if (!canReact && !canCopy) return null;
 
-  const reactionLabel = message.reaction ? `Change reaction (${message.reaction})` : "Add reaction";
+  const own = (message.reactions ?? []).filter((reaction) => !reaction.agentId).map((reaction) => reaction.emoji);
   const copyFeedback = copyStatus === "copied" ? "Copied" : copyStatus === "failed" ? "Couldn’t copy" : "";
 
   function closePicker() {
-    setPicking(false);
+    setPicking(null);
     reactionButton.current?.focus({ preventScroll: true });
   }
 
   function react(emoji: string) {
-    void reactToMessage(message.threadId, message.id, emoji === message.reaction ? null : emoji);
+    const on = !own.includes(emoji);
+    if (on) rememberReaction(emoji, custom);
+    void reactToMessage(message.threadId, message.id, emoji, on);
   }
 
   async function copy(): Promise<boolean> {
@@ -90,7 +142,16 @@ export function MessageActions({
     }
   }
 
+  const closeSheet = () => {
+    setPicking(null);
+    onMenuClose();
+  };
+
   if (menuOpen) {
+    const pick = (emoji: string) => {
+      closeSheet();
+      react(emoji);
+    };
     return (
       <dialog
         ref={sheet}
@@ -98,23 +159,16 @@ export function MessageActions({
         aria-label="Message actions"
         onCancel={(event) => {
           event.preventDefault();
-          onMenuClose();
+          closeSheet();
         }}
         onKeyDown={(event) => event.stopPropagation()}
         onClick={(event) => {
-          if (event.target === event.currentTarget) onMenuClose();
+          if (event.target === event.currentTarget) closeSheet();
         }}
       >
-        {canReact && (
-          <QuickReactions
-            current={message.reaction}
-            onPick={(emoji) => {
-              onMenuClose();
-              react(emoji);
-            }}
-          />
-        )}
-        {canCopy && (
+        {canReact && picking !== "all" && <QuickReactions selected={own} onPick={pick} onMore={() => setPicking("all")} />}
+        {picking === "all" && <Deferred><EmojiPicker touch selected={own} onPick={pick} /></Deferred>}
+        {canCopy && picking !== "all" && (
           <div className="message-sheet-items">
             <button
               type="button"
@@ -145,13 +199,18 @@ export function MessageActions({
     );
   }
 
+  function pickHere(emoji: string) {
+    closePicker();
+    react(emoji);
+  }
+
   return (
     <div className="message-actions">
       {canReact && (
         <div
           ref={reactionControl}
           onBlur={(event) => {
-            if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setPicking(false);
+            if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setPicking(null);
           }}
           onKeyDown={(event) => {
             if (event.key !== "Escape" || !picking) return;
@@ -164,26 +223,25 @@ export function MessageActions({
             ref={reactionButton}
             type="button"
             className="message-action"
-            aria-label={reactionLabel}
-            aria-expanded={picking}
+            aria-label="Add reaction"
+            aria-expanded={picking !== null}
             aria-controls={picking ? pickerId : undefined}
-            title={reactionLabel}
+            title="Add reaction"
             onClick={(event) => {
               event.currentTarget.focus({ preventScroll: true });
-              setPicking(!picking);
+              setPicking(picking ? null : "quick");
             }}
           >
             <Icon name="reaction" size={16} />
           </button>
           {picking && (
-            <QuickReactions
-              id={pickerId}
-              current={message.reaction}
-              onPick={(emoji) => {
-                closePicker();
-                react(emoji);
-              }}
-            />
+            <PickerPopup id={pickerId} anchor={reactionButton}>
+              {picking === "quick" ? (
+                <QuickReactions selected={own} onPick={pickHere} onMore={() => setPicking("all")} />
+              ) : (
+                <Deferred><EmojiPicker selected={own} onPick={pickHere} /></Deferred>
+              )}
+            </PickerPopup>
           )}
         </div>
       )}
@@ -206,28 +264,73 @@ export function MessageActions({
   );
 }
 
-function QuickReactions({
-  id,
-  current,
-  onPick,
-}: {
-  id?: string;
-  current: string | undefined;
-  onPick: (emoji: string) => void;
-}) {
+/**
+ * Shows a picker next to its button. It is a popover, so the edge of the conversation does not
+ * cut it off, and it follows the button while the conversation scrolls.
+ */
+function PickerPopup({ id, anchor, children }: { id: string; anchor: RefObject<HTMLElement | null>; children: ReactNode }) {
+  const popup = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = popup.current;
+    if (!element) return;
+    element.showPopover();
+    const place = () => {
+      const button = anchor.current?.getBoundingClientRect();
+      if (!button) return;
+      const { offsetWidth: width, offsetHeight: height } = element;
+      const above = button.top - height - 4;
+      const top = above >= 8 ? above : Math.min(button.bottom + 4, window.innerHeight - height - 8);
+      element.style.left = `${Math.max(8, Math.min(button.left, window.innerWidth - width - 8))}px`;
+      element.style.top = `${Math.max(8, top)}px`;
+    };
+    place();
+    const resized = new ResizeObserver(place);
+    resized.observe(element);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      resized.disconnect();
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+      // Chrome loses track of which elements the pointer is over when a popover under it is removed
+      // before the page is laid out without it. The message would then no longer show its buttons.
+      element.hidePopover();
+      void element.offsetWidth;
+    };
+  }, [anchor]);
   return (
-    <div className="reaction-picker" id={id} role="group" aria-label="Quick reactions">
-      {QUICK_REACTIONS.map((emoji) => (
+    <div ref={popup} id={id} className="reaction-popup" popover="manual">
+      {children}
+    </div>
+  );
+}
+
+function QuickReactions({
+  selected,
+  onPick,
+  onMore,
+}: {
+  selected: readonly string[];
+  onPick: (emoji: string) => void;
+  onMore: () => void;
+}) {
+  const custom = useStore((s) => s.emoji);
+  return (
+    <div className="reaction-picker" role="group" aria-label="Quick reactions">
+      {quickReactions(recentReactions(custom)).map((emoji) => (
         <button
           key={emoji}
           type="button"
           aria-label={`React ${emoji}`}
-          aria-pressed={emoji === current}
+          aria-pressed={selected.includes(emoji)}
           onClick={() => onPick(emoji)}
         >
-          {emoji}
+          <EmojiGlyph emoji={emoji} />
         </button>
       ))}
+      <button type="button" aria-label="All emoji" title="All emoji" onClick={onMore}>
+        <Icon name="plus" size={18} />
+      </button>
     </div>
   );
 }

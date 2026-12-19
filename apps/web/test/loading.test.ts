@@ -37,6 +37,7 @@ const STARTUP_LOADS = [
   "GET /api/integrations",
   "GET /api/people",
   "GET /api/skills",
+  "GET /api/emoji",
 ];
 
 describe("loading the web app's state", () => {

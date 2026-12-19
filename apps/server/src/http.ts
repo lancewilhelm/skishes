@@ -63,6 +63,7 @@ import {
 } from "./agents.ts";
 import { AppError, type Apps } from "./apps.ts";
 import { GLOBE_ICON, type SiteIcons } from "./site-icons.ts";
+import { EmojiError, type EmojiLibrary } from "./emoji.ts";
 import { contentDisposition, isInlineMime } from "./attachments.ts";
 import { AuthError, isLocalRequest, streamScope, type AuthContext, type AuthService } from "./auth.ts";
 import type { EventBus } from "./bus.ts";
@@ -126,6 +127,7 @@ interface HttpOptions {
   skills: SkillLibrary;
   skillInstaller: SkillInstaller;
   siteIcons: SiteIcons;
+  emoji: EmojiLibrary;
   /** Where an agent's commands run and what they reach. */
   accessFor: (agent: AccessSubject) => EffectiveAccess;
   computers: ComputerService;
@@ -228,7 +230,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     } catch (error) {
       if (
         error instanceof AuthError || error instanceof ChatError || error instanceof SecretError || error instanceof AppError ||
-        error instanceof ComputerError || error instanceof SkillError || error instanceof UpdateError
+        error instanceof ComputerError || error instanceof SkillError || error instanceof UpdateError || error instanceof EmojiError
       ) {
         return json({ error: error.message }, error.status);
       }
@@ -1318,11 +1320,41 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return json(chat.attachToMessage(req.params.id!, req.params.messageId!, uploaded, ctx.person.id), 201);
       }),
     },
-    "/api/threads/:id/messages/:messageId/reaction": {
+    "/api/threads/:id/messages/:messageId/reactions": {
       PUT: api(async (req, _server, ctx) => {
-        const { emoji } = await readJson(req);
-        if (emoji !== null && !isReaction(emoji)) throw new ChatError(400, "A reaction is one emoji, or null to remove it.");
-        return json(chat.setReaction(req.params.id!, req.params.messageId!, emoji, ctx.person.id));
+        const { emoji, on } = await readJson(req);
+        if (!isReaction(emoji)) throw new ChatError(400, "A reaction is one emoji, or the name of a custom one between colons.");
+        if (typeof on !== "boolean") throw new ChatError(400, "Set on to true or false.");
+        return json(chat.setReaction(req.params.id!, req.params.messageId!, emoji, on, ctx.person.id));
+      }),
+    },
+    "/api/emoji": {
+      GET: api((_req, _server, ctx) => json(options.emoji.list(ctx.person))),
+      POST: api(async (req, _server, ctx) => {
+        const form = await readForm(req, "Upload an emoji as multipart/form-data.");
+        const { bytes } = await readFormFile(form);
+        return json(options.emoji.add({ name: form.get("name"), description: form.get("description"), bytes }, ctx.person), 201);
+      }),
+    },
+    "/api/emoji/:name": {
+      PATCH: api(async (req, _server, ctx) => {
+        const { description } = await readJson(req);
+        return json(options.emoji.describe(req.params.name!, description, ctx.person));
+      }),
+      DELETE: noContentApi((req, ctx) => options.emoji.remove(req.params.name!, ctx.person)),
+    },
+    "/api/emoji/:name/image": {
+      GET: api((req) => {
+        const { image, mimeType } = options.emoji.image(req.params.name!);
+        return new Response(image, {
+          headers: {
+            "content-type": mimeType,
+            // The URL carries the emoji's version, so a new picture under an old name gets a new URL.
+            "cache-control": "private, max-age=31536000, immutable",
+            "content-security-policy": "default-src 'none'",
+            "x-content-type-options": "nosniff",
+          },
+        });
       }),
     },
     "/api/threads/:id/messages/:messageId/group-suggestion": {
@@ -1856,7 +1888,11 @@ async function readSkillUpload(req: Request): Promise<SkillUpload[]> {
 }
 
 async function readUploadedFile(req: Request): Promise<{ name: string; mimeType: string | null; bytes: Uint8Array }> {
-  const file = (await readForm(req, "Upload files as multipart/form-data.")).get("file");
+  return readFormFile(await readForm(req, "Upload files as multipart/form-data."));
+}
+
+async function readFormFile(form: Awaited<ReturnType<typeof readForm>>): Promise<{ name: string; mimeType: string | null; bytes: Uint8Array }> {
+  const file = form.get("file");
   if (!(file instanceof File)) {
     throw new ChatError(400, 'Include a file in the "file" form field.');
   }

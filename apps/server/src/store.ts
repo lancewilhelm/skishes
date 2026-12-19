@@ -48,6 +48,7 @@ import {
   type PushPreferences,
   type QuestionAnswer,
   type QuestionItem,
+  type MessageReaction,
   type PushSubscriptionSummary,
   type ScheduledTask,
   type ScheduledRun,
@@ -64,7 +65,7 @@ import {
   type UserPreferences,
 } from "@skishes/protocol";
 
-export const SCHEMA_VERSION = 47;
+export const SCHEMA_VERSION = 48;
 
 /** How much of one outside read, such as a long web page, the thread keeps for comparing memory saves. */
 const MAX_OUTSIDE_READ_CHARS = 200_000;
@@ -325,12 +326,27 @@ interface MessageRow {
   /** The JSON `GroupWorkMark` of a goal or a result. */
   work?: string | null;
   group_suggestion?: string | null;
-  reaction: string | null;
-  /** When the reaction was set, so that the agent's next turn can mention the person's new ones. */
-  reacted_at: number | null;
+  /** The JSON list of `StoredReaction`s, or null when there are none. */
+  reactions: string | null;
   created_at: number;
   completed_at: number | null;
 }
+
+/** A reaction, and when it was made, so that the agent's next turn can mention the person's new ones. */
+interface StoredReaction extends MessageReaction {
+  at: number;
+}
+
+/** A custom emoji without its picture. */
+export interface StoredEmoji {
+  name: string;
+  description: string;
+  /** The person who added it. They may have left the host since. */
+  addedBy: string;
+  createdAt: number;
+}
+
+const EMOJI_COLUMNS = "name, description, added_by AS addedBy, created_at AS createdAt";
 
 /** A harness session that a thread has used. A thread gets a new one when its harness changes. */
 interface HarnessSession {
@@ -606,6 +622,36 @@ export class Store {
     if (version < 45) this.migrateToV45();
     if (version < 46) this.migrateToV46();
     if (version < 47) this.migrateToV47();
+    if (version < 48) this.migrateToV48();
+  }
+
+  /**
+   * Lets a message have several reactions, each with its agent, and adds custom emoji. An agent's
+   * older reaction goes to the thread's own agent, which leads a group.
+   */
+  private migrateToV48(): void {
+    this.db.transaction(() => {
+      const columns = new Set(this.all("SELECT name FROM pragma_table_info('messages')", {}, (row: { name: string }) => row.name));
+      if (!columns.has("reactions")) this.db.run("ALTER TABLE messages ADD COLUMN reactions TEXT");
+      if (columns.has("reaction")) {
+        this.db.run(`UPDATE messages SET reactions = json_array(
+                       CASE role WHEN 'user'
+                         THEN json_object('emoji', reaction, 'agentId', (SELECT agent_id FROM threads WHERE id = thread_id), 'at', COALESCE(reacted_at, created_at))
+                         ELSE json_object('emoji', reaction, 'at', COALESCE(reacted_at, created_at)) END)
+                     WHERE reaction IS NOT NULL`);
+        this.db.run("ALTER TABLE messages DROP COLUMN reaction");
+        this.db.run("ALTER TABLE messages DROP COLUMN reacted_at");
+      }
+      this.db.run(`CREATE TABLE IF NOT EXISTS custom_emoji (
+        name TEXT PRIMARY KEY,
+        description TEXT NOT NULL,
+        mime_type TEXT NOT NULL,
+        image BLOB NOT NULL,
+        added_by TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      )`);
+      this.db.run("PRAGMA user_version = 48");
+    })();
   }
 
   /** Adds the group that an agent suggests with an answer. */
@@ -2070,30 +2116,79 @@ export class Store {
     );
   }
 
-  /** Sets or, with null, removes a message's reaction. Returns null when the message does not exist. */
-  setReaction(id: string, reaction: string | null): Message | null {
-    this.db
-      .query("UPDATE messages SET reaction = $reaction, reacted_at = $reactedAt WHERE id = $id")
-      .run({ id, reaction, reactedAt: reaction === null ? null : Date.now() });
-    return this.getMessage(id);
+  /**
+   * Adds or removes one reaction of the person's, or of an agent's when `agentId` is set. Doing
+   * either twice changes nothing. Returns null when the message does not exist.
+   */
+  setReaction(id: string, { emoji, agentId }: MessageReaction, on: boolean): Message | null {
+    return this.db.transaction(() => {
+      const row = this.db.query("SELECT reactions FROM messages WHERE id = $id").get({ id }) as Pick<MessageRow, "reactions"> | null;
+      if (!row) return null;
+      const before = parseReactions(row.reactions);
+      const has = before.some((reaction) => reaction.emoji === emoji && reaction.agentId === agentId);
+      if (has !== on) {
+        const after = on
+          ? [...before, { emoji, ...(agentId ? { agentId } : {}), at: Date.now() }]
+          : before.filter((reaction) => reaction.emoji !== emoji || reaction.agentId !== agentId);
+        this.db
+          .query("UPDATE messages SET reactions = $reactions WHERE id = $id")
+          .run({ id, reactions: after.length ? JSON.stringify(after) : null });
+      }
+      return this.getMessage(id);
+    })();
   }
 
   /**
-   * The person's reactions on a thread's answers that they set after their newest message,
-   * oldest answer first, with each answer's text.
+   * The answers in a thread that the person reacted to after their newest message, oldest first,
+   * with the new reactions and each answer's text.
    */
-  reactionsSinceLastMessage(threadId: string): Array<{ reaction: string; text: string; card: MessageCard | null }> {
+  reactionsSinceLastMessage(threadId: string): Array<{ emoji: string[]; text: string; card: MessageCard | null }> {
     return this.all(
-      `SELECT reaction, text, card FROM messages
-       WHERE thread_id = $threadId AND role IN ('assistant', 'card') AND reaction IS NOT NULL
-         AND reacted_at > (SELECT COALESCE(MAX(created_at), 0) FROM messages WHERE thread_id = $threadId AND role = 'user')
+      `SELECT reactions, text, card,
+              (SELECT COALESCE(MAX(created_at), 0) FROM messages WHERE thread_id = $threadId AND role = 'user') AS since
+       FROM messages
+       WHERE thread_id = $threadId AND role IN ('assistant', 'card') AND reactions IS NOT NULL
        ORDER BY created_at, rowid`,
       { threadId },
-      (row: { reaction: string; text: string; card: string | null }) => ({
-        reaction: row.reaction,
+      (row: { reactions: string; text: string; card: string | null; since: number }) => ({
+        emoji: parseReactions(row.reactions).filter((reaction) => reaction.at > row.since).map((reaction) => reaction.emoji),
         text: row.text,
         card: parseMessageCard(row.card),
       }),
+    ).filter(({ emoji }) => emoji.length > 0);
+  }
+
+  listEmoji(): StoredEmoji[] {
+    return this.all(`SELECT ${EMOJI_COLUMNS} FROM custom_emoji ORDER BY name`, {}, (row: StoredEmoji) => row);
+  }
+
+  getEmoji(name: string): StoredEmoji | null {
+    return this.one(`SELECT ${EMOJI_COLUMNS} FROM custom_emoji WHERE name = $name`, { name }, (row: StoredEmoji) => row);
+  }
+
+  /** Adds a custom emoji, or returns null when the name is taken. */
+  addEmoji(input: Omit<StoredEmoji, "createdAt"> & { mimeType: string; image: Uint8Array }): StoredEmoji | null {
+    const added = this.db
+      .query(`INSERT INTO custom_emoji (name, description, mime_type, image, added_by, created_at)
+              VALUES ($name, $description, $mimeType, $image, $addedBy, $createdAt) ON CONFLICT (name) DO NOTHING`)
+      .run({ ...input, createdAt: Date.now() });
+    return added.changes ? this.getEmoji(input.name) : null;
+  }
+
+  describeEmoji(name: string, description: string): StoredEmoji | null {
+    this.db.query("UPDATE custom_emoji SET description = $description WHERE name = $name").run({ name, description });
+    return this.getEmoji(name);
+  }
+
+  deleteEmoji(name: string): void {
+    this.db.query("DELETE FROM custom_emoji WHERE name = $name").run({ name });
+  }
+
+  emojiImage(name: string): { mimeType: string; image: Uint8Array<ArrayBuffer> } | null {
+    return this.one(
+      "SELECT mime_type AS mimeType, image FROM custom_emoji WHERE name = $name",
+      { name },
+      (row: { mimeType: string; image: Uint8Array<ArrayBuffer> }) => row,
     );
   }
 
@@ -4529,8 +4624,13 @@ function toMessage(row: MessageRow, attachments: Attachment[]): Message {
   if (row.from_agent_id) message.fromAgentId = row.from_agent_id;
   if (row.work) message.work = JSON.parse(row.work) as GroupWorkMark;
   if (row.group_suggestion) message.groupSuggestion = JSON.parse(row.group_suggestion) as GroupSuggestion;
-  if (row.reaction !== null) message.reaction = row.reaction;
+  const reactions = parseReactions(row.reactions);
+  if (reactions.length) message.reactions = reactions.map(({ at: _at, ...reaction }) => reaction);
   return message;
+}
+
+function parseReactions(raw: string | null): StoredReaction[] {
+  return raw ? (JSON.parse(raw) as StoredReaction[]) : [];
 }
 
 function parseMessageCard(raw: string | null): MessageCard | null {

@@ -189,17 +189,17 @@ export interface AgentEdit {
 type AgentCreate = Required<Pick<AgentEdit, "name" | "harness" | "model" | "effort" | "fast" | "instructions">> &
   Pick<AgentEdit, "memory" | "tools" | "network" | "avatar" | "voice">;
 
-/** Picture formats that an avatar may use, by file extension. */
-const AVATAR_IMAGE_TYPES = {
+/** Picture formats that an avatar or a custom emoji may use, by file extension. */
+export const PICTURE_TYPES = {
   png: "image/png",
   jpg: "image/jpeg",
   webp: "image/webp",
   gif: "image/gif",
 } as const;
-type AvatarImageExt = keyof typeof AVATAR_IMAGE_TYPES;
+type PictureExt = keyof typeof PICTURE_TYPES;
 
 /** Finds a picture's format from its first bytes, so a renamed file of another kind is refused. */
-function avatarImageExt(bytes: Uint8Array): AvatarImageExt | null {
+export function pictureExt(bytes: Uint8Array): PictureExt | null {
   const starts = (...values: number[]) => values.every((value, i) => bytes[i] === value);
   const ascii = (offset: number, text: string) =>
     Array.from(text).every((char, i) => bytes[offset + i] === char.charCodeAt(0));
@@ -500,7 +500,7 @@ export class Agents {
     if (bytes.byteLength > AVATAR_IMAGE_MAX_BYTES) {
       throw new AgentInputError(`Use a picture under ${Math.round(AVATAR_IMAGE_MAX_BYTES / 1024)} KB.`);
     }
-    const ext = avatarImageExt(bytes);
+    const ext = pictureExt(bytes);
     if (!ext) throw new AgentInputError("Use a PNG, JPEG, WebP, or GIF picture.");
     this.removeAvatarImages(current.dir);
     writeFileSync(join(current.dir, `avatar.${ext}`), bytes, { mode: 0o600 });
@@ -515,7 +515,7 @@ export class Agents {
   avatarImage(id: string, personId = DEFAULT_PERSON_ID): { path: string; mimeType: string } | null {
     const agent = this.get(id, personId);
     if (!agent || agent.avatar.kind !== "image") return null;
-    for (const [ext, mimeType] of Object.entries(AVATAR_IMAGE_TYPES)) {
+    for (const [ext, mimeType] of Object.entries(PICTURE_TYPES)) {
       const path = join(agent.dir, `avatar.${ext}`);
       if (existsSync(path) && statSync(path).isFile()) return { path, mimeType };
     }
@@ -550,7 +550,7 @@ export class Agents {
   }
 
   private removeAvatarImages(dir: string): void {
-    for (const ext of Object.keys(AVATAR_IMAGE_TYPES)) rmSync(join(dir, `avatar.${ext}`), { force: true });
+    for (const ext of Object.keys(PICTURE_TYPES)) rmSync(join(dir, `avatar.${ext}`), { force: true });
   }
 
   /** Moves an agent's folder, with its workspace, to Skishes' trash folder. */

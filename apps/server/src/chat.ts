@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { agentsAskedByAgent, askedMembers, compactionBudget, GROUP_SUGGESTION_PAUSE_MS, GROUP_TURN_LIMIT, invokedSkillNames, isMcpToolEnabled, MAX_GROUP_MEMBERS, MAX_THREAD_TITLE_LENGTH, WORK_TURN_LIMIT, type CompactionSettings, type SkillDetail, type SkillSummary, type TokenUsage } from "@skishes/protocol";
+import { agentsAskedByAgent, askedMembers, compactionBudget, customEmojiName, GROUP_SUGGESTION_PAUSE_MS, GROUP_TURN_LIMIT, invokedSkillNames, isMcpToolEnabled, MAX_GROUP_MEMBERS, MAX_REACTIONS, MAX_THREAD_TITLE_LENGTH, WORK_TURN_LIMIT, type CompactionSettings, type SkillDetail, type SkillSummary, type TokenUsage } from "@skishes/protocol";
 import type {
   Activity,
   AgentReplyDelivery,
@@ -11,6 +11,7 @@ import type {
   Message,
   MessageCard,
   MessagePage,
+  MessageReaction,
   PendingFollowUp,
   SendFollowUpResponse,
   SendMessageResponse,
@@ -34,6 +35,7 @@ import {
 } from "./attachments.ts";
 import type { EventBus } from "./bus.ts";
 import { SHARED_SUMMARY_INSTRUCTIONS, SUMMARY_INSTRUCTIONS, SUMMARY_TIMEOUT_MS, summaryInput, summaryParts } from "./compaction.ts";
+import { customEmojiInstructions, explainReaction } from "./emoji.ts";
 import { prepareProviderSwitchHistory } from "./harness/chatgpt/adapter.ts";
 import type { HarnessAdapter, HarnessEvent, SteeringInput, TurnOutcome } from "./harness/types.ts";
 import type { OutsideContent, RunContext, RunTrigger } from "./mcp/tokens.ts";
@@ -70,7 +72,7 @@ const REACTION_MEMORY_NOTE =
   "Reactions are a light signal of what the person values. Use your judgment: when reactions show a pattern, such as which reports they care about, you may save it to memory. One reaction alone rarely needs saving.";
 
 const REACTION_INSTRUCTIONS =
-  "You can react to the person's message with one emoji with Skishes' react tool. " +
+  "You can react to the person's message with an emoji with Skishes' react tool. " +
   "When a reaction says everything needed, such as an acknowledgement or thanks, react and end your turn without text.";
 
 /**
@@ -586,8 +588,8 @@ export class ChatService {
     return attachment;
   }
 
-  /** Sets or, with null, removes the person's reaction on one of the agent's finished answers. */
-  setReaction(threadId: string, messageId: string, reaction: string | null, personId = DEFAULT_PERSON_ID): Message {
+  /** Adds or removes one of the person's reactions on one of the agent's finished answers. */
+  setReaction(threadId: string, messageId: string, emoji: string, on: boolean, personId = DEFAULT_PERSON_ID): Message {
     const thread = this.visibleThread(threadId, personId);
     const message = this.store.getMessage(messageId);
     if (!message || message.threadId !== threadId) throw new ChatError(404, "That message does not exist in this thread.");
@@ -597,25 +599,33 @@ export class ChatService {
     if (!reactable) {
       throw new ChatError(400, "You can react only to the agent's finished answers and scheduled reports.");
     }
-    return this.publishReaction(thread, messageId, reaction);
+    return this.changeReaction(thread, message, { emoji }, on);
   }
 
-  /**
-   * Sets the agent's reaction on the person's message that started the turn, which replaces
-   * its earlier one. Returns that message.
-   */
-  reactToPerson(threadId: string, turnMessageId: string, reaction: string): Message {
+  /** Adds an agent's reaction to the person's message that started its turn. Returns that message. */
+  reactToPerson(threadId: string, turnMessageId: string, emoji: string, agentId: string): Message {
     const thread = this.store.getThread(threadId);
     const target = this.store.userMessageBefore(threadId, turnMessageId);
     if (!thread || !target) throw new ChatError(404, "There is no message from the person to react to.");
+    const message = this.changeReaction(thread, target, { emoji, agentId }, true);
     const live = this.live.get(turnMessageId);
     if (live) live.reacted = true;
-    return this.publishReaction(thread, target.id, reaction);
+    return message;
   }
 
-  private publishReaction(thread: StoredThread, messageId: string, reaction: string | null): Message {
-    const message = this.store.setReaction(messageId, reaction)!;
-    if (!thread.reportDraft) this.bus.publish({ type: "message.reaction", threadId: thread.id, messageId, reaction }, thread.personId);
+  private changeReaction(thread: StoredThread, target: Message, reaction: MessageReaction, on: boolean): Message {
+    if (on) {
+      const name = customEmojiName(reaction.emoji);
+      if (name && !this.store.getEmoji(name)) throw new ChatError(400, `There is no custom emoji called ${reaction.emoji}.`);
+      const own = target.reactions?.filter((item) => item.agentId === reaction.agentId) ?? [];
+      if (own.length >= MAX_REACTIONS && !own.some((item) => item.emoji === reaction.emoji)) {
+        throw new ChatError(400, `A message takes up to ${MAX_REACTIONS} reactions.`);
+      }
+    }
+    const message = this.store.setReaction(target.id, reaction, on)!;
+    if (!thread.reportDraft) {
+      this.bus.publish({ type: "message.reactions", threadId: thread.id, messageId: message.id, reactions: message.reactions ?? [] }, thread.personId);
+    }
     return message;
   }
 
@@ -1854,7 +1864,8 @@ export class ChatService {
     const reactions = shared ? [] : this.store.reactionsSinceLastMessage(threadId);
     if (reactions.length) {
       const list = reactions
-        .map(({ reaction, text, card }) => {
+        .map(({ emoji, text, card }) => {
+          const reaction = emoji.map((item) => explainReaction(this.store, item)).join(" and ");
           if (card?.kind !== "report") return `${reaction} to your message: "${excerpt(text)}"`;
           const run = this.store.getThread(card.threadId);
           const name = run && run.personId === thread.personId ? `"${run.title}"` : "a scheduled run";
@@ -2072,7 +2083,9 @@ export class ChatService {
       instructions: [
         this.baseInstructions(agent, memorySnapshot ?? ""),
         ...(thread.reportDraft ? [SCHEDULED_REPORT_INSTRUCTIONS] : []),
-        ...(isMcpToolEnabled("react", agent.tools) && answersInApp(thread.source, trigger) ? [REACTION_INSTRUCTIONS] : []),
+        ...(isMcpToolEnabled("react", agent.tools) && answersInApp(thread.source, trigger)
+          ? [REACTION_INSTRUCTIONS, customEmojiInstructions(this.store.listEmoji())].filter(Boolean)
+          : []),
         ...(isMcpToolEnabled("message_agent", agent.tools) && !shared && answersInApp(thread.source, trigger)
           ? this.coworkerInstructions(agent, threadId, trigger, !options.voiceCallId)
           : []),

@@ -249,7 +249,8 @@ export const TASKS: readonly Task[] = [
     kind: "single",
     prompt: "No need to write anything back. Just react to this message with 🎉.",
     async check({ question }) {
-      return all([question.reaction === "🎉", `reaction was ${question.reaction ?? "none"}`]);
+      const emoji = question.reactions?.map((reaction) => reaction.emoji).join(" ");
+      return all([emoji === "🎉", `reaction was ${emoji ?? "none"}`]);
     },
   },
   {

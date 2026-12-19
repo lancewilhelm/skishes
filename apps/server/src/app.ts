@@ -5,6 +5,7 @@ import type { HTMLBundle } from "bun";
 import { MODEL_PROVIDER_IDS } from "@skishes/protocol";
 import { Agents, migrateLegacyAgentsLayout, legacyProfileLimits, migrateMemoryDefaults } from "./agents.ts";
 import { SiteIcons, type SiteIconFetch } from "./site-icons.ts";
+import { EmojiLibrary } from "./emoji.ts";
 import { Apps } from "./apps.ts";
 import { SkillInstaller } from "./skill-install.ts";
 import { type SkillFetch, SkillSources } from "./skill-sources.ts";
@@ -473,6 +474,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     skills,
     skillInstaller,
     siteIcons,
+    emoji: new EmojiLibrary(store, bus),
     accessFor,
     allowedHosts,
     web: options.web,

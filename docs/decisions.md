@@ -3,6 +3,26 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-19. Reactions sit under the message, and people can add their own emoji
+
+**Reactions are chips in a line under each message, a message can have several, and a host has custom
+emoji that people upload with a name and a meaning.** This replaces the 2026-12-06 decision that each
+side has one reaction, and the later look in which an emoji floated over a corner of the message.
+
+- **Under the message.** The floating emoji did not look attached to anything. The owner compared
+  three working versions and chose round chips, with a quick row that leads to a full picker.
+- **Several reactions.** One reaction per side was simple, but it made a custom emoji replace a 👍
+  instead of joining it. The list also records which agent reacted, which a group chat needs.
+- **The person writes the meaning.** An agent gets only text about an emoji, and a file name
+  does not explain a meme. A short description costs few tokens and says what this household means by
+  it, which a model that looked at the picture would have to guess.
+- **Upload only.** Skishes does not search or download from emoji sites, because that would be a new
+  network call. Making emoji inside Skishes was left out for now.
+- **One set for each host.** Emoji are shared jokes, so everyone sees the same ones. Only the person
+  who added one, or the host owner, can change or delete it.
+- **No new dependency.** The picker's list is generated from Unicode's own data, adds about 31 KB
+  compressed, and loads only when someone opens the picker.
+
 ## 2026-12-19. Website icons on links start on
 
 **Links show website icons unless a person turns them off. This replaces the part of the entry

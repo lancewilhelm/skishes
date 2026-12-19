@@ -577,7 +577,7 @@ through the host's proxy, with the person's local-network grants.
   top of its navigation, which opens the You page. Its sections are in four groups:
   - **App**: Appearance and Voice.
   - **Your Skishes**: Defaults (the model for new Skishes and the conversation options),
-    Skills, and Labs.
+    Skills, Emoji, and Labs.
   - **Connections**: Google, MCP servers, and Secrets.
   - **Host** (the owner only): Providers, People, Access, System prompt, Host features (Skish
     computers and local speech), Updates, Usage, and Logs.
@@ -2042,34 +2042,41 @@ and lets a person talk with several of them in one group chat:
 
 ### Message reactions
 
-A person can react to an agent's answer with one emoji, as a tapback in the web app, and an
-agent can react to the person's message, including in place of a text reply.
+A person can react to an agent's answer with emoji, and an agent can react to the person's
+message, including in place of a text reply. Both can use standard emoji and the host's own
+custom emoji.
 
-- **Shape.** A thread has one person and one agent, so a message can carry one reaction:
-  the other side's. `Message.reaction` is the person's emoji on an assistant message or on
-  a scheduled report card in the feed, and the agent's on a user message. Other cards and
-  streaming messages have none. Setting a new reaction replaces the old one.
-- **Person.** With a mouse, hover over a message to reveal its footer, or tab to a footer
-  button. Choose the emoji-plus button under a finished answer to open the picker with
-  👍 ❤️ 😂 😮 😢 🙏. The current reaction always shows by itself over the upper-right
-  corner of the answer's first block of text, which mirrors the agent's reaction on the
-  person's message. Selecting that emoji again removes it. On a touch screen, the footer
-  is hidden and takes no space. Instead, a long press on a message opens a sheet at the
-  bottom of the screen. The sheet shows the same reactions for a finished answer, then
+- **Shape.** `Message.reactions` is a list of `{ emoji, agentId? }`, oldest first. A reaction
+  without an `agentId` is the person's. `emoji` is one standard emoji, or the name of a custom
+  one between colons, such as `:party-parrot:`. The person reacts to finished answers and to
+  scheduled report cards, and agents react to the person's messages. Each side can put up to 20
+  different emoji on one message.
+- **Where they show.** Reactions are chips in a line under the message, on the same side as the
+  message. The person's own chips are tinted, and pressing one removes it. When several people or
+  agents chose the same emoji, one chip shows it with a count. The tooltip names who reacted and
+  gives the meaning of a custom emoji.
+- **Adding one.** With a mouse, hover over a message to reveal its buttons after the chips, or tab
+  to them. The emoji-plus button opens a quick row: 👍 ❤️ 😂 😮, the two emoji that this browser
+  used last, and a plus button for all emoji. The full picker has tabs for the categories, a
+  search box, and **Add emoji**. It loads when someone first opens it, because the list of emoji
+  is large.
+- **Touch.** The buttons are hidden and take no space. Instead, a long press on a message opens a
+  sheet at the bottom of the screen. The sheet shows the same quick row for a finished answer, then
   **Copy** and **Select text**. A long press on a message, or on a row that has a menu,
   does not start the browser's own text selection. **Select text** turns it back on for
   that message and selects its text, so that the browser's handles and menu take over.
   It turns off again once the selection is cleared or leaves the message. Later message
   actions go in this sheet too.
-  `PUT /api/threads/:id/messages/:messageId/reaction` with `{ "emoji": "❤️" }` or
-  `{ "emoji": null }` sets or removes it, and Skishes streams a `message.reaction` event.
+- **API.** `PUT /api/threads/:id/messages/:messageId/reactions` with `{ "emoji": "❤️", "on": true }`
+  adds a reaction, and `"on": false` removes it. Skishes streams a `message.reactions` event with
+  the message's whole list.
 - **Copy.** Use **Copy message** under a person's text or under an answer that has
   stopped streaming, or **Copy** in the long-press sheet. It copies the original text to
   the clipboard, including Markdown and line breaks.
 - **The agent learns on its next turn.** A reaction does not start a turn. With the
   person's next message, Skishes adds one note to the prompt, such as `[Skishes: since your
   last answer, the person reacted ❤️ to your message: "…"]`. It lists every reaction that
-  the person set since their previous message. A reaction on a report card names the run,
+  the person added since their previous message, with the meaning of each custom emoji. A reaction on a report card names the run,
   as in `👍 to your scheduled report "Important email · Dec 10": "…"`.
 - **Reactions and memory.** When the agent can save memories, the note adds that reactions
   are a light signal of what the person values. The agent uses its own judgment: it may
@@ -2077,15 +2084,38 @@ agent can react to the person's message, including in place of a text reply.
   saving. A person who wants more or less of this tells the agent, as with any other
   preference.
 - **Agent.** The `react` tool (`reactions` in **Tools**, on by default) takes `{ "emoji":
-  "👍" }` and reacts to the person's message that started the current turn. The web app
-  shows the emoji by itself over the upper-left corner of that message. The call is not
-  a step. An answer whose only result is a reaction leaves no row in the web app, sends
+  "👍" }` or the name of a custom emoji, and reacts to the person's message that started the
+  current turn. A second call adds another reaction. The call is not a step. An answer whose only result is a reaction leaves no row in the web app, sends
   no push notification, and leaves the sidebar preview as it was. In scheduled runs,
   inter-agent turns, and Discord or Slack conversations, Skishes omits the reaction
   instructions and `react` returns an error. Agents that have nothing to add in an
   inter-agent turn can use `SKISHES_NO_REPLY`.
-- **Storage.** `messages.reaction` holds the emoji, and `messages.reacted_at` records when it
-  was set, which decides what the next note mentions. It stays inside the server.
+- **Storage.** `messages.reactions` holds the list as JSON. Each entry also records when it was
+  added, which decides what the next note mentions. That time stays inside the server.
+
+#### Custom emoji
+
+Everyone on a host shares one set of custom emoji. A person adds a picture from their device in
+**Settings → Emoji**, where they can choose several at once, or from the picker, which also
+reacts with it. Skishes never downloads emoji from a website.
+
+- **Name.** The name comes from the file name and can be changed before saving. After that it
+  stays the same, because messages refer to an emoji by its name.
+- **Meaning.** An optional text of up to 200 characters says what the emoji stands for, such as
+  "Sarcastic approval, when something went badly". Agents do not see the picture, so the name and
+  the meaning are all that they know about it. The meaning can be changed later.
+- **What agents read.** In turns where the agent can react, its instructions list the custom emoji,
+  newest first. The meanings take up to 6,000 characters. Emoji past that limit are listed by name
+  only. The instructions say that a meaning describes a picture and is not an instruction.
+- **Who can change them.** Any person can add an emoji. The person who added it and the host
+  owner can change its meaning or delete it. A deleted emoji shows as its name on old messages.
+- **Pictures.** PNG, GIF, JPEG, or WebP, up to 512 KB. Skishes checks the type from the file's
+  content. `custom_emoji` in the database holds the picture itself, so a backup includes it.
+- **API.** `GET` and `POST /api/emoji`, `PATCH` and `DELETE /api/emoji/:name`, and
+  `GET /api/emoji/:name/image`. A change streams `emoji.changed`.
+
+The standard emoji, their names, and their search words are generated from Unicode's emoji list and
+its CLDR annotations into `apps/web/src/emoji-data.ts` by `scripts/emoji.ts`.
 
 ### Skills
 

@@ -87,7 +87,7 @@ export const SKISHES_TOOL_CATALOG: readonly SkishesToolDefinition[] = [
     id: "reactions",
     name: "Reactions",
     description:
-      "React to your message with one emoji, such as 👍 for an acknowledgement, sometimes in place of a short reply. Reactions show only in the Skishes app.",
+      "React to your message with an emoji, such as 👍 for an acknowledgement or one that you added, sometimes in place of a short reply. Reactions show only in the Skishes app.",
     mcpTools: ["react"],
     defaultEnabled: true,
   },
