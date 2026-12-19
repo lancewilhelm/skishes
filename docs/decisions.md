@@ -3,6 +3,19 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-19. An idle avatar faces a mouse pointer that comes close
+
+**A bot or a Little Skish turns its face toward a pointer within 48 pixels of its edge, in every
+place that shows a live avatar.** The avatar's state does not change.
+
+- **It turns, and does not move.** The owner compared three working versions: one that turns, one
+  that also glides toward the pointer, and one that springs and stretches. Turning was chosen. It
+  also never brings an avatar closer to the name beside it.
+- **What the agent is doing comes first.** Only Idle and Listening face the pointer, so a busy,
+  waiting, or sleeping agent still looks the way that its state should look.
+- **Nothing is measured while the pointer rests.** One pass measures every avatar together when the
+  pointer moves or the page scrolls. Little Skishes still need no animation loop.
+
 ## 2026-12-19. One skill level for each agent covers every kind of change
 
 **Each agent has one of four levels for skills: use only, ask first, manage its own, or manage the

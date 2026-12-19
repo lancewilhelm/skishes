@@ -547,7 +547,8 @@ through the host's proxy, with the person's local-network grants.
   Bots turn toward each other when one messages another, nod after a saved memory edit,
   and stretch when a scheduled task starts. A bot tilts its head while it waits for an
   answer. Approvals and secret requests keep their separate attention cue.
-  Reduced motion turns off the extra bounce. The gallery at `/avatars`
+  An idle bot or Little Skish turns its face toward a mouse pointer that comes close.
+  Reduced motion turns off the extra bounce and that turn. The gallery at `/avatars`
   shows every state. [avatars.md](avatars.md) has the details.
 - **Skish settings page** (`/a/:id/settings`). The avatar and name in an agent's header open
   a full page, not a modal, so that it does not compete with the **Feed**, **Threads**, and

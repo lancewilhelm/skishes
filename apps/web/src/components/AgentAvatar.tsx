@@ -8,9 +8,10 @@ import type {
   LittleAvatar as LittleAvatarValue,
 } from "@skishes/protocol";
 import { useEffect, useId, useMemo, useRef } from "react";
-import { type AvatarState, BotAvatar } from "../avatar/engine.ts";
+import { type AvatarState, BotAvatar, FACES_POINTER } from "../avatar/engine.ts";
 import { agentMood } from "../avatar/mood.ts";
 import { lettersSvg } from "../avatar/letters.ts";
+import { watchNear } from "../avatar/near.ts";
 import { littleColors, littleMood, littleSvg } from "../avatar/little.ts";
 import { colorBackground } from "../avatar/palette.ts";
 import { useNow } from "../hooks.ts";
@@ -20,7 +21,7 @@ type AgentLook = Pick<AgentSummary, "id" | "name" | "avatar">;
 
 /**
  * An agent's avatar. A bot or a Little Skish moves with what the agent is doing, unless
- * `state` sets it. Letters and pictures stay still.
+ * `state` sets it, and faces a mouse pointer that comes close. Letters and pictures stay still.
  */
 export function AgentAvatar({
   agent,
@@ -32,7 +33,7 @@ export function AgentAvatar({
   agent: AgentLook;
   size: number;
   state?: AvatarState;
-  /** Whether the bot turns toward the pointer. Use it on large avatars only. */
+  /** Whether the bot turns toward the pointer from anywhere on the page. Use it on large avatars only. */
   follow?: boolean;
   className?: string;
 }) {
@@ -109,6 +110,7 @@ export function LittleAvatar({
   still?: boolean;
   className?: string | undefined;
 }) {
+  const svg = useRef<SVGSVGElement>(null);
   const fallbackSeed = useId();
   const mood = littleMood(state);
   const { fill, eye } = littleColors(avatar.color);
@@ -118,9 +120,18 @@ export function LittleAvatar({
     for (const char of seed ?? fallbackSeed) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
     return -(hash % 5000) / 1000;
   }, [seed, fallbackSeed]);
+  useEffect(() => {
+    const element = svg.current!;
+    if (still) return;
+    return watchNear(element, (x, y) => {
+      element.style.setProperty("--near-x", x.toFixed(3));
+      element.style.setProperty("--near-y", y.toFixed(3));
+    });
+  }, [still]);
   return (
     <svg
-      className={`little-avatar lsk-${mood}${still ? " lsk-still" : ""}${className ? ` ${className}` : ""}`}
+      ref={svg}
+      className={`little-avatar lsk-${mood}${still ? " lsk-still" : FACES_POINTER.has(state) ? " lsk-near" : ""}${className ? ` ${className}` : ""}`}
       width={size}
       height={size}
       viewBox="0 0 100 100"

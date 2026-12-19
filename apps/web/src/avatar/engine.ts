@@ -7,6 +7,7 @@
  */
 import type { AvatarColor, AvatarShape, AvatarStyle } from "@skishes/protocol";
 import { BotBody, bodyExtent, shadowReach, clamp } from "./body.ts";
+import { watchNear } from "./near.ts";
 
 export type AvatarGesture = "sending" | "receiving" | "filed" | "scheduled";
 
@@ -228,7 +229,7 @@ const STATES: Record<AvatarState, StateDef> = {
 
 /** What each state means and how it moves, for the gallery and the docs. */
 export const STATE_INFO: { state: AvatarState; label: string; trigger: string; motion: string }[] = [
-  { state: "idle", label: "Idle", trigger: "Nothing is running.", motion: "Breathes, blinks, and glances a little. A large avatar faces the pointer." },
+  { state: "idle", label: "Idle", trigger: "Nothing is running.", motion: "Breathes, blinks, and glances a little. Faces a pointer that comes close." },
   { state: "listening", label: "Listening", trigger: "The person is typing to this Skish.", motion: "Leans in with wide eyes, nods twice, and tilts its head." },
   { state: "ack", label: "Got it", trigger: "A reply starts.", motion: "One quick nod, then it moves on." },
   { state: "thinking", label: "Thinking", trigger: "Reasoning before the first text.", motion: "The body splits into three drops that ripple." },
@@ -262,6 +263,8 @@ export const ACTIONS: { action: AvatarAction; label: string }[] = [
 /** Busy states that a quick nod leads into from a calm one. */
 const BUSY = new Set<AvatarState>(["thinking", "working", "speaking"]);
 const CALM = new Set<AvatarState>(["idle", "listening", "asleep", "done", "error"]);
+/** States that leave the avatar free to face a nearby pointer. Every other state's motion comes first. */
+export const FACES_POINTER: ReadonlySet<AvatarState> = new Set(["idle", "listening"]);
 
 /**
  * Prism shapes have depth, and their eyes sit on the front face. Round shapes keep their
@@ -324,6 +327,8 @@ const COMPACT_MOTION = { move: 0.3, tilt: 0.5 };
 
 /** The farthest a bot turns toward the pointer, in degrees, before its state's `gaze` scales it. */
 const GAZE_TURN = { yaw: 60, pitch: 36 };
+/** The farthest a bot turns toward a pointer that is close to it, in degrees. */
+const NEAR_TURN = { yaw: 52, pitch: 39 };
 
 const reduceMotion = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const ease = (x: number) => {
@@ -475,7 +480,7 @@ interface BotOptions {
   color: AvatarColor;
   /** Small avatars move less, so they can fill more of their box. */
   compact?: boolean;
-  /** Whether the bot turns toward the pointer in states that allow it. */
+  /** Whether the bot turns toward the pointer from anywhere on the page, and not only from close by. */
   follow?: boolean;
   /** A still bot draws once at rest, for previews. */
   still?: boolean;
@@ -500,6 +505,10 @@ export class BotAvatar {
   private secondBlink = 0;
   private body!: BotBody;
   private mouth: Mouth = { ...MOUTHS.neutral };
+  /** The pull of a nearby pointer, and the eased turn toward it. */
+  private pull = { x: 0, y: 0 };
+  private near = { x: 0, y: 0 };
+  private unwatch = () => {};
 
   constructor(private readonly svg: SVGSVGElement, options: BotOptions) {
     this.opts = { compact: false, follow: false, still: false, mouth: false, blinks: true, botStyle: "flat", ...options };
@@ -511,6 +520,7 @@ export class BotAvatar {
       return;
     }
     listenOnce();
+    if (!this.opts.follow) this.unwatch = watchNear(svg, (x, y) => { this.pull = { x, y }; });
     bots.add(this);
     if (this.opts.blinks) this.scheduleBlink();
     wake();
@@ -541,6 +551,7 @@ export class BotAvatar {
 
   destroy(): void {
     bots.delete(this);
+    this.unwatch();
     window.clearTimeout(this.blinkTimer);
     window.clearTimeout(this.secondBlink);
   }
@@ -577,6 +588,12 @@ export class BotAvatar {
       target.yaw += gx * GAZE_TURN.yaw;
       target.pitch -= gy * GAZE_TURN.pitch;
     }
+    const facing = FACES_POINTER.has(this.player.state);
+    const kn = 1 - Math.exp(-dt * 10);
+    this.near.x += ((facing ? this.pull.x : 0) - this.near.x) * kn;
+    this.near.y += ((facing ? this.pull.y : 0) - this.near.y) * kn;
+    target.yaw += this.near.x * NEAR_TURN.yaw;
+    target.pitch -= this.near.y * NEAR_TURN.pitch;
     const k = still ? 1 : 1 - Math.exp(-dt * 14);
     for (const p of P) {
       if (RAW.has(p)) {
@@ -665,7 +682,14 @@ export function everyPose(): Pose[] {
       }
     }
   };
-  for (const def of Object.values(STATES)) {
+  // A nearby pointer pulls in any direction, with a full turn at most.
+  const addNear = (base: Pose, key: Pose) => {
+    for (let i = 0; i < 16; i++) {
+      const angle = (i / 16) * Math.PI * 2;
+      add(base, { ...key, yaw: (key.yaw ?? 0) + Math.cos(angle) * NEAR_TURN.yaw, pitch: (key.pitch ?? 0) - Math.sin(angle) * NEAR_TURN.pitch }, 0);
+    }
+  };
+  for (const [state, def] of Object.entries(STATES) as [AvatarState, StateDef][]) {
     const base = def.pose ?? {};
     const mic = def.mic ? { sc: 0.06, sy: 0.03 } : {};
     const amp = def.amp ? { sy: 0.09, sx: -0.04, dy: -3 } : {};
@@ -674,6 +698,7 @@ export function everyPose(): Pose[] {
         const extra: Pose = {};
         for (const p of P) extra[p] = (key[p] ?? 0) + ((mic as Pose)[p] ?? 0) + ((amp as Pose)[p] ?? 0);
         add(base, extra, def.gaze ?? 0);
+        if (FACES_POINTER.has(state)) addNear(base, extra);
       }
     }
     for (const action of ACTIONS) for (const [, key] of (CLIPS[action.action] as Clip).keys) add(base, key, 0);
