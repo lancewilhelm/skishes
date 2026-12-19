@@ -17,7 +17,8 @@ request titles, and when the agent is typing. An avatar is one of four kinds:
 - **Picture**: an image that the person uploads. Skishes crops it to a square, shrinks it to
   256 pixels in the browser, and keeps it on the host.
 
-Letters and pictures stay still. Bots and Little Skishes animate.
+Letters and pictures stay still. Bots and Little Skishes animate, and they
+[face a mouse pointer that comes close](#facing-the-pointer).
 
 ## Choosing a look
 
@@ -265,10 +266,21 @@ Running steps move to **Waiting** after 30 seconds. The row clears as soon as th
 ends, and any failure appears in the conversation.
 
 Moving from a calm state into a busy one plays one quick nod first. Idle is the most common
-state, so it stays very small: no spins and no hops. The large bot previews in **Profile**
-and the avatar gallery turn toward the pointer, up to 45 degrees when idle and 60 degrees
-while listening. Bots respect the system's reduced-motion setting by moving about a third
-as far.
+state, so it stays very small: no spins and no hops. Bots respect the system's reduced-motion
+setting by moving about a third as far.
+
+### Facing the pointer
+
+A bot or a Little Skish turns its face toward a mouse pointer that is within 48 pixels of its
+edge. The body stays in its place, and the state does not change, so an idle avatar keeps
+breathing and blinking. A bot turns up to 52 degrees. A Little Skish moves its eyes. The turn
+fades out as the pointer moves away, and also over the avatar's middle, so the avatar looks
+straight ahead when the pointer is on top of it.
+
+Only **Idle** and **Listening** do this. In every other state, the state's own motion comes
+first. Touch does not turn an avatar, and reduced motion turns the effect off. The large bot in
+the avatar gallery follows the pointer from farther away, up to 45 degrees when idle and 60
+degrees while listening.
 
 Speaking follows a made-up rhythm of words and pauses for now. When voice conversations
 arrive (see the spec's product backlog), it can follow the audio level instead.
@@ -321,6 +333,10 @@ arrive (see the spec's product backlog), it can follow the audio level instead.
   keyframes on three groups (the whole avatar, the face, and the eyes) in `styles.css`. They
   animate only transforms, and they need no animation loop, so many avatars on one page cost
   little.
+- `apps/web/src/avatar/near.ts` works out how strongly a nearby pointer pulls each avatar. It
+  measures all the avatars together, at most once per frame, and only when the pointer moves,
+  the page scrolls, or an avatar appears. A bot eases the pull into its pose, and a Little
+  Skish gets it as two CSS variables, so it still needs no animation loop.
 - `apps/web/src/avatar/mood.ts` turns threads and live events into an avatar state, and
   derives the state and label for the composer status row.
 

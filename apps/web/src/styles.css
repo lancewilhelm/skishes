@@ -7740,6 +7740,15 @@ dl.access-rows dd {
   animation-delay: var(--lsk-delay, 0s);
 }
 
+/* The face moves toward a pointer that is close by. near.ts sets the pull, from -1 to 1. */
+.little-avatar .lsk-look {
+  transition: translate 0.25s ease-out;
+}
+
+.lsk-near .lsk-look {
+  translate: calc(var(--near-x, 0) * 17px) calc(var(--near-y, 0) * 17px);
+}
+
 .lsk-idle .lsk-lids {
   animation: lsk-blink 5.3s infinite;
 }
