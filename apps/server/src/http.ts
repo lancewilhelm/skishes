@@ -1286,7 +1286,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         if (body.followUp !== undefined) {
           if (!isFollowUpMode(body.followUp)) throw new ChatError(400, 'followUp must be "steer" or "queue".');
           if (voiceCallId !== undefined) throw new ChatError(400, "A voice call message cannot be a follow-up.");
-          return json(chat.sendFollowUp(req.params.id!, body.text, attachmentIds, body.followUp, ctx.person.id), 201);
+          if (body.workItOut !== undefined && !isFlag(body.workItOut)) throw new ChatError(400, "workItOut must be true or false.");
+          return json(chat.sendFollowUp(req.params.id!, body.text, attachmentIds, body.followUp, ctx.person.id, body.workItOut), 201);
         }
         return json(chat.send(req.params.id!, body.text, attachmentIds, { personId: ctx.person.id, voiceCallId }), 201);
       }),

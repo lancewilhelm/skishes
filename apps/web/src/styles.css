@@ -1655,6 +1655,12 @@ textarea:focus-visible {
   opacity: 0.7;
 }
 
+.work-toggle[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--text);
+  font-weight: 600;
+}
+
 .composer-meta > .pill-root {
   min-width: 0;
 }
@@ -2248,6 +2254,26 @@ textarea:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+/* Marks the goal that a group works out, and the result. */
+.work-mark {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--hover);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.work-mark.goal {
+  margin-bottom: 6px;
+}
+
+.result-source {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--faint);
+}
+
 /* Another agent's message is plain text under its name, like an answer. Only the person's are bubbles. */
 .agent-sent-content {
   position: relative;
@@ -2832,7 +2858,8 @@ textarea:focus-visible {
   color: var(--muted);
 }
 
-.composer-mention-empty .link-button {
+.composer-mention-empty .link-button,
+.result-source .link-button {
   padding: 0;
   border: 0;
   background: none;

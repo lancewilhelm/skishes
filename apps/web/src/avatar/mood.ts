@@ -46,8 +46,11 @@ export function describeComposerStatus(input: {
   pendingRequests: readonly PendingRequest[];
   pendingCount: number;
   now: number;
-  /** In a conversation that agents share: the agent that answers, and "you" or the agent that asked. */
-  shared?: { answerer: string; asker: string };
+  /**
+   * In a conversation that agents share: the agent that answers, and "you" or the agent that
+   * asked. `work` means that the group works something out, where the lead's turns answer no one.
+   */
+  shared?: { answerer: string; asker?: string; work?: boolean };
 }): ComposerStatus | null {
   const { latestAnswer, pendingRequests, pendingCount, now, shared } = input;
   if (latestAnswer?.status !== "streaming") return null;
@@ -72,7 +75,7 @@ export function describeComposerStatus(input: {
   const step = latestAnswer.activities.findLast((activity) => activity.status === "running");
   if (shared && (!step || step.kind === "reasoning")) {
     const speaking = !step && latestAnswer.text.trim().length > 0;
-    return { state: speaking ? "speaking" : "thinking", label: `${shared.answerer} is answering ${shared.asker}`, startedAt };
+    return { state: speaking ? "speaking" : "thinking", label: sharedLabel(shared), startedAt };
   }
   if (step?.kind === "reasoning") {
     return { state: "thinking", label: withEllipsis(step.title || "Thinking"), startedAt };
@@ -99,6 +102,11 @@ export function describeComposerStatus(input: {
     return { state: "speaking", label: "Typing…", startedAt };
   }
   return { state: "thinking", label: "Thinking…", startedAt };
+}
+
+function sharedLabel({ answerer, asker, work }: { answerer: string; asker?: string; work?: boolean }): string {
+  const turn = asker ? `${answerer} is answering ${asker}` : answerer;
+  return work ? `Working it out · ${turn}` : turn;
 }
 
 /** Only live events play gestures. Loading a conversation must not replay its history. */

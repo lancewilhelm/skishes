@@ -1190,7 +1190,7 @@ After daily use starts, real use decides the order of the following work:
 - **Inter-agent messaging and group chats.** Agent-to-agent messaging is built (including
   one shared conversation for each pair of agents, quiet replies, parallel fan-out, surfaced
   approvals, and clickable inline avatar notices), and so are group chats of two to six
-  agents. A group that works something out without the person comes next. See
+  agents, which can also work something out without the person. See
   [Inter-agent messaging and group chats](#inter-agent-messaging-and-group-chats).
 - **Proactivity setting** for each agent (see **Proactivity** under Concepts).
 - **Coding jobs.** Any person can ask an agent to clone a repository that they can pull
@@ -1763,7 +1763,7 @@ Skishes lets agents communicate directly with one another for a "director of sta
 and lets a person talk with several of them in one group chat:
 
 1. **Agent-to-agent messaging. Built.** The `agent_messaging` capability starts enabled on
-   every agent (and can be turned off per agent in **Tools**). It exposes two tools,
+   every agent (and can be turned off per agent in **Tools**). It exposes three tools,
    strictly scoped to the calling turn's person:
    - `list_coworkers` lists the person's other agents with each agent's ID, name, avatar,
      and a short summary of its role (without exposing full `AGENTS.md`, transcripts, or
@@ -1773,6 +1773,8 @@ and lets a person talk with several of them in one group chat:
      instructions, memory, workspace, and tool permissions. Consecutive `message_agent`
      calls to distinct agents run in parallel (up to four at once), and stopping the parent
      turn cancels all active child turns.
+   - `start_group` starts a group chat that works out a goal, when the person asks for one. See
+     **An agent starts a group** below.
    - **One shared conversation for each pair:** Two agents of the same person share one
      `source: "agent"` thread, whichever of them writes, so each message continues their
      earlier exchange. The thread belongs to the first agent that was contacted (`agentId`),
@@ -1787,8 +1789,7 @@ and lets a person talk with several of them in one group chat:
      answer always waits, because it may be for the other agent, and it is answered before
      any agent's waiting message. An agent that answers the person there cannot use
      `message_agent` for the other agent, whose turn would wait on its own. The tool returns
-     an error that suggests an @mention by the person. An agent's own @mention starts no turn
-     yet.
+     an error that suggests an @mention, which gives the other agent a turn there.
    - **Old threads:** Before agents shared one conversation, every message started its own
      `source: "agent"` thread with no `peerAgentId`. Each time the host starts, Skishes deletes
      these threads, with their sessions and files, as a person's **Delete** does, and records
@@ -1872,8 +1873,8 @@ and lets a person talk with several of them in one group chat:
      feed turn so the agent remembers incoming inter-agent messages when the person talks to
      it directly. Each avatar and name in either notice is a button that opens the shared
      thread.
-2. **Group chats. Slices 1 and 2 are built, and the rest is planned.** One kind of conversation holds a person and two or more of their
-   agents. The person can always read it and write in it. What varies is whether the agents
+2. **Group chats. Slices 1 to 3 are built, and slice 4 is planned.** One kind of conversation
+   holds a person and two or more of their agents. The person can always read it and write in it. What varies is whether the agents
    wait for the person or carry on until they have a result.
    - **Who answers.** One member is the lead. A message that mentions nobody goes to the lead,
      and an @mention goes to the agents that it names. `@everyone` asks each member, and each
@@ -1890,6 +1891,39 @@ and lets a person talk with several of them in one group chat:
      The pause survives a restart. A message from the person ends it, and replaces the turns
      that the agents still owed each other. **Stop** also drops those turns. Six is a first
      guess, to be adjusted in daily use.
+   - **Work it out.** **Work it out** beside the message box makes the next message a goal that
+     the group works out without the person. The goal always goes to the lead, whoever it
+     mentions. The lead reads the first line of each member's instructions, as in
+     `list_coworkers`. It asks other agents with @mentions, and gets the turn back once everyone
+     that it asked has answered, also when an agent mentions it earlier. When an agent fails or
+     has nothing to add, the lead is told so. The first answer of the lead that asks no one is
+     the result, and it ends the work.
+     - **Limit.** The work takes at most 12 agent turns (`WORK_TURN_LIMIT`) and does not pause.
+       The last turn is always the lead's. It is told to write the result with what it has, and
+       its mentions ask no one, so there is always a result.
+     - **The person meanwhile.** The status row starts with `Working it out`. A message from the
+       person is answered next, by the lead or by the agents that it mentions, and starts the
+       count again. Then the work goes on. **Stop** ends the work without a result.
+     - **Notifications.** The person gets one, for the result or for a failure of the lead. The
+       answers on the way there send none.
+     - **Restart.** A restart of the host interrupts the work. The group then says `Stopped
+       before they had a result`, and **Keep going** continues it with the lead.
+   - **An agent starts a group.** When the person asks an agent to bring others together, it
+     calls `start_group` with two to five other agents, a goal, and an optional name. The
+     calling agent leads the group, and the group works out the goal. The call returns at once,
+     so the agent tells the person that the group has started. The reply shows `Started a group
+     with [avatar] Paper and [avatar] Otter`, which opens the group.
+     - **The result.** It appears in the group and, as the lead's own message with its steps and
+       files, in the chat where the person asked. Only that chat sends the notification. A line
+       above the message, `Result from <group>`, opens the group. If the lead fails, the chat
+       says that the group stopped and why. If the person deleted the chat, the group sends the
+       notification. The agent's next turn in that chat receives the result once, so it can
+       answer questions about it.
+     - **Limits.** An agent can start a group only in a turn that answers the person in their
+       own chat, once for each answer. It cannot do so in a scheduled run, on Discord or Slack,
+       or in a conversation that agents share. Every turn in such a group follows the rules of a
+       message between agents, because the agent wrote the goal. An approval that a turn raises
+       shows in the group.
    - **Two agents.** The shared conversation of two agents is a group with two members, so it
      gets a message box. It has no chosen lead: a message that mentions nobody goes to the
      agent that wrote last. A message sent during an exchange waits for the current reply and
@@ -1916,7 +1950,11 @@ and lets a person talk with several of them in one group chat:
    unique index, so no existing conversation moves. Apps see one field for both: `memberIds`.
    `threads.paused_turns` holds the turns that wait for **Keep going**, each with the agent's
    ID and the message that asked it, so a later rename does not change who was asked. The
-   turns that are owed while a group runs are kept in memory, and a restart drops them.
+   turns that are owed while a group runs are kept in memory, and a restart drops them. Schema
+   46 adds two columns. `threads.work` holds the goal's message and the chat that gets the
+   result, while a group works something out. `messages.work` marks the goal and the result.
+   Apps see `ThreadSummary.workingOut`, `Message.work`, and the started group on the step
+   (`Activity.group`).
 
    **Slices.** Each one is a pull request that is used live before the next.
 
@@ -1924,7 +1962,7 @@ and lets a person talk with several of them in one group chat:
    |---|---|---|---|
    | 1. Step into a chat between two agents. **Built** | A message box in their shared conversation, and its row in the sidebar once the person writes there | `store.ts`, `chat.ts`, `ChatView.tsx`, `Sidebar.tsx`, `MobileRoster.tsx` | A message sent during an exchange is answered next, by the right agent |
    | 2. Start a group. **Built** | Members, a lead, mentions by the person and by agents, `@everyone`, and the pause | The same files, the **+** menu, and the composer's mention list | The migration keeps every existing conversation. Only the agents that were asked take a turn, and the seventh agent turn in a row does not start |
-   | 3. Work it out | A goal that the agents work on alone, with one result at the end. An agent can start a group when the person asks it to | `skishes-tools.ts`, `chat.ts`, the feed card | One notification for the result, and the result appears in the chat that asked |
+   | 3. Work it out. **Built** | A goal that the agents work on alone, with one result at the end. An agent can start a group when the person asks it to | `skishes-tools.ts`, `chat.ts`, `ChatView.tsx`, `MessageView.tsx` | One notification for the result, and the result appears in the chat that asked |
    | 4. Agents suggest groups | An agent proposes a group and the person approves it | Not designed yet | Waits until slices 1 to 3 have been in daily use |
 
    **Risks.**

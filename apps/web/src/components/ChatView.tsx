@@ -26,6 +26,7 @@ import { WatchComputer } from "./AgentComputer.tsx";
 import { ComposerMeta } from "./ComposerMeta.tsx";
 import { Composer } from "./Composer.tsx";
 import { FollowUps } from "./FollowUps.tsx";
+import { Icon } from "./Icon.tsx";
 import { MemoryProposalCard } from "./MemoryProposals.tsx";
 import { MessageView } from "./MessageView.tsx";
 import { PendingRequestCard } from "./PendingRequestCard.tsx";
@@ -78,7 +79,7 @@ export function ChatView() {
         agentId={agentId}
         threadId={threadId}
         placeholder={isFeed ? `Message ${name}` : agents.length > 1 ? `Ask ${name} a follow-up` : "Ask a follow-up"}
-        onSend={(text, files) => void sendMessage(text, files)}
+        onSend={(text, files, workItOut) => void sendMessage(text, files, workItOut)}
         onStop={() => void stopAnswer()}
         modelPicker={!isFeed}
         allowVoice={isFeed || page === "thread"}
@@ -113,7 +114,8 @@ export function Conversation({
   agentId: string | null;
   threadId: string | null;
   placeholder: string;
-  onSend: (text: string, files: File[]) => void;
+  /** `workItOut` makes the message a goal that a group works out without the person. */
+  onSend: (text: string, files: File[], workItOut: boolean) => void;
   onStop: () => void;
   modelPicker?: boolean;
   allowVoice?: boolean;
@@ -137,7 +139,14 @@ export function Conversation({
   const answererId = (shared && (running || !group) && latestAnswer?.fromAgentId) || thread?.agentId;
   const agent = agents.find((item) => item.id === answererId);
   const askerId = shared && agent ? askerOf(messages, agent) : undefined;
-  const asker = askerId ? (agents.find((item) => item.id === askerId)?.name ?? "another Skish") : "you";
+  const workingOut = thread?.workingOut === true;
+  const asker = workingOut && answererId === thread.agentId
+    ? undefined
+    : askerId ? (agents.find((item) => item.id === askerId)?.name ?? "another Skish") : "you";
+  // The choice belongs to one message in one group, so another conversation starts without it.
+  const [goalFor, setGoalFor] = useState<string | null>(null);
+  const canWorkItOut = group && !running && !workingOut && (members?.length ?? 0) > 1;
+  const givesGoal = canWorkItOut && goalFor === threadId;
   const localVoice = useStore((s) => s.preferences.localVoice);
   const [activeCallId, setActiveCallId] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -148,10 +157,23 @@ export function Conversation({
         pendingRequests,
         pendingCount: thread?.pendingRequests ?? 0,
         now: currentNow,
-        ...(shared ? { shared: { answerer: agent.name, asker } } : {}),
+        ...(shared ? { shared: { answerer: agent.name, asker, work: workingOut } } : {}),
       })
     : null;
   const isPhone = usePhoneLayout();
+  const workToggle = (
+    <WorkToggle
+      on={givesGoal}
+      onChange={(on) => {
+        setGoalFor(on ? threadId : null);
+        dock.current?.querySelector<HTMLElement>('[contenteditable="true"]')?.focus();
+      }}
+    />
+  );
+  // On a phone, the button beside the message box leaves room for only a few words.
+  const groupPlaceholder = givesGoal
+    ? isPhone ? "What's the goal?" : "What should they work out?"
+    : isPhone && canWorkItOut ? "Message the group" : "Message the group, or @ someone";
   const showStatus = composerStatus !== null && agent !== undefined && activeCallId === null;
   const switches = useSwitchPoints(messages);
   const dividers = useTimeDividers(messages);
@@ -375,7 +397,7 @@ export function Conversation({
           {emptyFeed && <h1>{emptyFeedName}</h1>}
           <div className="reply-status" role="status">
             {showStatus && <ReplyStatusContent agent={agent} status={composerStatus} now={currentNow} />}
-            {thread?.pausedAgentIds && !running && <PausedLine threadId={thread.id} />}
+            {thread?.pausedAgentIds && !running && <PausedLine threadId={thread.id} workingOut={workingOut} />}
           </div>
           {!emptyFeed && agent?.computerEnabled && <WatchComputer key={`${threadId}:${agent.id}`} agent={agent} />}
           <FollowUps threadId={emptyFeed ? null : threadId} canSteer={!shared} />
@@ -384,19 +406,39 @@ export function Conversation({
             members={members}
             running={running}
             autoFocus
-            placeholder={group ? "Message the group, or @ someone" : shared ? `Message ${sharedTitle}` : placeholder}
-            onSend={onSend}
+            placeholder={group ? groupPlaceholder : shared ? `Message ${sharedTitle}` : placeholder}
+            onSend={(text, files) => {
+              onSend(text, files, givesGoal);
+              setGoalFor(null);
+            }}
             onStop={onStop}
-            accessory={isPhone && modelPicker && !shared ? <ChatPill direction="up" /> : undefined}
+            accessory={!isPhone ? undefined : canWorkItOut ? workToggle : modelPicker && !shared ? <ChatPill direction="up" /> : undefined}
             question={question}
           />
           {/* Each agent answers on its own model, so a shared conversation has no model or context to show. */}
           {!shared && (
             <ComposerMeta direction={emptyFeed ? "down" : "up"} threadId={emptyFeed ? null : threadId} modelPicker={modelPicker && !isPhone} />
           )}
+          {group && !isPhone && <div className="composer-meta">{canWorkItOut && workToggle}</div>}
         </div>
       </div>
     </>
+  );
+}
+
+/** Makes the next message to a group a goal that its agents work out without the person. */
+function WorkToggle({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      className="chat-pill work-toggle"
+      aria-pressed={on}
+      title="They work on it without you and come back with one result"
+      onClick={() => onChange(!on)}
+    >
+      <Icon name={on ? "check" : "users"} size={14} />
+      <span>Work it out</span>
+    </button>
   );
 }
 
@@ -415,11 +457,11 @@ function askerOf(messages: Message[], answerer: AgentSummary): string | undefine
 }
 
 /** Says why the agents of a shared conversation stopped, and lets them go on. */
-function PausedLine({ threadId }: { threadId: string }) {
+function PausedLine({ threadId, workingOut }: { threadId: string; workingOut: boolean }) {
   const [busy, setBusy] = useState(false);
   return (
     <div className="paused-line">
-      <span>Paused after {GROUP_TURN_LIMIT} replies without you</span>
+      <span>{workingOut ? "Stopped before they had a result" : `Paused after ${GROUP_TURN_LIMIT} replies without you`}</span>
       <button
         type="button"
         className="button"

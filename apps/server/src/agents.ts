@@ -1022,7 +1022,7 @@ export const PROMPT_SECTIONS: readonly PromptSection[] = [
     id: "agent_messaging",
     label: "Coworkers",
     tools: ["agent_messaging"],
-    text: "Use list_coworkers and message_agent when another specialist agent is better suited (call in parallel when independent).",
+    text: "Use list_coworkers and message_agent when another specialist agent is better suited (call in parallel when independent). When the person asks you to get several agents together on something, use start_group.",
   },
   {
     id: "manage_agents",
@@ -1097,6 +1097,17 @@ export function chatInstructions(
   if (own) parts.push(`The agent's own instructions follow.\n\n${own}`);
   if (mem) parts.push(mem);
   return parts.join("\n\n");
+}
+
+/** Extracts a concise one-line role summary from an agent's AGENTS.md for the person's other agents. */
+export function summarizeAgentRole(instructions: string): string {
+  const lines = instructions
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s*#+\s*/, "").trim())
+    .filter(Boolean);
+  // Skip a bare title line if a descriptive paragraph follows it.
+  const line = lines.length > 1 && lines[0]!.length < 40 && !/[.!?]$/.test(lines[0]!) ? lines[1]! : (lines[0] ?? "");
+  return line.length > 180 ? `${line.slice(0, 177)}…` : line;
 }
 
 /**

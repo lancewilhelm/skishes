@@ -104,18 +104,23 @@ function pendingRequest(patch: Partial<PendingRequest> = {}): PendingRequest {
 }
 
 describe("describeComposerStatus in a conversation between two agents", () => {
-  const label = (overrides: Partial<Message>) =>
+  const label = (overrides: Partial<Message>, shared: { answerer: string; asker?: string; work?: boolean } = { answerer: "Penny", asker: "Atlas" }) =>
     describeComposerStatus({
       latestAnswer: message({ status: "streaming", ...overrides }),
       pendingRequests: [],
       pendingCount: 0,
       now: NOW,
-      shared: { answerer: "Penny", asker: "Atlas" },
+      shared,
     });
 
   test("names the agent that answers and whom it answers", () => {
     expect(label({ text: "" })).toMatchObject({ state: "thinking", label: "Penny is answering Atlas" });
     expect(label({ text: "It fits" })).toMatchObject({ state: "speaking", label: "Penny is answering Atlas" });
+  });
+
+  test("says that a group works something out, where the lead's own turn answers no one", () => {
+    expect(label({ text: "" }, { answerer: "Penny", asker: "Atlas", work: true })).toMatchObject({ label: "Working it out · Penny is answering Atlas" });
+    expect(label({ text: "" }, { answerer: "Atlas", work: true })).toMatchObject({ label: "Working it out · Atlas" });
   });
 });
 

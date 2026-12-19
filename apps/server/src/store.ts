@@ -2,6 +2,7 @@ import { Database, type SQLQueryBindings } from "bun:sqlite";
 import { claudeModelId } from "./harness/chatgpt/claude-subscription.ts";
 import type { OutsideContent } from "./mcp/tokens.ts";
 import {
+  type GroupWorkMark,
   DEFAULT_COMPACTION_SETTINGS,
   DEFAULT_TITLE_SETTINGS,
   DEFAULT_PREFERENCES,
@@ -61,7 +62,7 @@ import {
   type UserPreferences,
 } from "@skishes/protocol";
 
-export const SCHEMA_VERSION = 45;
+export const SCHEMA_VERSION = 46;
 
 /** How much of one outside read, such as a long web page, the thread keeps for comparing memory saves. */
 const MAX_OUTSIDE_READ_CHARS = 200_000;
@@ -211,6 +212,7 @@ interface ThreadRow {
   peer_agent_id?: string | null;
   member_ids?: string | null;
   paused_turns?: string | null;
+  work?: string | null;
   answering_agent_id?: string | null;
 }
 
@@ -318,6 +320,8 @@ interface MessageRow {
   voice_call_id: string | null;
   /** The agent that wrote a user message in an inter-agent thread. */
   from_agent_id: string | null;
+  /** The JSON `GroupWorkMark` of a goal or a result. */
+  work?: string | null;
   reaction: string | null;
   /** When the reaction was set, so that the agent's next turn can mention the person's new ones. */
   reacted_at: number | null;
@@ -337,6 +341,16 @@ export interface OwedTurn {
   agentId: string;
   /** The message that asks for the turn, by the person or by another agent. */
   messageId: string;
+  /** The lead's last turn in what a group works out, which has to end with the result. */
+  closing?: boolean;
+}
+
+/** What a group works out without the person. */
+export interface GroupWork {
+  /** The message that gave the goal. */
+  goalId: string;
+  /** The chat where the person asked for it, which gets the result. Without one, the group has it. */
+  reportThreadId?: string;
 }
 
 export interface StoredThread extends ThreadSummary {
@@ -357,6 +371,7 @@ export interface StoredThread extends ThreadSummary {
   peerAgentId?: string;
   /** The turns that wait while a shared conversation is paused. */
   pausedTurns?: OwedTurn[];
+  work?: GroupWork;
 }
 
 export interface StoredScheduledTask extends ScheduledTask {
@@ -586,6 +601,18 @@ export class Store {
     if (version < 43) this.migrateToV43();
     if (version < 44) this.migrateToV44();
     if (version < 45) this.migrateToV45();
+    if (version < 46) this.migrateToV46();
+  }
+
+  /** Adds what a group works out without the person, and marks its goal and its result. */
+  private migrateToV46(): void {
+    this.db.transaction(() => {
+      for (const table of ["threads", "messages"]) {
+        const column = this.db.query(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = 'work'`).get();
+        if (!column) this.db.run(`ALTER TABLE ${table} ADD COLUMN work TEXT`);
+      }
+      this.db.run("PRAGMA user_version = 46");
+    })();
   }
 
   /**
@@ -1428,6 +1455,7 @@ export class Store {
       )
       .run({ now });
     this.db.query("UPDATE threads SET status = 'idle', running_since = NULL WHERE status = 'running'").run();
+    this.pauseInterruptedWork();
     this.db
       .query(
         `UPDATE scheduled_tasks SET last_run_status = 'interrupted',
@@ -1571,6 +1599,20 @@ export class Store {
     }
   }
 
+  /** Lets the person continue what a group was working out when the host stopped, from the lead's turn. */
+  private pauseInterruptedWork(): void {
+    const groups = this.db
+      .query(
+        `SELECT t.id, t.agent_id AS agentId, (SELECT m.id FROM messages m WHERE m.thread_id = t.id AND m.from_agent_id IS NOT NULL
+           ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS messageId
+         FROM threads t WHERE t.work IS NOT NULL AND t.paused_turns IS NULL`,
+      )
+      .all() as Array<{ id: string; agentId: string; messageId: string | null }>;
+    for (const { id, agentId, messageId } of groups) {
+      this.updateThread(id, messageId ? { pausedTurns: [{ agentId, messageId }] } : { work: null });
+    }
+  }
+
   /** Creates a conversation with several agents. The first of `memberIds` is the lead. */
   createGroup(
     input: Omit<Parameters<Store["createThread"]>[0], "agentId" | "source" | "taskId" | "app" | "reportDraft" | "peerAgentId"> & {
@@ -1684,11 +1726,13 @@ export class Store {
       touch?: boolean;
       /** Null ends the pause of a shared conversation. */
       pausedTurns?: OwedTurn[] | null;
+      /** Null ends what a group works out. */
+      work?: GroupWork | null;
     },
   ): StoredThread | null {
     const stored = this.getThread(id);
     if (!stored) return null;
-    const { repliedAt: firstReply, pausedTurns: paused, pausedAgentIds: _paused, ...current } = stored;
+    const { repliedAt: firstReply, pausedTurns: paused, pausedAgentIds: _paused, work: currentWork, workingOut: _working, ...current } = stored;
     const pausedTurns = patch.pausedTurns === undefined ? paused : (patch.pausedTurns ?? undefined);
     const repliedAt = patch.repliedAt === null ? undefined : (firstReply ?? patch.repliedAt);
     const next: StoredThread = {
@@ -1704,6 +1748,7 @@ export class Store {
       ...(repliedAt !== undefined ? { repliedAt } : {}),
       ...(patch.activeAt !== undefined ? { activeAt: patch.activeAt } : {}),
       ...pauseFields(pausedTurns),
+      ...workFields(patch.work === undefined ? currentWork : (patch.work ?? undefined)),
       sessionId: patch.sessionId === undefined ? current.sessionId : patch.sessionId,
       memorySnapshot: patch.memorySnapshot === undefined ? current.memorySnapshot : patch.memorySnapshot,
       status: patch.status ?? current.status,
@@ -1714,7 +1759,7 @@ export class Store {
       .query(
         `UPDATE threads SET title = $title, title_edited = $titleEdited, harness = $harness, model = $model, effort = $effort, fast = $fast,
            settled_at = $settledAt, replied_at = $repliedAt, active_at = $activeAt, session_id = $sessionId, memory_snapshot = $memorySnapshot,
-           status = $status, running_since = $runningSince, updated_at = $updatedAt, paused_turns = $pausedTurns WHERE id = $id`,
+           status = $status, running_since = $runningSince, updated_at = $updatedAt, paused_turns = $pausedTurns, work = $work WHERE id = $id`,
       )
       .run({
         id,
@@ -1733,6 +1778,7 @@ export class Store {
         runningSince: next.runningSince,
         updatedAt: next.updatedAt,
         pausedTurns: next.pausedTurns ? JSON.stringify(next.pausedTurns) : null,
+        work: next.work ? JSON.stringify(next.work) : null,
       });
     return next;
   }
@@ -1873,6 +1919,7 @@ export class Store {
     postedFrom?: string;
     /** The agent that wrote this user message, in a thread that another agent started. */
     fromAgentId?: string;
+    work?: GroupWorkMark;
   }): Message {
     const message: Message = {
       id: crypto.randomUUID(),
@@ -1886,13 +1933,14 @@ export class Store {
       ...(input.card ? { card: input.card } : {}),
       ...(input.voiceCallId ? { voiceCallId: input.voiceCallId } : {}),
       ...(input.fromAgentId ? { fromAgentId: input.fromAgentId } : {}),
+      ...(input.work ? { work: input.work } : {}),
       createdAt: Date.now(),
     };
     if (message.status !== "streaming") message.completedAt = message.createdAt;
     this.db
       .query(
-        `INSERT INTO messages (id, thread_id, role, text, activities, status, error, harness, model, card, voice_call_id, posted_from, from_agent_id, created_at, completed_at)
-         VALUES ($id, $threadId, $role, $text, '[]', $status, NULL, $harness, $model, $card, $voiceCallId, $postedFrom, $fromAgentId, $createdAt, $completedAt)`,
+        `INSERT INTO messages (id, thread_id, role, text, activities, status, error, harness, model, card, voice_call_id, posted_from, from_agent_id, work, created_at, completed_at)
+         VALUES ($id, $threadId, $role, $text, '[]', $status, NULL, $harness, $model, $card, $voiceCallId, $postedFrom, $fromAgentId, $work, $createdAt, $completedAt)`,
       )
       .run({
         id: message.id,
@@ -1906,6 +1954,7 @@ export class Store {
         voiceCallId: message.voiceCallId ?? null,
         postedFrom: input.postedFrom ?? null,
         fromAgentId: input.fromAgentId ?? null,
+        work: input.work ? JSON.stringify(input.work) : null,
         createdAt: message.createdAt,
         completedAt: message.completedAt ?? null,
       });
@@ -1950,6 +1999,29 @@ export class Store {
         completedAt: next.completedAt ?? null,
       });
     return next;
+  }
+
+  /** Marks an answer as the result of what its group worked out. */
+  markWorkResult(id: string): Message {
+    this.db.query("UPDATE messages SET work = $work WHERE id = $id").run({ id, work: JSON.stringify({ kind: "result" }) });
+    return this.getMessage(id)!;
+  }
+
+  /**
+   * The results that Skishes posted in a chat for the groups that it asked, since the chat's
+   * last completed answer, oldest first. The chat's session never saw them.
+   */
+  groupResultsSinceLastAnswer(threadId: string): Message[] {
+    return this.all(
+      `SELECT * FROM messages
+       WHERE thread_id = $threadId AND work IS NOT NULL AND posted_from IS NOT NULL
+         AND rowid > (SELECT COALESCE(MAX(rowid), 0) FROM messages
+                      WHERE thread_id = $threadId AND role = 'assistant' AND status = 'complete'
+                        AND posted_from IS NULL)
+       ORDER BY rowid`,
+      { threadId },
+      (row: MessageRow) => toMessage(row, []),
+    );
   }
 
   /** Sets or, with null, removes a message's reaction. Returns null when the message does not exist. */
@@ -2622,7 +2694,7 @@ export class Store {
     threadId: string,
     text: string,
     attachments: StoredAttachment[],
-    options: { voiceCallId?: string; fromAgentId?: string } = {},
+    options: { voiceCallId?: string; fromAgentId?: string; work?: GroupWorkMark } = {},
   ): Message {
     const create = () => this.addMessage({ threadId, role: "user", text, status: "complete", ...options });
     if (!attachments.length) return create();
@@ -4253,6 +4325,11 @@ function pauseFields(turns: OwedTurn[] | undefined): Pick<StoredThread, "pausedT
   return turns?.length ? { pausedTurns: turns, pausedAgentIds: turns.map((turn) => turn.agentId) } : {};
 }
 
+/** What a group works out, and the flag that the person sees. */
+function workFields(work: GroupWork | undefined): Pick<StoredThread, "work" | "workingOut"> {
+  return work ? { work, workingOut: true } : {};
+}
+
 function toThread(row: ThreadRow): StoredThread {
   const pendingProposals = row.pending_proposals ?? 0;
   const pendingRequests = row.pending_requests ?? 0;
@@ -4284,6 +4361,7 @@ function toThread(row: ThreadRow): StoredThread {
     ...(row.peer_agent_id ? { peerAgentId: row.peer_agent_id } : {}),
     ...(memberIds.length ? { memberIds } : {}),
     ...pauseFields(row.paused_turns ? (JSON.parse(row.paused_turns) as OwedTurn[]) : undefined),
+    ...workFields(row.work ? (JSON.parse(row.work) as GroupWork) : undefined),
     ...(row.answering_agent_id ? { answeringAgentId: row.answering_agent_id } : {}),
     sessionId: row.session_id,
     memorySnapshot: row.memory_snapshot ?? null,
@@ -4399,6 +4477,7 @@ function toMessage(row: MessageRow, attachments: Attachment[]): Message {
   if (card) message.card = card;
   if (row.voice_call_id) message.voiceCallId = row.voice_call_id;
   if (row.from_agent_id) message.fromAgentId = row.from_agent_id;
+  if (row.work) message.work = JSON.parse(row.work) as GroupWorkMark;
   if (row.reaction !== null) message.reaction = row.reaction;
   return message;
 }
@@ -4551,7 +4630,7 @@ function toScheduledBatch(row: ScheduledBatchRow): ScheduledBatch {
 
 /** The public view of a thread, without harness-internal fields. */
 export function publicThread(thread: StoredThread): ThreadSummary {
-  const { personId: _personId, sessionId: _sessionId, memorySnapshot: _memorySnapshot, reportDraft: _draft, titleEdited: _titleEdited, peerAgentId: _peer, pausedTurns: _turns, ...summary } = thread;
+  const { personId: _personId, sessionId: _sessionId, memorySnapshot: _memorySnapshot, reportDraft: _draft, titleEdited: _titleEdited, peerAgentId: _peer, pausedTurns: _turns, work: _work, ...summary } = thread;
   return summary;
 }
 

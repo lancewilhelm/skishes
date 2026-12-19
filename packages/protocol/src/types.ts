@@ -71,10 +71,12 @@ export interface ThreadSummary {
   answeringAgentId?: string;
   /**
    * The agents whose turns wait because the agents of a shared conversation answered
-   * GROUP_TURN_LIMIT times in a row without the person. A message from the person, or Keep
-   * going, ends the pause.
+   * GROUP_TURN_LIMIT times in a row without the person, or because a restart of the host
+   * interrupted what a group works out. A message from the person, or Keep going, ends the pause.
    */
   pausedAgentIds?: string[];
+  /** True while a group works out a goal without the person, until its lead has the result. */
+  workingOut?: boolean;
   status: ThreadStatus;
   /** Unix time in milliseconds when the current active turn started, or null while idle. */
   runningSince: number | null;
@@ -187,6 +189,14 @@ export interface AgentDelegation {
   error?: string;
 }
 
+/** The group chat that an agent started for the person, shown as a notice that opens it. */
+export interface StartedGroup {
+  threadId: string;
+  title: string;
+  /** The group's other agents, as they were when it started. */
+  members: Array<{ id: string; name: string; avatar?: AgentAvatar }>;
+}
+
 /** One step that the agent took while it answered, such as a web search. */
 export interface Activity {
   id: string;
@@ -197,6 +207,8 @@ export interface Activity {
   detail?: string;
   /** Populated when kind is "agent" (a message_agent call). */
   delegation?: AgentDelegation;
+  /** The group chat that this step started (a start_group call). */
+  group?: StartedGroup;
   status: ActivityStatus;
   startedAt: number;
   completedAt?: number;
@@ -425,6 +437,8 @@ export interface Message {
    * that agent's avatar and name on it.
    */
   fromAgentId?: string;
+  /** Set on the message that gives a group a goal to work out, and on the result. */
+  work?: GroupWorkMark;
   /**
    * The other side's emoji reaction: the person's on an assistant message, and the agent's on a
    * user message. Cards and streaming messages have none.
@@ -432,6 +446,13 @@ export interface Message {
   reaction?: string;
   createdAt: number;
   completedAt?: number;
+}
+
+/** Where a message stands in what a group works out without the person. */
+export interface GroupWorkMark {
+  kind: "goal" | "result";
+  /** The group, on the copy of the result in the chat where the person asked for it. */
+  threadId?: string;
 }
 
 /** One page of a conversation's messages, oldest first. */
@@ -1015,6 +1036,11 @@ export interface HealthInfo {
 export const MAX_GROUP_MEMBERS = 6;
 /** How many times in a row agents answer in a shared conversation before it pauses for the person. */
 export const GROUP_TURN_LIMIT = 6;
+/**
+ * How many times agents answer while a group works something out. The last time is always the
+ * lead's, so that there is a result.
+ */
+export const WORK_TURN_LIMIT = 12;
 
 /** Starts a conversation with several agents. */
 export interface CreateGroupRequest {
