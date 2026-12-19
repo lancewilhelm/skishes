@@ -153,6 +153,10 @@ Preconditions:
   a goal that has no @mention. The reply shows `Started a group with …`, and a second message
   follows under `Result from <name>`, which opens the group. After `$V restart
   SKISHES_FAKE_FAIL="The model is unavailable."`, a goal in the group ends with that error.
+- **An agent suggests one.** In Atlas's feed, send `fake suggest_group` as the skill describes. A
+  card with `button: Start group` and `button: Not now` shows under the answer. Start it: the card
+  becomes `Started a group with …`, and the result follows. Send it again and choose `Not now`:
+  the card goes away. Send it a third time, and the answer is `… do not suggest another one yet.`
 - **Its menu.** `More actions for "Portland trip"` has `Rename` (the field is `Group name`),
   `Settle`, and `Delete`. A settled group leaves the sidebar and stays in each member's
   Threads tab.

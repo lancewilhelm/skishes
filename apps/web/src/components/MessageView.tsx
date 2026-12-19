@@ -18,6 +18,7 @@ import { AgentDelegations, ReceivedAgentMessage, StartedGroupNotice } from "./Ag
 import { Attachments } from "./Attachments.tsx";
 import { ErrorNotice } from "./AuthScreen.tsx";
 import { FeedCard } from "./FeedCard.tsx";
+import { GroupSuggestionCard } from "./GroupSuggestionCard.tsx";
 import { Icon } from "./Icon.tsx";
 import { MarkdownBody } from "./MarkdownBody.tsx";
 import { MemoryProposalCard } from "./MemoryProposals.tsx";
@@ -186,6 +187,7 @@ function saysNothing(message: Message): boolean {
   return (
     message.status === "complete" &&
     !message.text.trim() &&
+    !message.groupSuggestion &&
     message.attachments.length === 0 &&
     message.activities.every((activity) => activity.kind === "reasoning")
   );
@@ -384,6 +386,11 @@ function AssistantMessage({
           {proposals.map((proposal) => (
             <MemoryProposalCard key={proposal.id} proposal={proposal} />
           ))}
+        </div>
+      )}
+      {message.groupSuggestion && complete && (
+        <div className="message-proposals">
+          <GroupSuggestionCard threadId={message.threadId} messageId={message.id} suggestion={message.groupSuggestion} />
         </div>
       )}
       {message.status === "failed" && <ErrorNotice error={message.error ?? "Skishes could not answer."} />}

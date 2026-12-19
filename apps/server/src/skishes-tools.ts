@@ -35,6 +35,7 @@ import {
   type SkishesToolId,
   type TaskPreauthorizationId,
   type TaskSchedule,
+  type StartedGroup,
   type ThreadSource,
   type UpdateScheduledTaskRequest,
 } from "@skishes/protocol";
@@ -44,7 +45,7 @@ import { resolveScriptRunner } from "./script-runner.ts";
 import type { Apps } from "./apps.ts";
 import { MAX_ATTACHMENT_BYTES } from "./attachments.ts";
 import type { EventBus } from "./bus.ts";
-import { canReact, MAX_DELEGATION_DEPTH, type ChatService } from "./chat.ts";
+import { answersInApp, MAX_DELEGATION_DEPTH, type ChatService } from "./chat.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
 import {
   ChatGptImageGen,
@@ -292,6 +293,22 @@ const COLLECTION_PROPERTY = {
 
 /** The most records that one app_records_list call returns, so that a large app does not fill the context. */
 const APP_RECORDS_PAGE = 200;
+
+/** What start_group and suggest_group both take. */
+const GROUP_PROPERTIES = {
+  agentIds: {
+    type: "array",
+    items: { type: "string" },
+    minItems: 2,
+    maxItems: MAX_GROUP_MEMBERS - 1,
+    description: "The other agents' IDs, from list_coworkers.",
+  },
+  goal: {
+    type: "string",
+    description: "What the group works out and what the result should contain, with every detail from this chat that it needs. The others cannot read this chat.",
+  },
+  name: { type: "string", description: 'A short name for the group, such as "March trip".' },
+};
 
 const SKISHES_TOOLS = [
   {
@@ -735,19 +752,22 @@ const SKISHES_TOOLS = [
       "You lead the group: you get the first turn there, ask the others, and write the result. Skishes posts the result in this chat by itself when it is ready, so do not wait for it, message those agents about it, or answer the goal here. " +
       "After the call, tell the person in one sentence that the group is working on it.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-    inputSchema: objectSchema(["agentIds", "goal"], {
-      agentIds: {
-        type: "array",
-        items: { type: "string" },
-        minItems: 2,
-        maxItems: MAX_GROUP_MEMBERS - 1,
-        description: "The other agents' IDs, from list_coworkers.",
-      },
-      goal: {
+    inputSchema: objectSchema(["agentIds", "goal"], GROUP_PROPERTIES),
+  },
+  {
+    name: "suggest_group",
+    description:
+      "Suggest a group chat that the person did not ask for, with two or more of their other agents. Skishes shows it under your answer with a button, and nothing starts unless the person presses it. " +
+      "Use it rarely: only when a good answer needs what several agents know or can do, and they have to weigh it against each other, such as a trip that has to fit a budget and a calendar. " +
+      "Do not use it for a question that you can answer, for facts that message_agent can get, or for small talk. " +
+      "Call it before you write your answer, and still answer as well as you can yourself.",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    inputSchema: objectSchema(["agentIds", "goal", "name", "reason"], {
+      ...GROUP_PROPERTIES,
+      reason: {
         type: "string",
-        description: "What the group works out and what the result should contain, with every detail from this chat that it needs. The others cannot read this chat.",
+        description: 'One short sentence to the person that says what the group would add, such as "Paper knows what you can spend, and Otter knows which weekends are free."',
       },
-      name: { type: "string", description: 'A short name for the group, such as "March trip".' },
     }),
   },
   {
@@ -1281,7 +1301,7 @@ export class SkishesTools {
       if (!isMcpToolEnabled(name, agent.tools)) return false;
       if (name === "image_generate" && !imageGenReady) return false;
       if ((name === "mcp_connect" || name === "mcp_add_server" || name === "mcp_grant_tools") && !mcpAvailable) return false;
-      if (name === "start_group" && scope.trigger !== undefined && scope.trigger !== "chat") return false;
+      if ((name === "start_group" || name === "suggest_group") && this.deps.chat.groupProblem(scope, name === "suggest_group")) return false;
       if (name === "ask_questions" && scope.trigger !== undefined && scope.trigger !== "chat") return false;
       return true;
     });
@@ -1398,6 +1418,8 @@ export class SkishesTools {
           return await this.handleMessageAgent(run, args);
         case "start_group":
           return this.handleStartGroup(run, args);
+        case "suggest_group":
+          return this.handleSuggestGroup(run, args);
         case "list_agents":
           return success(this.handleListAgents(run));
         case "get_agent":
@@ -1791,7 +1813,7 @@ export class SkishesTools {
   private react(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
     if (!isReaction(args.emoji)) throw new ToolInputError("Give exactly one emoji, such as 👍.");
     const source = this.deps.store.getThread(run.threadId)?.source;
-    if (!source || !canReact(source, run.trigger)) {
+    if (!source || !answersInApp(source, run.trigger)) {
       throw new ToolInputError("Reactions show only in the Skishes app and require a message from the person.");
     }
     const message = this.deps.chat.reactToPerson(run.threadId, run.messageId, args.emoji);
@@ -2503,7 +2525,8 @@ export class SkishesTools {
     );
   }
 
-  private handleStartGroup(run: RunContext, args: Record<string, unknown>): ToolResult {
+  /** Checks the agents and the goal of a group that the calling agent would lead. */
+  private groupPlan(run: RunContext, args: Record<string, unknown>, suggest: boolean): { goal: string; members: StartedGroup["members"] } {
     const goal = requireString(args.goal, "Provide the goal that the group works out.");
     const ids = listArgument(args.agentIds);
     if (!Array.isArray(ids) || !ids.every((id): id is string => typeof id === "string" && id.trim() !== "")) {
@@ -2512,11 +2535,33 @@ export class SkishesTools {
     const members = [...new Set(ids.map((id) => id.trim()))].filter((id) => id !== run.agentId).map((id) => this.agentById(id, run.personId));
     if (members.length < 2) throw new ToolInputError("A group needs at least two other agents. Use message_agent to ask one.");
     if (members.length >= MAX_GROUP_MEMBERS) throw new ToolInputError(`A group holds you and at most ${MAX_GROUP_MEMBERS - 1} other agents.`);
-    if (run.trigger !== "chat" || run.surfaceThreadId) throw new ToolInputError("You can start a group only when you answer the person.");
-    if (this.deps.store.getThread(run.threadId)?.memberIds) {
-      throw new ToolInputError("You are already in a conversation with other agents. Ask them here with @ and their name.");
-    }
+    const problem = this.deps.chat.groupProblem(run, suggest);
+    if (problem) throw new ToolInputError(problem);
     if (run.startedGroup) throw new ToolInputError("You already started a group in this answer. Its result will be posted here.");
+    return { goal, members: members.map(({ id, name, avatar }) => ({ id, name, avatar })) };
+  }
+
+  private handleSuggestGroup(run: RunContext, args: Record<string, unknown>): ToolResult {
+    const { goal, members } = this.groupPlan(run, args, true);
+    if (this.deps.store.getMessage(run.messageId)?.voiceCallId) throw new ToolInputError("The person cannot see a suggestion during a voice call.");
+    this.deps.store.setGroupSuggestion(run.messageId, {
+      name: requireString(args.name, "Provide a short name for the group.").slice(0, MAX_THREAD_TITLE_LENGTH),
+      reason: requireString(args.reason, "Provide the reason, in a sentence for the person."),
+      goal,
+      members,
+      status: "open",
+    });
+    return success(
+      {
+        suggested: true,
+        note: "Skishes shows the suggestion under this answer. Now answer the person as well as you can yourself, and do not mention the suggestion or the button.",
+      },
+      { kind: "agent", title: "Suggested a group chat" },
+    );
+  }
+
+  private handleStartGroup(run: RunContext, args: Record<string, unknown>): ToolResult {
+    const { goal, members } = this.groupPlan(run, args, false);
     const title = optionalString(args.name, "name")?.slice(0, MAX_THREAD_TITLE_LENGTH);
     const group = this.deps.chat.startGroup({
       personId: run.personId,
@@ -2537,7 +2582,7 @@ export class SkishesTools {
       {
         kind: "agent",
         title: `Started the group ${group.title}`,
-        group: { threadId: group.id, title: group.title, members: members.map(({ id, name, avatar }) => ({ id, name, avatar })) },
+        group: { threadId: group.id, title: group.title, members },
       },
     );
   }
@@ -3443,6 +3488,7 @@ const SCRIPT_BLOCKED_TOOLS = new Set([
   "update_my_profile",
   "message_agent",
   "start_group",
+  "suggest_group",
   "create_agent",
   "update_agent",
   "fleet_save_task",

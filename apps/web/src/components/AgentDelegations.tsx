@@ -65,11 +65,7 @@ export function AgentDelegations({ activities }: { activities: Activity[] }) {
  * group with [avatar] Maya and [avatar] Nora". Each name opens the group.
  */
 export function StartedGroupNotice({ group }: { group: StartedGroup }) {
-  const roster = useStore((s) => s.agents);
-  const members = group.members.map(({ id, name, avatar }) => {
-    const live = roster.find((agent) => agent.id === id);
-    return { id, name: live?.name ?? name, avatar: live?.avatar ?? avatar ?? seededAvatar(id), threadId: group.threadId };
-  });
+  const members = useGroupMembers(group.members).map((member) => ({ ...member, threadId: group.threadId }));
   return (
     <div className="delegation-bar">
       <p className="delegation-notice">
@@ -80,8 +76,17 @@ export function StartedGroupNotice({ group }: { group: StartedGroup }) {
   );
 }
 
+/** A group's agents as they are now, or as they were recorded when they no longer exist. */
+export function useGroupMembers(members: StartedGroup["members"]): Participant[] {
+  const roster = useStore((s) => s.agents);
+  return members.map(({ id, name, avatar }) => {
+    const live = roster.find((agent) => agent.id === id);
+    return { id, name: live?.name ?? name, avatar: live?.avatar ?? avatar ?? seededAvatar(id) };
+  });
+}
+
 /** Up to three agents by name, joined as in a sentence, and how many more there are. */
-function AgentNames({ agents, opens }: { agents: Array<Participant & { running?: boolean; threadId?: string }>; opens?: string }) {
+export function AgentNames({ agents, opens }: { agents: Array<Participant & { running?: boolean; threadId?: string }>; opens?: string }) {
   const shown = agents.slice(0, 3);
   const overflow = agents.length - shown.length;
   return (

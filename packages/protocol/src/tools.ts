@@ -175,8 +175,8 @@ export const SKISHES_TOOL_CATALOG: readonly SkishesToolDefinition[] = [
     id: "agent_messaging",
     name: "Message other Skishes",
     description:
-      "List your other Skishes, message them to gather information or delegate bounded work, and start a group chat with several of them when you ask for one. Contacted Skishes keep their own permissions, can stay quiet when no reply is needed, propose memory changes for review, and surface approvals in this conversation.",
-    mcpTools: ["list_coworkers", "message_agent", "start_group"],
+      "List your other Skishes, message them to gather information or delegate bounded work, and start a group chat with several of them when you ask for one, or suggest one for you to start. Contacted Skishes keep their own permissions, can stay quiet when no reply is needed, propose memory changes for review, and surface approvals in this conversation.",
+    mcpTools: ["list_coworkers", "message_agent", "start_group", "suggest_group"],
     defaultEnabled: true,
   },
   {

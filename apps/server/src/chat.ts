@@ -1,10 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
-import { agentsAskedByAgent, askedMembers, compactionBudget, GROUP_TURN_LIMIT, invokedSkillNames, isMcpToolEnabled, MAX_GROUP_MEMBERS, MAX_THREAD_TITLE_LENGTH, WORK_TURN_LIMIT, type CompactionSettings, type SkillDetail, type SkillSummary, type TokenUsage } from "@skishes/protocol";
+import { agentsAskedByAgent, askedMembers, compactionBudget, GROUP_SUGGESTION_PAUSE_MS, GROUP_TURN_LIMIT, invokedSkillNames, isMcpToolEnabled, MAX_GROUP_MEMBERS, MAX_THREAD_TITLE_LENGTH, WORK_TURN_LIMIT, type CompactionSettings, type SkillDetail, type SkillSummary, type TokenUsage } from "@skishes/protocol";
 import type {
   Activity,
   AgentReplyDelivery,
   Attachment,
   CreateGroupRequest,
+  GroupSuggestion,
   GroupWorkMark,
   FollowUpMode,
   Message,
@@ -91,10 +92,19 @@ const MEMORY_REMINDER =
 const VOICE_MEMORY_REMINDER =
   "\n\n[Skishes memory reminder: if the person told you durable preferences, facts, routines, or decisions in this conversation, save or update them with the memory tool before you answer. Do not save facts that you found in search results or older threads. A save is quick, so do not say that you are saving.]";
 
-/** The agent can react to a message from the person in the Skishes app. */
-export function canReact(source: ThreadSource, trigger: RunTrigger): boolean {
+/**
+ * The turn answers the person in the Skishes app, where they can see reactions, groups, and
+ * suggestions. Discord and Slack show none of them.
+ */
+export function answersInApp(source: ThreadSource, trigger: RunTrigger): boolean {
   return trigger === "chat" && source !== "discord" && source !== "slack";
 }
+
+/** When to suggest a group. Only a turn that can suggest one gets this. */
+const GROUP_SUGGESTION_INSTRUCTIONS =
+  "When a good answer depends on what two or more of these agents keep or know, and those things have to be weighed against each other, such as a plan that has to fit both money and dates, load the coworkers tools and call suggest_group before you write your answer. " +
+  "Skishes then offers the person a group in which all of you work it out, and nothing starts unless they choose it. " +
+  "Do not suggest one for separate facts, which message_agent can get, or when you can answer fully yourself.";
 
 /** The line that splits a reply for the person from the contacted agent's note to its caller. */
 const AGENT_NOTE_MARKER = "SKISHES_NOTE_TO_AGENT";
@@ -604,6 +614,40 @@ export class ChatService {
     return message;
   }
 
+  /**
+   * Starts the group that an answer suggests, or turns it down. The result comes back to this
+   * chat, as for a group that the person asked for. A second answer changes nothing.
+   */
+  answerGroupSuggestion(threadId: string, messageId: string, start: boolean, personId = DEFAULT_PERSON_ID): Message {
+    const thread = this.visibleThread(threadId, personId);
+    const message = this.store.getMessage(messageId);
+    const suggestion = message?.threadId === threadId ? message.groupSuggestion : undefined;
+    if (!message || !suggestion) throw new ChatError(404, "That message suggests no group.");
+    if (suggestion.status !== "open") return message;
+    let groupId: string | undefined;
+    if (start) {
+      const gone = suggestion.members.find(({ id }) => !this.loadAgent(id, personId));
+      if (gone) throw new ChatError(409, `${gone.name} no longer exists, so this group cannot start.`);
+      groupId = this.startGroup({
+        personId,
+        agentId: thread.agentId,
+        memberIds: suggestion.members.map(({ id }) => id),
+        goal: suggestion.goal,
+        title: suggestion.name,
+        reportThreadId: threadId,
+      }).id;
+    }
+    const answered: GroupSuggestion = {
+      ...suggestion,
+      status: start ? "started" : "dismissed",
+      ...(groupId ? { threadId: groupId } : {}),
+      resolvedAt: Date.now(),
+    };
+    const updated = this.store.setGroupSuggestion(messageId, answered)!;
+    this.bus.publish({ type: "message.suggestion", threadId, messageId, suggestion: answered }, personId);
+    return updated;
+  }
+
   /** Looks up an attachment's metadata, its path on disk, and the agent that wrote it or owns its thread. */
   getAttachmentFile(id: string, personId = DEFAULT_PERSON_ID): { attachment: Attachment; fullPath: string; agentId: string } {
     const stored = this.store.getAttachment(id);
@@ -900,6 +944,38 @@ export class ChatService {
   /** The goal that a group works out now, if any. */
   private workGoal(thread: StoredThread): string | undefined {
     return thread.work && this.store.getMessage(thread.work.goalId)?.text;
+  }
+
+  /** Why a turn cannot start a group, or suggest one, if so. Without a thread or a trigger, only the rest is checked. */
+  groupProblem(
+    run: Pick<RunContext, "agentId" | "personId"> & Partial<Pick<RunContext, "threadId" | "trigger" | "surfaceThreadId">>,
+    suggest: boolean,
+  ): string | undefined {
+    const thread = run.threadId ? this.store.getThread(run.threadId) : null;
+    if (thread?.memberIds) return "You are already in a conversation with other agents. Ask them here with @ and their name.";
+    if (run.surfaceThreadId || (run.trigger && !answersInApp(thread?.source ?? "chat", run.trigger))) {
+      return "A group can start only from an answer to the person in the Skishes app.";
+    }
+    if (!suggest) return undefined;
+    if (this.agents.list(run.personId).length < 3) return "A group needs at least two other agents.";
+    if (this.store.hasUnusedGroupSuggestion(run.agentId, run.personId, Date.now() - GROUP_SUGGESTION_PAUSE_MS)) {
+      return "You suggested a group in the last week that the person did not start, so do not suggest another one yet.";
+    }
+    return undefined;
+  }
+
+  /**
+   * Who the person's other agents are, so that an agent that answers the person knows whom to
+   * ask, and when to suggest a group with them.
+   */
+  private coworkerInstructions(agent: Agent, threadId: string, trigger: RunTrigger, canSuggest: boolean): string[] {
+    const roles = this.agents.list(agent.personId).flatMap((other) => {
+      const role = other.id === agent.id ? "" : summarizeAgentRole(other.instructions);
+      return role ? [`${other.name}: "${role}"`] : [];
+    });
+    if (!roles.length) return [];
+    const suggests = canSuggest && !this.groupProblem({ agentId: agent.id, personId: agent.personId, threadId, trigger }, true);
+    return [`The person's other agents, and how their own instructions begin: ${roles.join("; ")}.${suggests ? ` ${GROUP_SUGGESTION_INSTRUCTIONS}` : ""}`];
   }
 
   /**
@@ -1756,6 +1832,12 @@ export class ChatService {
       promptText = `[Skishes: since your last answer, the person reacted ${list}${memoryHint}]\n\n${promptText}`;
     }
 
+    const results = shared ? [] : this.store.groupResultsSinceLastAnswer(threadId);
+    // A group that already finished is in the note about its result.
+    const suggestions = shared ? [] : this.store.groupSuggestionsSinceLastMessage(threadId)
+      .filter((suggestion) => !suggestion.threadId || !results.some((result) => result.work?.threadId === suggestion.threadId));
+    if (suggestions.length) promptText = `${suggestions.map(groupSuggestionNote).join("\n")}\n\n${promptText}`;
+
     // Periodic memory reminder every N person messages in a chat thread. In a voice call, the
     // agent would otherwise announce each save aloud, so the call's reminder asks for a quiet one.
     const userMessageCount = earlier.user + 1;
@@ -1780,7 +1862,6 @@ export class ChatService {
     }
     let history: Iterable<{ id: string; role: Message["role"]; text: string }> = this.store.recentMessageTexts(threadId);
     let overflowFeedCards: Message[] = [];
-    const results = shared ? [] : this.store.groupResultsSinceLastAnswer(threadId);
     if (results.length) {
       promptText = `${results.map((result) => groupResultNote(this.store, result)).join("\n\n")}\n\n${promptText}`;
       const shown = new Set(results.map((result) => result.id));
@@ -1956,7 +2037,10 @@ export class ChatService {
       instructions: [
         this.baseInstructions(agent, memorySnapshot ?? ""),
         ...(thread.reportDraft ? [SCHEDULED_REPORT_INSTRUCTIONS] : []),
-        ...(isMcpToolEnabled("react", agent.tools) && canReact(thread.source, trigger) ? [REACTION_INSTRUCTIONS] : []),
+        ...(isMcpToolEnabled("react", agent.tools) && answersInApp(thread.source, trigger) ? [REACTION_INSTRUCTIONS] : []),
+        ...(isMcpToolEnabled("message_agent", agent.tools) && !shared && answersInApp(thread.source, trigger)
+          ? this.coworkerInstructions(agent, threadId, trigger, !options.voiceCallId)
+          : []),
         ...(options.delegation ? [AGENT_MESSAGE_INSTRUCTIONS] : leadsWork ? [WORK_LEAD_INSTRUCTIONS] : mentionedBy ? [MENTION_TURN_INSTRUCTIONS] : []),
         ...(options.delegation
           ? [options.delegation.deliver === "user" ? AGENT_MESSAGE_TO_USER_INSTRUCTIONS : AGENT_REPORT_INSTRUCTIONS]
@@ -2420,6 +2504,13 @@ function workTurnNote({ starts, closing, problem }: Extract<SharedAsk, { by: "wo
       ? "This is the last turn of this work. Write the result for the person now, with what you have, and name what is still open. No other agent can answer any more."
       : `It is your turn to lead the work on the goal${starts ? ", which follows" : ""}.`
   }]`;
+}
+
+/** Tells an agent what the person decided about a group that it suggested. */
+function groupSuggestionNote({ name, status, threadId }: GroupSuggestion): string {
+  return status === "started"
+    ? `[Skishes: the person started the group that you suggested, "${name}" (thread ${threadId}). You lead it there, and Skishes posts its result in this chat.]`
+    : `[Skishes: the person turned down the group that you suggested, "${name}". Do not bring it up again.]`;
 }
 
 /** Tells an agent about the result that it wrote in a group, which Skishes posted in this chat. */

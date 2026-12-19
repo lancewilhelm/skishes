@@ -439,6 +439,8 @@ export interface Message {
   fromAgentId?: string;
   /** Set on the message that gives a group a goal to work out, and on the result. */
   work?: GroupWorkMark;
+  /** A group chat that the agent suggested with this answer. It starts only if the person starts it. */
+  groupSuggestion?: GroupSuggestion;
   /**
    * The other side's emoji reaction: the person's on an assistant message, and the agent's on a
    * user message. Cards and streaming messages have none.
@@ -453,6 +455,22 @@ export interface GroupWorkMark {
   kind: "goal" | "result";
   /** The group, on the copy of the result in the chat where the person asked for it. */
   threadId?: string;
+}
+
+/** A group chat that an agent suggests, so that several agents work something out together. */
+export interface GroupSuggestion {
+  name: string;
+  /** Why the group would help, in a sentence for the person. */
+  reason: string;
+  /** What the group would work out. */
+  goal: string;
+  /** The other agents, as they were when the agent suggested the group. */
+  members: StartedGroup["members"];
+  status: "open" | "started" | "dismissed";
+  /** The group, once the person started it. */
+  threadId?: string;
+  /** When the person decided, in Unix milliseconds. */
+  resolvedAt?: number;
 }
 
 /** One page of a conversation's messages, oldest first. */
@@ -1042,6 +1060,12 @@ export const GROUP_TURN_LIMIT = 6;
  */
 export const WORK_TURN_LIMIT = 12;
 
+/**
+ * How long an agent waits before it suggests another group when the person did not start the
+ * last one, so that suggestions stay rare.
+ */
+export const GROUP_SUGGESTION_PAUSE_MS = 7 * 24 * 60 * 60 * 1000;
+
 /** Starts a conversation with several agents. */
 export interface CreateGroupRequest {
   /**
@@ -1349,6 +1373,8 @@ export type StreamEvent =
   | { type: "thread.followups"; threadId: string; followUps: PendingFollowUp[] }
   /** A message's reaction was set, changed, or removed (null). */
   | { type: "message.reaction"; threadId: string; messageId: string; reaction: string | null }
+  /** The person started or turned down the group that a message suggests. */
+  | { type: "message.suggestion"; threadId: string; messageId: string; suggestion: GroupSuggestion }
   /** Agents were added, changed, or removed. */
   | { type: "agents.changed" }
   /** A harness signed in or out. */

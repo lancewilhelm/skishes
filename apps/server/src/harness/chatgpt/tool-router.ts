@@ -54,7 +54,7 @@ export const PAGE_DESIGN_GUIDE =
 
 const TOOL_GROUPS: readonly ToolGroup[] = [
   { id: "profile", summary: "read or change your own name, avatar, instructions, model, memory limits, and tools", tools: ["get_my_profile", "update_my_profile"] },
-  { id: "coworkers", summary: "message the person's other agents, or start a group chat with several of them", tools: ["list_coworkers", "message_agent", "start_group"] },
+  { id: "coworkers", summary: "message the person's other agents, or start or suggest a group chat with several of them", tools: ["list_coworkers", "message_agent", "start_group", "suggest_group"] },
   { id: "images", summary: "generate or edit images", tools: ["image_generate"] },
   { id: "secrets", summary: "ask the person for API keys or passwords in a private card, and list saved secrets", tools: ["request_secret", "list_secrets"] },
   { id: "connections", summary: "set up Gmail, Google Calendar, or an MCP server, including one that you write", tools: ["gmail_setup_status", "gmail_start_connect", "mcp_connect", "mcp_add_server", "mcp_grant_tools"] },
