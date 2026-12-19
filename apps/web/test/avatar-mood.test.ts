@@ -110,7 +110,7 @@ describe("describeComposerStatus in a conversation between two agents", () => {
       pendingRequests: [],
       pendingCount: 0,
       now: NOW,
-      pair: { answerer: "Penny", asker: "Atlas" },
+      shared: { answerer: "Penny", asker: "Atlas" },
     });
 
   test("names the agent that answers and whom it answers", () => {
@@ -291,7 +291,7 @@ describe("avatar gestures", () => {
   });
 
   test("in a conversation between two agents, the agent that did not send receives, and the answering one works", () => {
-    const pair = thread({ source: "agent", agentId: "paper", peerAgentId: "mail" });
+    const pair = thread({ source: "agent", agentId: "paper", memberIds: ["mail", "paper"] });
     const fromOwner = message({ role: "user", fromAgentId: "paper" });
     expect(gesturesFromEvent({ type: "message.created", message: fromOwner }, [pair])).toEqual([
       ["paper", "sending"], ["mail", "receiving"],

@@ -18,7 +18,9 @@ import { AuthScreen } from "./AuthScreen.tsx";
 import { ChatView } from "./ChatView.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { Icon } from "./Icon.tsx";
-import { ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
+import { MemberStack, ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
+import { ThreadActions } from "./ThreadActions.tsx";
+import { membersOf } from "../sidebar.ts";
 import { MobileApp } from "./MobileRoster.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { SearchDialog } from "./SearchDialog.tsx";
@@ -225,6 +227,10 @@ function ViewHeader({ callSlot }: { callSlot: (element: HTMLDivElement | null) =
     return s.threads.find((t) => t.id === id) ?? null;
   });
   const threadTitle = useThreadTitle(thread);
+  const agents = useStore((s) => s.agents);
+  // A group belongs to all of its agents, so its header shows them and leads back to none.
+  const group = thread?.source === "group" ? thread : null;
+  const [menuOpen, setMenuOpen] = useState(false);
   const appName = useStore((s) => {
     const slug = s.view.page.kind === "app" ? s.view.page.slug : null;
     return s.apps[s.view.agentId]?.find((app) => app.slug === slug)?.name ?? null;
@@ -272,11 +278,12 @@ function ViewHeader({ callSlot }: { callSlot: (element: HTMLDivElement | null) =
     <header className="view-head view-head-detail">
       {page.kind === "thread" ? (
         <>
-          {back}
-          {thread && <ThreadMark thread={thread} size={14} avatarSize={24} />}
+          {group ? <MemberStack members={membersOf(group, agents)} size={26} /> : back}
+          {thread && !group && <ThreadMark thread={thread} size={14} avatarSize={24} />}
           <h1 className="view-head-title">{threadTitle ?? "Thread"}</h1>
           {thread?.settledAt != null && <span className="settled-tag">Settled</span>}
-          {localVoice && <div className="view-head-call" ref={callSlot} />}
+          {localVoice && !group && <div className="view-head-call" ref={callSlot} />}
+          {group && <div className="group-head-menu"><ThreadActions thread={group} open={menuOpen} onOpenChange={setMenuOpen} /></div>}
         </>
       ) : page.kind === "new-thread" ? (
         <>

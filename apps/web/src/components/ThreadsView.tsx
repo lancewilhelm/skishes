@@ -8,6 +8,7 @@ import {
   threadGroupsCount,
   threadOriginLabel,
   threadTimeLabel,
+  membersOf,
 } from "../sidebar.ts";
 import { loadAgentTasks, openThread, sendMessage, startThread, useAgentTasks, useStore } from "../store.ts";
 import { ChatPill } from "./ChatPill.tsx";
@@ -164,6 +165,10 @@ function CollapsibleThreads({ group, now, expanded }: { group: CollapsedGroup; n
 
 function ThreadsRow({ thread, now }: { thread: ThreadSummary; now: number }) {
   const title = useThreadTitle(thread, true);
+  const agents = useStore((s) => s.agents);
+  const viewAgentId = useStore((s) => s.view.agentId);
+  const others = membersOf(thread, agents).filter((agent) => agent.id !== viewAgentId);
+  const groupLine = others.length ? `Group with ${others.map((agent) => agent.name).join(", ")}` : "Group";
   const [menuOpen, setMenuOpen] = useState(false);
   const longPress = useLongPress(() => setMenuOpen(true));
   const isRunning = thread.status === "running";
@@ -176,7 +181,7 @@ function ThreadsRow({ thread, now }: { thread: ThreadSummary; now: number }) {
         <span className="thread-meta">
           <span className="thread-title">{title}</span>
           <span className="thread-origin-line">
-            {thread.peerAgentId ? "Messages between Skishes" : threadOriginLabel(thread.source)}
+            {thread.source === "group" ? groupLine : thread.memberIds ? "Messages between Skishes" : threadOriginLabel(thread.source)}
           </span>
         </span>
         <StatusDotMark dot={threadDot(thread)} />

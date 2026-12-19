@@ -1,10 +1,11 @@
-import { seededAvatar, type AgentSummary, type MemoryEntry, type Message, type PendingRequest, type QuestionPendingRequest } from "@skishes/protocol";
+import { agentsAskedByAgent, GROUP_TURN_LIMIT, seededAvatar, type AgentSummary, type MemoryEntry, type Message, type PendingRequest, type QuestionPendingRequest } from "@skishes/protocol";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type ComposerPeer, type ComposerStatus, describeComposerStatus } from "../avatar/mood.ts";
 import { usePhoneLayout } from "../hooks.ts";
-import { cardsWithProposals, formatElapsedVerbose } from "../sidebar.ts";
+import { cardsWithProposals, formatElapsedVerbose, membersOf } from "../sidebar.ts";
 import {
   clearMessageTarget,
+  continueGroup,
   loadEarlier,
   modelName,
   openConversation,
@@ -126,19 +127,17 @@ export function Conversation({
   const linkedProposals = useLinkedProposals(messages, thread?.source === "feed");
   const pendingRequests = useThreadPendingRequests(threadId);
   const latestAnswer = messages.findLast((message) => message.role === "assistant");
-  // In a conversation between two agents, the agent that wrote last is the one that answers next.
-  const pair = thread?.peerAgentId !== undefined;
-  const pairTitle = useThreadTitle(pair ? thread : null);
-  const members = useMemo(
-    () => (pair ? agents.filter((item) => item.id === thread.agentId || item.id === thread.peerAgentId) : undefined),
-    [agents, pair, thread?.agentId, thread?.peerAgentId],
-  );
-  const answererId = (pair && latestAnswer?.fromAgentId) || thread?.agentId;
-  const agent = agents.find((item) => item.id === answererId);
-  const asked = pair ? messages.findLast((message) => message.role === "user") : undefined;
-  const asker = asked?.fromAgentId ? (agents.find((item) => item.id === asked.fromAgentId)?.name ?? "another Skish") : "you";
+  const shared = thread?.memberIds !== undefined;
+  const group = thread?.source === "group";
+  const sharedTitle = useThreadTitle(shared ? thread : null);
+  const members = useMemo(() => (shared ? membersOf(thread, agents) : undefined), [agents, shared, thread?.memberIds]);
   const streaming = latestAnswer?.status === "streaming";
   const running = thread?.status === "running" || streaming;
+  // Between two agents, the one that wrote last answers next. In a group, that is the lead.
+  const answererId = (shared && (running || !group) && latestAnswer?.fromAgentId) || thread?.agentId;
+  const agent = agents.find((item) => item.id === answererId);
+  const askerId = shared && agent ? askerOf(messages, agent) : undefined;
+  const asker = askerId ? (agents.find((item) => item.id === askerId)?.name ?? "another Skish") : "you";
   const localVoice = useStore((s) => s.preferences.localVoice);
   const [activeCallId, setActiveCallId] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -149,7 +148,7 @@ export function Conversation({
         pendingRequests,
         pendingCount: thread?.pendingRequests ?? 0,
         now: currentNow,
-        ...(pair ? { pair: { answerer: agent.name, asker } } : {}),
+        ...(shared ? { shared: { answerer: agent.name, asker } } : {}),
       })
     : null;
   const isPhone = usePhoneLayout();
@@ -329,7 +328,8 @@ export function Conversation({
                 <MessageView
                   message={message}
                   scheduledTrigger={thread?.source === "schedule" && index === 0 && !earlier}
-                  agentChat={thread?.source === "agent"}
+                  agentChat={thread?.memberIds !== undefined || thread?.source === "agent"}
+                  reacted={shared && !message.text && messages.findLast((sent, at) => at < index && sent.role === "user")?.reaction !== undefined}
                   proposals={proposalsByMessage.get(message.id)}
                   requests={requestsByMessage.get(message.id)}
                 />
@@ -355,7 +355,7 @@ export function Conversation({
           )}
         </div>
       </div>
-      {threadId && agent && allowVoice && localVoice && !pair && (
+      {threadId && agent && allowVoice && localVoice && !shared && (
         <Deferred><VoiceCall key={threadId} threadId={threadId} agent={agent} messages={messages}
           running={running} onReviewRequest={pendingRequests.some((r) => r.status === "pending") ? () => {
             requestAnimationFrame(() => {
@@ -375,27 +375,63 @@ export function Conversation({
           {emptyFeed && <h1>{emptyFeedName}</h1>}
           <div className="reply-status" role="status">
             {showStatus && <ReplyStatusContent agent={agent} status={composerStatus} now={currentNow} />}
+            {thread?.pausedAgentIds && !running && <PausedLine threadId={thread.id} />}
           </div>
           {!emptyFeed && agent?.computerEnabled && <WatchComputer key={`${threadId}:${agent.id}`} agent={agent} />}
-          <FollowUps threadId={emptyFeed ? null : threadId} canSteer={!pair} />
+          <FollowUps threadId={emptyFeed ? null : threadId} canSteer={!shared} />
           <Composer
-            agentId={(pair ? agent?.id : thread?.agentId) ?? agentId}
+            agentId={(shared ? agent?.id : thread?.agentId) ?? agentId}
             members={members}
             running={running}
             autoFocus
-            placeholder={pair ? `Message ${pairTitle}` : placeholder}
+            placeholder={group ? "Message the group, or @ someone" : shared ? `Message ${sharedTitle}` : placeholder}
             onSend={onSend}
             onStop={onStop}
-            accessory={isPhone && modelPicker && !pair ? <ChatPill direction="up" /> : undefined}
+            accessory={isPhone && modelPicker && !shared ? <ChatPill direction="up" /> : undefined}
             question={question}
           />
-          {/* Each agent answers on its own model, so a conversation between two has no model or context to show. */}
-          {!pair && (
+          {/* Each agent answers on its own model, so a shared conversation has no model or context to show. */}
+          {!shared && (
             <ComposerMeta direction={emptyFeed ? "down" : "up"} threadId={emptyFeed ? null : threadId} modelPicker={modelPicker && !isPhone} />
           )}
         </div>
       </div>
     </>
+  );
+}
+
+/**
+ * The agent that `answerer`'s latest turn in a shared conversation answers: the one that sent or
+ * mentioned it since the person last wrote. Undefined means that it answers the person.
+ */
+function askerOf(messages: Message[], answerer: AgentSummary): string | undefined {
+  const turn = messages.findLastIndex((message) => message.role === "assistant" && message.fromAgentId === answerer.id);
+  for (let index = turn - 1; index >= 0; index--) {
+    const message = messages[index]!;
+    if (message.role === "user") return message.fromAgentId;
+    if (message.fromAgentId !== answerer.id && agentsAskedByAgent(message.text, [answerer]).length) return message.fromAgentId;
+  }
+  return undefined;
+}
+
+/** Says why the agents of a shared conversation stopped, and lets them go on. */
+function PausedLine({ threadId }: { threadId: string }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="paused-line">
+      <span>Paused after {GROUP_TURN_LIMIT} replies without you</span>
+      <button
+        type="button"
+        className="button"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          void continueGroup(threadId).finally(() => setBusy(false));
+        }}
+      >
+        Keep going
+      </button>
+    </div>
   );
 }
 

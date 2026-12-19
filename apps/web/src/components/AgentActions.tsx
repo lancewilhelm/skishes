@@ -1,9 +1,8 @@
 import type { AgentSummary } from "@skishes/protocol";
-import { movePinned, type PairRow } from "../sidebar.ts";
-import { openAgent, pinAgent, reorderPinnedAgents, settleThread } from "../store.ts";
+import { movePinned } from "../sidebar.ts";
+import { openAgent, pinAgent, reorderPinnedAgents } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { RowActionsMenu } from "./RowActions.tsx";
-import { confirmDeleteThread } from "./ThreadActions.tsx";
 
 /**
  * The ⋯ menu of an agent row in the sidebar and the phone roster. A pinned agent can also move
@@ -54,23 +53,6 @@ export function AgentActions({
       <button type="button" role="menuitem" className="menu-item" onClick={() => openAgent(agent.id, { kind: "settings", section: null }, { historyState })}>
         <Icon name="settings" size={15} />
         <span className="menu-label">Skish settings</span>
-      </button>
-    </RowActionsMenu>
-  );
-}
-
-/** The ⋯ menu of the row of a conversation between two agents. */
-export function PairActions({ row, open, onOpenChange }: { row: PairRow; open: boolean; onOpenChange: (open: boolean) => void }) {
-  const { thread, name } = row;
-  return (
-    <RowActionsMenu name={name} open={open} onOpenChange={onOpenChange}>
-      <button type="button" role="menuitem" className="menu-item" onClick={() => void settleThread(thread.id, true)}>
-        <Icon name="check" size={15} />
-        <span className="menu-label">Settle</span>
-      </button>
-      <button type="button" role="menuitem" className="menu-item danger" onClick={() => void confirmDeleteThread(thread.id, name)}>
-        <Icon name="trash" size={15} />
-        <span className="menu-label">Delete</span>
       </button>
     </RowActionsMenu>
   );

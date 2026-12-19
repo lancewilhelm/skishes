@@ -176,7 +176,7 @@ function MobileAgentHeader({
           <Icon name="back" size={22} />
         </button>
         <div className="mobile-title">
-          {agent && <AgentAvatar agent={agent} size={26} />}
+          {agent && thread?.source !== "group" && <AgentAvatar agent={agent} size={26} />}
           {thread && <ThreadMark thread={thread} size={13} avatarSize={26} />}
           <h1>{page.kind === "new-thread" ? "New thread" : (threadTitle ?? "Thread")}</h1>
           {thread?.settledAt != null && <span className="settled-tag">Settled</span>}

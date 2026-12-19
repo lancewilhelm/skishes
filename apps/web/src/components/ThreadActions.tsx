@@ -4,9 +4,10 @@ import { confirmAction } from "../confirm.ts";
 import { deleteThread, renameThread, settleThread } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { RenameDialog, RowActionsMenu } from "./RowActions.tsx";
+import { useThreadTitle } from "./ThreadMark.tsx";
 
 /** Deletes a thread after the person confirms it. */
-export async function confirmDeleteThread(threadId: string, name: string): Promise<void> {
+async function confirmDeleteThread(threadId: string, name: string): Promise<void> {
   const ok = await confirmAction({
     title: `Delete "${name}"?`,
     body: "Skishes deletes the conversation and its attachments.",
@@ -28,14 +29,19 @@ export function ThreadActions({
 }) {
   const [renaming, setRenaming] = useState(false);
   const settled = thread.settledAt !== null;
+  const title = useThreadTitle(thread) ?? thread.title;
+  // A conversation between two agents always takes their names.
+  const canRename = !thread.memberIds || thread.source === "group";
 
   return (
     <>
-      <RowActionsMenu name={thread.title} open={open} onOpenChange={onOpenChange}>
-        <button type="button" role="menuitem" className="menu-item" onClick={() => setRenaming(true)}>
-          <Icon name="edit" size={15} />
-          <span className="menu-label">Rename</span>
-        </button>
+      <RowActionsMenu name={title} open={open} onOpenChange={onOpenChange}>
+        {canRename && (
+          <button type="button" role="menuitem" className="menu-item" onClick={() => setRenaming(true)}>
+            <Icon name="edit" size={15} />
+            <span className="menu-label">Rename</span>
+          </button>
+        )}
         <button
           type="button"
           role="menuitem"
@@ -45,14 +51,14 @@ export function ThreadActions({
           <Icon name={settled ? "inbox" : "check"} size={15} />
           <span className="menu-label">{settled ? "Move back to open" : "Settle"}</span>
         </button>
-        <button type="button" role="menuitem" className="menu-item danger" onClick={() => void confirmDeleteThread(thread.id, thread.title)}>
+        <button type="button" role="menuitem" className="menu-item danger" onClick={() => void confirmDeleteThread(thread.id, title)}>
           <Icon name="trash" size={15} />
           <span className="menu-label">Delete</span>
         </button>
       </RowActionsMenu>
       {renaming && (
         <RenameDialog
-          kind="thread"
+          kind={thread.source === "group" ? "group" : "thread"}
           name={thread.title}
           maxLength={MAX_THREAD_TITLE_LENGTH}
           onRename={(title) => renameThread(thread.id, title)}

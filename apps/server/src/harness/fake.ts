@@ -164,6 +164,15 @@ export class FakeHarness implements HarnessAdapter {
       const header = [...input.matchAll(/\[(?:Message|FYI) from agent [^\n]*\]\n\n/g)].at(-1);
       if (header) input = input.slice(header.index + header[0].length);
     }
+    // In a conversation that the person writes in too, it answers the person's message, or the
+    // message that mentioned it.
+    if (/^\[Skishes: this is the (?:group chat|conversation that you share)/u.test(input)) {
+      const next = input.lastIndexOf("\n\n[The new message from ");
+      const asked = /<message [^\n]*>\n((?:(?!<message )[\s\S])*)\n<\/message>\n<\/conversation>/u.exec(input)?.[1];
+      if (next !== -1) input = input.slice(input.indexOf("]\n\n", next) + 3);
+      else if (asked && /\n\n\[It is your turn to answer [^\n]*\]$/u.test(input)) input = asked;
+      else input = input.slice(input.indexOf("]\n\n") + 3);
+    }
     let answer = "";
     let words: string[] = [];
     for (let round = 1; ; round++) {

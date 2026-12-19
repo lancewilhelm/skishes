@@ -656,24 +656,125 @@ textarea:focus-visible {
   flex-shrink: 0;
 }
 
-/* Both agents of a conversation, one at the top left and one at the bottom right. */
-.pair-mark {
+/* The agents of a conversation that they share, on a diagonal from the top left. */
+.group-mark {
   flex: none;
   position: relative;
   display: block;
 }
 
-.pair-mark > * {
+.group-mark > * {
   position: absolute;
-  top: 0;
-  left: 0;
+  display: flex;
 }
 
-.pair-mark > :last-child {
+.member-stack {
+  display: inline-flex;
+  flex: none;
+}
+
+.member-stack > * + * {
+  margin-left: -6px;
+}
+
+.group-head-menu {
+  position: relative;
+  margin-left: auto;
+}
+
+.group-head-menu .thread-actions {
+  position: relative;
   top: auto;
-  right: 0;
-  bottom: 0;
-  left: auto;
+  right: auto;
+  transform: none;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* The + button and its menu */
+.new-chat {
+  position: relative;
+  display: inline-flex;
+}
+
+.menu.new-chat-menu {
+  width: 190px;
+}
+
+/* The New group window */
+.group-members {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.group-members legend {
+  padding: 0 0 6px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--muted);
+}
+
+.group-member {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 5px 10px;
+  border-radius: 11px;
+  cursor: pointer;
+}
+
+.group-member:hover,
+.group-member:has(:focus-visible) {
+  background: var(--hover);
+}
+
+.group-member:has(:checked) {
+  background: var(--active);
+}
+
+.group-member:has(:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.group-member-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.field > .field-note {
+  font-weight: 400;
+}
+
+.mention-everyone {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--link);
+}
+
+/* The line above the message box while a shared conversation is paused */
+.paused-line {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.paused-line .button {
+  flex: none;
+  padding: 5px 12px;
+  border-radius: 999px;
+  color: var(--text);
+  font-size: 13px;
 }
 
 /* In a thread's header, the sending agent's avatar overlaps the answering agent's avatar in the
@@ -691,6 +792,10 @@ textarea:focus-visible {
 /* An avatar wider than the slot spills out evenly on both sides, so titles stay lined up. */
 .thread-origin-slot > .thread-sender {
   width: 100%;
+}
+
+.threads-row .thread-origin-slot {
+  width: 22px;
 }
 
 /* The bar above the open page */

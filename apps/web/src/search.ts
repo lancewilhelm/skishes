@@ -142,8 +142,17 @@ export interface MessageResult {
   /** The thread's title, or "Feed". */
   where: string;
   role: MessageRole;
+  /** The agent that wrote the message, in a conversation that several agents share. */
+  fromAgentId?: string;
   createdAt: number;
   snippet: TextPart[];
+}
+
+/** The agent whose avatar stands for a result, and who wrote the message. */
+export function resultAuthor<T extends { id: string; name: string }>(result: MessageResult, agents: ReadonlyMap<string, T>): { agent: T | undefined; author: string } {
+  const id = result.fromAgentId ?? result.agentId;
+  const agent = id ? agents.get(id) : undefined;
+  return { agent, author: result.role === "user" && !result.fromAgentId ? "You" : (agent?.name ?? "Skish") };
 }
 
 /** Removes the Markdown marks that a host snippet keeps, which may be cut in half at its ends. */
@@ -162,6 +171,7 @@ export function hostMessageResults(hits: MessageSearchHit[]): MessageResult[] {
       inFeed,
       where: inFeed ? "Feed" : hit.threadTitle,
       role: hit.role,
+      ...(hit.fromAgentId ? { fromAgentId: hit.fromAgentId } : {}),
       createdAt: hit.createdAt,
       snippet: hit.snippet.flatMap((part) => {
         const text = plainSnippetText(part.text);
@@ -182,6 +192,7 @@ export function loadedMessageResults(matches: MessageMatch[], query: string): Me
       inFeed,
       where: inFeed ? "Feed" : thread.title,
       role: message.role,
+      ...(message.fromAgentId ? { fromAgentId: message.fromAgentId } : {}),
       createdAt: message.createdAt,
       snippet: matchParts(snippet, query),
     };

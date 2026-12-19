@@ -3,7 +3,8 @@ import { closeHistory, history } from "prosemirror-history";
 import { Schema } from "prosemirror-model";
 import { EditorState, TextSelection } from "prosemirror-state";
 
-export type MentionAgent = Pick<AgentSummary, "id" | "name" | "avatar">;
+/** An agent that the person can mention. Everyone in a group has no avatar. */
+export type MentionAgent = Pick<AgentSummary, "id" | "name"> & Partial<Pick<AgentSummary, "avatar">>;
 
 export type MentionSkill = Pick<SkillSummary, "name" | "description">;
 

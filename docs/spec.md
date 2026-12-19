@@ -1189,7 +1189,8 @@ After daily use starts, real use decides the order of the following work:
   [Agent profile and fleet management](#agent-profile-and-fleet-management).
 - **Inter-agent messaging and group chats.** Agent-to-agent messaging is built (including
   one shared conversation for each pair of agents, quiet replies, parallel fan-out, surfaced
-  approvals, and clickable inline avatar notices); multi-agent group chats come next. See
+  approvals, and clickable inline avatar notices), and so are group chats of two to six
+  agents. A group that works something out without the person comes next. See
   [Inter-agent messaging and group chats](#inter-agent-messaging-and-group-chats).
 - **Proactivity setting** for each agent (see **Proactivity** under Concepts).
 - **Coding jobs.** Any person can ask an agent to clone a repository that they can pull
@@ -1369,9 +1370,10 @@ Inbox and the two sidebar modes.
   Agents with no activity come last, by name. The header's
   **Threads** tab lists the agent's threads. With **Settings → Appearance → Show open
   threads in the sidebar** on (it is off by default), the current agent's open threads
-  also sit under it (at most eight), and **All threads** opens the Threads tab. The
-  conversations between two agents that the person joined come last, after a line. What
-  happens in one counts for its own row, and not for its agents' rows.
+  also sit under it (at most eight), and **All threads** opens the Threads tab. Group
+  chats, and the conversations between two agents that the person joined, come last, after
+  a line. What happens in one counts for its own row, and not for its agents' rows. The
+  **+** button above the list makes a **New Skish** or a **New group**.
 - **Pinned agents.** Hovering an agent row in the sidebar shows a ⋯ button in place of the
   time. Its menu holds **Pin to top** (or **Unpin**), **All threads**, and **Skish
   settings**, and a pinned agent also gets **Move up** and **Move down**. Pinned agents
@@ -1422,8 +1424,8 @@ Inbox and the two sidebar modes.
   - **Scheduled runs**: the other runs, with one collapsed row per task. The row shows the
     task's name, how many runs it has, and the newest run's time. Opening it lists the runs,
     newest first.
-  - **Other Skishes**: one row for each agent that this agent talks with, which opens their
-    shared conversation (see
+  - **Other Skishes**: the groups that the agent is in, and one row for each agent that this
+    agent talks with, which opens their shared conversation (see
     [Inter-agent messaging and group chats](#inter-agent-messaging-and-group-chats)). The row
     shows the other agent's avatar and current name, and the conversation appears under both
     agents. Their notices still appear in the feed.
@@ -1758,7 +1760,7 @@ before the next:
 ### Inter-agent messaging and group chats
 
 Skishes lets agents communicate directly with one another for a "director of staff" workflow,
-and prepares the way for multi-agent group chats:
+and lets a person talk with several of them in one group chat:
 
 1. **Agent-to-agent messaging. Built.** The `agent_messaging` capability starts enabled on
    every agent (and can be turned off per agent in **Tools**). It exposes two tools,
@@ -1870,15 +1872,24 @@ and prepares the way for multi-agent group chats:
      feed turn so the agent remembers incoming inter-agent messages when the person talks to
      it directly. Each avatar and name in either notice is a button that opens the shared
      thread.
-2. **Group chats. Slice 1 is built, and the rest is planned.** One kind of conversation holds a person and two or more of their
+2. **Group chats. Slices 1 and 2 are built, and the rest is planned.** One kind of conversation holds a person and two or more of their
    agents. The person can always read it and write in it. What varies is whether the agents
    wait for the person or carry on until they have a result.
    - **Who answers.** One member is the lead. A message that mentions nobody goes to the lead,
      and an @mention goes to the agents that it names. `@everyone` asks each member, and each
      one answers without seeing the other answers to that message. An agent's @mention of
-     another member gives that member a turn.
-   - **The pause.** After six agent turns in a row without a message from the person, the group
-     pauses and offers **Keep going**. Six is a first guess, to be adjusted in daily use.
+     another member gives that member a turn, which sees the whole conversation. A mention
+     inside a quote or code asks nobody, and an agent cannot use `@everyone`.
+   - **Starting one.** **New group** in the **+** menu picks the agents, the lead, and an
+     optional name. A group holds at most six agents (`MAX_GROUP_MEMBERS`), so that one
+     `@everyone` fits before the pause. Without a name, a group is called after its members,
+     such as "Atlas, Paper, and Otter", and the name follows them until the person renames it.
+     Choosing two agents opens the conversation that they already share.
+   - **The pause.** After six agent turns in a row without a message from the person
+     (`GROUP_TURN_LIMIT`), the group pauses and offers **Keep going**, which allows six more.
+     The pause survives a restart. A message from the person ends it, and replaces the turns
+     that the agents still owed each other. **Stop** also drops those turns. Six is a first
+     guess, to be adjusted in daily use.
    - **Two agents.** The shared conversation of two agents is a group with two members, so it
      gets a message box. It has no chosen lead: a message that mentions nobody goes to the
      agent that wrote last. A message sent during an exchange waits for the current reply and
@@ -1891,22 +1902,28 @@ and prepares the way for multi-agent group chats:
      also listed under **Other Skishes** in each member's **Threads** tab.
    - **Permissions.** A turn that answers the person follows the rules of a chat. A turn that
      another agent's mention started follows the rules of a message between agents: memory
-     changes become proposals, and MCP tools are not available. Each agent's memory stays
-     private, and every member reads what is said in the group.
+     changes become proposals, MCP tools are not available, and the answer sends no
+     notification. Each agent's memory stays private, and every member reads what is said in
+     the group. Files that the person attaches go to the agents that the message asked.
+   - **Deleting an agent.** It leaves its groups, and the next member becomes the lead. A group
+     is deleted with its last agent.
    - **Not included.** A group holds one person's agents. Groups with the other person in the
      household, voice calls in groups, and groups on Discord or Slack are out of scope.
 
-   **Data.** Slice 1 changes no tables. From slice 2, a `thread_members` table lists each
-   conversation's agents in order and marks the lead. It replaces `threads.peer_agent_id`, and a unique pair key keeps one shared
-   conversation for each two agents. Each message records which agents it addresses when it is
-   sent, so that a later rename does not change who was asked.
+   **Data.** A group is a thread with the source `group`. The `thread_members` table (schema
+   45) lists its agents in order, and the first one is the lead, which is also the thread's
+   `agent_id`. The shared conversation of two agents keeps `threads.peer_agent_id` and its
+   unique index, so no existing conversation moves. Apps see one field for both: `memberIds`.
+   `threads.paused_turns` holds the turns that wait for **Keep going**, each with the agent's
+   ID and the message that asked it, so a later rename does not change who was asked. The
+   turns that are owed while a group runs are kept in memory, and a restart drops them.
 
    **Slices.** Each one is a pull request that is used live before the next.
 
    | Slice | What the person gets | Main files | Proof |
    |---|---|---|---|
    | 1. Step into a chat between two agents. **Built** | A message box in their shared conversation, and its row in the sidebar once the person writes there | `store.ts`, `chat.ts`, `ChatView.tsx`, `Sidebar.tsx`, `MobileRoster.tsx` | A message sent during an exchange is answered next, by the right agent |
-   | 2. Start a group | Members, a lead, mentions by the person and by agents, `@everyone`, and the pause | The same files, the **+** menu, and the composer's mention list | The migration keeps every existing conversation. Only the agents that were asked take a turn, and the seventh agent turn in a row does not start |
+   | 2. Start a group. **Built** | Members, a lead, mentions by the person and by agents, `@everyone`, and the pause | The same files, the **+** menu, and the composer's mention list | The migration keeps every existing conversation. Only the agents that were asked take a turn, and the seventh agent turn in a row does not start |
    | 3. Work it out | A goal that the agents work on alone, with one result at the end. An agent can start a group when the person asks it to | `skishes-tools.ts`, `chat.ts`, the feed card | One notification for the result, and the result appears in the chat that asked |
    | 4. Agents suggest groups | An agent proposes a group and the person approves it | Not designed yet | Waits until slices 1 to 3 have been in daily use |
 
@@ -1914,11 +1931,8 @@ and prepares the way for multi-agent group chats:
    - A thread runs one turn at a time today, and much of `chat.ts` relies on that. Groups keep
      it, so the answers to `@everyone` arrive one after another. Running them together is a
      later change, if the wait is a problem in use.
-   - MCP tools check that the thread belongs to the answering agent. Slice 1 widened that check
-     to the two agents of a shared conversation, and only for turns that answer the person.
-     Slice 2 has to widen it to every member.
-   - Deleting an agent deletes its threads. For a group, it must remove only that member and
-     pass the lead on.
+   - The members and the lead are fixed once a group exists. Changing them is a later change,
+     if starting a new group is a problem in use.
 
 ### Message reactions
 

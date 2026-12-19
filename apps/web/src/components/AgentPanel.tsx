@@ -4,14 +4,13 @@ import { accentScope } from "../accent.ts";
 import { type AgentPanelView, closeAgentPanel, openAgent, saveAgent, useHarnesses, useStore } from "../store.ts";
 import { AvatarEditor } from "./AvatarEditor.tsx";
 import { Icon } from "./Icon.tsx";
+import { NewGroupForm } from "./NewGroupForm.tsx";
 import { ModelPickerField, type ModelPickerValue } from "./ModelPicker.tsx";
 import { newAgentChoice } from "../providers.ts";
 
-/**
- * The New Skish window: avatar, name, model, and instructions. Everything else about a Skish
- * is on its settings page, which opens from its name.
- */
-export function AgentPanel(_props: { view: AgentPanelView }) {
+/** The New Skish window or the New group window. */
+export function AgentPanel({ view }: { view: AgentPanelView }) {
+  const title = view.mode === "group" ? "New group" : "New Skish";
   const dialog = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -24,20 +23,20 @@ export function AgentPanel(_props: { view: AgentPanelView }) {
 
   return (
     <div className="modal-scrim" onPointerDown={(event) => event.target === event.currentTarget && closeAgentPanel()}>
-      <div className="modal agent-modal compact" role="dialog" aria-modal="true" aria-label="New Skish" tabIndex={-1} ref={dialog}>
+      <div className="modal agent-modal compact" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={dialog}>
         <header className="modal-head">
           <div className="drawer-title">
             <div className="drawer-title-text">
-              <h2>New Skish</h2>
+              <h2>{title}</h2>
             </div>
           </div>
-          <button type="button" className="icon-button" onClick={closeAgentPanel} aria-label="Close New Skish">
+          <button type="button" className="icon-button" onClick={closeAgentPanel} aria-label={`Close ${title}`}>
             <Icon name="close" />
           </button>
         </header>
         <div className="modal-body">
           <div className="settings-pane agent-modal-pane">
-            <NewAgentForm />
+            {view.mode === "group" ? <NewGroupForm /> : <NewAgentForm />}
           </div>
         </div>
       </div>
@@ -45,6 +44,10 @@ export function AgentPanel(_props: { view: AgentPanelView }) {
   );
 }
 
+/**
+ * Avatar, name, model, and instructions. Everything else about a Skish is on its settings page,
+ * which opens from its name.
+ */
 function NewAgentForm() {
   const harnesses = useHarnesses();
   const preferred = useStore((s) => s.preferences.newAgentModel);

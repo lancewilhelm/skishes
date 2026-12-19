@@ -46,10 +46,10 @@ export function describeComposerStatus(input: {
   pendingRequests: readonly PendingRequest[];
   pendingCount: number;
   now: number;
-  /** In a conversation between two agents: the agent that answers, and "you" or the other agent. */
-  pair?: { answerer: string; asker: string };
+  /** In a conversation that agents share: the agent that answers, and "you" or the agent that asked. */
+  shared?: { answerer: string; asker: string };
 }): ComposerStatus | null {
-  const { latestAnswer, pendingRequests, pendingCount, now, pair } = input;
+  const { latestAnswer, pendingRequests, pendingCount, now, shared } = input;
   if (latestAnswer?.status !== "streaming") return null;
 
   const startedAt = latestAnswer.createdAt;
@@ -70,9 +70,9 @@ export function describeComposerStatus(input: {
     };
   }
   const step = latestAnswer.activities.findLast((activity) => activity.status === "running");
-  if (pair && (!step || step.kind === "reasoning")) {
+  if (shared && (!step || step.kind === "reasoning")) {
     const speaking = !step && latestAnswer.text.trim().length > 0;
-    return { state: speaking ? "speaking" : "thinking", label: `${pair.answerer} is answering ${pair.asker}`, startedAt };
+    return { state: speaking ? "speaking" : "thinking", label: `${shared.answerer} is answering ${shared.asker}`, startedAt };
   }
   if (step?.kind === "reasoning") {
     return { state: "thinking", label: withEllipsis(step.title || "Thinking"), startedAt };
@@ -82,7 +82,7 @@ export function describeComposerStatus(input: {
     const delegation = step.kind === "agent" ? step.delegation : undefined;
     return {
       state: waiting ? "waiting" : "working",
-      label: pair ? `${pair.answerer} · ${withEllipsis(step.title || "Working")}` : withEllipsis(step.title || "Working"),
+      label: shared ? `${shared.answerer} · ${withEllipsis(step.title || "Working")}` : withEllipsis(step.title || "Working"),
       startedAt,
       ...(delegation
         ? {
@@ -110,7 +110,7 @@ export function gesturesFromEvent(event: StreamEvent, threads: readonly ThreadSu
   if (!fromAgentId) return [];
   const thread = threads.find((item) => item.id === threadId);
   // In a conversation between two agents, the one that did not send receives.
-  const target = thread?.peerAgentId && thread.agentId === fromAgentId ? thread.peerAgentId : thread?.agentId;
+  const target = thread?.memberIds?.find((id) => id !== fromAgentId) ?? thread?.agentId;
   return target ? [[fromAgentId, "sending"], [target, "receiving"]] : [];
 }
 

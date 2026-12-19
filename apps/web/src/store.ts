@@ -21,6 +21,7 @@ import {
   type CreateInviteResponse,
   type CreatePersonRequest,
   type CreatePersonResponse,
+  type CreateGroupRequest,
   type CreateThreadRequest,
   type CreateScheduledTaskRequest,
   type FollowUpMode,
@@ -243,8 +244,8 @@ function takeReopenedSettings(): SettingsView | null {
   return section === "updates" ? { section } : null;
 }
 
-/** The New Skish window. An agent's own settings are a page: see `openAgentSettings`. */
-export type AgentPanelView = { mode: "create" };
+/** The New Skish or New group window. An agent's own settings are a page: see `openAgentSettings`. */
+export type AgentPanelView = { mode: "create" | "group" };
 
 export const api = new SkishesClient(location.origin, (input, init) => {
   const headers = new Headers(init?.headers);
@@ -607,8 +608,8 @@ export function openRoot(): void {
 /** Opens a thread. The agent's feed opens as the feed, not as a thread. */
 export function openThread(id: string, options: Pick<NavigateOptions, "historyState"> = {}): void {
   const thread = state.threads.find((t) => t.id === id);
-  // A conversation between two agents opens under the open agent when it is one of them.
-  const agentId = thread?.peerAgentId === state.view.agentId ? state.view.agentId : (thread?.agentId ?? state.view.agentId);
+  // A conversation that several agents share opens under the open agent when it is one of them.
+  const agentId = thread?.memberIds?.includes(state.view.agentId) ? state.view.agentId : (thread?.agentId ?? state.view.agentId);
   navigate(
     thread?.source === "feed" ? feedView(agentId) : { agentId, page: { kind: "thread", threadId: id } },
     options,
@@ -616,11 +617,11 @@ export function openThread(id: string, options: Pick<NavigateOptions, "historySt
 }
 
 /**
- * Opens a conversation between two agents from its own row. It opens under the agent that
- * started it, so that its title names the agents in the same order as the row.
+ * Opens a conversation that agents share from its own row. It opens under its first agent: a
+ * group's lead, or the one of two agents that the title names first.
  */
-export function openPair(thread: ThreadSummary, options: Pick<NavigateOptions, "historyState"> = {}): void {
-  navigate({ agentId: thread.peerAgentId ?? thread.agentId, page: { kind: "thread", threadId: thread.id } }, options);
+export function openGroup(thread: ThreadSummary, options: Pick<NavigateOptions, "historyState"> = {}): void {
+  navigate({ agentId: thread.memberIds?.[0] ?? thread.agentId, page: { kind: "thread", threadId: thread.id } }, options);
 }
 
 /**
@@ -765,14 +766,14 @@ export async function loadThread(id: string): Promise<void> {
     // A thread link does not name its agent, and a link to a feed opens the feed.
     const { view } = state;
     if (view.page.kind !== "thread" || view.page.threadId !== id) return;
-    const { source, peerAgentId } = detail.thread;
+    const { source, memberIds } = detail.thread;
     // A conversation that has its own row opens under the agent that the row names first.
-    const agentId = (hasOwnRow(detail.thread) && peerAgentId) || detail.thread.agentId;
+    const agentId = (hasOwnRow(detail.thread) && memberIds?.[0]) || detail.thread.agentId;
     if (source === "feed") {
       set((current) => ({ feeds: { ...current.feeds, [agentId]: id } }));
       showView(feedView(agentId), { replace: true });
-    } else if (detail.thread.agentId !== view.agentId && peerAgentId !== view.agentId) {
-      // A conversation between two agents stays under whichever of them is open.
+    } else if (detail.thread.agentId !== view.agentId && !memberIds?.includes(view.agentId)) {
+      // A conversation that several agents share stays under whichever of them is open.
       showView({ agentId, page: view.page }, { replace: true });
     }
   });
@@ -1795,6 +1796,24 @@ async function createThread(input: CreateThreadRequest): Promise<ThreadSummary> 
     messages: { ...current.messages, [thread.id]: current.messages[thread.id] ?? [] },
   }));
   return thread;
+}
+
+/** Starts a conversation with several agents and opens it. Two agents open the one that they share. */
+export async function createGroup(input: CreateGroupRequest): Promise<void> {
+  await attempt(async () => {
+    const thread = await api.createGroup(input);
+    set((current) => ({ threads: upsertThread(current.threads, thread), agentPanel: null }));
+    openGroup(thread, { historyState: { skishesFromRoot: true } });
+    requestComposerFocus();
+  });
+}
+
+/** Lets the agents of a paused conversation go on. */
+export async function continueGroup(threadId: string): Promise<void> {
+  await attempt(async () => {
+    const thread = await api.continueGroup(threadId);
+    set((current) => ({ threads: upsertThread(current.threads, thread) }));
+  });
 }
 
 /**

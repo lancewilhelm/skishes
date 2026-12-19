@@ -23,6 +23,9 @@ moves back to open, or deletes the thread. The CLI lists the same threads.
 - `threads-agent-pair` keeps one shared conversation for each pair of agents, listed under
   `Other Skishes` in both agents' Threads tabs. The person can write in it, which gives it a
   row below the agents in the sidebar and the phone's roster.
+- `threads-group` holds three to six agents with a lead, from **New group** in the sidebar's or
+  the roster's **+** menu. Mentions, `@everyone`, the pause, and **Keep going** decide who
+  answers. Its row always follows all the agents.
 - `threads-time-lines` shows a centered date and time above the first message, a new day, and a
   message after a pause of more than an hour.
 
@@ -105,7 +108,7 @@ Preconditions:
   `$V cli ask --agent nora-quinn 'fake message_agent {"agentId":"default","message":"pair two"}'`.
   `curl -s "$SKISHES_BASE_URL/api/threads" | jq '[.[] | select(.source=="agent")]'`
   lists one thread, titled `Skish and Nora Quinn`, with `agentId` `nora-quinn` and
-  `peerAgentId` `default`.
+  `memberIds` `["default","nora-quinn"]`.
 - **Open it.** Open `/a/default/threads`. Under `heading: Other Skishes` there is a `Nora Quinn`
   row, described as `Messages between Skishes`. Click it. The header reads
   `Skish and Nora Quinn`, both agents' messages show their names, the first message has a
@@ -123,6 +126,28 @@ Preconditions:
   `Message from Nora Quinn` notice opens the same thread, and the view stays under Skish.
 - **Proof.** Save a screenshot of the Threads tab and of the shared thread under
   `$SKISHES_VERIFY_RUN/evidence/threads/`.
+
+### Group chats
+
+- **Setup.** Create two more agents named `Atlas` and `Paper` next to `Skish`, and set
+  `$V cli memory limits --agent <id> --nudge 0` for all three.
+- **Start one.** Click `button: New Skish or group`, then `menuitem: New group`. The dialog
+  reads `Choose at least two Skishes.` Choose two, and its button becomes
+  `Open conversation`. Choose the third, and it becomes `Start group`, with `Lead` and a name
+  field. Name it `Portland trip` with `Atlas` as the lead. Its row comes after a separator,
+  below every agent.
+- **Who answers.** Send `plain question`: only Atlas answers. Send `@everyone hello` (press
+  Escape before Enter to close the mention list): all three answer, one after another.
+- **The pause.** Send `@Atlas @Paper talk it over`. After six answers the dock reads
+  `Paused after 6 replies without you`, and
+  `curl -s "$SKISHES_BASE_URL/api/threads/<id>" | jq .thread.pausedAgentIds` names the agent
+  that is next. Run `$V restart` and open the group again: the line is still there. Click
+  `button: Keep going`: six more answers arrive, and the line comes back. Send `hold on`: the
+  line goes away, and only Atlas answers.
+- **Its menu.** `More actions for "Portland trip"` has `Rename` (the field is `Group name`),
+  `Settle`, and `Delete`. A settled group leaves the sidebar and stays in each member's
+  Threads tab.
+- **A deleted agent.** Delete Atlas. The group stays, and `agentId` is now the next member.
 
 ## Gotchas
 
