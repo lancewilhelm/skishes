@@ -13,6 +13,7 @@ import {
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon } from "./Icon.tsx";
 import { ScanResult } from "./ScanResult.tsx";
+import { SkillPermissionDefault } from "./SkillPermissionChoice.tsx";
 
 const NEW_SKILL = `---
 name: my-skill
@@ -289,6 +290,8 @@ export function SkillsPane() {
           ))}
         </div>
       )}
+
+      <SkillPermissionDefault />
     </div>
   );
 }

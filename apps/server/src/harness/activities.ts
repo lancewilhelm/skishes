@@ -226,8 +226,12 @@ export function describeSkishesTool(
     }
     case "skill_manage": {
       const name = str("name") || /^name:\s*["']?([a-z0-9-]+)/m.exec(str("content"))?.[1] || "";
-      const created = str("action") === "create";
+      const action = str("action");
+      const created = action === "create";
       const label = name ? ` ${name}` : "";
+      if (action === "list") return { kind: "note", title: running ? "Checking your skills" : "Checked your skills" };
+      if (action === "turn_on") return { kind: "note", title: running ? `Turning on skill${label}` : `Turned on skill${label}` };
+      if (action === "turn_off") return { kind: "note", title: running ? `Turning off skill${label}` : `Turned off skill${label}` };
       return {
         kind: "note",
         title: running

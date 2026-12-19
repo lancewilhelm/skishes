@@ -454,8 +454,8 @@ export function skillsInstructions(skills: readonly SkillSummary[]): string {
             "Load only the skills that the task needs, and say in a few words which skill you are using. Read a skill's other files only when SKILL.md points you to them.",
         ]
       : []),
-    "Change skills with skill_manage only when the person asks you to, such as \"save this as a skill\" or \"fix the meal-plan skill\". " +
-      "Do not create or edit skills on your own. When a skill that you followed was wrong or missed a step, tell the person and offer to fix it. " +
+    "Change skills with skill_manage only when the person asks you to, such as \"save this as a skill\", \"fix the meal-plan skill\", or \"turn on the meal-plan skill\". " +
+      "Do not create, edit, or turn on skills on your own. When a skill that you followed was wrong or missed a step, tell the person and offer to fix it. " +
       "A skill holds a reusable method, not facts about the person (those go in memory) and not a log of one conversation.",
   ];
   if (listed.length === 0) return guidance.join("\n");

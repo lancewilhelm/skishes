@@ -392,7 +392,10 @@ through the host's proxy, with the person's local-network grants.
   `newAgentModel`, so it follows them between devices. While it is unset, or while its
   provider is not ready, Skishes picks as the walkthrough does. `POST /api/agents` without a
   `harness` also uses it. The form can still change the model, and saved agents keep
-  their own.
+  their own. An agent that makes another agent starts it the same way: `create_agent` without
+  a provider uses the person's default, and `list_agents` returns that default as
+  `newAgentDefault`. If the person has not picked one, it uses ChatGPT, or the host's first
+  provider when the host does not have ChatGPT.
 - **Sidebar layout.** The top of the sidebar has a search icon and a `+` button that opens
   the **New Skish** window. The agent list sits directly below them.
   The bottom of the sidebar shows the signed-in person's initial and name, which open the
@@ -2104,9 +2107,18 @@ they are. See [agents.md](agents.md#skills) for how to use them.
   edits, patches, adds, or removes files in skills that are on for the agent. It cannot
   delete a skill. The person starts every change: the instructions tell the agent to change
   skills only when the person asks, and to offer a fix when a skill misled it rather than
-  make one. `skill_manage` refuses in scheduled runs and in turns that another agent
+  make one. Its `list` action returns the whole library. `skill_manage` refuses in scheduled runs and in turns that another agent
   started, and scheduled scripts cannot call it. Skishes has no background review of skills. Each call shows as a step, such as "Used skill meal-plan" or "Updated
   skill meal-plan".
+- **Turning skills on from a chat.** `skill_manage` can turn a library skill on or off for the
+  agent itself, and for the person's other agents when **Manage other Skishes** is on. Turning
+  one on shows an approval card by default. The card offers **Always allow**, which covers the
+  agent that asked, and **Allow for all Skishes**, which covers every agent, including later
+  ones. The first is saved as `skillPermission` in that agent's `agent.json`, and the second as
+  `skillPermission` in the person's preferences. An agent's own choice (`"ask"` or `"allow"`)
+  wins over the person's, and a missing one follows it. **Settings → Skills** and the
+  **Skills** card in an agent's **Tools** show both choices, and agent tools cannot change them.
+  Turning a skill off never asks, because it only takes something away.
 - **Sandbox.** The agent's commands and file tools can read the person's skill folder, so
   the agent can run a skill's scripts, but they cannot change it. Only `skill_manage` and
   the web app write skills, so each change is checked.

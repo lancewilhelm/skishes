@@ -919,6 +919,8 @@ export interface AgentSummary {
   tools: Record<SkishesToolId, boolean>;
   /** The changes to its own scheduled tasks that the agent may make outside a chat without approval. */
   taskPreauthorization: TaskPreauthorization;
+  /** Whether the agent asks before it turns on a skill, or null to follow the person's preference. */
+  skillPermission: SkillPermission | null;
   /** Whether commands that the agent runs can use the network. */
   network: boolean;
   /** Extra writable folders, which the host owner edits in agent.json. */
@@ -949,6 +951,8 @@ export interface AgentInput {
   tools?: Partial<Record<SkishesToolId, boolean>>;
   /** Requires a signed-in session. The agent's own tools cannot change it, and a new agent has none. */
   taskPreauthorization?: Partial<TaskPreauthorization>;
+  /** The agent's own tools cannot change it. Null follows the person's preference. */
+  skillPermission?: SkillPermission | null;
   /** The voice for local voice calls. A new agent without one uses Alba. */
   voice?: LocalSpeechVoice;
   /** The names of the person's skills to turn on for this agent. */
@@ -1148,6 +1152,10 @@ export type FontPreference =
   | "katagami-text"
   | "paper-mono"
   | "serif";
+/** Whether an agent shows an approval card before it turns on a skill ("ask") or not ("allow"). */
+export const SKILL_PERMISSIONS = ["ask", "allow"] as const;
+export type SkillPermission = (typeof SKILL_PERMISSIONS)[number];
+
 /** Appearance and interface preferences synced per person on the host. */
 export interface UserPreferences {
   theme: ThemePreference;
@@ -1183,6 +1191,11 @@ export interface UserPreferences {
    * preferring ChatGPT, with its default model.
    */
   newAgentModel: NewAgentModel | null;
+  /**
+   * Whether the person's agents ask before they turn on a skill, for themselves or for another
+   * agent. An agent's own `skillPermission` replaces it. "ask" by default.
+   */
+  skillPermission: SkillPermission;
   /**
    * The IDs of the agents that the person pinned to the top of the sidebar, in the order that
    * they appear there. IDs of agents that no longer exist are ignored.

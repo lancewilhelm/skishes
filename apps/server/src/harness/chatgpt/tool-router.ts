@@ -58,7 +58,7 @@ const TOOL_GROUPS: readonly ToolGroup[] = [
   { id: "images", summary: "generate or edit images", tools: ["image_generate"] },
   { id: "secrets", summary: "ask the person for API keys or passwords in a private card, and list saved secrets", tools: ["request_secret", "list_secrets"] },
   { id: "connections", summary: "set up Gmail, Google Calendar, or an MCP server, including one that you write", tools: ["gmail_setup_status", "gmail_start_connect", "mcp_connect", "mcp_add_server", "mcp_grant_tools"] },
-  { id: "skill_editing", summary: "create or change skills in the person's library", tools: ["skill_manage"] },
+  { id: "skill_editing", summary: "list, create, or change skills in the person's library, and turn them on or off for an agent", tools: ["skill_manage"] },
   {
     id: "manage_agents",
     summary: "create, change, and audit the person's other agents and their scheduled tasks",

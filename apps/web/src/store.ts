@@ -51,6 +51,7 @@ import {
   type SetSecretRequest,
   type LocalSpeechVoice,
   type SkishesToolId,
+  type SkillPermission,
   type TaskPreauthorization,
   type QuestionAnswer,
   SkishesApiError,
@@ -1602,6 +1603,14 @@ export function saveAgentTaskPreauthorization(
 ): Promise<boolean> {
   return attempt(async () => {
     await api.updateAgent(agentId, { taskPreauthorization });
+    await loadAgents();
+  });
+}
+
+/** Whether the agent asks before it turns on a skill. Null follows the choice in Settings → Skills. */
+export function saveAgentSkillPermission(agentId: string, skillPermission: SkillPermission | null): Promise<boolean> {
+  return attempt(async () => {
+    await api.updateAgent(agentId, { skillPermission });
     await loadAgents();
   });
 }

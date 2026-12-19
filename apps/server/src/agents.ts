@@ -8,6 +8,7 @@ import {
   PREVIOUS_MEMORY_DEFAULTS,
   DEFAULT_SPEECH_VOICE,
   isLocalSpeechVoice,
+  isSkillPermission,
   isSkishesToolId,
   MAX_MEMORY_LIMIT,
   NO_TASK_PREAUTHORIZATION,
@@ -22,6 +23,7 @@ import {
   type AgentMemorySettings,
   type HostAccessGrant,
   type LocalSpeechVoice,
+  type SkillPermission,
   type SkishesToolId,
   type TaskPreauthorization,
   SETTINGS_PATHS,
@@ -64,6 +66,8 @@ interface AgentSettings {
    * opt-ins that are on are saved, and a missing key means none.
    */
   taskPreauthorization: TaskPreauthorization;
+  /** Whether the agent asks before it turns on a skill. The person's preference when it is missing. */
+  skillPermission?: SkillPermission;
   /** Whether a person granted this agent a computer. */
   computer: boolean;
   /** How the agent looks. Skishes picks a random bot when it is missing. */
@@ -105,6 +109,8 @@ export interface Agent {
   tools: Record<SkishesToolId, boolean>;
   /** The changes to its own scheduled tasks that the agent may make outside a chat without approval. */
   taskPreauthorization: TaskPreauthorization;
+  /** Whether the agent asks before it turns on a skill, or null to follow the person's preference. */
+  skillPermission: SkillPermission | null;
   computer: boolean;
   access: AgentAccess;
   /** Who gave the agent host access and when, or null when its commands run in the sandbox. */
@@ -170,6 +176,8 @@ export interface AgentEdit {
   tools?: Partial<Record<SkishesToolId, boolean>>;
   /** Only a signed-in person sets it, in the agent's Scheduled tasks settings. Agent tools never do. */
   taskPreauthorization?: Partial<TaskPreauthorization>;
+  /** Only the person sets it, in settings or on an approval card. Null follows their preference. */
+  skillPermission?: SkillPermission | null;
   /** A bot or letters. Pictures are set with `setAvatarImage`. */
   avatar?: AgentAvatar;
   voice?: LocalSpeechVoice;
@@ -387,6 +395,7 @@ export class Agents {
       memory: settings.memory,
       tools: resolveEnabledTools(settings.tools),
       taskPreauthorization: settings.taskPreauthorization,
+      skillPermission: settings.skillPermission ?? null,
       computer: settings.computer,
       access: {
         hostCommands: settings.hostAccess !== undefined,
@@ -670,6 +679,10 @@ function applyEditToRaw(
     if (Object.keys(on).length > 0) raw.taskPreauthorization = on;
     else delete raw.taskPreauthorization;
   }
+  if (edit.skillPermission !== undefined) {
+    if (edit.skillPermission) raw.skillPermission = edit.skillPermission;
+    else delete raw.skillPermission;
+  }
   if (edit.avatar !== undefined) {
     if (edit.avatar.kind === "image" && current.avatar.kind !== "image") {
       throw new AgentInputError("Upload a picture to use one.");
@@ -747,6 +760,9 @@ function parseSettings(id: string, raw: unknown): AgentSettings {
     memory: parseMemorySettings(id, value.memory),
     tools: parseToolsSettings(id, value.tools),
     taskPreauthorization: parseTaskPreauthorization(id, value.taskPreauthorization),
+    ...(value.skillPermission === undefined
+      ? {}
+      : { skillPermission: field("skillPermission", isSkillPermission, '"ask" or "allow"') }),
     skills: field("skills", isStringList, "a list of skill names"),
     ...parseHostAccess(id, value.hostAccess),
     // A broken avatar only changes how the agent looks, so it never stops the agent from loading.

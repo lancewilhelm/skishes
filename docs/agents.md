@@ -126,6 +126,7 @@ defaults shown.
 | `readOnlyFolders` | `[]` | Extra folders that the agent may read but not change, written the same way. Only the host owner sets them, in this file. |
 | `hostAccess` | none | The host owner's permission for the agent to run commands directly on the host. **Settings → Access** writes it. By hand, write `true`. The agent's tools cannot change it, and a new agent never starts with it. |
 | `taskPreauthorization` | none | The changes to its own scheduled tasks that the agent may make outside a chat without asking: `{ "pauseResume": true, "changeTime": true, "oneTime": true }`, each optional. The agent's **Tools → Scheduled tasks** writes it, and only a signed-in person can change it. See [When an agent changes its own tasks](automations.md#when-an-agent-changes-its-own-tasks). |
+| `skillPermission` | none | Whether the agent asks before it turns on a skill: `"ask"` or `"allow"`. Without it, the agent follows your choice in **Settings → Skills**. The agent's **Tools → Skills** writes it, and so does **Always allow** on an approval card. |
 | `memory` | `{ notesLimit: 2200, nudgeInterval: 1 }` | The character limit of the agent's **Skish notes** (`notes`) memory block, and how often (in person messages; `0` turns it off) Skishes reminds the agent to consider saving memory. In a voice call, the reminder also tells the agent not to say that it is saving. The **About you** (`profile`) block belongs to the person and all of their agents share it, so its limit (4,000 by default) is not here: it is one setting per person, in **About you** on the **You** page or with `skishes memory limits --profile`. An older `profileLimit` in this file is ignored. Editable on the agent's **Memory** page (open its settings, then **Memory**) or with `skishes memory limits`. |
 | `tools` | `{}` | Per-agent overrides for built-in Skishes tools (`attach_file`, `reactions`, `image_generation`, `memory`, `conversation_search`, `scheduled_tasks`, `app_records`, `request_secret`, `ask_questions`, `integration_setup`, `self_profile`, `agent_messaging`, `manage_agents`, `gmail_read`, `gmail_write`, `calendar_read`, `calendar_write`). The `reactions` key covers `react`, which lets the agent respond to your message in the Skishes app with one emoji, sometimes in place of a short reply such as thanks. The `image_generation` key covers `image_generate`, which generates and edits images with `gpt-image-2` using the host's signed-in ChatGPT subscription and appears to models only when ChatGPT is signed in. The `scheduled_tasks` key covers `list_scheduled_tasks`, `save_scheduled_task`, which creates a task without a `taskId` and changes one with it, and `delete_scheduled_task`. Their changes apply at once in a chat with you and wait for your approval elsewhere, unless `taskPreauthorization` allows them. Scripts and earlier conversations that call the older `create_scheduled_task` and `update_scheduled_task` names still reach `save_scheduled_task`, and the same holds for the `fleet_` tools. The `conversation_search` key covers two tools: `conversation_search`, which searches the agent's threads, and `read_thread`, which reads one of them. The `self_profile` key covers `get_my_profile` and `update_my_profile`, which let an agent inspect and edit its own profile in chat (and propose profile edits for approval during scheduled runs). The `agent_messaging` key covers `list_coworkers`, `start_group`, which starts a group chat when you ask for one, `suggest_group`, which offers you one, and `message_agent`, which lets an agent message your other agents directly, in one ongoing conversation with each (supporting quiet `SKISHES_NO_REPLY` replies, `deliver: "user"` to post the reply in your chat with the contacted agent, parallel calls, surfaced approval cards, proposal-only memory writes on the contacted agent, and a matching notice on the recipient agent's feed). The `manage_agents` key starts disabled; when enabled, it gives an agent cross-agent profile tools (`list_agents`, `get_agent`, `create_agent`, `update_agent`), cross-agent scheduled-task tools (`fleet_list_tasks`, `fleet_save_task`, `fleet_delete_task`), and read-only fleet audit tools (`fleet_list_threads`, `fleet_search_conversations`, `fleet_read_thread`, `fleet_usage_summary`, `fleet_get_memory`) for your other agents (excluding `writableFolders`, agent deletion, and granting `manage_agents`). The Gmail and Google Calendar tools also start disabled and need that service on the person's Google connection (see [Google Calendar](#google-calendar)). All other built-in tools start enabled. Set a key to `false` to restrict it, or use **Tools** on the agent's settings page. The rarely used tools, such as the profile, coworker, image, secret, connection, skill-editing, and agent-management tools, load on request: the model sees a one-line list of these groups and loads one when it needs it, which keeps each request smaller. |
 
@@ -419,7 +420,7 @@ the web app. One answer shows at most five cards, and a line after them says how
 in Skishes. A reply to a card continues the answer's thread.
 
 Bot cards offer only **Approve** and **Reject**. **Always allow**, which lets an agent run an
-MCP tool or save memory without asking, is in the web app, where an info icon beside it shows
+MCP tool, save memory, or turn on skills without asking, is in the web app, where an info icon beside it shows
 what it would allow. See [Stop asking for a tool](mcp-servers.md#stop-asking-for-a-tool)
 and [Some changes can only be proposed](memory.md).
 
@@ -777,6 +778,18 @@ for it, and it can edit only skills that are on for it. Agents never change skil
 own: when a skill misled one, it tells you and offers a fix. Scheduled runs cannot change
 skills. Each change shows as a step in the answer. Agents
 cannot delete skills. Delete one in Settings, which moves it to Skishes' trash folder.
+
+**Agents can turn skills on for you.** Ask an agent in a chat to turn on a skill from your
+library. It can do that for itself, and for your other agents if you turned on **Manage other
+Skishes** in its **Tools**. You choose how much it asks:
+
+- **Approve** turns on this one skill. The agent asks again next time.
+- **Always allow** lets this agent turn on skills without asking from now on.
+- **Allow for all Skishes** lets all of your agents do it, including ones that you make later.
+
+To change your mind, use **When a Skish turns on a skill** in Settings → Skills, or the
+**Skills** card in one agent's **Tools**. An agent's own choice wins over the one for all
+agents, so you can trust most of them and still have one ask. Turning a skill off never asks.
 
 Two optional lines in the frontmatter change who can start a skill:
 
