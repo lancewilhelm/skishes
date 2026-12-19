@@ -3,28 +3,43 @@ type MentionPart<T> = string | { agent: T; text: string };
 /**
  * Splits sent text at each @name of a known agent, so that the message can show the same chip
  * that the composer showed. Longer names win, so "@Edgar (L1)" is not read as "@Edgar".
+ *
+ * A model often leaves out the part of a name in parentheses, so "@Edgar" also finds
+ * "Edgar (L1)" while no other agent has that short name. "@Edgar (L2)" does not, because it
+ * names a different agent.
  */
 export function splitMentions<T extends { name: string }>(text: string, agents: readonly T[]): MentionPart<T>[] {
   if (!text.includes("@") || agents.length === 0) return [text];
-  const byLength = [...agents].sort((a, b) => b.name.length - a.name.length);
+  const byLength = mentionNames(agents).sort((a, b) => b.name.length - a.name.length);
   const parts: MentionPart<T>[] = [];
   let last = 0;
   for (let at = text.indexOf("@"); at !== -1; at = text.indexOf("@", at + 1)) {
     if (at > 0 && !/[\s([{]/u.test(text[at - 1]!)) continue;
-    const agent = byLength.find((candidate) => {
-      if (!candidate.name || !text.startsWith(candidate.name, at + 1)) return false;
-      const next = text[at + 1 + candidate.name.length];
-      return next === undefined || !/[\p{L}\p{N}_]/u.test(next);
+    const found = byLength.find(({ name, short }) => {
+      if (!name || !text.startsWith(name, at + 1)) return false;
+      const rest = text.slice(at + 1 + name.length);
+      return !/^[\p{L}\p{N}_]/u.test(rest) && !(short && rest.startsWith(" ("));
     });
-    if (!agent) continue;
+    if (!found) continue;
     if (at > last) parts.push(text.slice(last, at));
-    const end = at + 1 + agent.name.length;
-    parts.push({ agent, text: text.slice(at, end) });
+    const end = at + 1 + found.name.length;
+    parts.push({ agent: found.agent, text: text.slice(at, end) });
     last = end;
     at = end - 1;
   }
   if (last < text.length) parts.push(text.slice(last));
   return parts;
+}
+
+/** Each agent's name, and its name without a final part in parentheses when only it has that one. */
+function mentionNames<T extends { name: string }>(agents: readonly T[]): { agent: T; name: string; short: boolean }[] {
+  const full = agents.map((agent) => ({ agent, name: agent.name, short: false }));
+  const short = agents.flatMap((agent) => {
+    const name = /^(.*\S)\s*\([^()]*\)$/u.exec(agent.name)?.[1];
+    return name ? [{ agent, name, short: true }] : [];
+  });
+  const count = (name: string) => [...full, ...short].filter((item) => item.name === name).length;
+  return [...full, ...short.filter(({ name }) => count(name) === 1)];
 }
 
 /** The agents that a text mentions by @name, each once, in the order of their first mention. */

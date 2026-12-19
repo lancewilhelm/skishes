@@ -1,4 +1,16 @@
-import { type MouseEventHandler, useLayoutEffect, useMemo, useRef } from "react";
+import { type MouseEventHandler, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { MENTION_AVATAR_ATTR } from "../markdown.ts";
+import { useStore } from "../store.ts";
+import { followPlace } from "./AgentLink.tsx";
+import { MentionMark } from "./MentionMark.tsx";
+
+interface AvatarSlot {
+  agentId: string;
+  element: Element;
+}
+
+const NO_SLOTS: AvatarSlot[] = [];
 
 export function MarkdownBody({
   html,
@@ -11,6 +23,13 @@ export function MarkdownBody({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const content = useMemo(() => ({ __html: html }), [html]);
+  // The avatars are components, so they render into the places that the rendered text leaves.
+  const [slots, setSlots] = useState(NO_SLOTS);
+
+  useLayoutEffect(() => {
+    const found = [...ref.current!.querySelectorAll(`[${MENTION_AVATAR_ATTR}]`)];
+    setSlots(found.length ? found.map((element) => ({ agentId: element.getAttribute(MENTION_AVATAR_ATTR)!, element })) : NO_SLOTS);
+  }, [content]);
 
   useLayoutEffect(() => {
     const scrollers = ref.current?.querySelectorAll(".markdown-table-scroll");
@@ -41,11 +60,22 @@ export function MarkdownBody({
   }, [content]);
 
   return (
-    <div
-      ref={ref}
-      className={className ? `prose ${className}` : "prose"}
-      onClick={onClick}
-      dangerouslySetInnerHTML={content}
-    />
+    <>
+      <div
+        ref={ref}
+        className={className ? `prose ${className}` : "prose"}
+        onClick={(event) => {
+          onClick?.(event);
+          followPlace(event);
+        }}
+        dangerouslySetInnerHTML={content}
+      />
+      {slots.map(({ agentId, element }, index) => createPortal(<MentionAvatar agentId={agentId} />, element, String(index)))}
+    </>
   );
+}
+
+function MentionAvatar({ agentId }: { agentId: string }) {
+  const agent = useStore((s) => s.agents.find((item) => item.id === agentId));
+  return agent ? <MentionMark agent={agent} size={16} /> : null;
 }

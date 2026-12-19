@@ -1,4 +1,5 @@
 import {
+  SETTINGS_SECTIONS,
   SPEECH_ENGINES,
   GOOGLE_SERVICES,
   SKISHES_TOOL_CATALOG,
@@ -73,7 +74,6 @@ type SectionId = SettingsView["section"];
 
 interface SectionItem {
   id: SectionId;
-  label: string;
   icon: IconName;
   /** Other words that find this section in the search box. */
   keywords: string;
@@ -87,38 +87,38 @@ const GROUPS: Array<{ label: string; owner?: boolean; items: SectionItem[] }> = 
   {
     label: "App",
     items: [
-      { id: "appearance", label: "Appearance", icon: "appearance", keywords: "theme dark light color palette font sidebar plan usage padding" },
-      { id: "voice", label: "Voice", icon: "audio", keywords: "call speech interrupt progress" },
+      { id: "appearance", icon: "appearance", keywords: "theme dark light color palette font sidebar plan usage padding" },
+      { id: "voice", icon: "audio", keywords: "call speech interrupt progress" },
     ],
   },
   {
     label: "Your Skishes",
     items: [
-      { id: "defaults", label: "Defaults", icon: "spark", keywords: "model new skish conversations steer queue follow-up compact feeds thread titles" },
-      { id: "skills", label: "Skills", icon: "note", keywords: "install search clawhub skills.sh" },
-      { id: "labs", label: "Labs", icon: "flask", keywords: "experimental context stats voice calls confetti" },
+      { id: "defaults", icon: "spark", keywords: "model new skish conversations steer queue follow-up compact feeds thread titles" },
+      { id: "skills", icon: "note", keywords: "install search clawhub skills.sh" },
+      { id: "labs", icon: "flask", keywords: "experimental context stats voice calls confetti" },
     ],
   },
   {
     label: "Connections",
     items: [
-      { id: "google", label: "Google", icon: "mail", keywords: "gmail calendar oauth integrations" },
-      { id: "mcp", label: "MCP servers", icon: "plug", keywords: "mcp tools servers integrations" },
-      { id: "secrets", label: "Secrets", icon: "lock", keywords: "keys tokens credentials" },
+      { id: "google", icon: "mail", keywords: "gmail calendar oauth integrations" },
+      { id: "mcp", icon: "plug", keywords: "mcp tools servers integrations" },
+      { id: "secrets", icon: "lock", keywords: "keys tokens credentials" },
     ],
   },
   {
     label: "Host",
     owner: true,
     items: [
-      { id: "providers", label: "Providers", icon: "plug", keywords: "chatgpt claude openai api key local models sign in" },
-      { id: "people", label: "People", icon: "users", keywords: "household members invite reset mcp access" },
-      { id: "access", label: "Access", icon: "shield", keywords: "host access commands mcp local command servers" },
-      { id: "systemPrompt", label: "System prompt", icon: "edit", keywords: "instructions prompt guidance model behavior" },
-      { id: "hostFeatures", label: "Host features", icon: "tool", keywords: "skish computers browser speech install cuda gpu" },
-      { id: "updates", label: "Updates", icon: "download", keywords: "version channel stable dev install" },
-      { id: "usage", label: "Usage", icon: "chart", keywords: "tokens turns storage" },
-      { id: "logs", label: "Logs", icon: "logs", keywords: "errors log" },
+      { id: "providers", icon: "plug", keywords: "chatgpt claude openai api key local models sign in" },
+      { id: "people", icon: "users", keywords: "household members invite reset mcp access" },
+      { id: "access", icon: "shield", keywords: "host access commands mcp local command servers" },
+      { id: "systemPrompt", icon: "edit", keywords: "instructions prompt guidance model behavior" },
+      { id: "hostFeatures", icon: "tool", keywords: "skish computers browser speech install cuda gpu" },
+      { id: "updates", icon: "download", keywords: "version channel stable dev install" },
+      { id: "usage", icon: "chart", keywords: "tokens turns storage" },
+      { id: "logs", icon: "logs", keywords: "errors log" },
     ],
   },
 ];
@@ -150,7 +150,7 @@ export function Settings({ view }: { view: SettingsView }) {
       ...group,
       items: group.items.filter((item) => {
         if (item.id === "voice" && !localVoice) return false;
-        const text = `${item.label} ${item.keywords} ${group.label}`.toLowerCase();
+        const text = `${SETTINGS_SECTIONS[item.id]} ${item.keywords} ${group.label}`.toLowerCase();
         return words.every((word) => text.includes(word));
       }),
     }))
@@ -203,7 +203,7 @@ export function Settings({ view }: { view: SettingsView }) {
                     onClick={() => openSettings({ section: item.id })}
                   >
                     <Icon name={item.icon} size={16} />
-                    {item.label}
+                    {SETTINGS_SECTIONS[item.id]}
                   </button>
                 ))}
               </div>

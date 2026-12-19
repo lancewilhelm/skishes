@@ -56,6 +56,7 @@ describe("ReplyReader", () => {
 describe("spoken text", () => {
   test("leaves out Markdown, list markers, and addresses", () => {
     expect(spokenText("- **Bold** see [the docs](https://x.test) or https://y.test/z")).toBe("Bold see the docs or a link");
+    expect(spokenText("Ask @Nora Quinn at nora@example.com")).toBe("Ask Nora Quinn at nora@example.com");
   });
 });
 

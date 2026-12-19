@@ -1,13 +1,18 @@
 import DOMPurify from "dompurify";
 import { marked } from "marked";
-import { splitMentions } from "@skishes/protocol";
-import { pageFromLink } from "./view.ts";
+import { type AgentSummary, splitMentions } from "@skishes/protocol";
+import { mentionColors } from "./accent.ts";
+import { placeFromHref } from "./links.ts";
+import { feedView, pageFromLink, pathForView } from "./view.ts";
 
 marked.setOptions({ gfm: true, breaks: false });
 
-// Links in answers open in a new tab, without access to this page.
+// Links in answers open in a new tab, without access to this page. A link to a place in Skishes
+// opens in this tab (see followPlace in AgentLink.tsx).
 DOMPurify.addHook("afterSanitizeAttributes", (node) => {
-  if (node.tagName === "A") {
+  if (node.tagName === "A" && placeFromHref(node.getAttribute("href") ?? "")) {
+    node.removeAttribute("target");
+  } else if (node.tagName === "A") {
     node.setAttribute("target", "_blank");
     node.setAttribute("rel", "noopener noreferrer");
   }
@@ -15,6 +20,11 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
 
 /** Marks a placeholder for an external image. Its value is the image URL. */
 export const EXTERNAL_IMAGE_ATTR = "data-external-image";
+
+/** Marks the place for an agent's avatar in a rendered @name. Its value is the agent's ID. */
+export const MENTION_AVATAR_ATTR = "data-mention-avatar";
+
+type MentionedAgent = Pick<AgentSummary, "id" | "name" | "avatar">;
 
 const NO_IMAGES: ReadonlySet<string> = new Set();
 
@@ -36,16 +46,16 @@ type ReplyBlock =
 
 /**
  * A paragraph that contains only a Skishes page link can be displayed as a card. Each @name of an
- * agent in `mentions` stands out from the text around it.
+ * agent in `agents` becomes a link to that agent, with a place for its avatar.
  */
 export function renderReply(
   text: string,
   loadedImages: ReadonlySet<string>,
   complete: boolean,
-  mentions: readonly { name: string }[] = [],
+  agents: readonly MentionedAgent[] = [],
 ): ReplyBlock[] {
   const body = markdownBody(text, loadedImages);
-  if (mentions.length && text.includes("@")) markMentions(body, mentions);
+  if (agents.length && text.includes("@")) linkMentions(body, agents);
   if (!complete) return [{ kind: "markdown", html: body.innerHTML }];
 
   const blocks: ReplyBlock[] = [];
@@ -72,8 +82,8 @@ export function renderReply(
   return blocks;
 }
 
-/** Wraps each @name in the rendered text, apart from text in code and links. */
-function markMentions(body: HTMLElement, agents: readonly { name: string }[]): void {
+/** Turns each @name in the rendered text into a link, apart from text in code and links. */
+function linkMentions(body: HTMLElement, agents: readonly MentionedAgent[]): void {
   const document = body.ownerDocument;
   const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
   const nodes: Text[] = [];
@@ -84,10 +94,16 @@ function markMentions(body: HTMLElement, agents: readonly { name: string }[]): v
     if (parts.every((part) => typeof part === "string")) continue;
     node.replaceWith(...parts.map((part) => {
       if (typeof part === "string") return part;
-      const mark = document.createElement("span");
-      mark.className = "message-mention";
-      mark.textContent = part.text;
-      return mark;
+      const link = document.createElement("a");
+      link.className = "agent-mention message-mention";
+      link.href = pathForView(feedView(part.agent.id));
+      const colors = mentionColors(part.agent.avatar);
+      if (colors) link.setAttribute("style", `--mention-light:${colors.light};--mention-dark:${colors.dark}`);
+      const avatar = document.createElement("span");
+      avatar.className = "message-mention-avatar";
+      avatar.setAttribute(MENTION_AVATAR_ATTR, part.agent.id);
+      link.append(avatar, part.agent.name);
+      return link;
     }));
   }
 }

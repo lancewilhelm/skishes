@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { agentsAskedByAgent, askedMembers } from "../src/index.ts";
+import { agentsAskedByAgent, askedMembers, mentionedAgents } from "../src/index.ts";
 
 const members = [{ name: "Atlas" }, { name: "Paper" }, { name: "Paper Two" }];
 const names = (list: { name: string }[]) => list.map((item) => item.name);
@@ -17,4 +17,13 @@ test("an agent asks with a plain mention, not with a quote, with code, or with @
   expect(names(agentsAskedByAgent("Write `@Atlas` to ask.\n\n```\n@Paper\n```\n\nOK @Paper Two", members))).toEqual(["Paper Two"]);
   expect(names(agentsAskedByAgent("```\n@Paper", members))).toEqual([]);
   expect(names(agentsAskedByAgent("@everyone look", members))).toEqual([]);
+});
+
+test("a short name finds the one agent whose name adds a part in parentheses", () => {
+  const roster = [{ name: "Jules (L1S)" }, { name: "Edgar (L1)" }, { name: "Edgar (L2)" }, { name: "Theo (L1)" }, { name: "Theo" }];
+  expect(names(mentionedAgents("Ask @Jules, or @Jules (L1S).", roster))).toEqual(["Jules (L1S)"]);
+  // Two agents share the first short name, and the second is another agent's whole name.
+  expect(names(mentionedAgents("@Edgar or @Theo", roster))).toEqual(["Theo"]);
+  // Another part in parentheses names an agent that is not here.
+  expect(names(mentionedAgents("@Jules (L9) and @Julesy", roster))).toEqual([]);
 });

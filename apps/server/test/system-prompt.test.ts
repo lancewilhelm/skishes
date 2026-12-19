@@ -66,6 +66,13 @@ describe("system prompt overrides", () => {
     expect(chatInstructions(agent, "", { overrides: { page_links: "Link pages at /a/{agentId}/pages." } })).toContain("/a/abc/pages.");
   });
 
+  test("name the agent's own pages and every Settings section", () => {
+    const text = chatInstructions({ instructions: "", id: "abc" });
+    expect(text).toContain("/a/abc/settings/memory");
+    expect(text).toContain("/settings/system-prompt");
+    expect(text).not.toContain("{agentId}");
+  });
+
   test("an override applies only where its section applies", () => {
     const text = chatInstructions({ instructions: "", tools: { memory: false } }, "", { overrides: { memory: "Remember everything." } });
     expect(text).not.toContain("Remember everything.");

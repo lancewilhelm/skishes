@@ -2,6 +2,11 @@ import { type MessagingAdapter, type Posted, type ReplyTarget, splitText } from 
 
 const WORKING_TEXT = "Working on it…";
 
+/** A link to a place in the web app has no host, so a bot's message keeps only its words. */
+export function withoutAppLinks(text: string): string {
+  return text.replace(/(?<!!)\[([^\]\n]+)\]\(\/(?!\/)[^)\s]*\)/g, "$1");
+}
+
 /**
  * One answer in a bot conversation. It posts once, edits that post at most once per
  * `editIntervalMs` while the answer streams, and adds posts when the answer outgrows the
@@ -43,7 +48,7 @@ export class LiveReply {
     this.finished = true;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
-    this.enqueue(splitText(text, this.adapter.maxLength));
+    this.enqueue(splitText(withoutAppLinks(text), this.adapter.maxLength));
     await this.chain;
   }
 
@@ -53,7 +58,7 @@ export class LiveReply {
     this.timer = setTimeout(() => {
       this.timer = null;
       if (this.finished) return;
-      this.enqueue(this.text.trim() ? splitText(this.text, this.adapter.maxLength) : [WORKING_TEXT]);
+      this.enqueue(this.text.trim() ? splitText(withoutAppLinks(this.text), this.adapter.maxLength) : [WORKING_TEXT]);
     }, wait);
   }
 

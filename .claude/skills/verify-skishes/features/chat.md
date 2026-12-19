@@ -62,6 +62,17 @@ Preconditions:
   then `$V browser wait --text "You said: cli ping four"`. Take a snapshot and a screenshot into
   `evidence/chat/`. The thread that the CLI made shows both CLI turns in the web app.
 
+### Names and places
+
+- **Setup.** Create a second agent named `Theo (L1D)`, whose id is `theo-l1d`, and run
+  `$V cli memory limits --agent default --nudge 0`.
+- **Names.** In the feed, send `Ask @Theo, or see [Skills](/settings/skills) and
+  https://example.com/a.` (press Escape before Enter to close the mention list). The message and
+  the answer both have `link: Theo (L1D)`. Click it: the address is `/a/theo-l1d`.
+- **Places.** Go back, then click `link: Skills` in the answer. Wait for `dialog: Settings`, which
+  is open on Skills while the address stays the same. `$V browser open /settings/system-prompt`
+  opens the window on System prompt, over the page at `/`.
+
 ## Gotchas
 
 - "ChatGPT isn't connected yet" can show above an empty new thread, because the default agent

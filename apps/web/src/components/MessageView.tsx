@@ -3,18 +3,22 @@ import {
   seededAvatar,
   mentionTargets,
   splitMentions,
+  type AgentSummary,
   type MemoryEntry,
   type Message,
   type PendingRequest,
   type QuestionPendingRequest,
 } from "@skishes/protocol";
 import { type MouseEvent, type ReactNode, memo, useMemo, useState } from "react";
+import type { MentionAgent } from "../composer-mentions.ts";
 import { useElapsed, useLongPress } from "../hooks.ts";
 import { EXTERNAL_IMAGE_ATTR, renderMarkdown, renderReply } from "../markdown.ts";
+import { placeFromHref, splitLinks } from "../links.ts";
 import { splitAroundQuestions, splitAroundText } from "../question-dock.ts";
 import { Activities } from "./Activities.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { AgentDelegations, ReceivedAgentMessage, StartedGroupNotice } from "./AgentDelegations.tsx";
+import { AgentLink, followPlace } from "./AgentLink.tsx";
 import { Attachments } from "./Attachments.tsx";
 import { ErrorNotice } from "./AuthScreen.tsx";
 import { FeedCard } from "./FeedCard.tsx";
@@ -27,6 +31,8 @@ import { MessageActions, ReactionBadge } from "./MessageActions.tsx";
 import { PageReplyCard } from "./PageReplyCard.tsx";
 import { PendingRequestCard } from "./PendingRequestCard.tsx";
 import { openThread, useStore } from "../store.ts";
+
+const NO_AGENTS: AgentSummary[] = [];
 
 export const MessageView = memo(function MessageView({
   message,
@@ -81,7 +87,11 @@ function Speaker({ message, agentId }: { message: Message; agentId?: string }) {
   return (
     <div className="message-speaker">
       <AgentAvatar agent={agent} size={24} state={message.status === "streaming" ? "thinking" : "idle"} />
-      <span className="message-speaker-name">{agent.name}</span>
+      {live ? (
+        <AgentLink agent={live} className="message-speaker-name">{live.name}</AgentLink>
+      ) : (
+        <span className="message-speaker-name">{agent.name}</span>
+      )}
       <time dateTime={new Date(message.createdAt).toISOString()}>{time}</time>
       {message.work && <span className="work-mark">{message.work.kind === "goal" ? "Work it out" : "Result"}</span>}
     </div>
@@ -154,16 +164,33 @@ function MessageText({ text, everyone }: { text: string; everyone: boolean }) {
     <>
       {parts.map((part, index) =>
         typeof part === "string" ? (
-          <WithSkills key={index} text={part} />
+          <WithLinks key={index} text={part} />
         ) : (
-          <span key={index} className="message-mention">
-            <span className="message-mention-avatar"><MentionMark agent={part.agent} size={16} /></span>
-            {part.agent.name}
-          </span>
+          <Mention key={index} agent={part.agent} />
         ),
       )}
     </>
   );
+}
+
+function Mention({ agent }: { agent: MentionAgent }) {
+  const content = (
+    <>
+      <span className="message-mention-avatar"><MentionMark agent={agent} size={16} /></span>
+      {agent.name}
+    </>
+  );
+  if (!agent.avatar) return <span className="message-mention">{content}</span>;
+  return <AgentLink agent={{ id: agent.id, avatar: agent.avatar }} className="message-mention">{content}</AgentLink>;
+}
+
+/** A message's text, with each web address as a link. An address on this host opens in this tab. */
+function WithLinks({ text }: { text: string }) {
+  return splitLinks(text).map((part, index) => {
+    if (typeof part === "string") return <WithSkills key={index} text={part} />;
+    const newTab = placeFromHref(part.href) ? {} : { target: "_blank", rel: "noopener noreferrer" };
+    return <a key={index} className="message-link" href={part.href} onClick={followPlace} {...newTab}>{part.href}</a>;
+  });
 }
 
 /** A message's text, with each /name of a skill in the person's library in bold. */
@@ -276,12 +303,11 @@ function AssistantMessage({
   // External images stay placeholders until the reader loads each one.
   const [loadedImages, setLoadedImages] = useState<ReadonlySet<string>>(() => new Set());
   const complete = message.status === "complete";
-  // Agents in a shared conversation ask each other by name, so those names stand out.
-  const agents = useStore((s) => s.agents);
-  const mentions = useMemo(() => (speaker ? agents : []), [speaker, agents]);
+  // Only an answer that can name an agent renders again when the agents change.
+  const agents = useStore((s) => (message.text.includes("@") ? s.agents : NO_AGENTS));
   const blocks = useMemo(
-    () => renderReply(message.text, loadedImages, complete, mentions),
-    [message.text, loadedImages, complete, mentions],
+    () => renderReply(message.text, loadedImages, complete, agents),
+    [message.text, loadedImages, complete, agents],
   );
   const loadExternalImage = (event: MouseEvent<HTMLDivElement>) => {
     const url = (event.target as Element).closest(`[${EXTERNAL_IMAGE_ATTR}]`)?.getAttribute(EXTERNAL_IMAGE_ATTR);

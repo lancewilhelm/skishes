@@ -1,3 +1,4 @@
+import { withoutAppLinks } from "../src/messaging/reply.ts";
 import { describe, expect, spyOn, test } from "bun:test";
 import { SkishesClient, type ConnectionSummary, type ThreadSummary } from "@skishes/protocol";
 import { type App } from "../src/app.ts";
@@ -185,6 +186,12 @@ describe("linking a bot to one person", () => {
     expect(all).not.toContain("heist");
     expect(all).not.toContain("calendar");
   });
+});
+
+test("a bot's message keeps only the words of a link to a place in the web app", () => {
+  expect(withoutAppLinks("Open [Settings → Skills](/settings/skills) or [the docs](https://example.com/a).")).toBe(
+    "Open Settings → Skills or [the docs](https://example.com/a).",
+  );
 });
 
 describe("Discord conversations", () => {

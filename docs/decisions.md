@@ -3,6 +3,26 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-19. Names and places in a chat are links
+
+**An agent's name opens its feed, in the agent's color, and an answer can link to a place in
+Skishes. Agents write `@Name` and normal Markdown links, with no new syntax.**
+
+- **`@Name` and not `@[Name]`.** The composer and group chats already use `@Name`, and a group
+  gives a turn to an agent that is named this way. A second form would need its own rules.
+- **A short name also counts.** In a live check, Claude Opus 5.5 wrote `@Jules` for
+  `Jules (L1S)` in both tries, which matched nothing. With clearer guidance it wrote the whole
+  name in 3 of 3 tries, and a short name that only one agent has now matches as well.
+- **A name in a group does not ask for more turns.** The guidance for `@` in a private chat could
+  have made agents call on each other in groups. In a live check with Opus, it did not in 2 of 2
+  tries. Sol was not checked, because the ChatGPT usage limit was reached.
+- **The color is adjusted for text.** The accents are made to hold white text. On the gray bubble
+  of a phone, some of them fall below 4.5:1, so a name gets its own, slightly stronger tone.
+- **The `Messaged …` notice still opens the conversation.** That is more specific than the
+  agent's feed. It opens the feed only when the conversation is gone.
+- **One list of Settings sections.** The window, the links, and the guidance all read it, so an
+  agent cannot link to a section that was renamed or removed.
+
 ## 2026-12-19. An agent can turn on skills, and the person chooses how much it asks
 
 **An agent can turn a library skill on for itself or for an agent that it manages. It asks first,

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { AVATAR_GLOWS, AVATAR_SOLIDS, type AvatarColor } from "@skishes/protocol";
-import { accentScope, avatarAccent, contrast, solidAccent } from "../src/accent.ts";
+import { accentScope, avatarAccent, contrast, mentionColors, PALETTE_ACCENTS, solidAccent } from "../src/accent.ts";
 
 const bot = (color: AvatarColor) => ({ kind: "bot" as const, shape: "block" as const, color });
 
@@ -35,6 +35,26 @@ describe("avatar accent", () => {
       expect(contrast(accent.light, "#ffffff")).toBeGreaterThanOrEqual(4.5);
       expect(contrast(accent.dark, "#101010")).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  test("a name is readable in every avatar color on every background that it can sit on", async () => {
+    const css = await Bun.file(new URL("../src/styles.css", import.meta.url)).text();
+    for (const [palette, { light, dark }] of Object.entries(PALETTE_ACCENTS)) {
+      expect(css).toContain(`[data-palette="${palette}"] { --accent-light: ${light}; --accent-dark: ${dark}; }`);
+    }
+    // The person's bubble has its own gray on a phone, so the file sets --user twice per theme.
+    const values = (name: string) => [...css.matchAll(new RegExp(`--${name}: (#[0-9a-f]{6});`, "g"))].map((match) => match[1]!);
+    const backgrounds = [...values("user"), ...values("bg")];
+    const isLight = (color: string) => contrast(color, "#000000") > contrast(color, "#ffffff");
+    expect(values("user")).toHaveLength(4);
+    const colors: AvatarColor[] = [...AVATAR_SOLIDS, ...AVATAR_GLOWS, "#000000", "#ffffff", "#ffff00", "#63d9b4", "glow:#3f7cf0:#ff5a8a"];
+    for (const color of colors) {
+      const name = mentionColors(bot(color))!;
+      for (const background of backgrounds) {
+        expect(contrast(isLight(background) ? name.light : name.dark, background)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    expect(mentionColors({ kind: "image", version: 1 })).toBeNull();
   });
 
   test("a color that is already readable keeps its value", () => {

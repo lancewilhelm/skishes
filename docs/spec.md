@@ -309,7 +309,23 @@ through the host's proxy, with the person's local-network grants.
   `@Name` in the message text. After the message is sent, its bubble shows each `@Name`
   of a current agent with the same avatar and name, so the conversation matches the
   composer. The web app finds these by name, so a renamed agent's old mentions stay plain
-  text.
+  text. An agent's answer can name another agent in the same way, in any conversation. Outside
+  a conversation that agents share, this only shows the name and sends nothing. A model often
+  leaves out the part of a name in parentheses, so `@Theo` also finds `Theo (L1D)` while no
+  other agent has that short name.
+- **An agent's name is a link in its own color.** In a message, and above a message in a
+  conversation that agents share, an agent's name opens its feed. It takes the accent of the
+  agent's avatar, made darker or lighter until it has a contrast of at least 4.5:1 with every
+  background that it can sit on, in both themes. An avatar that is a picture leaves the color
+  of links.
+- **Links to places in Skishes.** Skishes' guidance gives agents the addresses of their own
+  pages and of the Settings sections (`packages/protocol/src/places.ts`), so an answer can link
+  to `/settings/skills` or `/a/<id>/settings/memory`. Such a link opens in the same tab. An
+  address under `/settings` opens the Settings window over the current page, and it also works
+  when it is opened in a new tab. Discord and Slack messages keep only the words of these
+  links, because the addresses have no host.
+- **Web addresses in the person's messages** are links. Skishes links only addresses that start
+  with `http://` or `https://`, and shows the rest of the message as it was typed.
 - **The return key.** On a device without a precise pointer, such as a phone, the return key
   in the web composer starts a new line, and only the send button sends. Elsewhere, Enter
   sends and Shift+Enter starts a new line. ⌘+Enter or Ctrl+Enter always sends.
@@ -1808,8 +1824,8 @@ and lets a person talk with several of them in one group chat:
      to it: the `Message from …` notice of another agent's message, and the notice of a new
      Discord or Slack conversation. The person's message that an agent posted with
      `deliver: "user"` or a report-back stays, because it holds the content. In the caller's
-     conversation, the `Messaged …` line stays, and its avatar and name no longer open
-     anything. Schema version 41 removed the notices that earlier deletes had left behind.
+     conversation, the `Messaged …` line stays, and its avatar and name open that agent's
+     feed instead. Schema version 41 removed the notices that earlier deletes had left behind.
    - **Each turn as the agent that answers:** A turn in the shared thread runs as the agent
      that did not send the message, with that agent's own provider, model, reasoning level,
      and fast mode, and with a new model session. Its input carries the conversation so far:
@@ -1879,8 +1895,7 @@ and lets a person talk with several of them in one group chat:
      Skishes also posts a matching centered notice (`Message from [avatar] <Caller> · <time>`,
      updating live while the agent answers) and includes that update in the recipient's next
      feed turn so the agent remembers incoming inter-agent messages when the person talks to
-     it directly. Each avatar and name in either notice is a button that opens the shared
-     thread.
+     it directly. Each avatar and name in either notice opens the shared thread.
 2. **Group chats. Built.** One kind of conversation
    holds a person and two or more of their agents. The person can always read it and write in it. What varies is whether the agents
    wait for the person or carry on until they have a result.
