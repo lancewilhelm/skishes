@@ -24,6 +24,7 @@ import {
   type LocalSpeechVoice,
   type SkishesToolId,
   type TaskPreauthorization,
+  SETTINGS_PATHS,
 } from "@skishes/protocol";
 import type { Paths } from "./config.ts";
 import { DEFAULT_PERSON_ID } from "./store.ts";
@@ -958,6 +959,19 @@ export const PROMPT_SECTIONS: readonly PromptSection[] = [
     placeholders: ["{agentId}"],
     text: "To share one of your saved pages in a reply, put [Page name](/a/{agentId}/pages/<slug>) in a paragraph by itself, with the actual name and slug. Skishes shows that link as a preview card.",
   },
+  {
+    id: "app_links",
+    label: "Names and places",
+    when: "Always",
+    placeholders: ["{agentId}"],
+    text:
+      "When you name another of the person's agents in a chat with the person, write @ and its whole name, with any part in parentheses, such as @Nora Quinn (HR). " +
+      "Skishes shows its avatar and a link to it, and sends it nothing. " +
+      "When you point the person to a place in Skishes, link to it: [Settings → Skills](/settings/skills). " +
+      `The Settings sections are ${SETTINGS_PATHS.join(", ")}. ` +
+      "Your own pages are /a/{agentId}/settings, /a/{agentId}/settings/memory, /a/{agentId}/settings/tasks, /a/{agentId}/settings/artifacts, /a/{agentId}/threads, and /a/{agentId}/pages, and another agent's have its ID instead. " +
+      "The person's own page is /you. Do not guess other addresses.",
+  },
   { id: "memory", label: "Memory", tools: ["memory"], text: MEMORY_GUIDANCE },
   {
     id: "memory_conflicts",
@@ -1073,6 +1087,7 @@ export function chatInstructions(
       case "image_generation":
         return options?.imageGenerationAvailable === true;
       case "page_links":
+      case "app_links":
         return Boolean(agent.id);
       // A conflict needs a saved entry, so a conversation without memory does not pay for this.
       case "memory_conflicts":
@@ -1086,7 +1101,7 @@ export function chatInstructions(
   for (const section of PROMPT_SECTIONS) {
     if (!applies(section)) continue;
     let text = (overrides[section.id] ?? section.text).trim();
-    if (section.id === "page_links") text = text.replaceAll("{agentId}", agent.id ?? "");
+    if (section.placeholders) text = text.replaceAll("{agentId}", agent.id ?? "");
     if (!text) continue;
     // The records line belongs to the page paragraph.
     if (section.id === "page_records" && previous === "pages") parts[parts.length - 1] += ` ${text}`;

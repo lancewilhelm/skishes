@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect } from "react";
-import { loadPagesForLink, openAgent, useStore } from "../store.ts";
+import { loadPagesForLink, useStore } from "../store.ts";
 import { pathForView } from "../view.ts";
+import { followPlace } from "./AgentLink.tsx";
 import { Icon } from "./Icon.tsx";
 import { PageThumbnail } from "./PageThumbnail.tsx";
 
@@ -20,11 +21,7 @@ export function PageReplyCard({ agentId, slug, fallback }: { agentId: string; sl
       <a
         className="page-reply-link"
         href={pathForView(view)}
-        onClick={(event) => {
-          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-          event.preventDefault();
-          openAgent(agentId, view.page);
-        }}
+        onClick={followPlace}
       >
         <span className="page-reply-text">
           <strong>{page.name}</strong>

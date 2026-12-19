@@ -3,13 +3,13 @@ import { JSDOM } from "jsdom";
 
 // The renderer needs a browser DOM. Install one at the app's own origin before loading it.
 const { window } = new JSDOM("", { url: "http://127.0.0.1:4280/" });
-const globals = { window, document: window.document, DOMParser: window.DOMParser };
+const globals = { window, document: window.document, DOMParser: window.DOMParser, NodeFilter: window.NodeFilter, Element: window.Element };
 Object.assign(globalThis, globals);
 afterAll(() => {
   for (const key of Object.keys(globals)) delete (globalThis as Record<string, unknown>)[key];
 });
 
-const { renderMarkdown } = await import("../src/markdown.ts");
+const { renderMarkdown, renderReply } = await import("../src/markdown.ts");
 
 function parse(html: string) {
   const doc = new window.DOMParser().parseFromString(`<body>${html}</body>`, "text/html");
@@ -82,6 +82,42 @@ describe("renderMarkdown images", () => {
     const img = parse(html).querySelector("img");
     expect(img?.getAttribute("alt")).toBe("a");
     expect(parse(html).querySelector("button")?.textContent).toBe("Load image from example.com");
+  });
+});
+
+describe("names and places in an answer", () => {
+  const agents = [
+    { id: "theo", name: "Theo (L1D)", avatar: { kind: "bot", shape: "block", color: "violet" } },
+    { id: "pat", name: "Pat", avatar: { kind: "image", version: 1 } },
+  ] as const;
+  const reply = (text: string) => {
+    const [block] = renderReply(text, new Set(), true, agents);
+    if (block?.kind !== "markdown") throw new Error("expected Markdown");
+    return parse(block.html);
+  };
+
+  test("an @name links to the agent's feed, in its color and with a place for its avatar", () => {
+    const link = reply("Ask **@Theo (L1D)**, not Theo.").querySelector("a")!;
+    expect(link.getAttribute("href")).toBe("/a/theo");
+    expect(link.getAttribute("target")).toBeNull();
+    expect(link.textContent).toBe("Theo (L1D)");
+    expect(link.getAttribute("style")).toContain("--mention-light:#");
+    expect(link.querySelector("[data-mention-avatar]")?.getAttribute("data-mention-avatar")).toBe("theo");
+    // A picture has no color of its own.
+    expect(reply("@Pat knows.").querySelector("a")?.hasAttribute("style")).toBe(false);
+  });
+
+  test("an @name in code or in a link stays as it is, and so does an unknown name", () => {
+    expect(reply("`@Pat` and @Nobody").querySelector("a")).toBeNull();
+    expect([...reply("[ask @Pat](https://example.com)").querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["https://example.com"]);
+  });
+
+  test("a link to a place in Skishes opens in this tab, and any other link opens a new one", () => {
+    const targets = (text: string) => parse(renderMarkdown(text)).querySelector("a")?.getAttribute("target") ?? null;
+    expect(targets("[Skills](/settings/skills)")).toBeNull();
+    expect(targets("[Memory](http://127.0.0.1:4280/a/theo/settings/memory)")).toBeNull();
+    expect(targets("[site](https://example.com/settings/skills)")).toBe("_blank");
+    expect(targets("[file](/api/attachments/abc/a.png)")).toBe("_blank");
   });
 });
 

@@ -1,7 +1,9 @@
 import { seededAvatar, type Activity, type AgentAvatar as Avatar, type AgentDelegation, type Message, type MessageCard, type StartedGroup } from "@skishes/protocol";
 import { Fragment, useMemo } from "react";
+import { mentionStyle } from "../accent.ts";
 import { openThread, useStore } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
+import { AgentLink } from "./AgentLink.tsx";
 
 interface Participant {
   id: string;
@@ -139,21 +141,26 @@ export function ReceivedAgentMessage({
   );
 }
 
-/** An agent's avatar and name, which opens the conversation with it once Skishes knows it. */
+/** An agent's avatar and name. It opens the conversation with the agent, or its feed while there is none. */
 function AgentChip({ agent, running, threadId, opens }: { agent: Participant; running: boolean; threadId?: string; opens?: string }) {
-  // A deleted conversation leaves the name, with nothing to open.
   const exists = useStore((s) => threadId !== undefined && s.threads.some((thread) => thread.id === threadId));
+  const inRoster = useStore((s) => s.agents.some((item) => item.id === agent.id));
   const content = (
     <>
       <AgentAvatar agent={agent} size={18} state={running ? undefined : "idle"} />
       <span className="delegation-agent-name">{agent.name}</span>
     </>
   );
-  if (!threadId || !exists) return <span className="delegation-agent-chip">{content}</span>;
+  if (!threadId || !exists) {
+    // A deleted agent leaves its name, with nothing to open.
+    if (!inRoster) return <span className="delegation-agent-chip">{content}</span>;
+    return <AgentLink agent={agent} className="delegation-agent-chip">{content}</AgentLink>;
+  }
   return (
     <button
       type="button"
-      className="delegation-agent-chip"
+      className="agent-mention delegation-agent-chip"
+      style={mentionStyle(agent.avatar)}
       onClick={() => openThread(threadId)}
       aria-label={opens ? `Open ${opens} with ${agent.name}` : `Open the conversation with ${agent.name}`}
     >

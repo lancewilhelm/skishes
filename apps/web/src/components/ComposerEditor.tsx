@@ -4,6 +4,7 @@ import { type EditorState, NodeSelection } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { mentionColors } from "../accent.ts";
 import { createComposerState, type MentionAgent } from "../composer-mentions.ts";
 import { MentionMark } from "./MentionMark.tsx";
 
@@ -136,7 +137,9 @@ export function ComposerEditor(props: Props) {
         mention(node: EditorNode) {
           const agent: MentionAgent = node.attrs.agent;
           const dom = document.createElement("span");
-          dom.className = "composer-mention";
+          dom.className = "agent-mention composer-mention";
+          const colors = mentionColors(agent.avatar);
+          if (colors) dom.setAttribute("style", `--mention-light:${colors.light};--mention-dark:${colors.dark}`);
           dom.dataset.agentId = agent.id;
           const slot = document.createElement("span");
           slot.className = "composer-mention-avatar";

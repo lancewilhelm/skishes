@@ -55,6 +55,7 @@ import {
   type QuestionAnswer,
   SkishesApiError,
   SkishesClient,
+  type SettingsSection,
   type StreamEvent,
   type SubscribePushRequest,
   type TestPushResponse,
@@ -80,6 +81,7 @@ import { type UpdateInstallState, updateConfirmRequest } from "./updates.ts";
 import { type AgentSettingsSection, conversationId, feedView, pathForView, type View, viewFromPath } from "./view.ts";
 import { useSyncExternalStore } from "react";
 import { avatarAccent } from "./accent.ts";
+import { type Place, placeFromPath } from "./links.ts";
 import {
   applyAvatarAccent,
   applyPreferences,
@@ -210,24 +212,6 @@ type UsageState =
 export type ModelList = { status: "loading" } | { status: "ready"; list: ModelInfo[] } | { status: "error"; error: string };
 
 /** A section of the Settings window. Account, Notifications, and About you are on the You page. */
-export type SettingsSection =
-  | "appearance"
-  | "voice"
-  | "defaults"
-  | "skills"
-  | "labs"
-  | "google"
-  | "mcp"
-  | "secrets"
-  | "providers"
-  | "people"
-  | "access"
-  | "systemPrompt"
-  | "hostFeatures"
-  | "updates"
-  | "usage"
-  | "logs";
-
 export type SettingsView = { section: SettingsSection };
 
 const REOPEN_SETTINGS_KEY = "skishes.reopenSettings";
@@ -242,6 +226,17 @@ function takeReopenedSettings(): SettingsView | null {
   const section = readStorage("sessionStorage", REOPEN_SETTINGS_KEY);
   writeStorage("sessionStorage", REOPEN_SETTINGS_KEY, null);
   return section === "updates" ? { section } : null;
+}
+
+/**
+ * Opens Settings for an address such as `/settings/skills`, which a link opened in a new tab.
+ * The window has no address while it is open, so the page behind it takes the root.
+ */
+function takeSettingsAddress(): SettingsView | null {
+  const place = placeFromPath(location.pathname);
+  if (place?.kind !== "settings") return null;
+  history.replaceState(null, "", "/");
+  return { section: place.section ?? "appearance" };
 }
 
 /** The New Skish or New group window. An agent's own settings are a page: see `openAgentSettings`. */
@@ -295,6 +290,7 @@ function inviteFromSearch(search: string): string | null {
 
 const initialPreferences = readCachedPreferences();
 const initialView = viewFromPath(location.pathname, readSavedAgent());
+const initialSettings = takeSettingsAddress() ?? takeReopenedSettings();
 
 /** The state of a session before anything loads, which signing out returns to. */
 function emptySession() {
@@ -357,7 +353,7 @@ let state: State = {
     avatarAccent: initialPreferences.avatarAccent,
     font: initialPreferences.font,
   },
-  settings: takeReopenedSettings(),
+  settings: initialSettings,
   avatarSignals: {},
   avatarGestures: {},
   composingTo: null,
@@ -1272,6 +1268,16 @@ export function openYou(options: Pick<NavigateOptions, "historyState"> = {}): vo
 /** Opens an agent's settings page, or one of its Memory, Scheduled tasks, or Artifacts pages. */
 export function openAgentSettings(agentId: string, section: AgentSettingsSection | null = null): void {
   navigate({ agentId, page: { kind: "settings", section } });
+}
+
+/** Opens a place that a link names. A link to an agent that is gone says so and stays here. */
+export function openPlace(place: Place): void {
+  if (place.kind === "settings") return openSettings(place.section ? { section: place.section } : undefined);
+  const { agentId, page } = place.view;
+  if (page.kind === "thread") return openThread(page.threadId);
+  if (page.kind === "you") return openYou();
+  if (!state.agents.some((agent) => agent.id === agentId)) return report(new Error("That Skish no longer exists."));
+  openAgent(agentId, page);
 }
 
 export function closeSettings(): void {

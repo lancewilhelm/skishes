@@ -555,8 +555,12 @@ menu button in the top-left corner to reach the same sidebar.
 - **Mention another agent.** Type `@` in the message box and enter a few letters of the
   agent's name. Use the arrow keys and Enter to select it, or click or tap its row. The
   agent's avatar and name appear in line with your text, and they stay in your message
-  after you send it. To remove the mention, put the cursor just after it and press
+  after you send it, where the name opens that agent's feed. To remove the mention, put the cursor just after it and press
   Backspace. Press Escape to close the picker.
+- **Follow links in a chat.** An agent can name another agent or point you to a place in
+  Skishes, such as **Settings → Skills** or its own memory. Each of these is a link that opens
+  in the same tab. Web addresses in your own messages are links too. If you changed **Names and
+  places** in **Settings → System prompt**, your text decides what agents link to.
 - **Keep a long feed going.** When the feed reaches its context budget, Skishes writes a
   summary and starts a fresh session from it and the most recent messages. The feed shows
   an **Earlier messages summarized** divider there. Click it to read the summary. Every

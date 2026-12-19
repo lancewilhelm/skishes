@@ -61,6 +61,7 @@ export function spokenText(text: string): string {
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/https?:\/\/\S+/g, "a link")
+    .replace(/(^|[\s([{])@(?=\p{L})/gu, "$1")
     .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, "")
     .replace(/[*_`#~|]/g, "")
     .trim();

@@ -45,6 +45,44 @@ export function solidAccent(hex: string): { light: string; dark: string } {
   return { light: readableOn(hex, LIGHT_TEXT, -1), dark: readableOn(hex, DARK_TEXT, 1) };
 }
 
+/**
+ * The accent of each palette, as in styles.css, for a name that sits in running text. A test
+ * keeps the two lists equal.
+ */
+export const PALETTE_ACCENTS: Record<Palette, { light: string; dark: string }> = {
+  bubblegum: { light: "#d81b74", dark: "#ff6eb4" },
+  lagoon: { light: "#0b6fd0", dark: "#3cc8f5" },
+  marigold: { light: "#b85a00", dark: "#ffb83d" },
+  grape: { light: "#8a2be2", dark: "#c08aff" },
+  lime: { light: "#23853a", dark: "#8fe04a" },
+  aurora: { light: "#3d3fe0", dark: "#7d8cff" },
+  mono: { light: "#5a5a56", dark: "#c4c4bf" },
+};
+
+/**
+ * The backgrounds that a name is hardest to read on: the person's bubble on a phone, in each
+ * theme. A name that is readable there is readable on the page and in every other bubble.
+ */
+export const MENTION_BACKGROUNDS = { light: "#e5e5ea", dark: "#262629" } as const;
+
+/**
+ * The color of an agent's name in running text, or null when its avatar is a picture. The
+ * accent is made for white text or the page color, so a name on a gray bubble needs a little
+ * more contrast than the accent has.
+ */
+export function mentionColors(avatar: AgentAvatar | undefined): { light: string; dark: string } | null {
+  const accent = avatarAccent(avatar);
+  if (!accent) return null;
+  const { light, dark } = "palette" in accent ? PALETTE_ACCENTS[accent.palette] : accent;
+  return { light: readableOn(light, MENTION_BACKGROUNDS.light, -1), dark: readableOn(dark, MENTION_BACKGROUNDS.dark, 1) };
+}
+
+/** Gives one element the color of an agent's name. Without one, it keeps the color of links. */
+export function mentionStyle(avatar: AgentAvatar | undefined): CSSProperties {
+  const colors = mentionColors(avatar);
+  return colors ? ({ "--mention-light": colors.light, "--mention-dark": colors.dark } as CSSProperties) : {};
+}
+
 /** Moves a color's lightness toward black (-1) or white (1) until it reaches the contrast. */
 function readableOn(hex: string, text: string, direction: -1 | 1): string {
   const [h, s, l] = toHsl(hex);
