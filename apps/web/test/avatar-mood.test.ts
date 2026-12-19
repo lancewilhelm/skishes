@@ -103,6 +103,22 @@ function pendingRequest(patch: Partial<PendingRequest> = {}): PendingRequest {
   } as PendingRequest;
 }
 
+describe("describeComposerStatus in a conversation between two agents", () => {
+  const label = (overrides: Partial<Message>) =>
+    describeComposerStatus({
+      latestAnswer: message({ status: "streaming", ...overrides }),
+      pendingRequests: [],
+      pendingCount: 0,
+      now: NOW,
+      pair: { answerer: "Penny", asker: "Atlas" },
+    });
+
+  test("names the agent that answers and whom it answers", () => {
+    expect(label({ text: "" })).toMatchObject({ state: "thinking", label: "Penny is answering Atlas" });
+    expect(label({ text: "It fits" })).toMatchObject({ state: "speaking", label: "Penny is answering Atlas" });
+  });
+});
+
 describe("describeComposerStatus", () => {
   test("appends a single ellipsis without doubling", () => {
     expect(withEllipsis("Reading plan.md")).toBe("Reading plan.md…");

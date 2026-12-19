@@ -71,7 +71,7 @@ import { gesturesFromEvent, phaseFromEvent, recordPhase, type ThreadSignal } fro
 import { confirmAction } from "./confirm.ts";
 import { listenShared } from "./events.ts";
 import { mergeNewest, withoutThreadNotices } from "./transcript.ts";
-import { newestFirst } from "./sidebar.ts";
+import { hasOwnRow, newestFirst } from "./sidebar.ts";
 import { readStorage, writeStorage } from "./storage.ts";
 import { isPhoneViewport, subscribeToPhoneLayout } from "./hooks.ts";
 import { initialMobileSurface, visibleConversationId } from "./mobile.ts";
@@ -616,6 +616,14 @@ export function openThread(id: string, options: Pick<NavigateOptions, "historySt
 }
 
 /**
+ * Opens a conversation between two agents from its own row. It opens under the agent that
+ * started it, so that its title names the agents in the same order as the row.
+ */
+export function openPair(thread: ThreadSummary, options: Pick<NavigateOptions, "historyState"> = {}): void {
+  navigate({ agentId: thread.peerAgentId ?? thread.agentId, page: { kind: "thread", threadId: thread.id } }, options);
+}
+
+/**
  * Opens the conversation that holds a message and scrolls to it. The thread opens under its
  * agent, even when this tab has not loaded it yet, and a message in the feed opens the feed.
  */
@@ -757,11 +765,13 @@ export async function loadThread(id: string): Promise<void> {
     // A thread link does not name its agent, and a link to a feed opens the feed.
     const { view } = state;
     if (view.page.kind !== "thread" || view.page.threadId !== id) return;
-    const { agentId, source } = detail.thread;
+    const { source, peerAgentId } = detail.thread;
+    // A conversation that has its own row opens under the agent that the row names first.
+    const agentId = (hasOwnRow(detail.thread) && peerAgentId) || detail.thread.agentId;
     if (source === "feed") {
       set((current) => ({ feeds: { ...current.feeds, [agentId]: id } }));
       showView(feedView(agentId), { replace: true });
-    } else if (agentId !== view.agentId && detail.thread.peerAgentId !== view.agentId) {
+    } else if (detail.thread.agentId !== view.agentId && peerAgentId !== view.agentId) {
       // A conversation between two agents stays under whichever of them is open.
       showView({ agentId, page: view.page }, { replace: true });
     }

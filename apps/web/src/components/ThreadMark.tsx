@@ -34,17 +34,25 @@ export function ThreadMark({ thread, size, avatarSize = size }: { thread: Thread
   );
 }
 
+/** The mark of a conversation between two agents: both avatars, overlapped on a diagonal. */
+export function PairMark({ members, size }: { members: readonly AgentSummary[]; size: number }) {
+  return (
+    <span className="pair-mark" style={{ width: size, height: size }}>
+      {members.map((agent) => <AgentAvatar key={agent.id} agent={agent} size={Math.round(size * 0.68)} />)}
+    </span>
+  );
+}
+
 /**
- * A thread's title. A conversation between two agents takes the agents' current names, with
- * the open agent first, or only the other agent's name in a list under the open agent.
+ * A thread's title. A conversation between two agents takes the agents' current names, with the
+ * one that started it first, as on its own row in the sidebar. With `short`, as in a list under
+ * the open agent, it is only the other agent's name.
  */
 export function useThreadTitle(thread: ThreadSummary | null | undefined, short = false): string | undefined {
   const viewAgentId = useStore((s) => s.view.agentId);
-  const ownerName = useStore((s) => (thread?.peerAgentId ? s.agents.find((agent) => agent.id === thread.agentId)?.name : undefined));
-  const peerName = useStore((s) => (thread?.peerAgentId ? s.agents.find((agent) => agent.id === thread.peerAgentId)?.name : undefined));
+  const agents = useStore((s) => s.agents);
   if (!thread?.peerAgentId) return thread?.title;
-  const [mine, other] =
-    thread.agentId === viewAgentId ? [ownerName, peerName] : thread.peerAgentId === viewAgentId ? [peerName, ownerName] : [ownerName, peerName];
-  const otherName = other ?? "Another Skish";
-  return short ? otherName : `${mine ?? "Another Skish"} and ${otherName}`;
+  const name = (id: string) => agents.find((agent) => agent.id === id)?.name ?? "Another Skish";
+  if (short) return name(pairPeerId(thread, viewAgentId) ?? thread.agentId);
+  return `${name(thread.peerAgentId)} and ${name(thread.agentId)}`;
 }

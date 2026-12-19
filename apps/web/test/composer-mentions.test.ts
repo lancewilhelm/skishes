@@ -1,3 +1,4 @@
+import { splitMentions } from "@skishes/protocol";
 import { expect, test } from "bun:test";
 import { redo, undo } from "prosemirror-history";
 import { TextSelection } from "prosemirror-state";
@@ -9,7 +10,6 @@ import {
   matchSkills,
   type MentionAgent,
   queryAt,
-  splitMentions,
 } from "../src/composer-mentions.ts";
 
 function agent(id: string, name: string): MentionAgent {

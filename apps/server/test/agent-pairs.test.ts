@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type AgentSummary, SkishesApiError } from "@skishes/protocol";
+import type { AgentSummary } from "@skishes/protocol";
 import { CODEX, testHosts } from "./fixtures/test-app.ts";
 import { callTool } from "./fixtures/skishes-tools.ts";
 import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../src/harness/types.ts";
@@ -69,7 +69,7 @@ async function setup(names: string[]) {
 }
 
 describe("Conversations between two agents", () => {
-  test("both agents write in one shared thread, which each reads, and the person cannot write in it", async () => {
+  test("both agents write in one shared thread, which each reads", async () => {
     const { harness, app, client, agents, chat } = await setup(["Walter Haines", "Nora Quinn"]);
     const [walter, nora] = agents as [AgentSummary, AgentSummary];
     const results: Array<Awaited<ReturnType<typeof callTool>>> = [];
@@ -134,11 +134,6 @@ describe("Conversations between two agents", () => {
       callerAgentId: nora.id,
       status: "done",
     });
-
-    // Only the agents write there.
-    const refused = await client.sendMessage(pairId, "Hello both").catch((error: unknown) => error);
-    expect(refused).toBeInstanceOf(SkishesApiError);
-    expect((refused as SkishesApiError).status).toBe(400);
   });
 
   test("a message to a busy conversation waits for the turn before it", async () => {
@@ -166,8 +161,6 @@ describe("Conversations between two agents", () => {
     expect(harness.agentTurns(nora.id)).toHaveLength(1);
     const pair = app.store.findAgentPair("default", walter.id, nora.id)!;
     expect(pair.answeringAgentId).toBe(nora.id);
-    // The person cannot queue a message there either.
-    expect(() => app.chat.sendFollowUp(pair.id, "Me too", [], "queue")).toThrow("Only the two agents write");
     first.open();
     await app.chat.idle();
 
@@ -325,5 +318,184 @@ describe("Conversations between two agents", () => {
     const pair = notice!.card!.kind === "agent-message" ? notice!.card!.threadId : "";
     await client.deleteThread(pair);
     expect((await client.getFeed(nora.id)).messages.some((message) => message.card?.kind === "agent-message")).toBe(false);
+  });
+
+  /** Walter and Nora, with one exchange in their conversation, which Nora answered. */
+  async function withPair() {
+    const context = await setup(["Walter Haines", "Nora Quinn"]);
+    const [walter, nora] = context.agents as [AgentSummary, AgentSummary];
+    context.harness.handlers.set(`${walter.id}:chat`, async (req) => {
+      await callTool(req, "message_agent", { agentId: nora.id, message: "Is the insurance paid?" });
+      return "Asked Nora.";
+    });
+    await context.chat(walter, "Ask Nora about the insurance");
+    await context.app.chat.idle();
+    context.harness.handlers.delete(`${walter.id}:chat`);
+    const pairId = context.app.store.findAgentPair("default", walter.id, nora.id)!.id;
+    const personTurns = () => context.harness.inputs.filter((turn) => turn.trigger === "chat").slice(1);
+    return { ...context, walter, nora, pairId, personTurns };
+  }
+
+  test("the person writes there, and the agent that wrote last or the mentioned one answers", async () => {
+    const { app, client, walter, nora, pairId, personTurns } = await withPair();
+    expect((await client.getThread(pairId)).thread.repliedAt).toBeUndefined();
+
+    await client.sendMessage(pairId, "When is it due?");
+    await app.chat.idle();
+    await client.sendMessage(pairId, "@Walter Haines does that fit the trip?");
+    await app.chat.idle();
+
+    expect(personTurns().map((turn) => turn.agentId)).toEqual([nora.id, walter.id]);
+    const [first, second] = personTurns();
+    expect(first!.input).toContain("you share with Walter Haines");
+    expect(first!.input).toContain("[The new message from the person follows.]");
+    expect(second!.input).toContain('<message from="the person"');
+    expect(second!.input).toContain('<message from="Nora Quinn"');
+    // Neither turn is told that another agent sent the message.
+    expect(first!.instructions).not.toContain("This message came from another Skishes agent");
+
+    const { thread, messages } = await client.getThread(pairId);
+    expect(thread.repliedAt).toBeNumber();
+    expect(thread.lastMessage).toEqual({ role: "assistant", text: `Reply from ${walter.id}`, fromAgentId: walter.id });
+    expect(messages.slice(2).map((message) => [message.role, message.fromAgentId])).toEqual([
+      ["user", undefined],
+      ["assistant", nora.id],
+      ["user", undefined],
+      ["assistant", walter.id],
+    ]);
+  });
+
+  test("a message that mentions both agents gets an answer from each, and neither sees the other's", async () => {
+    const { app, client, walter, nora, pairId, personTurns } = await withPair();
+    await client.sendMessage(pairId, "@Walter Haines and @Nora Quinn, what worries you?");
+    await app.chat.idle();
+
+    expect(personTurns().map((turn) => turn.agentId)).toEqual([walter.id, nora.id]);
+    const second = personTurns()[1]!.input;
+    expect(second).toContain("They asked both of you");
+    expect(second).not.toContain(`Reply from ${walter.id}`);
+    expect(second).toContain("Is the insurance paid?");
+    // The question is sent once, after the conversation so far.
+    expect(second.split("what worries you?")).toHaveLength(2);
+    const { messages } = await client.getThread(pairId);
+    expect(messages.slice(2).map((message) => message.role)).toEqual(["user", "assistant", "assistant"]);
+  });
+
+  test("stopping the first of two answers also stops the second", async () => {
+    const { harness, app, client, walter, pairId, personTurns } = await withPair();
+    const started = gate();
+    harness.handlers.set(`${walter.id}:chat`, async (req) => {
+      started.open();
+      await new Promise<void>((resolve) => req.signal.addEventListener("abort", () => resolve(), { once: true }));
+      return "Stopped.";
+    });
+    await client.sendMessage(pairId, "@Walter Haines and @Nora Quinn, what worries you?");
+    await started.opened;
+    app.chat.interrupt(pairId);
+    await app.chat.idle();
+    expect(personTurns()).toHaveLength(1);
+  });
+
+  test("a message sent during an exchange is answered next, before an agent's waiting message", async () => {
+    const { harness, app, chat, walter, nora, pairId } = await withPair();
+    const first = gate();
+    const order: string[] = [];
+    let sent = 0;
+    harness.handlers.set(`${walter.id}:chat`, async (req) => {
+      const result = await callTool(req, "message_agent", { agentId: nora.id, message: `Request ${++sent}` });
+      expect(result.isError).toBe(false);
+      return "Done.";
+    });
+    harness.handlers.set(`${nora.id}:agent`, async (req) => {
+      order.push(req.input.split("\n").at(-1)!);
+      if (req.input.endsWith("Request 1")) await first.opened;
+      return "Noted.";
+    });
+    harness.handlers.set(`${nora.id}:chat`, async (req) => {
+      order.push(req.input.includes("follows.]\n\nKeep it under $1,200") ? "Keep it under $1,200" : req.input);
+      return "Answered you.";
+    });
+    const until = async (done: () => boolean) => {
+      while (!done()) await Bun.sleep(1);
+    };
+
+    await chat(walter, "One");
+    await until(() => order.length === 1);
+    await chat(walter, "Two");
+    await until(() => sent === 2);
+    const queued = app.chat.sendFollowUp(pairId, "Keep it under $1,200", [], "steer");
+    // The person's message may be for either agent, so it waits instead of steering.
+    expect(queued).toMatchObject({ followUp: { mode: "queue" } });
+    if (!("followUp" in queued)) throw new Error("Expected a waiting message");
+    expect(() => app.chat.updateFollowUp(pairId, queued.followUp.id, "steer")).toThrow("waits for the current answer");
+    first.open();
+    await app.chat.idle();
+    expect(order).toEqual(["Request 1", "Keep it under $1,200", "Request 2"]);
+  });
+
+  test("an agent that answers the person there cannot message the other agent in the same conversation", async () => {
+    const { harness, app, client, walter, nora, pairId } = await withPair();
+    let result!: Awaited<ReturnType<typeof callTool>>;
+    harness.handlers.set(`${nora.id}:chat`, async (req) => {
+      result = await callTool(req, "message_agent", { agentId: walter.id, message: "Can you check?" });
+      return "Ask Walter.";
+    });
+    await client.sendMessage(pairId, "Ask Walter to check");
+    await app.chat.idle();
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("@Walter Haines");
+  });
+
+  test("settling the conversation takes it off the person's list until they write again", async () => {
+    const { harness, app, client, chat, walter, nora, pairId } = await withPair();
+    await client.sendMessage(pairId, "When is it due?");
+    await app.chat.idle();
+    expect(app.store.listOpenThreads("default", walter.id, 10).map((thread) => thread.id)).toContain(pairId);
+    expect(app.store.listOpenThreads("default", nora.id, 10).map((thread) => thread.id)).toContain(pairId);
+
+    const settled = await client.updateThread(pairId, { settled: true });
+    expect(settled.repliedAt).toBeUndefined();
+    harness.handlers.set(`${walter.id}:chat`, async (req) => {
+      await callTool(req, "message_agent", { agentId: nora.id, message: "One more thing" });
+      return "Done.";
+    });
+    await chat(walter, "Ask again");
+    await app.chat.idle();
+    const { thread } = await client.getThread(pairId);
+    expect(thread).toMatchObject({ settledAt: null });
+    expect(thread.repliedAt).toBeUndefined();
+    expect(app.store.listOpenThreads("default", nora.id, 10).map((item) => item.id)).not.toContain(pairId);
+
+    await client.sendMessage(pairId, "One more from me");
+    await app.chat.idle();
+    expect((await client.getThread(pairId)).thread.repliedAt).toBeNumber();
+  });
+
+  test("its agents can use the person's MCP connections there only to answer the person", async () => {
+    const { harness, app, client, chat, walter, nora, pairId } = await withPair();
+    await client.setMcpHostEnabled(true);
+    await client.setMcpPersonEnabled("default", true);
+    const offered: Array<[string, boolean]> = [];
+    const record = (label: string): Handler => async (req) => {
+      offered.push([label, req.skishesTools!.list().some((tool) => tool.name === "mcp_connect")]);
+      return "Done.";
+    };
+    harness.handlers.set(`${walter.id}:chat`, record("Walter answers the person"));
+    harness.handlers.set(`${nora.id}:chat`, record("Nora answers the person"));
+    await client.sendMessage(pairId, "@Walter Haines and @Nora Quinn, can you look?");
+    await app.chat.idle();
+
+    harness.handlers.set(`${nora.id}:agent`, record("Nora answers Walter"));
+    harness.handlers.set(`${walter.id}:chat`, async (req) => {
+      await callTool(req, "message_agent", { agentId: nora.id, message: "Can you look?" });
+      return "Asked.";
+    });
+    await chat(walter, "Ask Nora to look");
+    await app.chat.idle();
+    expect(offered).toEqual([
+      ["Walter answers the person", true],
+      ["Nora answers the person", true],
+      ["Nora answers Walter", false],
+    ]);
   });
 });

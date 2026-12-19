@@ -6,6 +6,7 @@ import {
   formatThreadAge,
   formatWorkingDuration,
   pairPeerId,
+  rowId,
   previewText,
   movePinned,
   pinDropIndex,
@@ -67,6 +68,40 @@ describe("sidebar model", () => {
       ["garden", null],
     ]);
     expect(order(["homework"]).map(([id]) => id)).toEqual(["homework", "travel", "skishes", "garden"]);
+  });
+
+  test("gives a conversation between two agents its own row once the person wrote in it", () => {
+    const pair = makeThread({
+      id: "pair",
+      agentId: "travel",
+      peerAgentId: "homework",
+      source: "agent",
+      activeAt: 50,
+      updatedAt: 50,
+      pendingProposals: 1,
+      lastMessage: { role: "assistant", text: "**Yes**, it fits.", fromAgentId: "homework" },
+    });
+    const threads = [pair, makeThread({ id: "skishes feed", source: "feed", activeAt: 20, updatedAt: 20 })];
+    // Until then, its state shows on its agent.
+    expect(sidebarModel(threads, AGENTS, "travel")).toMatchObject({ pairs: [] });
+    expect(sidebarModel(threads, AGENTS, "travel").agents[0]).toMatchObject({ agent: { id: "travel" }, dot: "proposals" });
+
+    const joined = { ...pair, repliedAt: 40 };
+    const model = sidebarModel([joined, threads[1]!], AGENTS, "travel");
+    expect(model.pairs).toHaveLength(1);
+    expect(model.pairs[0]).toMatchObject({ name: "Homework and Travel", preview: "Homework: Yes, it fits.", dot: "proposals" });
+    expect(model.agents.map(rowId)).toEqual(["skishes", "travel", "homework"]);
+    expect(model.agents.find((row) => row.agent.id === "travel")).toMatchObject({ latest: null, dot: null });
+    expect(model.openThreads).toEqual([]);
+
+    const mine = { ...joined, lastMessage: { role: "user" as const, text: "Keep it low" } };
+    expect(sidebarModel([mine], AGENTS, "travel").pairs[0]).toMatchObject({ preview: "You: Keep it low" });
+    expect(sidebarModel([{ ...joined, settledAt: 60 }], AGENTS, "travel").pairs).toEqual([]);
+    // A row needs both of its agents.
+    expect(sidebarModel([joined], AGENTS.slice(0, 2), "travel").pairs).toEqual([]);
+
+    const newer = makeThread({ ...joined, id: "newer", agentId: "skishes", activeAt: 90 });
+    expect(sidebarModel([joined, newer], AGENTS, "travel").pairs.map(rowId)).toEqual(["newer", "pair"]);
   });
 
   test("lists the current agent's open threads newest first, without the feed or settled threads", () => {

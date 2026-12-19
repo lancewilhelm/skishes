@@ -5,6 +5,17 @@ import { deleteThread, renameThread, settleThread } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { RenameDialog, RowActionsMenu } from "./RowActions.tsx";
 
+/** Deletes a thread after the person confirms it. */
+export async function confirmDeleteThread(threadId: string, name: string): Promise<void> {
+  const ok = await confirmAction({
+    title: `Delete "${name}"?`,
+    body: "Skishes deletes the conversation and its attachments.",
+    confirmLabel: "Delete",
+    danger: true,
+  });
+  if (ok) void deleteThread(threadId);
+}
+
 /** The row owns `open` so that a long press can open the menu. */
 export function ThreadActions({
   thread,
@@ -17,16 +28,6 @@ export function ThreadActions({
 }) {
   const [renaming, setRenaming] = useState(false);
   const settled = thread.settledAt !== null;
-
-  const remove = async () => {
-    const ok = await confirmAction({
-      title: `Delete "${thread.title}"?`,
-      body: "Skishes deletes the conversation and its attachments.",
-      confirmLabel: "Delete",
-      danger: true,
-    });
-    if (ok) void deleteThread(thread.id);
-  };
 
   return (
     <>
@@ -44,7 +45,7 @@ export function ThreadActions({
           <Icon name={settled ? "inbox" : "check"} size={15} />
           <span className="menu-label">{settled ? "Move back to open" : "Settle"}</span>
         </button>
-        <button type="button" role="menuitem" className="menu-item danger" onClick={() => void remove()}>
+        <button type="button" role="menuitem" className="menu-item danger" onClick={() => void confirmDeleteThread(thread.id, thread.title)}>
           <Icon name="trash" size={15} />
           <span className="menu-label">Delete</span>
         </button>

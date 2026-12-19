@@ -1,5 +1,5 @@
 import type { AgentSummary, AppSummary, ThreadSummary } from "@skishes/protocol";
-import { type AgentRow, isListedThread, workingAgentId } from "./sidebar.ts";
+import { type ChatRow, hasOwnRow, isAgentRow, isListedThread, rowId, workingAgentId } from "./sidebar.ts";
 import { viewFromPath } from "./view.ts";
 
 /**
@@ -57,41 +57,49 @@ export function readMobileHistoryState(value: unknown): MobileHistoryState {
   return result;
 }
 
-/** An agent on the roster, with the thread that it is working on. */
-export interface RosterRow extends AgentRow {
-  /** The agent's newest running thread, or null while it is idle. */
-  running: ThreadSummary | null;
-}
+/** A row on the roster: an agent, or below all agents a conversation between two of them, with the thread that is running in it, or null while it is idle. */
+export type RosterRow<Row extends ChatRow = ChatRow> = Row & { running: ThreadSummary | null };
 
-/** The agent's newest running thread, including its feed, or null when nothing runs. */
+/**
+ * The agent's newest running thread, including its feed, or null when nothing runs. A
+ * conversation that has its own row shows its work there.
+ */
 export function agentRunningThread(threads: ThreadSummary[], agentId: string): ThreadSummary | null {
   let newest: ThreadSummary | null = null;
   for (const thread of threads) {
-    if (workingAgentId(thread) !== agentId || thread.status !== "running") continue;
+    if (workingAgentId(thread) !== agentId || thread.status !== "running" || hasOwnRow(thread)) continue;
     if (!newest || thread.updatedAt > newest.updatedAt) newest = thread;
   }
   return newest;
 }
 
-export function rosterRows(rows: AgentRow[], threads: ThreadSummary[]): RosterRow[] {
-  return rows.map((row) => ({ ...row, running: agentRunningThread(threads, row.agent.id) }));
+export function rosterRows(rows: ChatRow[], threads: ThreadSummary[]): RosterRow[] {
+  return rows.map((row) => ({
+    ...row,
+    running: isAgentRow(row)
+      ? agentRunningThread(threads, row.agent.id)
+      : row.thread.status === "running" ? row.thread : null,
+  }));
 }
 
 /**
  * What a roster row says while its agent works: the thread's title, or for the feed "Working…",
- * or "Waiting for you" while the feed waits for the person's answer.
+ * or "Waiting for you" while the feed waits for the person's answer. A conversation between two
+ * agents names the one that is answering.
  */
-export function runningLabel(thread: ThreadSummary): string {
+export function runningLabel(thread: ThreadSummary, members: readonly AgentSummary[] = []): string {
+  const answering = members.find((agent) => agent.id === workingAgentId(thread));
+  if (answering) return (thread.pendingRequests ?? 0) > 0 ? "Waiting for you" : `${answering.name} is answering…`;
   if (isListedThread(thread)) return thread.title;
   return (thread.pendingRequests ?? 0) > 0 ? "Waiting for you" : "Working…";
 }
 
 /**
- * How many agents other than `excludeAgentId` have a status dot or a running thread. The
- * back button on an agent's page shows it.
+ * How many rows other than the agent `excludeAgentId` have a status dot or a running thread.
+ * The back button on an agent's page shows it.
  */
 export function rosterAttentionCount(rows: RosterRow[], excludeAgentId?: string): number {
-  return rows.filter((row) => row.agent.id !== excludeAgentId && (row.dot !== null || row.running !== null)).length;
+  return rows.filter((row) => rowId(row) !== excludeAgentId && (row.dot !== null || row.running !== null)).length;
 }
 
 export interface AppEntry {

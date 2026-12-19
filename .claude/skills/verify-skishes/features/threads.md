@@ -20,8 +20,9 @@ moves back to open, or deletes the thread. The CLI lists the same threads.
   tab's message box.
 - `threads-delete` deletes a thread after Skishes' confirm dialog.
 - `threads-cli` lists every thread, and each agent's feed, with `skishes threads`.
-- `threads-agent-pair` keeps one shared, read-only conversation for each pair of agents, listed
-  under `Other Skishes` in both agents' Threads tabs.
+- `threads-agent-pair` keeps one shared conversation for each pair of agents, listed under
+  `Other Skishes` in both agents' Threads tabs. The person can write in it, which gives it a
+  row below the agents in the sidebar and the phone's roster.
 - `threads-time-lines` shows a centered date and time above the first message, a new day, and a
   message after a pause of more than an hour.
 
@@ -108,8 +109,16 @@ Preconditions:
 - **Open it.** Open `/a/default/threads`. Under `heading: Other Skishes` there is a `Nora Quinn`
   row, described as `Messages between Skishes`. Click it. The header reads
   `Skish and Nora Quinn`, both agents' messages show their names, the first message has a
-  `Today <time>` line above it, and in place of the message box the page reads
-  `Skish and Nora Quinn write here. To ask either one something, message it in its own chat.`
+  `Today <time>` line above it, and the message box reads `Message Skish and Nora Quinn`.
+- **Write in it.** Send `plain question`, then `@Skish second question`, then
+  `@Skish and @Nora Quinn third question`. Press Escape before Enter to close the mention list.
+  `curl -s "$SKISHES_BASE_URL/api/threads/<id>" | jq -c '.messages[]|[.role,.fromAgentId]'`
+  shows that the agent that wrote last answers the first, `default` answers the second, and
+  both answer the third.
+- **Its row.** The sidebar now has `button: Skish and Nora Quinn …` after a separator, below
+  every agent. Its ⋯ menu has `Settle` and `Delete`, and no pin. Choose `Settle`: the row goes
+  away, and it stays away when you run the first `ask` again. It comes back after you write in
+  the conversation.
 - **Notices open it.** In Skish's feed, `button: Open the conversation with Nora Quinn` in the
   `Message from Nora Quinn` notice opens the same thread, and the view stays under Skish.
 - **Proof.** Save a screenshot of the Threads tab and of the shared thread under

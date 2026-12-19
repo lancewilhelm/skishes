@@ -84,6 +84,28 @@ describe("running threads", () => {
   });
 });
 
+describe("a conversation between two agents on the roster", () => {
+  const pair = makeThread({
+    id: "pair",
+    agentId: "rio",
+    peerAgentId: "ledger",
+    source: "agent",
+    repliedAt: 5,
+    activeAt: 5,
+    status: "running",
+    answeringAgentId: "ledger",
+  });
+
+  test("shows its running answer on its own row, and not on an agent's", () => {
+    const model = sidebarModel([pair], [RIO, LEDGER], "rio");
+    const rows = rosterRows([...model.agents, ...model.pairs], [pair]);
+    expect(rows.map((item) => item.running?.id ?? null)).toEqual([null, null, "pair"]);
+    expect(rosterAttentionCount(rows, "rio")).toBe(1);
+    expect(runningLabel(pair, [RIO, LEDGER])).toBe("Ledger is answering…");
+    expect(runningLabel({ ...pair, pendingRequests: 1 }, [RIO, LEDGER])).toBe("Waiting for you");
+  });
+});
+
 describe("roster attention count", () => {
   test("counts other agents with a dot or a running thread", () => {
     const threads = [

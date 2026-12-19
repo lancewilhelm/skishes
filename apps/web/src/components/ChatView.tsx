@@ -120,12 +120,23 @@ export function Conversation({
 }) {
   const emptyFeed = emptyFeedName !== undefined;
   const thread = useStore((s) => s.threads.find((t) => t.id === threadId) ?? null);
-  const agent = useStore((s) => s.agents.find((item) => item.id === thread?.agentId));
+  const agents = useStore((s) => s.agents);
   const messages = useStore((s) => (threadId ? (s.messages[threadId] ?? EMPTY) : EMPTY));
   const proposals = useThreadProposals(threadId);
   const linkedProposals = useLinkedProposals(messages, thread?.source === "feed");
   const pendingRequests = useThreadPendingRequests(threadId);
   const latestAnswer = messages.findLast((message) => message.role === "assistant");
+  // In a conversation between two agents, the agent that wrote last is the one that answers next.
+  const pair = thread?.peerAgentId !== undefined;
+  const pairTitle = useThreadTitle(pair ? thread : null);
+  const members = useMemo(
+    () => (pair ? agents.filter((item) => item.id === thread.agentId || item.id === thread.peerAgentId) : undefined),
+    [agents, pair, thread?.agentId, thread?.peerAgentId],
+  );
+  const answererId = (pair && latestAnswer?.fromAgentId) || thread?.agentId;
+  const agent = agents.find((item) => item.id === answererId);
+  const asked = pair ? messages.findLast((message) => message.role === "user") : undefined;
+  const asker = asked?.fromAgentId ? (agents.find((item) => item.id === asked.fromAgentId)?.name ?? "another Skish") : "you";
   const streaming = latestAnswer?.status === "streaming";
   const running = thread?.status === "running" || streaming;
   const localVoice = useStore((s) => s.preferences.localVoice);
@@ -138,15 +149,13 @@ export function Conversation({
         pendingRequests,
         pendingCount: thread?.pendingRequests ?? 0,
         now: currentNow,
+        ...(pair ? { pair: { answerer: agent.name, asker } } : {}),
       })
     : null;
   const isPhone = usePhoneLayout();
   const showStatus = composerStatus !== null && agent !== undefined && activeCallId === null;
   const switches = useSwitchPoints(messages);
   const dividers = useTimeDividers(messages);
-  // Only the two agents write in a conversation between agents, so it has no message box.
-  const pair = thread?.peerAgentId !== undefined;
-  const pairTitle = useThreadTitle(pair ? thread : null);
   const earlier = useStore((s) => (threadId ? (s.earlier[threadId] ?? false) : false));
   const loadingEarlier = useStore((s) => (threadId ? (s.loadingEarlier[threadId] ?? false) : false));
 
@@ -361,39 +370,31 @@ export function Conversation({
           } : undefined}
           isPhone={isPhone} onActiveCall={setActiveCallId} /></Deferred>
       )}
-      {pair ? (
-        <div className="dock" ref={dock}>
-          <div className="column">
-            <p className="pair-note">
-              {pairTitle} write here. To ask either one something, message it in its own chat.
-            </p>
+      <div className={emptyFeed ? "column hero" : "dock"} ref={dock}>
+        <div className={emptyFeed ? undefined : "column"}>
+          {emptyFeed && <h1>{emptyFeedName}</h1>}
+          <div className="reply-status" role="status">
+            {showStatus && <ReplyStatusContent agent={agent} status={composerStatus} now={currentNow} />}
           </div>
-        </div>
-      ) : (
-        <div className={emptyFeed ? "column hero" : "dock"} ref={dock}>
-          <div className={emptyFeed ? undefined : "column"}>
-            {emptyFeed && <h1>{emptyFeedName}</h1>}
-            <div className="reply-status" role="status">
-              {showStatus && (
-                <ReplyStatusContent agent={agent} status={composerStatus} now={currentNow} />
-            )}
-          </div>
-          {!emptyFeed && agent?.computerEnabled && <WatchComputer key={threadId} agent={agent} />}
-          <FollowUps threadId={emptyFeed ? null : threadId} />
+          {!emptyFeed && agent?.computerEnabled && <WatchComputer key={`${threadId}:${agent.id}`} agent={agent} />}
+          <FollowUps threadId={emptyFeed ? null : threadId} canSteer={!pair} />
           <Composer
-            agentId={thread?.agentId ?? agentId}
+            agentId={(pair ? agent?.id : thread?.agentId) ?? agentId}
+            members={members}
             running={running}
             autoFocus
-            placeholder={placeholder}
+            placeholder={pair ? `Message ${pairTitle}` : placeholder}
             onSend={onSend}
             onStop={onStop}
-            accessory={isPhone && modelPicker ? <ChatPill direction="up" /> : undefined}
+            accessory={isPhone && modelPicker && !pair ? <ChatPill direction="up" /> : undefined}
             question={question}
           />
-          <ComposerMeta direction={emptyFeed ? "down" : "up"} threadId={emptyFeed ? null : threadId} modelPicker={modelPicker && !isPhone} />
+          {/* Each agent answers on its own model, so a conversation between two has no model or context to show. */}
+          {!pair && (
+            <ComposerMeta direction={emptyFeed ? "down" : "up"} threadId={emptyFeed ? null : threadId} modelPicker={modelPicker && !isPhone} />
+          )}
         </div>
       </div>
-      )}
     </>
   );
 }

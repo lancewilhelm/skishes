@@ -1367,7 +1367,9 @@ Inbox and the two sidebar modes.
   Agents with no activity come last, by name. The header's
   **Threads** tab lists the agent's threads. With **Settings → Appearance → Show open
   threads in the sidebar** on (it is off by default), the current agent's open threads
-  also sit under it (at most eight), and **All threads** opens the Threads tab.
+  also sit under it (at most eight), and **All threads** opens the Threads tab. The
+  conversations between two agents that the person joined come last, after a line. What
+  happens in one counts for its own row, and not for its agents' rows.
 - **Pinned agents.** Hovering an agent row in the sidebar shows a ⋯ button in place of the
   time. Its menu holds **Pin to top** (or **Unpin**), **All threads**, and **Skish
   settings**, and a pinned agent also gets **Move up** and **Move down**. Pinned agents
@@ -1426,8 +1428,8 @@ Inbox and the two sidebar modes.
 
   A conversation between two agents shows the other agent's avatar in place of the origin
   icon in every thread list, and both avatars and both names in its header, such as "Skish
-  and Nora Quinn". Skishes records the writer of each message in it (`fromAgentId`). Each
-  agent's messages show its avatar, name, and time.
+  and Nora Quinn". Skishes records the writer of each message in it (`fromAgentId`), and the
+  person's own messages there have none. Each agent's messages show its avatar, name, and time.
   - **Settled**: threads that the person settled.
 
   It has a search box when there are threads to search. A search opens the collapsed rows
@@ -1771,9 +1773,18 @@ and prepares the way for multi-agent group chats:
      `source: "agent"` thread, whichever of them writes, so each message continues their
      earlier exchange. The thread belongs to the first agent that was contacted (`agentId`),
      and `peerAgentId` names the first caller. A unique index on the person and the unordered
-     pair keeps it to one thread. The person can read it but not write in it: the web app
-     shows a note in place of the message box, and the API refuses a message or a follow-up
-     with a 400 error. To ask either agent something, the person messages it in its own chat.
+     pair keeps it to one thread. The person can read it and write in it.
+   - **The person's messages there:** A message goes to the agents that it mentions, or to the
+     agent that wrote last when it mentions neither. When it mentions both, they answer one
+     after the other, and the second one does not see the first answer. Stopping the first
+     answer also stops the second. These turns follow the rules of a chat: the agent can save
+     memory, ask questions, and use MCP tools. They use the same thread as the agents' own
+     exchanges, so only one answer runs at a time. A message that the person sends during an
+     answer always waits, because it may be for the other agent, and it is answered before
+     any agent's waiting message. An agent that answers the person there cannot use
+     `message_agent` for the other agent, whose turn would wait on its own. The tool returns
+     an error that suggests an @mention by the person. An agent's own @mention starts no turn
+     yet.
    - **Old threads:** Before agents shared one conversation, every message started its own
      `source: "agent"` thread with no `peerAgentId`. Each time the host starts, Skishes deletes
      these threads, with their sessions and files, as a person's **Delete** does, and records
@@ -1836,8 +1847,13 @@ and prepares the way for multi-agent group chats:
      send) surfaces directly in the calling conversation labeled with the specialist's
      name, pausing the specialist until the person approves or rejects it.
    - **UI presentation:** The shared thread is listed under **Other Skishes** in both
-     agents' **Threads** tabs and stays out of the sidebar. It opens as a full page, like
-     any thread, with both agents' avatars and names in its header. Each turn shows the
+     agents' **Threads** tabs. Once the person writes in it, it also gets its own row in the
+     sidebar and in the phone's roster, below a line that follows all the agents. It opens as
+     a full page, like any thread, with both agents' avatars and names in its header, and a
+     message box that can mention only those two. The status row names who is answering, such
+     as `Penny is answering Atlas`. The row's ⋯ menu settles or deletes the conversation.
+     Settling it removes the row until the person writes there again, even when the agents
+     go on talking. Each turn shows the
      answering agent's steps above its answer, and a quiet answer shows as a centered line,
      such as `Nora Quinn stayed quiet · no reply needed`. While a turn runs, the answering
      agent's avatar shows that it is working. Above the coordinator's reply, Skishes renders
@@ -1852,9 +1868,55 @@ and prepares the way for multi-agent group chats:
      feed turn so the agent remembers incoming inter-agent messages when the person talks to
      it directly. Each avatar and name in either notice is a button that opens the shared
      thread.
-2. **Multi-agent group chats. Planned.** Conversations that include several agents
-   together, each identified by its avatar and name, reusing quiet replies so that agents
-   stay silent when they have nothing to add.
+2. **Group chats. Slice 1 is built, and the rest is planned.** One kind of conversation holds a person and two or more of their
+   agents. The person can always read it and write in it. What varies is whether the agents
+   wait for the person or carry on until they have a result.
+   - **Who answers.** One member is the lead. A message that mentions nobody goes to the lead,
+     and an @mention goes to the agents that it names. `@everyone` asks each member, and each
+     one answers without seeing the other answers to that message. An agent's @mention of
+     another member gives that member a turn.
+   - **The pause.** After six agent turns in a row without a message from the person, the group
+     pauses and offers **Keep going**. Six is a first guess, to be adjusted in daily use.
+   - **Two agents.** The shared conversation of two agents is a group with two members, so it
+     gets a message box. It has no chosen lead: a message that mentions nobody goes to the
+     agent that wrote last. A message sent during an exchange waits for the current reply and
+     is answered next.
+   - **How it looks.** A group reads like a transcript. Every message shows in full, under its
+     writer's avatar and name, and the person's own messages are bubbles on the right.
+   - **Where it is listed.** A group has its own row in the sidebar and in the phone's roster.
+     Groups always come after all the agents, with the latest activity first, and they cannot
+     be pinned. The row appears once the person starts the group or writes in it. A group is
+     also listed under **Other Skishes** in each member's **Threads** tab.
+   - **Permissions.** A turn that answers the person follows the rules of a chat. A turn that
+     another agent's mention started follows the rules of a message between agents: memory
+     changes become proposals, and MCP tools are not available. Each agent's memory stays
+     private, and every member reads what is said in the group.
+   - **Not included.** A group holds one person's agents. Groups with the other person in the
+     household, voice calls in groups, and groups on Discord or Slack are out of scope.
+
+   **Data.** Slice 1 changes no tables. From slice 2, a `thread_members` table lists each
+   conversation's agents in order and marks the lead. It replaces `threads.peer_agent_id`, and a unique pair key keeps one shared
+   conversation for each two agents. Each message records which agents it addresses when it is
+   sent, so that a later rename does not change who was asked.
+
+   **Slices.** Each one is a pull request that is used live before the next.
+
+   | Slice | What the person gets | Main files | Proof |
+   |---|---|---|---|
+   | 1. Step into a chat between two agents. **Built** | A message box in their shared conversation, and its row in the sidebar once the person writes there | `store.ts`, `chat.ts`, `ChatView.tsx`, `Sidebar.tsx`, `MobileRoster.tsx` | A message sent during an exchange is answered next, by the right agent |
+   | 2. Start a group | Members, a lead, mentions by the person and by agents, `@everyone`, and the pause | The same files, the **+** menu, and the composer's mention list | The migration keeps every existing conversation. Only the agents that were asked take a turn, and the seventh agent turn in a row does not start |
+   | 3. Work it out | A goal that the agents work on alone, with one result at the end. An agent can start a group when the person asks it to | `skishes-tools.ts`, `chat.ts`, the feed card | One notification for the result, and the result appears in the chat that asked |
+   | 4. Agents suggest groups | An agent proposes a group and the person approves it | Not designed yet | Waits until slices 1 to 3 have been in daily use |
+
+   **Risks.**
+   - A thread runs one turn at a time today, and much of `chat.ts` relies on that. Groups keep
+     it, so the answers to `@everyone` arrive one after another. Running them together is a
+     later change, if the wait is a problem in use.
+   - MCP tools check that the thread belongs to the answering agent. Slice 1 widened that check
+     to the two agents of a shared conversation, and only for turns that answer the person.
+     Slice 2 has to widen it to every member.
+   - Deleting an agent deletes its threads. For a group, it must remove only that member and
+     pass the lead on.
 
 ### Message reactions
 
