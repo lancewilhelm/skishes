@@ -592,8 +592,10 @@ menu button in the top-left corner to reach the same sidebar.
     If a restart of the host interrupts them, choose **Keep going**.
   - **Ask a Skish to start one**, such as "Get Paper and Otter together and work out where we
     should eat". It leads the group, and the result also appears in the chat where you asked.
-  - **A Skish can suggest one** when your question needs several of them, such as a trip that has
-    to fit your budget and your calendar. It answers you first and shows a card under the answer.
+  - **A Skish can suggest one** for a large plan whose parts compete for the same money or time,
+    such as a move to another city. For a single decision, such as whether a trip fits your budget
+    and your calendar, it asks the others and answers you itself. The suggestion is a card under
+    its answer.
     Choose **Start group**, choose **Not now**, or ignore it. If you do not start it, that Skish
     suggests no other group for a week.
   - You get a notification for an answer to you, and not for an answer to another agent.

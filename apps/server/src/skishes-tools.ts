@@ -758,8 +758,8 @@ const SKISHES_TOOLS = [
     name: "suggest_group",
     description:
       "Suggest a group chat that the person did not ask for, with two or more of their other agents. Skishes shows it under your answer with a button, and nothing starts unless the person presses it. " +
-      "Use it rarely: only when a good answer needs what several agents know or can do, and they have to weigh it against each other, such as a trip that has to fit a budget and a calendar. " +
-      "Do not use it for a question that you can answer, for facts that message_agent can get, or for small talk. " +
+      "Use it rarely: only for a large plan with several parts that compete for the same money or time, such as a move to another city, where each agent would have to change its part in reply to the others. Ask the agents with message_agent first. " +
+      "Do not use it for a single decision, even one that touches several agents, such as whether a trip fits the money and the dates. Ask them and answer it yourself. " +
       "Call it before you write your answer, and still answer as well as you can yourself.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: objectSchema(["agentIds", "goal", "name", "reason"], {
