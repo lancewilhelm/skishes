@@ -1469,6 +1469,22 @@ Inbox and the two sidebar modes.
 - **Starting a thread.** Choose **New thread** above the Threads list. Sending a message
   from the Threads list also starts a thread. A new thread starts empty and leaves nothing
   in the feed.
+- **An agent starts a thread.** When the person asks for a new thread, or to move something
+  into one, the agent calls `start_thread` with a title and a brief, and answers with a link to
+  the thread (`/t/<id>`).
+  - The agent writes the first message there at once, in a turn of its own, while the first chat
+    goes on. The brief is all that it knows from that chat, so it holds where things stand. It
+    shows as one line above the first message, `Started by <agent> · Brief`, which opens it.
+  - The thread is an ordinary one: it is listed under **Open**, it has a model picker, and the
+    person answers in it. It keeps the title that the agent chose, which the link shows, so the
+    title model does not rename it.
+  - The agent wrote the brief, not the person, so the first turn follows the rules of a message
+    between agents. For example, a change to a scheduled task waits for approval, and the turn
+    cannot start another thread. Its end sends the person a notification. Every later turn
+    follows the rules of a chat.
+  - Only a turn that answers the person in the app can start a thread. A scheduled run, a message
+    from another agent, and a Discord or Slack conversation cannot. An agent starts threads only
+    with itself. The **Start threads** tool (`threads`) is on by default for every agent.
 - **Scheduled reports.** A run that reports posts a card to the feed with an **Open run** arrow in its
   top-right corner. The
   person tells the agent that they saw it by reacting to the card or by replying in the

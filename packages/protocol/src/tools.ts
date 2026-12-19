@@ -6,6 +6,7 @@ export type SkishesToolId =
   | "memory"
   | "skills"
   | "conversation_search"
+  | "threads"
   | "scheduled_tasks"
   | "app_records"
   | "request_secret"
@@ -118,6 +119,14 @@ export const SKISHES_TOOL_CATALOG: readonly SkishesToolDefinition[] = [
     name: "Conversation search",
     description: "Search this Skish's past conversations with full-text search, and read a thread's messages, to recall earlier details.",
     mcpTools: ["conversation_search", "read_thread"],
+    defaultEnabled: true,
+  },
+  {
+    id: "threads",
+    name: "Start threads",
+    description:
+      "Start a new thread with you when you ask for one, send the first message there, and link you to it.",
+    mcpTools: ["start_thread"],
     defaultEnabled: true,
   },
   {

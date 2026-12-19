@@ -67,6 +67,8 @@ export const MessageView = memo(function MessageView({
     if (scheduledTrigger) {
       return <ScheduledTriggerMessage message={message} />;
     }
+    // Only a thread that the agent started for the person opens with its own message.
+    if (message.fromAgentId && !agentChat) return <ThreadBrief message={message} agentId={message.fromAgentId} />;
     return <UserMessage message={message} agentId={message.fromAgentId} agentChat={agentChat} />;
   }
   if (saysNothing(message) && !proposals?.length && !requests?.length) {
@@ -295,6 +297,30 @@ function ScheduledTriggerMessage({ message }: { message: Message }) {
               </div>
             )}
             {message.attachments.length > 0 && <Attachments attachments={message.attachments} />}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** What the agent told itself when it started this thread for the person, folded above its first answer. */
+function ThreadBrief({ message, agentId }: { message: Message; agentId: string }) {
+  const [open, setOpen] = useState(false);
+  const name = useStore((s) => s.agents.find((agent) => agent.id === agentId)?.name ?? "Your Skish");
+  return (
+    <div className="message scheduled-trigger" data-message-id={message.id}>
+      <div className={`activities${open ? " open" : ""}`}>
+        <button type="button" className="activities-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
+          <Icon name="note" size={15} />
+          <span>Started by {name} · Brief</span>
+          <span className="chevron">
+            <Icon name="chevron" size={14} />
+          </span>
+        </button>
+        {open && (
+          <div className="scheduled-trigger-body">
+            <p className="scheduled-trigger-prompt">{message.text}</p>
           </div>
         )}
       </div>

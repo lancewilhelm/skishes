@@ -78,6 +78,7 @@ describe("Native Skishes tools", () => {
       "update_my_profile",
       "list_coworkers",
       "message_agent",
+      "start_thread",
       "start_group",
     ]);
 
@@ -138,6 +139,7 @@ describe("Native Skishes tools", () => {
       memory: false,
       skills: true,
       conversation_search: true,
+      threads: true,
       scheduled_tasks: false,
       app_records: true,
       request_secret: true,
@@ -184,6 +186,7 @@ describe("Native Skishes tools", () => {
       "update_my_profile",
       "list_coworkers",
       "message_agent",
+      "start_thread",
       "start_group",
     ]);
 

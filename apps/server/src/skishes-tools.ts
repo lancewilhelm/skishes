@@ -748,6 +748,23 @@ const SKISHES_TOOLS = [
     }),
   },
   {
+    name: "start_thread",
+    description:
+      "Start a new thread between you and the person, from a brief that you write, and get a link to it. Use it when the person asks for a new thread, or to move or continue something in one. " +
+      "You write the first message to the person there at once, with your own tools, so do not do that work here. " +
+      "After the call, tell the person in one sentence that the thread is ready, with the link.",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    inputSchema: objectSchema(["title", "message"], {
+      title: { type: "string", description: 'A short name for the thread, such as "Quantum mechanics".' },
+      message: {
+        type: "string",
+        description:
+          "Your brief to yourself, not a message to the person. You read it in the new thread without this chat, so include what the person wants there, every detail from this chat that it needs, where things stand, and what to do or ask first. " +
+          "The person sees your answer to it, and can open the brief.",
+      },
+    }),
+  },
+  {
     name: "start_group",
     description:
       "Start a group chat with two or more of this person's other agents, to work something out together without the person. Use it only when the person asks you to bring several agents together, and use message_agent for a question to one of them. " +
@@ -1304,6 +1321,7 @@ export class SkishesTools {
       if (name === "image_generate" && !imageGenReady) return false;
       if ((name === "mcp_connect" || name === "mcp_add_server" || name === "mcp_grant_tools") && !mcpAvailable) return false;
       if ((name === "start_group" || name === "suggest_group") && this.deps.chat.groupProblem(scope, name === "suggest_group")) return false;
+      if (name === "start_thread" && this.deps.chat.threadProblem(scope)) return false;
       if (name === "ask_questions" && scope.trigger !== undefined && scope.trigger !== "chat") return false;
       return true;
     });
@@ -1418,6 +1436,8 @@ export class SkishesTools {
           return success(this.handleListCoworkers(run));
         case "message_agent":
           return await this.handleMessageAgent(run, args);
+        case "start_thread":
+          return this.handleStartThread(run, args);
         case "start_group":
           return this.handleStartGroup(run, args);
         case "suggest_group":
@@ -2066,6 +2086,7 @@ export class SkishesTools {
     const task = taskId ? this.deps.store.getScheduledTask(taskId) : null;
     const scheduled = task ? `the scheduled run of "${task.name}"` : "a scheduled run";
     if (run.trigger === "agent") {
+      if (!run.surfaceThreadId && this.deps.store.getThread(run.threadId)?.source === "chat") return "The first answer in a thread that it started for you";
       const chain = run.delegationChain ?? [];
       const callerId = chain.length >= 2 ? chain[chain.length - 2]! : run.surfaceAgentId;
       const caller = callerId ? (this.deps.agents.get(callerId, run.personId)?.name ?? callerId) : "another Skish";
@@ -2650,6 +2671,24 @@ export class SkishesTools {
         note: "Skishes shows the suggestion under this answer. Now answer the person as well as you can yourself, and do not mention the suggestion or the button.",
       },
       { kind: "agent", title: "Suggested a group chat" },
+    );
+  }
+
+  private handleStartThread(run: RunContext, args: Record<string, unknown>): ToolResult {
+    const title = requireString(args.title, "Provide a short title for the thread.").replace(/\s+/g, " ").slice(0, MAX_THREAD_TITLE_LENGTH);
+    const message = requireString(args.message, "Provide the first message of the thread.");
+    const problem = this.deps.chat.threadProblem(run);
+    if (problem) throw new ToolInputError(problem);
+    const thread = this.deps.chat.startThread({ personId: run.personId, agentId: run.agentId, title, message });
+    return success(
+      {
+        started: true,
+        threadId: thread.id,
+        title: thread.title,
+        link: `[${thread.title.replace(/[\\[\]]/g, "\\$&")}](/t/${thread.id})`,
+        note: "You are writing the first message in that thread now. Tell the person in one sentence, with the link exactly as written here, and do not continue the topic in this chat.",
+      },
+      { kind: "agent", title: `Started the thread ${thread.title}` },
     );
   }
 
@@ -3590,6 +3629,7 @@ const SCRIPT_BLOCKED_TOOLS = new Set([
   "ask_questions",
   "update_my_profile",
   "message_agent",
+  "start_thread",
   "start_group",
   "suggest_group",
   "create_agent",
