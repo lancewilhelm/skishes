@@ -1607,7 +1607,7 @@ export function saveAgentTaskPreauthorization(
   });
 }
 
-/** Whether the agent asks before it turns on a skill. Null follows the choice in Settings → Skills. */
+/** How much the agent may do with skills without asking. Null follows the choice in Settings → Skills. */
 export function saveAgentSkillPermission(agentId: string, skillPermission: SkillPermission | null): Promise<boolean> {
   return attempt(async () => {
     await api.updateAgent(agentId, { skillPermission });

@@ -16,7 +16,7 @@ function verdictText(verdict: SkillScan["verdict"], noun: string, readFirst: str
   }
   return {
     title: "The scan found patterns that can harm this computer or leak your data.",
-    body: `Install this ${noun} only if you trust its author and you understand each finding.`,
+    body: `Go on only if you trust where this ${noun} came from and you understand each finding.`,
   };
 }
 

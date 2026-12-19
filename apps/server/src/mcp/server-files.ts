@@ -76,7 +76,7 @@ export function writeServerFiles(folder: string, files: readonly ServerFile[]): 
 }
 
 /** The files as an approval card shows them. */
-export function approvalFiles(files: readonly ServerFile[]): ApprovalFile[] {
+export function approvalFiles(files: readonly Pick<ServerFile, "path" | "bytes">[]): ApprovalFile[] {
   return files.map(({ path, bytes }) => {
     const text = decodeText(bytes);
     return { path, size: bytes.byteLength, ...(text === null ? {} : { text }) };

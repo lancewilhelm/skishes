@@ -86,8 +86,8 @@ state, commands, and observable proof.
   threads on and off. This one needs `$V up --empty` and `$V google start`.
 - [Agents](./agents.md): create an agent, see its empty feed and Threads tab, and edit and
   delete it.
-- [Skills from a chat](./skills.md): an agent makes another agent on the default model and turns on a
-  skill for it, with a card until the person chooses not to be asked.
+- [Skills from a chat](./skills.md): an agent creates, changes, and turns on skills, for itself and for
+  another agent, with the cards that its level asks for.
 - [Memory](./memory.md): add an agent's memory from the CLI or the web app, and see it on both.
 - [Scheduled tasks](./scheduled-tasks.md): create a script task in the web app, force its
   summary to fail, restart the host, and see one report card in the feed after the retry, with

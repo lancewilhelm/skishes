@@ -108,6 +108,21 @@ export interface SkillUpload {
   bytes: Uint8Array;
 }
 
+/** What an agent or a person asks to change in a skill. */
+export type SkillChangeInput =
+  | { action: "create"; content: string; files?: readonly { path: string; content: string }[] }
+  | { action: "edit"; name: string; content: string }
+  | { action: "patch"; name: string; path?: string; oldString: string; newString: string; replaceAll?: boolean }
+  | { action: "write_file"; name: string; path: string; content: string }
+  | { action: "remove_file"; name: string; path: string };
+
+/** A checked change to a skill: each file's bytes before and after, or null where there is no file. */
+export interface SkillChange {
+  name: string;
+  created: boolean;
+  files: { path: string; before: Uint8Array | null; after: Uint8Array | null }[];
+}
+
 /** Each person's skill library. */
 export class SkillLibrary {
   constructor(private readonly peopleRoot: string, private readonly trashRoot: string) {}
@@ -150,6 +165,12 @@ export class SkillLibrary {
     return join(this.dir(personId), name);
   }
 
+  /** All of a skill's files with their bytes, such as for the scan. */
+  files(personId: string, name: string): SkillUpload[] {
+    const folder = this.existing(personId, name);
+    return listFiles(folder).map((path) => ({ path, bytes: readFileSync(join(folder, path)) }));
+  }
+
   /** Reads one supporting file as text. */
   readFile(personId: string, name: string, path: string): string {
     const file = this.filePath(personId, name, checkSkillPath(path));
@@ -161,72 +182,90 @@ export class SkillLibrary {
 
   /** Makes a new skill from SKILL.md text. Fails when a skill with that name exists. */
   create(personId: string, content: string): SkillDetail {
-    const parsed = checkText(content);
-    const folder = join(this.dir(personId), parsed.name);
-    if (existsSync(folder)) throw new SkillError(`A skill named "${parsed.name}" already exists. Edit it instead.`, 409);
-    mkdirSync(folder, { mode: 0o700 });
-    writeFileSync(join(folder, SKILL_FILE), content);
-    return this.get(personId, parsed.name)!;
+    return this.applyChange(personId, this.prepareChange(personId, { action: "create", content }));
   }
 
   /** Replaces a skill's SKILL.md. The name in the frontmatter must stay the same. */
   save(personId: string, name: string, content: string): SkillDetail {
-    const folder = this.existing(personId, name);
-    const parsed = checkText(content);
-    if (parsed.name !== name) {
-      throw new SkillError(`The frontmatter name must stay "${name}". To rename a skill, make a new one and delete this one.`);
-    }
-    writeFileSync(join(folder, SKILL_FILE), content);
-    return this.get(personId, name)!;
+    return this.applyChange(personId, this.prepareChange(personId, { action: "edit", name, content }));
   }
 
   /** Replaces exact text in SKILL.md or in a supporting file. The text must be unique unless replaceAll is set. */
   patch(personId: string, name: string, input: { oldString: string; newString: string; replaceAll?: boolean; path?: string }): SkillDetail {
-    this.existing(personId, name);
-    const path = input.path ? checkSkillPath(input.path) : SKILL_FILE;
-    const file = path === SKILL_FILE ? join(this.folder(personId, name), SKILL_FILE) : this.filePath(personId, name, path);
-    if (!isRealFile(file)) throw new SkillError(`The skill "${name}" has no file ${path}.`, 404);
-    const current = readFileSync(file, "utf8");
-    if (!input.oldString) throw new SkillError("old_string must not be empty.");
-    const count = current.split(input.oldString).length - 1;
-    if (count === 0) throw new SkillError(`old_string was not found in ${path}. View the skill again and copy the text exactly.`);
-    if (count > 1 && !input.replaceAll) {
-      throw new SkillError(`old_string appears ${count} times in ${path}. Include more text to make it unique, or set replace_all.`);
-    }
-    const next = input.replaceAll ? current.split(input.oldString).join(input.newString) : current.replace(input.oldString, () => input.newString);
-    if (path === SKILL_FILE) return this.save(personId, name, next);
-    this.writeFile(personId, name, path, next);
-    return this.get(personId, name)!;
+    return this.applyChange(personId, this.prepareChange(personId, { action: "patch", name, ...input }));
   }
 
   /** Adds or replaces a supporting file. */
-  writeFile(personId: string, name: string, path: string, content: string | Uint8Array): SkillDetail {
-    const folder = this.existing(personId, name);
-    const clean = checkSkillPath(path);
-    const bytes = typeof content === "string" ? Buffer.from(content, "utf8") : content;
-    if (bytes.byteLength > FILE_BYTES) throw new SkillError(`Keep each skill file under ${FILE_BYTES / 1024 / 1024} MB.`);
-    const file = this.filePath(personId, name, clean);
-    const sizes = folderSizes(folder);
-    const previous = isRealFile(file) ? statSync(file).size : 0;
-    if (!previous && sizes.count + 1 > SKILL_FILE_COUNT) throw new SkillError(`A skill can hold at most ${SKILL_FILE_COUNT} files.`);
-    if (sizes.bytes - previous + bytes.byteLength > SKILL_TOTAL_BYTES) {
-      throw new SkillError(`Keep each skill under ${SKILL_TOTAL_BYTES / 1024 / 1024} MB.`);
-    }
-    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-    writeFileSync(file, bytes);
-    return this.get(personId, name)!;
+  writeFile(personId: string, name: string, path: string, content: string): SkillDetail {
+    return this.applyChange(personId, this.prepareChange(personId, { action: "write_file", name, path, content }));
   }
 
   /** Removes a supporting file, and any folders that it leaves empty. */
   removeFile(personId: string, name: string, path: string): SkillDetail {
-    const folder = this.existing(personId, name);
-    const file = this.filePath(personId, name, checkSkillPath(path));
-    if (!isRealFile(file)) throw new SkillError(`The skill "${name}" has no file ${path}.`, 404);
-    rmSync(file);
-    for (let parent = dirname(file); parent !== folder && readdirSync(parent).length === 0; parent = dirname(parent)) {
-      rmSync(parent, { recursive: true });
+    return this.applyChange(personId, this.prepareChange(personId, { action: "remove_file", name, path }));
+  }
+
+  /**
+   * Checks a change and works out what it does to each file, without writing anything, so that
+   * the person can see it before it is applied.
+   */
+  prepareChange(personId: string, input: SkillChangeInput): SkillChange {
+    if (input.action === "create") {
+      const uploads = [{ path: SKILL_FILE, content: input.content }, ...(input.files ?? []).map((file) => ({ ...file, path: checkSkillPath(file.path) }))];
+      const skill = prepareSkill(uploads.map(({ path, content }) => ({ path, bytes: Buffer.from(content, "utf8") })));
+      if (skill.files.size !== uploads.length) throw new SkillError("Give each file of the skill once, and leave out hidden and generated files.");
+      const name = skill.parsed.name;
+      if (existsSync(join(this.dir(personId), name))) throw new SkillError(`A skill named "${name}" already exists. Edit it instead.`, 409);
+      return { name, created: true, files: [...skill.files].map(([path, after]) => ({ path, before: null, after })) };
     }
-    return this.get(personId, name)!;
+    const { name } = input;
+    this.existing(personId, name);
+    const path = input.action === "edit" || (input.action === "patch" && !input.path) ? SKILL_FILE : checkSkillPath(input.path!);
+    const file = this.changedFile(personId, name, path);
+    const before = isRealFile(file) ? readFileSync(file) : null;
+    if (!before && (input.action === "patch" || input.action === "remove_file")) throw new SkillError(`The skill "${name}" has no file ${path}.`, 404);
+    const text = input.action === "remove_file" ? null : input.action === "patch" ? patchText(before!.toString("utf8"), path, input) : input.content;
+    if (text !== null && path === SKILL_FILE) {
+      const parsed = checkText(text);
+      if (parsed.name !== name) {
+        throw new SkillError(`The frontmatter name must stay "${name}". To rename a skill, make a new one and delete this one.`);
+      }
+    }
+    const after = text === null ? null : Buffer.from(text, "utf8");
+    if (after && path !== SKILL_FILE) {
+      if (after.byteLength > FILE_BYTES) throw new SkillError(`Keep each skill file under ${FILE_BYTES / 1024 / 1024} MB.`);
+      const sizes = folderSizes(this.folder(personId, name));
+      if (!before && sizes.count + 1 > SKILL_FILE_COUNT) throw new SkillError(`A skill can hold at most ${SKILL_FILE_COUNT} files.`);
+      if (sizes.bytes - (before?.byteLength ?? 0) + after.byteLength > SKILL_TOTAL_BYTES) {
+        throw new SkillError(`Keep each skill under ${SKILL_TOTAL_BYTES / 1024 / 1024} MB.`);
+      }
+    }
+    return { name, created: false, files: [{ path, before, after }] };
+  }
+
+  /** Writes a change that prepareChange checked. */
+  applyChange(personId: string, change: SkillChange): SkillDetail {
+    if (change.created) {
+      return this.install(personId, prepareSkill(change.files.map(({ path, after }) => ({ path, bytes: after! }))));
+    }
+    const folder = this.existing(personId, change.name);
+    for (const { path, after } of change.files) {
+      const file = this.changedFile(personId, change.name, path);
+      if (after) {
+        mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+        writeFileSync(file, after);
+        continue;
+      }
+      rmSync(file, { force: true });
+      for (let parent = dirname(file); parent !== realpathSync(folder) && readdirSync(parent).length === 0; parent = dirname(parent)) {
+        rmSync(parent, { recursive: true });
+      }
+    }
+    return this.get(personId, change.name)!;
+  }
+
+  private changedFile(personId: string, name: string, path: string): string {
+    return path === SKILL_FILE ? join(this.folder(personId, name), SKILL_FILE) : this.filePath(personId, name, path);
   }
 
   /** Moves a skill's folder to Skishes' trash folder. */
@@ -390,6 +429,16 @@ export function prepareSkill(uploads: readonly SkillUpload[], options: { skip?: 
   return { parsed, content, files, hash: hash.digest("hex") };
 }
 
+function patchText(current: string, path: string, input: { oldString: string; newString: string; replaceAll?: boolean }): string {
+  if (!input.oldString) throw new SkillError("old_string must not be empty.");
+  const count = current.split(input.oldString).length - 1;
+  if (count === 0) throw new SkillError(`old_string was not found in ${path}. View the skill again and copy the text exactly.`);
+  if (count > 1 && !input.replaceAll) {
+    throw new SkillError(`old_string appears ${count} times in ${path}. Include more text to make it unique, or set replace_all.`);
+  }
+  return input.replaceAll ? current.split(input.oldString).join(input.newString) : current.replace(input.oldString, () => input.newString);
+}
+
 function checkText(content: string): ParsedSkill {
   if (content.length > SKILL_TEXT_LENGTH) {
     throw new SkillError(`Keep SKILL.md under ${SKILL_TEXT_LENGTH.toLocaleString("en-US")} characters. Move detail into references/ files.`);
@@ -443,7 +492,7 @@ const SHORT_DESCRIPTION = 160;
  * on for the agent and that the model may pick appear. When the list is over budget, the
  * descriptions get shorter first, and then skills drop off the end.
  */
-export function skillsInstructions(skills: readonly SkillSummary[]): string {
+export function skillsInstructions(skills: readonly SkillSummary[], canChange = true): string {
   const listed = skills.filter((skill) => !skill.problem && skill.modelInvocable);
   const guidance = [
     "## Skills",
@@ -454,9 +503,11 @@ export function skillsInstructions(skills: readonly SkillSummary[]): string {
             "Load only the skills that the task needs, and say in a few words which skill you are using. Read a skill's other files only when SKILL.md points you to them.",
         ]
       : []),
-    "Change skills with skill_manage only when the person asks you to, such as \"save this as a skill\", \"fix the meal-plan skill\", or \"turn on the meal-plan skill\". " +
-      "Do not create, edit, or turn on skills on your own. When a skill that you followed was wrong or missed a step, tell the person and offer to fix it. " +
-      "A skill holds a reusable method, not facts about the person (those go in memory) and not a log of one conversation.",
+    canChange
+      ? "Change skills with skill_manage only when the person asks you to, such as \"save this as a skill\", \"fix the meal-plan skill\", or \"turn on the meal-plan skill\". " +
+        "Do not create, edit, or turn on skills on your own. When a skill that you followed was wrong or missed a step, tell the person and offer to fix it. " +
+        "A skill holds a reusable method, not facts about the person (those go in memory) and not a log of one conversation."
+      : "The person lets you use skills but not change them. When a skill that you followed was wrong or missed a step, tell the person. They can fix it in Settings → Skills.",
   ];
   if (listed.length === 0) return guidance.join("\n");
   const render = (limit: number | null) =>

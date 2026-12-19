@@ -79,6 +79,15 @@ export function isSkillPermission(value: unknown): value is SkillPermission {
   return SKILL_PERMISSIONS.includes(value as SkillPermission);
 }
 
+/**
+ * Reads a saved skill permission. An older "allow" covered only turning skills on, so it becomes
+ * "own", which does not add the right to change other agents' skills.
+ */
+export function readSkillPermission(value: unknown): SkillPermission | null {
+  if (value === "allow") return "own";
+  return isSkillPermission(value) ? value : null;
+}
+
 /** The shape of an agent ID: lowercase letters, digits, and dashes, at most 63 characters. */
 export const AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
 /** The most agents that a person can pin. */

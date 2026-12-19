@@ -523,13 +523,17 @@ export interface ApprovalDetailRow {
   value: string;
 }
 
-/** A file that an approval would install, such as part of an MCP server that an agent wrote. */
+/** A file that an approval would install, change, or remove, such as part of a skill or an MCP server. */
 export interface ApprovalFile {
   /** The path inside the folder that would be installed. */
   path: string;
   size: number;
   /** The file's text, so that the person can read it first. Missing for a file that is not text. */
   text?: string;
+  /** What approving does to a file that exists already. Missing for a new file. */
+  change?: "replace" | "remove";
+  /** The text that the file has now, when it exists and is text. */
+  before?: string;
 }
 
 export interface SecretRequestField {
@@ -919,7 +923,7 @@ export interface AgentSummary {
   tools: Record<SkishesToolId, boolean>;
   /** The changes to its own scheduled tasks that the agent may make outside a chat without approval. */
   taskPreauthorization: TaskPreauthorization;
-  /** Whether the agent asks before it turns on a skill, or null to follow the person's preference. */
+  /** How much the agent may do with skills without asking, or null to follow the person's preference. */
   skillPermission: SkillPermission | null;
   /** Whether commands that the agent runs can use the network. */
   network: boolean;
@@ -1152,8 +1156,15 @@ export type FontPreference =
   | "katagami-text"
   | "paper-mono"
   | "serif";
-/** Whether an agent shows an approval card before it turns on a skill ("ask") or not ("allow"). */
-export const SKILL_PERMISSIONS = ["ask", "allow"] as const;
+/**
+ * How much an agent may do with the person's skills without an approval card, from least to most:
+ * - "use": it uses its skills and changes nothing.
+ * - "ask": it asks before each change.
+ * - "own": it asks only before a change that reaches another agent.
+ * - "library": it does not ask.
+ * A change that the skill scan finds dangerous always asks.
+ */
+export const SKILL_PERMISSIONS = ["use", "ask", "own", "library"] as const;
 export type SkillPermission = (typeof SKILL_PERMISSIONS)[number];
 
 /** Appearance and interface preferences synced per person on the host. */
@@ -1192,8 +1203,8 @@ export interface UserPreferences {
    */
   newAgentModel: NewAgentModel | null;
   /**
-   * Whether the person's agents ask before they turn on a skill, for themselves or for another
-   * agent. An agent's own `skillPermission` replaces it. "ask" by default.
+   * How much the person's agents may do with skills without asking. An agent's own
+   * `skillPermission` replaces it. "ask" by default.
    */
   skillPermission: SkillPermission;
   /**

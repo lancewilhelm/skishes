@@ -1477,7 +1477,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       edit.avatar = avatar;
     }
     readField(body, edit, "voice", isLocalSpeechVoice, "Unknown local speech voice.");
-    readField(body, edit, "skillPermission", (value) => value === null || isSkillPermission(value), 'skillPermission must be "ask", "allow", or null.');
+    readField(body, edit, "skillPermission", (value) => value === null || isSkillPermission(value), 'skillPermission must be "use", "ask", "own", "library", or null.');
     readField(body, edit, "skills", (value) => Array.isArray(value) && value.every(isText), "Skills must be a list of skill names.");
     return edit;
   }
@@ -1933,7 +1933,7 @@ function readPreferencesPatch(body: Record<string, unknown>): UpdatePreferencesR
     isConfettiIntensity,
     `confettiIntensity must be a whole number from ${CONFETTI_INTENSITY.min} to ${CONFETTI_INTENSITY.max}.`,
   );
-  readField(body, patch, "skillPermission", isSkillPermission, 'skillPermission must be "ask" or "allow".');
+  readField(body, patch, "skillPermission", isSkillPermission, 'skillPermission must be "use", "ask", "own", or "library".');
   readField(body, patch, "followUp", isFollowUpMode, 'followUp must be "steer" or "queue".');
   readField(
     body,
