@@ -273,19 +273,17 @@ export const FACES_POINTER: ReadonlySet<AvatarState> = new Set(["idle", "listeni
 export type Geometry =
   | ({ type: "prism"; w: number; h: number; eyeX: number; eyeY: number } &
       ({ rx: number } | { outline: string }))
+  | { type: "drop"; rx: number; ry: number; tip: number; eyeAngle: number; eyeY: number }
   | { type: "round"; rx: number; ry: number; eyeAngle: number; eyeY: number };
 
 export const SHAPES: Record<AvatarShape, Geometry & { label: string }> = {
   block: { label: "Block", type: "prism", w: 120, h: 120, rx: 36, eyeX: 22, eyeY: 5 },
-  coin: { label: "Coin", type: "prism", w: 124, h: 124, rx: 62, eyeX: 22, eyeY: 3 },
+  coin: { label: "Disk", type: "prism", w: 124, h: 124, rx: 62, eyeX: 22, eyeY: 3 },
   capsule: { label: "Capsule", type: "prism", w: 156, h: 96, rx: 48, eyeX: 24, eyeY: 4 },
   tower: { label: "Tower", type: "prism", w: 96, h: 140, rx: 40, eyeX: 19, eyeY: -8 },
   sphere: { label: "Sphere", type: "round", rx: 64, ry: 64, eyeAngle: 21, eyeY: 4 },
   egg: { label: "Egg", type: "round", rx: 56, ry: 70, eyeAngle: 24, eyeY: -2 },
-  drop: {
-    label: "Drop", type: "prism", w: 128, h: 140, eyeX: 21, eyeY: 8,
-    outline: "M0 -50 C7 -50 15 -37 26 -25 C40 -9 47 4 47 18 C47 37 27 50 0 50 C-27 50 -47 37 -47 18 C-47 4 -40 -9 -26 -25 C-15 -37 -7 -50 0 -50 Z",
-  },
+  drop: { label: "Drop", type: "drop", rx: 56, ry: 70, tip: 7, eyeAngle: 24, eyeY: 10 },
   triangle: {
     label: "Triangle", type: "prism", w: 146, h: 130, eyeX: 19, eyeY: 12,
     outline: "M-10 -41 Q0 -50 10 -41 L46 29 Q50 38 46 44 Q43 48 35 48 H-35 Q-43 48 -46 44 Q-50 38 -46 29 Z",

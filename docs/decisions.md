@@ -23,6 +23,12 @@ side has one reaction, and the later look in which an emoji floated over a corne
 - **No new dependency.** The picker's list is generated from Unicode's own data, adds about 31 KB
   compressed, and loads only when someone opens the picker.
 
+## 2026-12-19. Disk and Drop
+
+Disk replaces Coin in the picker and has a smooth face. We keep the saved value
+`coin` so that existing avatars still load. Drop has a spherical base so that it
+keeps its width when it turns sideways. Its eyes and mouth follow the curve.
+
 ## 2026-12-19. Website icons on links start on
 
 **Links show website icons unless a person turns them off. This replaces the part of the entry
