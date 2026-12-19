@@ -3,6 +3,18 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-19. Website icons on links start on
+
+**Links show website icons unless a person turns them off. This replaces the part of the entry
+below about website icons that kept them off until someone turned them on.**
+
+- **Why:** the icons make links easier to recognize, and few people would find a switch that starts
+  off. The limits in that entry keep the cost small: the host asks, not the browser, and it asks
+  only the registered domain for one file.
+- **The cost:** a new host contacts the websites that its messages link to, without anyone choosing
+  that first. Those websites can see the host's network address.
+- **A saved choice stays.** People who never saved one get the new default.
+
 ## 2026-12-19. An idle avatar faces a mouse pointer that comes close
 
 **A bot or a Little Skish turns its face toward a pointer within 48 pixels of its edge, in every

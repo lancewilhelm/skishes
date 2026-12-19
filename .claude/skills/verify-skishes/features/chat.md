@@ -78,10 +78,11 @@ Preconditions:
 
 This contacts the real sites that the message links to.
 
-- With the setting off, send `See [Bun](https://bun.sh/docs) and [a repo](https://github.com/a/b).`
-  No link has an icon, and `<run>/home/site-icons` does not exist.
-- Turn on `switch: Show website icons on links` in Settings → Appearance and open the feed again.
-  Both links have an icon, and the folder holds `bun.sh` and `github.com`. Check dark mode too.
+- Turn off `switch: Show website icons on links` in Settings → Appearance, which starts on. Send
+  `See [Bun](https://bun.sh/docs) and [a repo](https://github.com/a/b).` No link has an icon, and
+  `<run>/home/site-icons` does not exist.
+- Turn it on and open the feed again. Both links have an icon, and the folder holds `bun.sh` and
+  `github.com`. Check dark mode too.
 
 ## Gotchas
 

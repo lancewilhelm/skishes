@@ -1183,8 +1183,8 @@ export interface UserPreferences {
   /** Whether the sidebar lists each agent's open threads under it. Off by default. */
   sidebarThreads: boolean;
   /**
-   * Whether a link to a website shows the site's icon. The host then asks each linked site for
-   * its icon, so this is off by default.
+   * Whether a link to a website shows the site's icon. The host asks each linked site for
+   * its icon. On by default.
    */
   siteIcons: boolean;
   /** Whether to display chat context stats. Off by default. */

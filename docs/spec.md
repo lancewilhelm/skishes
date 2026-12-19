@@ -328,7 +328,7 @@ through the host's proxy, with the person's local-network grants.
   with `http://` or `https://`, and shows the rest of the message as it was typed.
 - **Website icons on links.** **Settings → Appearance → Show website icons on links** puts a
   site's icon in front of each link to it, in answers, reports, and the person's messages. It is
-  off by default and saved per person. The browser loads the icon from
+  on by default and saved per person. The browser loads the icon from
   `/api/site-icons/<domain>` on this host, which asks the site for `/favicon.ico` once and keeps
   the result in `site-icons/` in the data folder for 30 days, or for 7 days when the site has no
   icon. A backup leaves this folder out. The host asks only for the registered domain

@@ -67,10 +67,12 @@ describe("site icons", () => {
     expect(readdirSync(home)).toEqual([]);
   });
 
-  test("the host contacts a site only for a person who turned icons on", async () => {
+  test("icons are on by default, and the host contacts no site for a person who turned them off", async () => {
     const { asked, fetchIcon } = site({ "https://example.com/favicon.ico": image() });
     const { client, url } = start({ siteIconFetch: fetchIcon });
     const get = (domain: string) => fetch(`${url}/api/site-icons/${domain}`);
+    expect((await client.getPreferences()).siteIcons).toBe(true);
+    expect((await client.updatePreferences({ siteIcons: false })).siteIcons).toBe(false);
     expect((await get("example.com")).status).toBe(404);
     expect(asked).toEqual([]);
 
