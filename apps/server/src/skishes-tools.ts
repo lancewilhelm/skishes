@@ -23,6 +23,8 @@ import {
   type Activity,
   type AgentMemorySettings,
   type AgentReplyDelivery,
+  MAX_GROUP_MEMBERS,
+  MAX_THREAD_TITLE_LENGTH,
   type ApprovalAlwaysOption,
   type ApprovalDetailRow,
   type CreateScheduledTaskRequest,
@@ -36,7 +38,7 @@ import {
   type ThreadSource,
   type UpdateScheduledTaskRequest,
 } from "@skishes/protocol";
-import type { Agent, AgentAccess, AgentEdit, Agents } from "./agents.ts";
+import { type Agent, type AgentAccess, type AgentEdit, type Agents, summarizeAgentRole } from "./agents.ts";
 import { effectiveAccess } from "./command-access.ts";
 import { resolveScriptRunner } from "./script-runner.ts";
 import type { Apps } from "./apps.ts";
@@ -727,6 +729,28 @@ const SKISHES_TOOLS = [
     }),
   },
   {
+    name: "start_group",
+    description:
+      "Start a group chat with two or more of this person's other agents, to work something out together without the person. Use it only when the person asks you to bring several agents together, and use message_agent for a question to one of them. " +
+      "You lead the group: you get the first turn there, ask the others, and write the result. Skishes posts the result in this chat by itself when it is ready, so do not wait for it, message those agents about it, or answer the goal here. " +
+      "After the call, tell the person in one sentence that the group is working on it.",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    inputSchema: objectSchema(["agentIds", "goal"], {
+      agentIds: {
+        type: "array",
+        items: { type: "string" },
+        minItems: 2,
+        maxItems: MAX_GROUP_MEMBERS - 1,
+        description: "The other agents' IDs, from list_coworkers.",
+      },
+      goal: {
+        type: "string",
+        description: "What the group works out and what the result should contain, with every detail from this chat that it needs. The others cannot read this chat.",
+      },
+      name: { type: "string", description: 'A short name for the group, such as "March trip".' },
+    }),
+  },
+  {
     name: "list_agents",
     description:
       "List this person's agents with short summaries (ID, name, avatar, provider and model, command network, instructions preview, enabled tools), plus the available providers, tool catalog, and avatar options.",
@@ -1257,6 +1281,7 @@ export class SkishesTools {
       if (!isMcpToolEnabled(name, agent.tools)) return false;
       if (name === "image_generate" && !imageGenReady) return false;
       if ((name === "mcp_connect" || name === "mcp_add_server" || name === "mcp_grant_tools") && !mcpAvailable) return false;
+      if (name === "start_group" && scope.trigger !== undefined && scope.trigger !== "chat") return false;
       if (name === "ask_questions" && scope.trigger !== undefined && scope.trigger !== "chat") return false;
       return true;
     });
@@ -1371,6 +1396,8 @@ export class SkishesTools {
           return success(this.handleListCoworkers(run));
         case "message_agent":
           return await this.handleMessageAgent(run, args);
+        case "start_group":
+          return this.handleStartGroup(run, args);
         case "list_agents":
           return success(this.handleListAgents(run));
         case "get_agent":
@@ -2476,6 +2503,45 @@ export class SkishesTools {
     );
   }
 
+  private handleStartGroup(run: RunContext, args: Record<string, unknown>): ToolResult {
+    const goal = requireString(args.goal, "Provide the goal that the group works out.");
+    const ids = listArgument(args.agentIds);
+    if (!Array.isArray(ids) || !ids.every((id): id is string => typeof id === "string" && id.trim() !== "")) {
+      throw new ToolInputError("Provide agentIds as a list of agent IDs from list_coworkers.");
+    }
+    const members = [...new Set(ids.map((id) => id.trim()))].filter((id) => id !== run.agentId).map((id) => this.agentById(id, run.personId));
+    if (members.length < 2) throw new ToolInputError("A group needs at least two other agents. Use message_agent to ask one.");
+    if (members.length >= MAX_GROUP_MEMBERS) throw new ToolInputError(`A group holds you and at most ${MAX_GROUP_MEMBERS - 1} other agents.`);
+    if (run.trigger !== "chat" || run.surfaceThreadId) throw new ToolInputError("You can start a group only when you answer the person.");
+    if (this.deps.store.getThread(run.threadId)?.memberIds) {
+      throw new ToolInputError("You are already in a conversation with other agents. Ask them here with @ and their name.");
+    }
+    if (run.startedGroup) throw new ToolInputError("You already started a group in this answer. Its result will be posted here.");
+    const title = optionalString(args.name, "name")?.slice(0, MAX_THREAD_TITLE_LENGTH);
+    const group = this.deps.chat.startGroup({
+      personId: run.personId,
+      agentId: run.agentId,
+      memberIds: members.map((agent) => agent.id),
+      goal,
+      ...(title ? { title } : {}),
+      reportThreadId: run.threadId,
+    });
+    run.startedGroup = true;
+    return success(
+      {
+        started: true,
+        threadId: group.id,
+        name: group.title,
+        note: "The group is working on it now, and Skishes posts your result in this chat when it is ready. Tell the person so in one sentence, and do not answer the goal here.",
+      },
+      {
+        kind: "agent",
+        title: `Started the group ${group.title}`,
+        group: { threadId: group.id, title: group.title, members: members.map(({ id, name, avatar }) => ({ id, name, avatar })) },
+      },
+    );
+  }
+
   private handleListAgents(run: RunContext): Record<string, unknown> {
     const list = this.deps.agents.list(run.personId);
     return {
@@ -3376,6 +3442,7 @@ const SCRIPT_BLOCKED_TOOLS = new Set([
   "ask_questions",
   "update_my_profile",
   "message_agent",
+  "start_group",
   "create_agent",
   "update_agent",
   "fleet_save_task",
@@ -3386,17 +3453,6 @@ const SCRIPT_BLOCKED_TOOLS = new Set([
   "calendar_update_event",
   "calendar_delete_event",
 ]);
-
-/** Extracts a concise one-line role summary from an agent's AGENTS.md for list_coworkers. */
-function summarizeAgentRole(instructions: string): string {
-  const lines = instructions
-    .split(/\r?\n/)
-    .map((line) => line.replace(/^\s*#+\s*/, "").trim())
-    .filter(Boolean);
-  // Skip a bare title line if a descriptive paragraph follows it.
-  const line = lines.length > 1 && lines[0]!.length < 40 && !/[.!?]$/.test(lines[0]!) ? lines[1]! : (lines[0] ?? "");
-  return line.length > 180 ? `${line.slice(0, 177)}…` : line;
-}
 
 function roundUsd(amount: number): number {
   return Math.round(amount * 1_000_000) / 1_000_000;
@@ -3938,6 +3994,16 @@ function optionalBoolean(value: unknown, field: string): boolean | undefined {
   if (value === undefined) return undefined;
   if (typeof value === "boolean") return value;
   throw new ToolInputError(`${field} must be true or false.`);
+}
+
+/** Reads a list that the model wrote as JSON text, which Claude Haiku often does. Other values pass through. */
+function listArgument(value: unknown): unknown {
+  if (typeof value !== "string" || !value.trim().startsWith("[")) return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
 }
 
 function optionalStringArray(value: unknown, field: string): string[] | undefined {

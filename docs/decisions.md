@@ -3,6 +3,27 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-18. A group that works something out ends when its lead asks no one
+
+**Work it out gives a group a goal. The lead asks the other agents, and its first answer that
+asks no one is the result.** An agent can start such a group when the person asks for one, and
+the result then appears in the chat where they asked.
+
+- **No tool or marker that says "done".** A model can forget one, and the work would then hang
+  or go on. Whether an answer asks another agent is something that Skishes can always see.
+- **The lead waits for everyone that it asked.** In a live check, one agent began its answer with
+  "@Atlas", so the lead took its turn before the second agent had answered, and had to ask again.
+- **The lead knows what each member does.** Without that, a lead in a live check planned dinners
+  and never asked the agent that knew about the person's allergy.
+- **Twelve turns, and the last one is a result.** A pause would leave the person with nothing
+  after they chose not to take part. The lead gets the last turn and writes what it has.
+- **One notification.** The person asked for a result, so the answers on the way there are
+  quiet. They can still open the group, read them, and write in it.
+- **The result is copied into the chat that asked.** A link alone would make the person open a
+  second chat to read what they asked for in the first.
+- **An agent starts a group only when the person asks.** A group costs several model turns.
+  Agents that suggest one wait until groups have been in daily use.
+
 ## 2026-12-18. A group is a new kind of thread, and existing conversations do not move
 
 **A group of three to six agents is a thread with the source `group`, and its agents are in a

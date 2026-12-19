@@ -1759,9 +1759,10 @@ async function loadAgents(options: { openView?: boolean } = {}): Promise<void> {
 
 /**
  * Sends a message to the open thread or the feed. On the Threads tab and the new thread
- * page, it starts a thread with the current agent and opens it.
+ * page, it starts a thread with the current agent and opens it. With `workItOut`, a group takes
+ * the message as a goal and works it out without the person.
  */
-export async function sendMessage(text: string, files: File[] = []): Promise<void> {
+export async function sendMessage(text: string, files: File[] = [], workItOut = false): Promise<void> {
   if (!text.trim() && files.length === 0) return;
   const { view } = state;
   await attempt(async () => {
@@ -1772,7 +1773,7 @@ export async function sendMessage(text: string, files: File[] = []): Promise<voi
       set({ draft: lastChoice(view.agentId) });
       showView({ agentId: view.agentId, page: { kind: "thread", threadId: id } }, { replace: view.page.kind === "new-thread" });
     }
-    await sendTo(id, text, files);
+    await sendTo(id, text, files, workItOut);
   });
 }
 
@@ -1820,13 +1821,13 @@ export async function continueGroup(threadId: string): Promise<void> {
  * Sends a message. While the agent is still answering, the host keeps it as a follow-up that
  * steers the answer or waits, as the person's preference says.
  */
-async function sendTo(threadId: string, text: string, files: File[]): Promise<void> {
+async function sendTo(threadId: string, text: string, files: File[], workItOut = false): Promise<void> {
   const attachmentIds: string[] = [];
   for (const file of files) {
     const uploaded = await api.uploadAttachment(threadId, file, file.name);
     attachmentIds.push(uploaded.id);
   }
-  const sent = await api.sendFollowUp(threadId, text, state.preferences.followUp, attachmentIds);
+  const sent = await api.sendFollowUp(threadId, text, state.preferences.followUp, attachmentIds, workItOut);
   if ("followUp" in sent) {
     const { followUp } = sent;
     set((current) => {

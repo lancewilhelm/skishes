@@ -14,7 +14,7 @@ import { EXTERNAL_IMAGE_ATTR, renderMarkdown, renderReply } from "../markdown.ts
 import { splitAroundQuestions, splitAroundText } from "../question-dock.ts";
 import { Activities } from "./Activities.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
-import { AgentDelegations, ReceivedAgentMessage } from "./AgentDelegations.tsx";
+import { AgentDelegations, ReceivedAgentMessage, StartedGroupNotice } from "./AgentDelegations.tsx";
 import { Attachments } from "./Attachments.tsx";
 import { ErrorNotice } from "./AuthScreen.tsx";
 import { FeedCard } from "./FeedCard.tsx";
@@ -25,7 +25,7 @@ import { MentionMark } from "./MentionMark.tsx";
 import { MessageActions, ReactionBadge } from "./MessageActions.tsx";
 import { PageReplyCard } from "./PageReplyCard.tsx";
 import { PendingRequestCard } from "./PendingRequestCard.tsx";
-import { useStore } from "../store.ts";
+import { openThread, useStore } from "../store.ts";
 
 export const MessageView = memo(function MessageView({
   message,
@@ -82,7 +82,27 @@ function Speaker({ message, agentId }: { message: Message; agentId?: string }) {
       <AgentAvatar agent={agent} size={24} state={message.status === "streaming" ? "thinking" : "idle"} />
       <span className="message-speaker-name">{agent.name}</span>
       <time dateTime={new Date(message.createdAt).toISOString()}>{time}</time>
+      {message.work && <span className="work-mark">{message.work.kind === "goal" ? "Work it out" : "Result"}</span>}
     </div>
+  );
+}
+
+/** Names the group that a result came from, in the chat that asked for it, and opens that group. */
+function ResultSource({ threadId }: { threadId: string }) {
+  const title = useStore((s) => s.threads.find((thread) => thread.id === threadId)?.title);
+  return (
+    <p className="result-source">
+      {title === undefined ? (
+        "Result from a deleted group"
+      ) : (
+        <>
+          Result from{" "}
+          <button type="button" className="link-button" onClick={() => openThread(threadId)}>
+            {title}
+          </button>
+        </>
+      )}
+    </p>
   );
 }
 
@@ -109,6 +129,7 @@ function UserMessage({ message, agentId, agentChat }: { message: Message; agentI
   return (
     <div className={agentId ? "message agent-sent" : "message user"} data-message-id={message.id} {...longPress}>
       {agentId && <Speaker message={message} agentId={agentId} />}
+      {!agentId && message.work && <span className="work-mark goal">Work it out</span>}
       <div className={agentId ? "agent-sent-content" : "user-content"}>
         {!agentId && attachments}
         {message.text && (
@@ -274,8 +295,9 @@ function AssistantMessage({
     () => message.activities.filter((activity) => activity.kind === "agent" && Boolean(activity.delegation)),
     [message.activities],
   );
+  const startedGroups = message.activities.flatMap((activity) => activity.group ?? []);
   const otherActivities = useMemo(
-    () => message.activities.filter((activity) => !(activity.kind === "agent" && Boolean(activity.delegation))),
+    () => message.activities.filter((activity) => !activity.group && !(activity.kind === "agent" && Boolean(activity.delegation))),
     [message.activities],
   );
   // Answered questions sit among the steps where the agent asked them, before the reply that
@@ -295,7 +317,9 @@ function AssistantMessage({
   return (
     <div className="message assistant" data-message-id={message.id} {...longPress}>
       {speaker && <Speaker message={message} agentId={message.fromAgentId} />}
+      {!speaker && message.work?.threadId && <ResultSource threadId={message.work.threadId} />}
       <AgentDelegations activities={delegations} />
+      {startedGroups.map((group) => <StartedGroupNotice key={group.threadId} group={group} />)}
       {segments.map((segment, index) => {
         if (segment.kind === "answers") {
           return (

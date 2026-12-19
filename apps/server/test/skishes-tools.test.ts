@@ -78,6 +78,7 @@ describe("Native Skishes tools", () => {
       "update_my_profile",
       "list_coworkers",
       "message_agent",
+      "start_group",
     ]);
 
     // Attach a valid workspace PDF to the active assistant message.
@@ -183,6 +184,7 @@ describe("Native Skishes tools", () => {
       "update_my_profile",
       "list_coworkers",
       "message_agent",
+      "start_group",
     ]);
 
     // Calling a disabled tool returns a clear error instead of executing.

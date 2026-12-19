@@ -135,6 +135,7 @@ const FIXED_TITLES: Record<string, readonly [StepKind, string, string]> = {
   get_my_profile: ["tool", "Checking own profile", "Checked own profile"],
   update_my_profile: ["tool", "Updating own profile", "Updated own profile"],
   list_coworkers: ["tool", "Checking other agents", "Checked other agents"],
+  start_group: ["agent", "Starting a group chat", "Started a group chat"],
   list_agents: ["tool", "Listing agents", "Listed agents"],
   fleet_update_task: ["tool", "Updating a scheduled task on another agent", "Updated a scheduled task on another agent"],
   fleet_delete_task: ["tool", "Deleting a scheduled task on another agent", "Deleted a scheduled task on another agent"],

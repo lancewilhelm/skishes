@@ -131,6 +131,21 @@ export class FakeHarness implements HarnessAdapter {
       return { status: "completed" };
     }
 
+    // A group that the agent starts works on its own, so the fake only says that it started.
+    const groupArgs = /(?:^|\n)fake start_group (\{[^\n]*\})\s*$/u.exec(request.input)?.[1];
+    if (groupArgs && request.skishesTools) {
+      const step = { id: "start-group-1", kind: "agent" as const, title: "Starting a group chat", startedAt: Date.now() };
+      request.emit({ type: "activity", activity: { ...step, status: "running" } });
+      const result = await request.skishesTools.call("start_group", JSON.parse(groupArgs));
+      const succeeded = result.kind === "success";
+      request.emit({
+        type: "activity",
+        activity: { ...step, ...(result.activity ?? {}), status: succeeded ? "done" : "failed", completedAt: Date.now() },
+      });
+      request.emit({ type: "text", text: succeeded ? `The group "${String(result.data.name)}" is working on it.` : result.message });
+      return { status: "completed" };
+    }
+
     const computerUrl = /fake computer (https?:\/\/\S+)\s*$/u.exec(request.input)?.[1];
     if (computerUrl && request.skishesTools) {
       if (!request.skishesTools.list().some((tool) => tool.name === "computer")) {
@@ -168,8 +183,11 @@ export class FakeHarness implements HarnessAdapter {
     // message that mentioned it.
     if (/^\[Skishes: this is the (?:group chat|conversation that you share)/u.test(input)) {
       const next = input.lastIndexOf("\n\n[The new message from ");
+      const goal = /\[[^\n]*lead the work on the goal, which follows\.\]\n\n([\s\S]*)$/u.exec(input)?.[1] ?? /\n\n<goal>\n([\s\S]*)\n<\/goal>\n\n\[[^\n]*(?:lead the work|last turn)[^\n]*\]$/u.exec(input)?.[1];
       const asked = /<message [^\n]*>\n((?:(?!<message )[\s\S])*)\n<\/message>\n<\/conversation>/u.exec(input)?.[1];
-      if (next !== -1) input = input.slice(input.indexOf("]\n\n", next) + 3);
+      // The lead repeats the goal, which asks the agents that it mentions until the work's last turn.
+      if (goal) input = goal;
+      else if (next !== -1) input = input.slice(input.indexOf("]\n\n", next) + 3);
       else if (asked && /\n\n\[It is your turn to answer [^\n]*\]$/u.test(input)) input = asked;
       else input = input.slice(input.indexOf("]\n\n") + 3);
     }

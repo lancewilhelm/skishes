@@ -1,10 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
-import { agentsAskedByAgent, askedMembers, compactionBudget, GROUP_TURN_LIMIT, invokedSkillNames, isMcpToolEnabled, MAX_GROUP_MEMBERS, MAX_THREAD_TITLE_LENGTH, type CompactionSettings, type SkillDetail, type SkillSummary, type TokenUsage } from "@skishes/protocol";
+import { agentsAskedByAgent, askedMembers, compactionBudget, GROUP_TURN_LIMIT, invokedSkillNames, isMcpToolEnabled, MAX_GROUP_MEMBERS, MAX_THREAD_TITLE_LENGTH, WORK_TURN_LIMIT, type CompactionSettings, type SkillDetail, type SkillSummary, type TokenUsage } from "@skishes/protocol";
 import type {
   Activity,
   AgentReplyDelivery,
   Attachment,
   CreateGroupRequest,
+  GroupWorkMark,
   FollowUpMode,
   Message,
   MessageCard,
@@ -17,7 +18,7 @@ import type {
   ThreadSummary,
   UpdateThreadRequest,
 } from "@skishes/protocol";
-import { type Agent, AgentConfigError, type AgentAccess, chatInstructions, sentAtNote, type Agents } from "./agents.ts";
+import { type Agent, AgentConfigError, type AgentAccess, chatInstructions, sentAtNote, summarizeAgentRole, type Agents } from "./agents.ts";
 import { APP_SLUG, type Apps, versionNote } from "./apps.ts";
 import {
   deliverAttachments,
@@ -40,7 +41,7 @@ import type { PendingRequestService } from "./requests.ts";
 import type { SkishesTools } from "./skishes-tools.ts";
 import type { HostLog } from "./host-log.ts";
 import { invokedSkillsNote, skillsInstructions, type SkillLibrary } from "./skills.ts";
-import { DEFAULT_PERSON_ID, publicAttachment, publicThread, type OwedTurn, type Store, type StoredAttachment, type StoredMessageMeta, type StoredThread } from "./store.ts";
+import { DEFAULT_PERSON_ID, publicAttachment, publicThread, type GroupWork, type OwedTurn, type Store, type StoredAttachment, type StoredMessageMeta, type StoredThread } from "./store.ts";
 import { cleanTitle, excerpt, TITLE_INPUT_FROM_PERSON, TITLE_INSTRUCTIONS, TITLE_LENGTH, TITLE_TIMEOUT_MS, titleInput, wantsModelTitle } from "./titles.ts";
 
 export const NO_SCHEDULED_REPORT = "SKISHES_NO_REPORT";
@@ -111,6 +112,19 @@ const MENTION_TURN_INSTRUCTIONS =
   `If you have nothing to add, return exactly ${NO_AGENT_REPLY} as your final answer, with no extra text or formatting. ` +
   `Memory updates during this turn are saved as proposals for the person to review, and approval-gated actions pause until the person approves them.`;
 
+/** The rules for each turn of the lead while its group works something out. */
+const WORK_LEAD_INSTRUCTIONS =
+  `The person asked this group to work something out without them, and you lead the work. They read only the result, so do not write to them before you have it. ` +
+  `Bring in the other agents where their knowledge or tools help: write @ and the name with a specific question, and that agent answers next. The turn comes back to you by itself once everyone that you asked has answered. ` +
+  `Ask as few questions as the goal needs, and never ask an agent only to confirm or agree. Until you have the result, write only what the next agent needs. ` +
+  `An answer in which you ask no agent ends the work, and it is the result. Write it to the person, whom you call "you", as one complete message that makes sense without the rest of the conversation. Say which agent something came from when that matters, write names there without @, and ask the other agents nothing in it. ` +
+  `If you cannot finish without the person, write what you have and what you need from them as the result. ` +
+  `If the person writes while the work goes on, answer them, and in the same answer ask the next agent, unless the work is done.`;
+
+/** What a group's other agents know while they help with the work. */
+const WORK_MEMBER_NOTE =
+  "The group is working this out without the person, and the lead writes the result for them. Answer what you were asked. The turn goes back to the lead by itself, so ask another agent only if you cannot answer without it.";
+
 /**
  * Lets a contacted agent tell the person about a change that it made for another agent, so
  * that the person hears about it from the agent that made it.
@@ -179,6 +193,7 @@ export class ChatError extends Error {
 }
 
 const FEED_TITLE = "Feed";
+const ONLY_GROUPS_WORK = "Only a group can work something out without you.";
 const SHARED_QUEUES = "A message in a conversation that several agents share waits for the current answer.";
 /** How the agents' shared conversation names the person. */
 const PERSON_SPEAKER = "the person";
@@ -187,6 +202,9 @@ type ThreadChoice = { title?: string; harness?: string; model?: string | null; e
 
 /** How much of the earlier conversation a new harness session receives, in characters. */
 const HANDOFF_LENGTH = 40_000;
+
+/** How much of a group's result the next turn in the chat that asked for it receives, in characters. */
+const GROUP_RESULT_LENGTH = 10_000;
 
 interface RunningTurn {
   controller: AbortController;
@@ -205,6 +223,8 @@ interface RunningTurn {
 interface StoredFollowUp extends PendingFollowUp {
   personId: string;
   attachmentIds: string[];
+  /** The message is a goal for the group to work out. */
+  workItOut?: boolean;
 }
 
 /** How many messages a thread can hold while an answer runs. */
@@ -240,7 +260,7 @@ export class ChatService {
    * For each shared conversation with a running turn that did not come from message_agent: the
    * turns that its agents still owe, in order, and how many ran since the person last took part.
    */
-  private readonly chains = new Map<string, { owed: OwedTurn[]; turns: number }>();
+  private readonly chains = new Map<string, { owed: OwedTurn[]; turns: number; closing?: boolean }>();
   /** For each thread with a running turn, the conversations between agents where it waits for a reply. */
   private readonly waitingOn = new Map<string, Set<string>>();
 
@@ -472,6 +492,7 @@ export class ChatService {
       // list until they write in it again.
       ...(change.settled && thread.peerAgentId ? { repliedAt: null } : {}),
       ...(change.settled ? { pausedTurns: null } : {}),
+      ...(change.settled && !this.running.has(id) ? { work: null } : {}),
       ...(switching ? { sessionId: null } : {}),
     })!;
     const summary = publicThread(updated);
@@ -842,14 +863,17 @@ export class ChatService {
     const shared = group
       ? `this is the group chat "${thread.title}"${others ? ` that you share with ${others}, ${agents}` : ""}.`
       : `this is the conversation that you share with ${others}, ${agents}.`;
+    const goal = this.workGoal(thread);
     const opening =
       asked.by === "exchange"
         ? `this is your ongoing conversation with ${asked.callerName}, another of the person's agents. The person can read it and write in it too.`
+        : asked.by === "work"
+          ? `${shared} The person asked the group to work out the goal below without them, and you lead the work.${this.memberRoles(thread, selfId)}`
         : asked.by === "mention"
-          ? `${shared} The person can read it and write in it too. ${asked.callerName} asked you in a message there, so it is your turn.`
+          ? `${shared} The person can read it and write in it too. ${asked.callerName} asked you in a message there, so it is your turn.${goal ? ` ${WORK_MEMBER_NOTE}` : ""}`
           : `${shared} The person wrote in it, so answer the person.` +
             (asked.together ? " They asked several of you, and none of you sees the others' answers before writing its own." : "");
-    const next = asked.by === "mention" ? `[It is your turn to answer ${asked.callerName}.]` : `[The new message from ${asked.by === "exchange" ? asked.callerName : PERSON_SPEAKER} follows.]`;
+    const next = asked.by === "work" ? workTurnNote(asked) : asked.by === "mention" ? `[It is your turn to answer ${asked.callerName}.]` : `[The new message from ${asked.by === "exchange" ? asked.callerName : PERSON_SPEAKER} follows.]`;
     return [
       `[Skishes: ${opening}${asked.by !== "exchange" && others ? ` ${mentionGuidance(others)}` : ""}` +
         (summary || messages.length
@@ -857,9 +881,44 @@ export class ChatService {
           : " This is its first message.]"),
       ...(summary ? [`<summary>\n${summary}\n</summary>`] : []),
       ...(messages.length ? [`<conversation>\n${messages.join("\n")}\n</conversation>`] : []),
-      ...(summary || messages.length ? [next] : []),
+      ...(goal ? [`<goal>\n${goal}\n</goal>`] : []),
+      ...(summary || messages.length || asked.by === "work" ? [next] : []),
       ...(text ? [text] : []),
     ].join("\n\n");
+  }
+
+  /** What each other agent of a group does, so that its lead knows whom to ask. */
+  private memberRoles(thread: StoredThread, leadId: string): string {
+    const roles = (thread.memberIds ?? []).flatMap((id) => {
+      const agent = id === leadId ? undefined : this.loadAgent(id, thread.personId);
+      const role = agent && summarizeAgentRole(agent.instructions);
+      return role ? [`${agent.name}: "${role}"`] : [];
+    });
+    return roles.length ? ` Their own instructions begin with: ${roles.join("; ")}.` : "";
+  }
+
+  /** The goal that a group works out now, if any. */
+  private workGoal(thread: StoredThread): string | undefined {
+    return thread.work && this.store.getMessage(thread.work.goalId)?.text;
+  }
+
+  /**
+   * Starts a group for an agent that the person asked to, with that agent as the lead, and lets
+   * it work out the goal. The result goes to the chat where the person asked.
+   */
+  startGroup(input: { personId: string; agentId: string; memberIds: string[]; goal: string; title?: string; reportThreadId: string }): ThreadSummary {
+    const group = this.createGroup({ memberIds: [input.agentId, ...input.memberIds], ...(input.title ? { title: input.title } : {}) }, input.personId);
+    try {
+      this.send(group.id, input.goal, [], {
+        trigger: "agent",
+        personId: input.personId,
+        work: { fromAgentId: input.agentId, reportThreadId: input.reportThreadId },
+      });
+    } catch (error) {
+      void this.deleteThread(group.id, input.personId).catch(() => {});
+      throw error;
+    }
+    return publicThread(this.store.getThread(group.id)!);
   }
 
   /**
@@ -951,17 +1010,19 @@ export class ChatService {
    */
   private startOwedTurn(threadId: string): boolean {
     const chain = this.chains.get(threadId);
+    // Work has its own limit, which ends with a result instead of a pause.
+    const limit = this.store.getThread(threadId)?.work ? Infinity : GROUP_TURN_LIMIT;
     for (let turn = chain?.owed[0]; chain && turn; turn = chain.owed[0]) {
       const message = this.store.getMessage(turn.messageId);
       if (message?.fromAgentId && this.followUps.get(threadId)?.length) break;
-      if (message && chain.turns >= GROUP_TURN_LIMIT) {
+      if (message && chain.turns >= limit) {
         this.publishThread(this.store.updateThread(threadId, { pausedTurns: chain.owed })!);
         break;
       }
       chain.owed.shift();
       if (!message) continue;
       try {
-        this.send(threadId, message.text, [], { next: { message, agentId: turn.agentId }, ...(message.fromAgentId ? { trigger: "agent" } : {}) });
+        this.send(threadId, message.text, [], { next: { message, agentId: turn.agentId, closing: turn.closing }, ...(message.fromAgentId ? { trigger: "agent" } : {}) });
         return true;
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
@@ -977,12 +1038,81 @@ export class ChatService {
     const chain = this.chains.get(thread.id);
     const answer = this.store.getMessage(answerId);
     if (!chain || answer?.status !== "complete") return;
-    const others = [...this.memberNames(thread)].flatMap(([id, name]) => (id === answer.fromAgentId ? [] : [{ id, name }]));
+    // The lead of a group's work gets its turn after everyone that it asked, whoever mentions it.
+    const leadId = this.store.getThread(thread.id)?.work ? thread.agentId : undefined;
+    const others = [...this.memberNames(thread)].flatMap(([id, name]) => (id === answer.fromAgentId || id === leadId ? [] : [{ id, name }]));
     for (const { id } of agentsAskedByAgent(answer.text, others)) {
       // One turn answers every agent that asked, because it reads the whole conversation.
       chain.owed = chain.owed.filter((turn) => turn.agentId !== id || !this.store.getMessage(turn.messageId)?.fromAgentId);
       chain.owed.push({ agentId: id, messageId: answerId });
     }
+  }
+
+  /**
+   * Gives the turn back to the lead while its group works something out: when nobody else has to
+   * answer, or, as the closing turn, when the work has reached its limit or the lead had nothing
+   * to say.
+   */
+  private oweLead(threadId: string, answerId: string): void {
+    const chain = this.chains.get(threadId);
+    const thread = this.store.getThread(threadId);
+    if (!chain || !thread?.work) return;
+    const agentId = thread.agentId;
+    if (chain.turns >= WORK_TURN_LIMIT - 1) chain.owed = [{ agentId, messageId: answerId, closing: true }];
+    else if (chain.owed.length === 0) {
+      const closing = this.store.getMessage(answerId)?.fromAgentId === agentId;
+      chain.owed.push({ agentId, messageId: answerId, ...(closing ? { closing } : {}) });
+    }
+  }
+
+  /**
+   * What a finished answer means for what its group works out, or null when the group works
+   * nothing out. The lead's answer is the result when it asks no other agent and no one else
+   * still has to answer.
+   */
+  private workOutcome(threadId: string, answer: Message): "open" | "result" | "failed" | "stopped" | null {
+    const thread = this.store.getThread(threadId);
+    if (!thread?.work) return null;
+    // A restart keeps the work, so that the person can continue it.
+    if (answer.status === "interrupted") return this.closing.signal.aborted ? "open" : "stopped";
+    if (answer.fromAgentId !== thread.agentId) return "open";
+    if (answer.status === "failed") return "failed";
+    const chain = this.chains.get(threadId);
+    if (!answer.text.trim() && answer.attachments.length === 0) return chain?.closing ? "failed" : "open";
+    if (chain?.closing) return "result";
+    const others = [...this.memberNames(thread)].flatMap(([id, name]) => (id === thread.agentId ? [] : [{ id, name }]));
+    return chain?.owed.length || agentsAskedByAgent(answer.text, others).length ? "open" : "result";
+  }
+
+  /** Why an agent's turn in a group brought no answer, for the lead that asked it. */
+  private answerProblem(thread: StoredThread, message: Message): string | undefined {
+    if (!message.fromAgentId || message.fromAgentId === thread.agentId || message.text.trim()) return undefined;
+    const name = speakerName(this.memberNames(thread), message.fromAgentId);
+    return message.status === "failed" ? `${name} could not answer: ${message.error ?? "an error"}.` : `${name} had nothing to add.`;
+  }
+
+  /** Ends work that no agent can continue, such as when the lead's provider was removed. */
+  private endStalledWork(threadId: string, answerId: string): void {
+    const thread = this.store.getThread(threadId);
+    const answer = this.store.getMessage(answerId);
+    if (!thread?.work || !answer || this.closing.signal.aborted || this.followUps.get(threadId)?.length) return;
+    const reportThreadId = this.reportThread(thread.work);
+    this.publishThread(this.store.updateThread(threadId, { work: null })!);
+    if (reportThreadId) this.reportWork(thread, reportThreadId, answer, `The group "${thread.title}" stopped before it had a result, because its lead could not continue.`);
+  }
+
+  /**
+   * Posts the end of a group's work in the chat where the person asked for it: the result with
+   * its files, or why there is none.
+   */
+  private reportWork(group: StoredThread, reportThreadId: string, answer: Message, error?: string): void {
+    const work = { kind: "result", threadId: group.id } as const;
+    this.postCopy(reportThreadId, group.personId, answer, error ? { work, error } : { work });
+  }
+
+  /** The chat that gets the result of a group's work, unless the person deleted it meanwhile. */
+  private reportThread(work: GroupWork | undefined): string | undefined {
+    return work?.reportThreadId && this.store.getThread(work.reportThreadId) ? work.reportThreadId : undefined;
   }
 
   /**
@@ -1333,25 +1463,37 @@ export class ChatService {
    * and files, and notifies the person as for any other answer. Returns the posted message's ID.
    */
   private postDelegatedReply(agentId: string, personId: string, answer: Message): string {
-    const feed = this.feedFor(agentId, personId);
+    return this.postCopy(this.feedFor(agentId, personId).id, personId, answer);
+  }
+
+  /**
+   * Copies an agent's answer from one of its conversations into another chat, with its steps and
+   * files, and notifies the person. With `error`, the copy says why there is no answer.
+   */
+  private postCopy(threadId: string, personId: string, answer: Message, options: { work?: GroupWorkMark; error?: string } = {}): string {
     const posted = this.store.addMessage({
-      threadId: feed.id,
+      threadId,
       role: "assistant",
-      text: answer.text,
-      status: "complete",
+      text: options.error ? "" : answer.text,
+      status: options.error ? "failed" : "complete",
       ...(answer.harness ? { harness: answer.harness, model: answer.model ?? null } : {}),
+      ...(options.work ? { work: options.work } : {}),
       postedFrom: answer.id,
     });
-    this.store.updateMessage(posted.id, { activities: answer.activities });
+    this.store.updateMessage(posted.id, options.error ? { error: options.error } : { activities: answer.activities });
     for (const file of answer.attachments) {
       const stored = this.store.getAttachment(file.id);
       if (!stored) continue;
       const fullPath = resolveAttachmentPath(this.attachmentsDir, stored.storagePath);
       if (!existsSync(fullPath)) continue;
-      this.saveAttachment(feed.id, posted.id, { name: stored.name, mimeType: stored.mimeType, bytes: readFileSync(fullPath) });
+      this.saveAttachment(threadId, posted.id, { name: stored.name, mimeType: stored.mimeType, bytes: readFileSync(fullPath) });
     }
     const message = this.store.getMessage(posted.id)!;
-    const updated = this.store.updateThread(feed.id, { touch: true });
+    const updated = this.store.updateThread(threadId, {
+      touch: true,
+      // A result is news in the chat that asked for it, even after the person settled it.
+      ...(options.work ? { settledAt: null, activeAt: message.createdAt } : {}),
+    });
     this.bus.publish({ type: "message.created", message }, personId);
     this.bus.publish({ type: "message.completed", message }, personId);
     if (updated) this.bus.publish({ type: "thread.upserted", thread: publicThread(updated) }, personId);
@@ -1371,9 +1513,11 @@ export class ChatService {
     rawAttachmentIds: string[],
     mode: FollowUpMode,
     personId = DEFAULT_PERSON_ID,
+    workItOut = false,
   ): SendFollowUpResponse {
-    if (!this.running.has(threadId)) return this.send(threadId, rawText, rawAttachmentIds, { personId });
+    if (!this.running.has(threadId)) return this.send(threadId, rawText, rawAttachmentIds, { personId, ...(workItOut ? { work: {} } : {}) });
     const thread = this.visibleThread(threadId, personId);
+    if (workItOut && thread.source !== "group") throw new ChatError(400, ONLY_GROUPS_WORK);
     const text = rawText.trim();
     const attachmentIds = [...new Set(rawAttachmentIds)];
     if (!text && attachmentIds.length === 0) throw new ChatError(400, "The message is empty.");
@@ -1398,6 +1542,7 @@ export class ChatService {
       createdAt: Date.now(),
       personId: thread.personId,
       attachmentIds,
+      ...(workItOut ? { workItOut } : {}),
     };
     this.followUps.set(threadId, [...pending, followUp]);
     this.publishFollowUps(threadId, thread.personId);
@@ -1468,7 +1613,7 @@ export class ChatService {
     if (pending.length === 0) this.followUps.delete(threadId);
     this.publishFollowUps(threadId, next.personId);
     try {
-      this.send(threadId, next.text, next.attachmentIds, { personId: next.personId });
+      this.send(threadId, next.text, next.attachmentIds, { personId: next.personId, ...(next.workItOut ? { work: {} } : {}) });
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       this.log?.record("error", "turn", `Skishes could not send a waiting message: ${detail}`, { thread: threadId, person: next.personId });
@@ -1528,7 +1673,9 @@ export class ChatService {
         parentSignal?: AbortSignal;
       };
       /** The next agent to answer a saved message in a shared conversation, which asks for its turn. */
-      next?: { message: Message; agentId: string };
+      next?: { message: Message; agentId: string; closing?: boolean };
+      /** Makes the message a goal that the group works out without the person. */
+      work?: { reportThreadId?: string; /** The agent that gives the goal for the person. */ fromAgentId?: string };
     } = {},
   ): SendMessageResponse {
     const text = rawText.trim();
@@ -1549,7 +1696,8 @@ export class ChatService {
     // In a conversation that several agents share, the person's message can ask any of them. When
     // one of two agents sends a message, the other one answers.
     const shared = thread.memberIds !== undefined;
-    const [answererId, ...laterIds]: [string, ...string[]] = !shared
+    if (options.work && thread.source !== "group") throw new ChatError(400, ONLY_GROUPS_WORK);
+    const [answererId, ...laterIds]: [string, ...string[]] = !shared || options.work
       ? [thread.agentId]
       : options.delegation
         ? [options.delegation.callerAgentId === thread.agentId ? thread.peerAgentId! : thread.agentId]
@@ -1632,6 +1780,15 @@ export class ChatService {
     }
     let history: Iterable<{ id: string; role: Message["role"]; text: string }> = this.store.recentMessageTexts(threadId);
     let overflowFeedCards: Message[] = [];
+    const results = shared ? [] : this.store.groupResultsSinceLastAnswer(threadId);
+    if (results.length) {
+      promptText = `${results.map((result) => groupResultNote(this.store, result)).join("\n\n")}\n\n${promptText}`;
+      const shown = new Set(results.map((result) => result.id));
+      const all = history;
+      history = (function* () {
+        for (const message of all) if (!shown.has(message.id)) yield message;
+      })();
+    }
     if (thread.source === "feed") {
       // The context shows the newest cards in full, so the earlier conversation leaves them out.
       const cards = this.store.listCardsSinceLastAnswer(threadId);
@@ -1651,9 +1808,14 @@ export class ChatService {
       : undefined;
     const handoff = isFirst || shared ? promptText : handoffInput(history, promptText, compacted);
     const withHistory = handoff === promptText ? undefined : handoff;
+    // The lead runs a group's work, also when the person writes to it meanwhile.
+    const leadsWork = shared && (options.work !== undefined || thread.work !== undefined) && agent.id === thread.agentId;
     if (shared) {
-      promptText = this.sharedInput(thread, agent.id, promptText, options.delegation
+      // A new goal replaces the one that the group had, and follows as the message.
+      promptText = this.sharedInput(options.work ? { ...thread, work: undefined } : thread, agent.id, promptText, options.delegation
         ? { by: "exchange", callerName: options.delegation.callerAgentName }
+        : leadsWork && (options.work || mentionedBy)
+          ? { by: "work", starts: options.work !== undefined, closing: options.next?.closing ?? false, problem: options.next && this.answerProblem(thread, options.next.message) }
         : mentionedBy
           ? { by: "mention", callerName: speakerName(this.memberNames(thread), mentionedBy) }
           : { by: "person", together: options.next !== undefined || laterIds.length > 0, messageId: options.next?.message.id });
@@ -1661,6 +1823,8 @@ export class ChatService {
     const userMessage = options.next?.message ?? this.store.addUserMessage(threadId, text, pendingAttachments, {
       ...(options.voiceCallId ? { voiceCallId: options.voiceCallId } : {}),
       ...(options.delegation ? { fromAgentId: options.delegation.callerAgentId } : {}),
+      ...(options.work?.fromAgentId ? { fromAgentId: options.work.fromAgentId } : {}),
+      ...(options.work ? { work: { kind: "goal" } } : {}),
     });
 
     // Freeze the agent's memory block on the first turn so instructions stay stable during the thread.
@@ -1738,7 +1902,10 @@ export class ChatService {
     });
     if (shared && options.next) {
       const chain = this.chains.get(threadId);
-      if (chain) chain.turns += 1;
+      if (chain) {
+        chain.turns += 1;
+        chain.closing = options.next.closing ?? false;
+      }
     } else if (shared && !options.delegation) {
       // The person's message starts a new count, and replaces what the agents still owed.
       this.chains.set(threadId, { owed: laterIds.map((agentId) => ({ agentId, messageId: userMessage.id })), turns: 1 });
@@ -1754,6 +1921,9 @@ export class ChatService {
       // Only the person's own message counts as activity, not a scheduled run or another agent.
       ...(trigger === "chat" ? { activeAt: userMessage.createdAt } : {}),
       ...(shared && trigger === "chat" ? { pausedTurns: null } : {}),
+      ...(options.work
+        ? { work: { goalId: userMessage.id, ...(options.work.reportThreadId ? { reportThreadId: options.work.reportThreadId } : {}) } }
+        : {}),
       touch: true,
       ...(isFirst && !thread.titleEdited && thread.title === "New chat"
         ? { title: excerpt(text || pendingAttachments[0]!.name, TITLE_LENGTH) } : {}),
@@ -1787,7 +1957,7 @@ export class ChatService {
         this.baseInstructions(agent, memorySnapshot ?? ""),
         ...(thread.reportDraft ? [SCHEDULED_REPORT_INSTRUCTIONS] : []),
         ...(isMcpToolEnabled("react", agent.tools) && canReact(thread.source, trigger) ? [REACTION_INSTRUCTIONS] : []),
-        ...(options.delegation ? [AGENT_MESSAGE_INSTRUCTIONS] : mentionedBy ? [MENTION_TURN_INSTRUCTIONS] : []),
+        ...(options.delegation ? [AGENT_MESSAGE_INSTRUCTIONS] : leadsWork ? [WORK_LEAD_INSTRUCTIONS] : mentionedBy ? [MENTION_TURN_INSTRUCTIONS] : []),
         ...(options.delegation
           ? [options.delegation.deliver === "user" ? AGENT_MESSAGE_TO_USER_INSTRUCTIONS : AGENT_REPORT_INSTRUCTIONS]
           : []),
@@ -1842,8 +2012,12 @@ export class ChatService {
         else if (run?.overBudget) this.startCompaction(threadId).catch((error: unknown) => console.error(`Skishes could not compact thread ${threadId}:`, error));
         if (shared && !options.delegation) {
           if (controller.signal.aborted) this.chains.delete(threadId);
-          else this.oweMentioned(thread, assistantMessage.id);
+          else {
+            if (!this.chains.get(threadId)?.closing) this.oweMentioned(thread, assistantMessage.id);
+            this.oweLead(threadId, assistantMessage.id);
+          }
           if (this.startOwedTurn(threadId)) return;
+          this.endStalledWork(threadId, assistantMessage.id);
         }
         if (shared && this.sharedOverBudget(threadId)) {
           this.startCompaction(threadId).catch((error: unknown) => console.error(`Skishes could not compact thread ${threadId}:`, error));
@@ -2188,18 +2362,37 @@ export class ChatService {
     // An answer that is only a reaction says nothing new, so it sends no notification.
     const reactionOnly = live.reacted && !finished?.text.trim() && !finished?.attachments.length
       && activities.every((activity) => activity.kind === "reasoning");
-    const thread = this.store.updateThread(threadId, { status: "idle", runningSince: null, activeAt: now, touch: true });
+    const workOutcome = finished ? this.workOutcome(threadId, finished) : null;
+    const workEnded = workOutcome !== null && workOutcome !== "open";
+    const reportThreadId = workEnded ? this.reportThread(this.store.getThread(threadId)?.work) : undefined;
+    const answer = finished && workOutcome === "result" ? this.store.markWorkResult(finished.id) : finished;
+    const thread = this.store.updateThread(threadId, {
+      status: "idle",
+      runningSince: null,
+      activeAt: now,
+      touch: true,
+      ...(workEnded ? { work: null } : {}),
+    });
     if (thread && !thread.reportDraft) {
-      if (finished) {
+      if (answer) {
+        // While a group works something out, the person hears only about how it ended, once.
+        const quiet = workOutcome !== null
+          ? workOutcome === "open" || reportThreadId !== undefined
+          : (stripMarker || reactionOnly || input.trigger === "agent") && outcome.status === "completed";
         this.bus.publish({
           type: "message.completed",
-          message: finished,
+          message: answer,
           // Only the scheduler knows whether a failure is final or a retry is due.
-          ...(input.trigger === "schedule" && finished.status !== "complete" ? { notify: false } : {}),
-          ...((stripMarker || reactionOnly || input.trigger === "agent") && outcome.status === "completed" ? { notify: false } : {}),
+          ...(input.trigger === "schedule" && answer.status !== "complete" ? { notify: false } : {}),
+          ...(quiet ? { notify: false } : {}),
         }, personId);
       }
       this.bus.publish({ type: "thread.upserted", thread: publicThread(thread) }, personId);
+      if (answer && reportThreadId && workOutcome !== "stopped") {
+        this.reportWork(thread, reportThreadId, answer, workOutcome === "failed"
+          ? `The group "${thread.title}" stopped before it had a result. ${answer.error ?? "The lead wrote no answer."}`
+          : undefined);
+      }
     }
     this.apps?.snapshot({ id: input.agentId, personId, workspace: input.cwd }, input.appNote);
   }
@@ -2215,8 +2408,30 @@ type SharedAsk =
   | { by: "exchange"; callerName: string }
   /** Another agent mentioned this one in its answer. */
   | { by: "mention"; callerName: string }
+  /** The group works something out, and this agent leads it. `problem` says why the last agent did not answer. */
+  | { by: "work"; starts: boolean; closing: boolean; problem: string | undefined }
   /** The person wrote. `together` is set when they asked several agents, and `messageId` once the message is saved. */
   | { by: "person"; together: boolean; messageId: string | undefined };
+
+/** Tells the lead what its turn is for while the group works something out. */
+function workTurnNote({ starts, closing, problem }: Extract<SharedAsk, { by: "work" }>): string {
+  return `[${problem ? `${problem} ` : ""}${
+    closing
+      ? "This is the last turn of this work. Write the result for the person now, with what you have, and name what is still open. No other agent can answer any more."
+      : `It is your turn to lead the work on the goal${starts ? ", which follows" : ""}.`
+  }]`;
+}
+
+/** Tells an agent about the result that it wrote in a group, which Skishes posted in this chat. */
+function groupResultNote(store: Store, result: Message): string {
+  const group = result.work?.threadId ? store.getThread(result.work.threadId) : null;
+  const name = group ? `the group chat "${group.title}" (thread ${group.id})` : "a group chat";
+  if (result.status === "failed") return `[Skishes: since your last answer, ${name} that you lead ended without a result, and the person saw this: ${result.error ?? ""}]`;
+  return (
+    `[Skishes: since your last answer, ${name} that you lead finished its work, and Skishes posted your result here for the person. Do not repeat it.]\n\n` +
+    `<result>\n${excerpt(result.text, GROUP_RESULT_LENGTH)}\n</result>`
+  );
+}
 
 /** How an agent gives another one the next turn in a shared conversation. */
 function mentionGuidance(others: string): string {

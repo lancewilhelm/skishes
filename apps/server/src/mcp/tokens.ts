@@ -35,6 +35,8 @@ export interface RunContext {
    * the "schedule" trigger uses `taskId` instead. Approvals in a scheduled run expire.
    */
   scheduledTaskId?: string | null;
+  /** Whether this turn already started a group chat, which it may do once. */
+  startedGroup?: boolean;
   /**
    * The kinds of outside content that this turn itself has read, such as "email" or "web". The
    * thread keeps a lasting record of each read in the store (`Store.recordOutsideRead`), which

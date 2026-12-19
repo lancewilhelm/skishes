@@ -144,6 +144,15 @@ Preconditions:
   that is next. Run `$V restart` and open the group again: the line is still there. Click
   `button: Keep going`: six more answers arrive, and the line comes back. Send `hold on`: the
   line goes away, and only Atlas answers.
+- **Work it out.** Click `button: Work it out`, send `Plan a weekend`, and wait for `Result`.
+  The goal is marked `Work it out`, and Atlas's answer is marked `Result`. Turn it on again and
+  send `Plan it with @Atlas @Paper`: the status row starts with `Working it out`. Run
+  `$V restart` before it ends and open the group: the dock reads `Stopped before they had a
+  result`. Click `button: Keep going`, and the last answer is Atlas's and marked `Result`.
+- **An agent starts one.** In Atlas's feed, send `fake start_group` as the skill describes, with
+  a goal that has no @mention. The reply shows `Started a group with …`, and a second message
+  follows under `Result from <name>`, which opens the group. After `$V restart
+  SKISHES_FAKE_FAIL="The model is unavailable."`, a goal in the group ends with that error.
 - **Its menu.** `More actions for "Portland trip"` has `Rename` (the field is `Group name`),
   `Settle`, and `Delete`. A settled group leaves the sidebar and stays in each member's
   Threads tab.

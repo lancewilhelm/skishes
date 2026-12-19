@@ -1,4 +1,4 @@
-import { seededAvatar, type Activity, type AgentAvatar as Avatar, type AgentDelegation, type Message, type MessageCard } from "@skishes/protocol";
+import { seededAvatar, type Activity, type AgentAvatar as Avatar, type AgentDelegation, type Message, type MessageCard, type StartedGroup } from "@skishes/protocol";
 import { Fragment, useMemo } from "react";
 import { openThread, useStore } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
@@ -48,30 +48,58 @@ export function AgentDelegations({ activities }: { activities: Activity[] }) {
 
   const anyRunning = targets.some((target) => target.running);
   const allQuiet = !anyRunning && items.every((activity) => activity.delegation.quiet === true);
-  const shown = targets.slice(0, 3);
-  const overflow = targets.length - shown.length;
-
   return (
     <div className="delegation-bar">
       <p className={`delegation-notice${anyRunning ? " live" : ""}`}>
         <span className="delegation-verb">{anyRunning ? "Messaging" : "Messaged"}</span>
-        {shown.map((target, index) => {
-          const isLast = index === shown.length - 1 && overflow === 0;
-          const sep = index === 0 ? null : isLast ? (shown.length === 2 ? " and " : ", and ") : ", ";
-          return (
-            <Fragment key={target.id}>
-              {sep && <span className="delegation-sep">{sep}</span>}
-              <AgentChip agent={target} running={target.running} threadId={target.threadId} />
-            </Fragment>
-          );
-        })}
-        {overflow > 0 && (
-          <span className="delegation-sep">{`, and ${overflow} ${overflow === 1 ? "other" : "others"}`}</span>
-        )}
+        <AgentNames agents={targets} />
         {anyRunning && <span className="delegation-sep">…</span>}
         {allQuiet && <span className="delegation-sep"> · no reply needed</span>}
       </p>
     </div>
+  );
+}
+
+/**
+ * A centered line that names the agents of a group that this reply started, as in "Started a
+ * group with [avatar] Maya and [avatar] Nora". Each name opens the group.
+ */
+export function StartedGroupNotice({ group }: { group: StartedGroup }) {
+  const roster = useStore((s) => s.agents);
+  const members = group.members.map(({ id, name, avatar }) => {
+    const live = roster.find((agent) => agent.id === id);
+    return { id, name: live?.name ?? name, avatar: live?.avatar ?? avatar ?? seededAvatar(id), threadId: group.threadId };
+  });
+  return (
+    <div className="delegation-bar">
+      <p className="delegation-notice">
+        <span className="delegation-verb">Started a group with</span>
+        <AgentNames agents={members} opens="the group" />
+      </p>
+    </div>
+  );
+}
+
+/** Up to three agents by name, joined as in a sentence, and how many more there are. */
+function AgentNames({ agents, opens }: { agents: Array<Participant & { running?: boolean; threadId?: string }>; opens?: string }) {
+  const shown = agents.slice(0, 3);
+  const overflow = agents.length - shown.length;
+  return (
+    <>
+      {shown.map((agent, index) => {
+        const isLast = index === shown.length - 1 && overflow === 0;
+        const sep = index === 0 ? null : isLast ? (shown.length === 2 ? " and " : ", and ") : ", ";
+        return (
+          <Fragment key={agent.id}>
+            {sep && <span className="delegation-sep">{sep}</span>}
+            <AgentChip agent={agent} running={agent.running ?? false} threadId={agent.threadId} opens={opens} />
+          </Fragment>
+        );
+      })}
+      {overflow > 0 && (
+        <span className="delegation-sep">{`, and ${overflow} ${overflow === 1 ? "other" : "others"}`}</span>
+      )}
+    </>
   );
 }
 
@@ -107,7 +135,7 @@ export function ReceivedAgentMessage({
 }
 
 /** An agent's avatar and name, which opens the conversation with it once Skishes knows it. */
-function AgentChip({ agent, running, threadId }: { agent: Participant; running: boolean; threadId?: string }) {
+function AgentChip({ agent, running, threadId, opens }: { agent: Participant; running: boolean; threadId?: string; opens?: string }) {
   // A deleted conversation leaves the name, with nothing to open.
   const exists = useStore((s) => threadId !== undefined && s.threads.some((thread) => thread.id === threadId));
   const content = (
@@ -122,7 +150,7 @@ function AgentChip({ agent, running, threadId }: { agent: Participant; running: 
       type="button"
       className="delegation-agent-chip"
       onClick={() => openThread(threadId)}
-      aria-label={`Open the conversation with ${agent.name}`}
+      aria-label={opens ? `Open ${opens} with ${agent.name}` : `Open the conversation with ${agent.name}`}
     >
       {content}
     </button>

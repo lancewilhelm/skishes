@@ -811,12 +811,20 @@ export class SkishesClient {
   /**
    * Sends a message that may arrive while the agent is still answering. An idle thread starts a
    * turn at once. A running one keeps the message as a follow-up that steers the answer or waits.
+   * With `workItOut`, the message is a goal that a group works out without the person.
    */
-  sendFollowUp(threadId: string, text: string, mode: FollowUpMode, attachmentIds?: string[]): Promise<SendFollowUpResponse> {
+  sendFollowUp(
+    threadId: string,
+    text: string,
+    mode: FollowUpMode,
+    attachmentIds?: string[],
+    workItOut = false,
+  ): Promise<SendFollowUpResponse> {
     return this.request("POST", `/api/threads/${encodeURIComponent(threadId)}/messages`, {
       text,
       followUp: mode,
       ...(attachmentIds?.length ? { attachmentIds } : {}),
+      ...(workItOut ? { workItOut } : {}),
     });
   }
 
