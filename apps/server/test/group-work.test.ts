@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { WORK_TURN_LIMIT, type AgentSummary, type StreamEvent } from "@skishes/protocol";
+import { GROUP_SUGGESTION_PAUSE_MS, WORK_TURN_LIMIT, type AgentSummary, type StreamEvent } from "@skishes/protocol";
 import { Store } from "../src/store.ts";
 import { agentHosts, gate } from "./fixtures/agents-harness.ts";
 import { callTool } from "./fixtures/skishes-tools.ts";
@@ -11,6 +11,10 @@ const streams: AbortController[] = [];
 afterEach(() => {
   for (const stream of streams.splice(0)) stream.abort();
 });
+
+async function until(ready: () => boolean): Promise<void> {
+  while (!ready()) await Bun.sleep(5);
+}
 
 /** Atlas, Paper, and Otter in one group, with Atlas as the lead. */
 async function withGroup() {
@@ -316,5 +320,122 @@ describe("A group that an agent starts for the person", () => {
     expect(errors[0]).toContain("at least two other agents");
     expect(errors[1]).toContain("already in a conversation with other agents");
     expect((await client.listThreads()).filter((thread) => thread.source === "group")).toHaveLength(1);
+  });
+});
+
+describe("A group that an agent suggests", () => {
+  /** Atlas suggests a group on each turn, and records what the tool said. */
+  async function withSuggestions() {
+    const context = await withGroup();
+    const { harness, atlas, paper, otter } = context;
+    const results: Array<Awaited<ReturnType<typeof callTool>>> = [];
+    const offered: boolean[] = [];
+    harness.handlers.set(`${atlas.id}:chat`, async (req) => {
+      offered.push(req.skishesTools!.list().some((tool) => tool.name === "suggest_group"));
+      results.push(await callTool(req, "suggest_group", { agentIds: [paper.id, otter.id], goal: "Plan a March trip for $1,200.", name: "March trip", reason: "Paper knows the budget." }));
+      return "March looks good.";
+    });
+    const groups = async () => (await context.client.listThreads()).filter((thread) => thread.source === "group" && thread.title === "March trip");
+    const answerIn = async (threadId: string) => (await context.client.getThread(threadId)).messages.findLast((message) => message.role === "assistant")!;
+    return { ...context, results, offered, groups, answerIn };
+  }
+
+  test("starts only when the person starts it, once, and reports back to that chat", async () => {
+    const { harness, app, client, atlas, paper, otter, chat, groups, answerIn, notified } = await withSuggestions();
+    const threadId = await chat(atlas, "Where should we go in March?");
+    await app.chat.idle();
+    const answer = await answerIn(threadId);
+    expect(answer).toMatchObject({
+      text: "March looks good.",
+      groupSuggestion: { name: "March trip", reason: "Paper knows the budget.", status: "open", members: [{ id: paper.id }, { id: otter.id }] },
+    });
+    expect(await groups()).toHaveLength(0);
+
+    const hold = gate();
+    harness.handlers.set(`${atlas.id}:agent`, async () => {
+      await hold.opened;
+      return "Go on March 12.";
+    });
+    const started = await client.answerGroupSuggestion(threadId, answer.id, true);
+    const again = await client.answerGroupSuggestion(threadId, answer.id, true);
+    // The agent hears that the group started while it works, and then only its result.
+    harness.handlers.delete(`${atlas.id}:chat`);
+    await client.sendMessage(threadId, "Thanks");
+    await until(() => harness.inputs.some(({ input }) => input.includes("Thanks")));
+    expect(harness.inputs.find(({ input }) => input.includes("Thanks"))!.input).toContain('the person started the group that you suggested, "March trip"');
+    hold.open();
+    await app.chat.idle();
+    expect(again.groupSuggestion).toEqual(started.groupSuggestion!);
+    const [group, ...more] = await groups();
+    expect(more).toHaveLength(0);
+    expect(started.groupSuggestion).toMatchObject({ status: "started", threadId: group!.id });
+    expect(group!.memberIds).toEqual([atlas.id, paper.id, otter.id]);
+    expect(await answerIn(threadId)).toMatchObject({ text: "Go on March 12.", work: { kind: "result", threadId: group!.id } });
+    expect((await notified()).filter(([, text]) => text === "Go on March 12.")).toEqual([[threadId, "Go on March 12."]]);
+
+    await client.sendMessage(threadId, "Bye");
+    await app.chat.idle();
+    expect(harness.inputs.at(-1)!.input).toContain("<result>\nGo on March 12.\n</result>");
+    expect(harness.inputs.at(-1)!.input).not.toContain("that you suggested");
+  });
+
+  test("a suggestion that the person did not start keeps the agent from suggesting another for a week", async () => {
+    const { harness, app, client, atlas, chat, results, offered, groups, answerIn } = await withSuggestions();
+    const threadId = await chat(atlas, "Where should we go in March?");
+    await app.chat.idle();
+    const answer = await answerIn(threadId);
+    const turnedDown = await client.answerGroupSuggestion(threadId, answer.id, false);
+    expect(turnedDown.groupSuggestion!.status).toBe("dismissed");
+    // It cannot start afterwards.
+    expect((await client.answerGroupSuggestion(threadId, answer.id, true)).groupSuggestion!.status).toBe("dismissed");
+    expect(await groups()).toHaveLength(0);
+
+    await client.sendMessage(threadId, "And in April?");
+    await app.chat.idle();
+    expect(harness.inputs.at(-1)!.input).toContain('the person turned down the group that you suggested, "March trip"');
+    expect(offered).toEqual([true, false]);
+    expect(results[1]!.text).toContain("do not suggest another one yet");
+    expect((await answerIn(threadId)).groupSuggestion).toBeUndefined();
+
+    app.store.db.run("UPDATE messages SET created_at = created_at - ?", [GROUP_SUGGESTION_PAUSE_MS]);
+    await client.sendMessage(threadId, "And in May?");
+    await app.chat.idle();
+    expect(offered[2]).toBe(true);
+    expect((await answerIn(threadId)).groupSuggestion!.status).toBe("open");
+  });
+
+  test("a deleted agent keeps the group from starting, and the suggestion stays open", async () => {
+    const { app, client, atlas, paper, chat, groups, answerIn } = await withSuggestions();
+    const threadId = await chat(atlas, "Where should we go in March?");
+    await app.chat.idle();
+    const answer = await answerIn(threadId);
+    await client.deleteAgent(paper.id);
+    await expect(client.answerGroupSuggestion(threadId, answer.id, true)).rejects.toThrow("Paper no longer exists");
+    expect((await answerIn(threadId)).groupSuggestion!.status).toBe("open");
+    expect(await groups()).toHaveLength(0);
+  });
+
+  test("no group starts, and none is suggested, from Discord, Slack, or a conversation that agents share", async () => {
+    const { harness, app, client, atlas, paper, otter, group, chat, results, offered } = await withSuggestions();
+    await client.sendMessage(group.id, "Where should we go?");
+    await app.chat.idle();
+    const threadId = await chat(atlas, "Hello");
+    await app.chat.idle();
+    for (const source of ["discord", "slack"]) {
+      app.store.db.run("UPDATE messages SET group_suggestion = NULL");
+      app.store.db.run("UPDATE threads SET source = ? WHERE id = ?", [source, threadId]);
+      await client.sendMessage(threadId, "Where should we go?");
+      await app.chat.idle();
+    }
+    expect(offered).toEqual([false, true, false, false]);
+    expect(results.map((result) => result.isError)).toEqual([true, false, true, true]);
+    let direct = "";
+    harness.handlers.set(`${atlas.id}:chat`, async (req) => {
+      direct = (await callTool(req, "start_group", { agentIds: [paper.id, otter.id], goal: "Plan" })).text;
+      return "No.";
+    });
+    await client.sendMessage(threadId, "Start one");
+    await app.chat.idle();
+    expect(direct).toContain("only from an answer to the person in the Skishes app");
   });
 });

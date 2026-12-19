@@ -3,6 +3,23 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-18. An agent can suggest a group, and the suggestion waits for nobody
+
+**When a question needs several agents, the one that answers can suggest a group under its
+answer. Nothing starts until the person chooses Start group.** This slice was to wait until
+groups had been in daily use. The person asked for it sooner, so its rules lean toward silence.
+
+- **A card under the answer, not an approval.** An approval stops the turn and marks the chat as
+  waiting. A suggestion is optional, so the agent answers first and the person can ignore the card.
+- **One unused suggestion keeps the agent quiet for a week.** A suggestion that nobody uses is a
+  sign that it was not needed. Ignoring the card counts, so the person never has to turn it down.
+- **Agents now read who the others are.** In a live check with Claude Haiku, the agent suggested
+  no group in 9 tries where one would help, because it did not know that another agent kept the
+  budget. With one line about each agent, it suggested one in 8 of 9 tries, and in none of 15
+  tries with questions that did not need one.
+- **Groups stay in the Skishes app.** Starting one from Discord or Slack was possible by mistake,
+  although the spec ruled it out. Both tools now share one rule.
+
 ## 2026-12-18. A group that works something out ends when its lead asks no one
 
 **Work it out gives a group a goal. The lead asks the other agents, and its first answer that
@@ -22,7 +39,6 @@ the result then appears in the chat where they asked.
 - **The result is copied into the chat that asked.** A link alone would make the person open a
   second chat to read what they asked for in the first.
 - **An agent starts a group only when the person asks.** A group costs several model turns.
-  Agents that suggest one wait until groups have been in daily use.
 
 ## 2026-12-18. A group is a new kind of thread, and existing conversations do not move
 

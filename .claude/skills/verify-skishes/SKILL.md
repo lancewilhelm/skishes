@@ -42,7 +42,9 @@ $V up [run-id]
   as needed) calls `message_agent` with those arguments and shows the call as a step. A message
   that is only `fake start_group {"agentIds":["<id>","<id>"],"goal":"<text>","name":"<text>"}`
   starts a group that works out the goal. The fake lead echoes the goal, so a goal without an
-  @mention gives a result at once, and a goal with two goes on until the limit. A message
+  @mention gives a result at once, and a goal with two goes on until the limit.
+  `fake suggest_group {...}` takes the same arguments and a `"reason"`, and shows the suggestion
+  under the answer `Here is my own answer.` A message
   that ends with `fake memory {"action":"add","block":"notes","text":"<text>"}` calls the memory
   tool with those arguments. A message that is only `fake ask_questions {"questions":[...]}`
   docks those questions on the message box and answers with the tool's result once you send

@@ -2,6 +2,7 @@ import { Database, type SQLQueryBindings } from "bun:sqlite";
 import { claudeModelId } from "./harness/chatgpt/claude-subscription.ts";
 import type { OutsideContent } from "./mcp/tokens.ts";
 import {
+  type GroupSuggestion,
   type GroupWorkMark,
   DEFAULT_COMPACTION_SETTINGS,
   DEFAULT_TITLE_SETTINGS,
@@ -62,7 +63,7 @@ import {
   type UserPreferences,
 } from "@skishes/protocol";
 
-export const SCHEMA_VERSION = 46;
+export const SCHEMA_VERSION = 47;
 
 /** How much of one outside read, such as a long web page, the thread keeps for comparing memory saves. */
 const MAX_OUTSIDE_READ_CHARS = 200_000;
@@ -322,6 +323,7 @@ interface MessageRow {
   from_agent_id: string | null;
   /** The JSON `GroupWorkMark` of a goal or a result. */
   work?: string | null;
+  group_suggestion?: string | null;
   reaction: string | null;
   /** When the reaction was set, so that the agent's next turn can mention the person's new ones. */
   reacted_at: number | null;
@@ -602,6 +604,17 @@ export class Store {
     if (version < 44) this.migrateToV44();
     if (version < 45) this.migrateToV45();
     if (version < 46) this.migrateToV46();
+    if (version < 47) this.migrateToV47();
+  }
+
+  /** Adds the group that an agent suggests with an answer. */
+  private migrateToV47(): void {
+    this.db.transaction(() => {
+      const column = this.db.query("SELECT 1 FROM pragma_table_info('messages') WHERE name = 'group_suggestion'").get();
+      if (!column) this.db.run("ALTER TABLE messages ADD COLUMN group_suggestion TEXT");
+      this.db.run("CREATE INDEX IF NOT EXISTS messages_group_suggestion ON messages (created_at) WHERE group_suggestion IS NOT NULL");
+      this.db.run("PRAGMA user_version = 47");
+    })();
   }
 
   /** Adds what a group works out without the person, and marks its goal and its result. */
@@ -2021,6 +2034,38 @@ export class Store {
        ORDER BY rowid`,
       { threadId },
       (row: MessageRow) => toMessage(row, []),
+    );
+  }
+
+  /** Saves the group that an answer suggests, or what the person decided about it. */
+  setGroupSuggestion(id: string, suggestion: GroupSuggestion): Message | null {
+    this.db.query("UPDATE messages SET group_suggestion = $suggestion WHERE id = $id").run({ id, suggestion: JSON.stringify(suggestion) });
+    return this.getMessage(id);
+  }
+
+  /** Whether an agent suggested a group since a time that the person did not start. */
+  hasUnusedGroupSuggestion(agentId: string, personId: string, since: number): boolean {
+    return (
+      this.db
+        .query(
+          `SELECT 1 FROM messages m JOIN threads t ON t.id = m.thread_id
+           WHERE m.group_suggestion IS NOT NULL AND m.created_at > $since AND t.agent_id = $agentId AND t.person_id = $personId
+             AND json_extract(m.group_suggestion, '$.status') <> 'started' LIMIT 1`,
+        )
+        .get({ agentId, personId, since }) !== null
+    );
+  }
+
+  /** What the person decided about a thread's suggested groups after their newest message, oldest first. */
+  groupSuggestionsSinceLastMessage(threadId: string): GroupSuggestion[] {
+    return this.all(
+      `SELECT group_suggestion FROM messages
+       WHERE thread_id = $threadId AND group_suggestion IS NOT NULL
+         AND json_extract(group_suggestion, '$.resolvedAt') >
+           (SELECT COALESCE(MAX(created_at), 0) FROM messages WHERE thread_id = $threadId AND role = 'user')
+       ORDER BY rowid`,
+      { threadId },
+      (row: { group_suggestion: string }) => JSON.parse(row.group_suggestion) as GroupSuggestion,
     );
   }
 
@@ -4478,6 +4523,7 @@ function toMessage(row: MessageRow, attachments: Attachment[]): Message {
   if (row.voice_call_id) message.voiceCallId = row.voice_call_id;
   if (row.from_agent_id) message.fromAgentId = row.from_agent_id;
   if (row.work) message.work = JSON.parse(row.work) as GroupWorkMark;
+  if (row.group_suggestion) message.groupSuggestion = JSON.parse(row.group_suggestion) as GroupSuggestion;
   if (row.reaction !== null) message.reaction = row.reaction;
   return message;
 }

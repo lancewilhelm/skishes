@@ -1907,6 +1907,14 @@ export async function reactToMessage(threadId: string, messageId: string, reacti
   }
 }
 
+/** Starts the group that an answer suggests, or turns it down. The message event shows the outcome. */
+export async function answerGroupSuggestion(threadId: string, messageId: string, start: boolean): Promise<void> {
+  await attempt(async () => {
+    const { groupSuggestion } = await api.answerGroupSuggestion(threadId, messageId, start);
+    patchMessage(threadId, messageId, (message) => ({ ...message, groupSuggestion }));
+  });
+}
+
 function setReaction(threadId: string, messageId: string, reaction: string | null): void {
   patchMessage(threadId, messageId, ({ reaction: _old, ...message }) =>
     reaction === null ? message : { ...message, reaction },
@@ -2049,6 +2057,9 @@ function apply(event: StreamEvent): void {
     }
     case "message.reaction":
       setReaction(event.threadId, event.messageId, event.reaction);
+      return;
+    case "message.suggestion":
+      patchMessage(event.threadId, event.messageId, (message) => ({ ...message, groupSuggestion: event.suggestion }));
       return;
     case "agents.changed":
       void loadAgents().catch(() => {});

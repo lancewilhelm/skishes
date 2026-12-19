@@ -1022,7 +1022,7 @@ export const PROMPT_SECTIONS: readonly PromptSection[] = [
     id: "agent_messaging",
     label: "Coworkers",
     tools: ["agent_messaging"],
-    text: "Use list_coworkers and message_agent when another specialist agent is better suited (call in parallel when independent). When the person asks you to get several agents together on something, use start_group.",
+    text: "Use list_coworkers and message_agent when another specialist agent is better suited (call in parallel when independent). Use start_group when the person asks for a group.",
   },
   {
     id: "manage_agents",

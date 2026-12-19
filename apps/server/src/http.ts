@@ -1322,6 +1322,13 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return json(chat.setReaction(req.params.id!, req.params.messageId!, emoji, ctx.person.id));
       }),
     },
+    "/api/threads/:id/messages/:messageId/group-suggestion": {
+      POST: api(async (req, _server, ctx) => {
+        const { start } = await readJson(req);
+        if (typeof start !== "boolean") throw new ChatError(400, "Set start to true or false.");
+        return json(chat.answerGroupSuggestion(req.params.id!, req.params.messageId!, start, ctx.person.id));
+      }),
+    },
     "/api/attachments/:id": {
       GET: api((req, _server, ctx) => {
         const { attachment, fullPath } = chat.getAttachmentFile(req.params.id!, ctx.person.id);

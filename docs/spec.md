@@ -1763,7 +1763,7 @@ Skishes lets agents communicate directly with one another for a "director of sta
 and lets a person talk with several of them in one group chat:
 
 1. **Agent-to-agent messaging. Built.** The `agent_messaging` capability starts enabled on
-   every agent (and can be turned off per agent in **Tools**). It exposes three tools,
+   every agent (and can be turned off per agent in **Tools**). It exposes four tools,
    strictly scoped to the calling turn's person:
    - `list_coworkers` lists the person's other agents with each agent's ID, name, avatar,
      and a short summary of its role (without exposing full `AGENTS.md`, transcripts, or
@@ -1775,6 +1775,11 @@ and lets a person talk with several of them in one group chat:
      turn cancels all active child turns.
    - `start_group` starts a group chat that works out a goal, when the person asks for one. See
      **An agent starts a group** below.
+   - `suggest_group` offers the person a group that they did not ask for. See **An agent suggests
+     a group** below.
+   - **Who the others are:** The instructions of a turn that answers the person in the app list
+     the person's other agents, each with the first line of its own instructions. Without it, an
+     agent does not know whom to ask.
    - **One shared conversation for each pair:** Two agents of the same person share one
      `source: "agent"` thread, whichever of them writes, so each message continues their
      earlier exchange. The thread belongs to the first agent that was contacted (`agentId`),
@@ -1873,7 +1878,7 @@ and lets a person talk with several of them in one group chat:
      feed turn so the agent remembers incoming inter-agent messages when the person talks to
      it directly. Each avatar and name in either notice is a button that opens the shared
      thread.
-2. **Group chats. Slices 1 to 3 are built, and slice 4 is planned.** One kind of conversation
+2. **Group chats. Built.** One kind of conversation
    holds a person and two or more of their agents. The person can always read it and write in it. What varies is whether the agents
    wait for the person or carry on until they have a result.
    - **Who answers.** One member is the lead. A message that mentions nobody goes to the lead,
@@ -1924,6 +1929,20 @@ and lets a person talk with several of them in one group chat:
        or in a conversation that agents share. Every turn in such a group follows the rules of a
        message between agents, because the agent wrote the goal. An approval that a turn raises
        shows in the group.
+   - **An agent suggests a group.** When a question needs what several agents know, and the
+     person did not ask for a group, the agent answers as well as it can and calls
+     `suggest_group`. A card under the answer names the other agents, gives the reason in a
+     sentence, and shows the goal on request. Nothing waits for the card, so it raises no
+     approval, no `Waiting for you`, and no notification of its own.
+     - **Start group** starts the group as above, with the suggesting agent as the lead, and the
+       result comes back to the same chat. The card becomes `Started a group with …`. **Not now**
+       removes the card. The agent hears about either with the person's next message.
+     - **Restraint.** When the person did not start the last suggested group, turned down or
+       ignored, that agent suggests no other group for a week (`GROUP_SUGGESTION_PAUSE_MS`). The
+       week is a first guess, to be adjusted in daily use.
+     - **Limits.** An agent can suggest a group only where it could start one, with at least two
+       other agents, and not in a voice call. Skishes leaves the tool and its instructions out of
+       every other turn. The CLI does not show the card.
    - **Two agents.** The shared conversation of two agents is a group with two members, so it
      gets a message box. It has no chosen lead: a message that mentions nobody goes to the
      agent that wrote last. A message sent during an exchange waits for the current reply and
@@ -1954,7 +1973,9 @@ and lets a person talk with several of them in one group chat:
    46 adds two columns. `threads.work` holds the goal's message and the chat that gets the
    result, while a group works something out. `messages.work` marks the goal and the result.
    Apps see `ThreadSummary.workingOut`, `Message.work`, and the started group on the step
-   (`Activity.group`).
+   (`Activity.group`). Schema 47 adds `messages.group_suggestion`, which holds the suggested
+   group, its state (`open`, `started`, or `dismissed`), and the group once it starts. Apps see it
+   as `Message.groupSuggestion`, and a `message.suggestion` event reports the person's decision.
 
    **Slices.** Each one is a pull request that is used live before the next.
 
@@ -1963,7 +1984,7 @@ and lets a person talk with several of them in one group chat:
    | 1. Step into a chat between two agents. **Built** | A message box in their shared conversation, and its row in the sidebar once the person writes there | `store.ts`, `chat.ts`, `ChatView.tsx`, `Sidebar.tsx`, `MobileRoster.tsx` | A message sent during an exchange is answered next, by the right agent |
    | 2. Start a group. **Built** | Members, a lead, mentions by the person and by agents, `@everyone`, and the pause | The same files, the **+** menu, and the composer's mention list | The migration keeps every existing conversation. Only the agents that were asked take a turn, and the seventh agent turn in a row does not start |
    | 3. Work it out. **Built** | A goal that the agents work on alone, with one result at the end. An agent can start a group when the person asks it to | `skishes-tools.ts`, `chat.ts`, `ChatView.tsx`, `MessageView.tsx` | One notification for the result, and the result appears in the chat that asked |
-   | 4. Agents suggest groups | An agent proposes a group and the person approves it | Not designed yet | Waits until slices 1 to 3 have been in daily use |
+   | 4. Agents suggest groups. **Built** | An agent suggests a group under its answer, and the person starts it or turns it down | `skishes-tools.ts`, `chat.ts`, `GroupSuggestionCard.tsx` | With a real model, it suggests a group for questions that need one, and never for the others |
 
    **Risks.**
    - A thread runs one turn at a time today, and much of `chat.ts` relies on that. Groups keep

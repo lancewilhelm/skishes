@@ -855,6 +855,15 @@ export class SkishesClient {
     );
   }
 
+  /** Starts the group that an answer suggests, or turns it down. Returns the answer with the suggestion as it is now. */
+  answerGroupSuggestion(threadId: string, messageId: string, start: boolean): Promise<Message> {
+    return this.request(
+      "POST",
+      `/api/threads/${encodeURIComponent(threadId)}/messages/${encodeURIComponent(messageId)}/group-suggestion`,
+      { start },
+    );
+  }
+
   /**
    * Uploads a file to a thread (pending for the next message) or directly onto an existing message.
    */
