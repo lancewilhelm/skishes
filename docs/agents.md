@@ -565,16 +565,32 @@ menu button in the top-left corner to reach the same sidebar.
 - **See the agent's threads.** The agent's **Threads** tab
   lists every thread with where each one started: your open conversations, then
   **Scheduled runs** grouped by task, then **Other Skishes**, then **Settled**. **Other
-  Skishes** has one row for each agent that this agent talks with. The scheduled groups
+  Skishes** has one row for each group that the agent is in, and one for each agent that this
+  agent talks with. The scheduled groups
   start collapsed, and a search opens the ones that match. In **Settings →
   Appearance**, you can also show up to eight open threads under the agent's row.
 - **Read what two agents said to each other.** Two of your agents share one conversation,
   however many times either one messages the other. Open it from **Other Skishes** in either
   agent's **Threads** tab, or click an agent's avatar in a `Messaged …` or `Message from …`
-  notice. Each agent's messages show its avatar and name. You can read the conversation but
-  not write in it. To ask either agent something, message it in its own chat. When a message
-  leads an agent to change something for you, such as a routine or a setting, that agent also
-  tells you in its own feed.
+  notice. Each agent's messages show its avatar and name. You can write in the conversation
+  too. The agent that wrote last answers you, unless you @ the other one. Once you write
+  there, the conversation gets its own row below your agents. When a message leads an agent
+  to change something for you, such as a routine or a setting, that agent also tells you in
+  its own feed.
+- **Start a group.** Choose **New group** from the **+** button above your agents, pick up to
+  six of them, and choose the lead. A name is optional. Groups are listed below all your
+  agents. If you pick only two, Skishes opens the conversation that those two already share.
+  - The lead answers a message that mentions nobody. To ask someone else, type `@` and
+    choose them. `@everyone` asks each of them, and they answer one after another, without
+    seeing each other's answers to that message.
+  - The agents can ask each other by name, and the one that is asked answers next. After six
+    replies in a row without you, the group pauses. Choose **Keep going** to allow six more,
+    or write a message to take over.
+  - You get a notification for an answer to you, and not for an answer to another agent.
+    Files that you attach go only to the agents that your message asks.
+  - The ⋯ button renames, settles, or deletes the group. You cannot change its agents or its
+    lead later. When you delete an agent, it leaves its groups, and the next agent in the
+    list becomes the lead.
 - **See when things happened.** A chat shows the date and time above its first message, at
   the start of each new day, and after a pause of more than an hour.
 - **Start a new thread** with **New thread** above the list in the **Threads** tab. You

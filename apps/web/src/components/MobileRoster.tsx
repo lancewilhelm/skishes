@@ -13,15 +13,14 @@ import {
   runningLabel,
 } from "../mobile.ts";
 import { useMessageSearch } from "../message-search.ts";
-import { hostMessageResults, loadedMessageResults, localSearchResults, matchParts, type TextPart } from "../search.ts";
-import { activeTimeLabel, formatThreadAge, isAgentRow, rowId, rowName, sidebarModel, threadTimeLabel } from "../sidebar.ts";
+import { hostMessageResults, loadedMessageResults, localSearchResults, matchParts, resultAuthor, type TextPart } from "../search.ts";
+import { activeTimeLabel, formatThreadAge, isAgentRow, membersOf, rowId, rowName, sidebarModel, threadTimeLabel } from "../sidebar.ts";
 import {
   loadAllApps,
   logoutAccount,
   openAgent,
-  openAgentPanel,
   openMessage,
-  openPair,
+  openGroup,
   openRoot,
   openSettings,
   openThread,
@@ -31,12 +30,14 @@ import {
 } from "../store.ts";
 import { personInitial } from "../person.ts";
 import { YouHeaderActions } from "./YouHeaderActions.tsx";
-import { AgentActions, PairActions } from "./AgentActions.tsx";
+import { AgentActions } from "./AgentActions.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon, StatusDotMark } from "./Icon.tsx";
 import { type AppReturn, MobileAgentSurface } from "./MobileAgent.tsx";
 import { PageThumbnail } from "./PageThumbnail.tsx";
-import { PairMark } from "./ThreadMark.tsx";
+import { NewChatMenu } from "./NewChatMenu.tsx";
+import { ThreadActions } from "./ThreadActions.tsx";
+import { GroupMark } from "./ThreadMark.tsx";
 
 const ROSTER: HomeSurface = { kind: "roster" };
 const APPS: HomeSurface = { kind: "apps" };
@@ -56,7 +57,7 @@ export function MobileApp({ notices, page }: { notices: ReactNode; page: ReactNo
   const currentAgentId = useStore((s) => s.view.agentId);
   const pinnedAgents = useStore((s) => s.preferences.pinnedAgents);
   const model = sidebarModel(threads, agents, currentAgentId, pinnedAgents);
-  const rows = rosterRows([...model.agents, ...model.pairs], threads);
+  const rows = rosterRows([...model.agents, ...model.groups], threads);
   const historyState = readMobileHistoryState(history.state);
 
   const returnToHome = (next: HomeSurface, useHistoryBack: boolean) => {
@@ -163,14 +164,7 @@ function MobileHome({
       <div className="mobile-fade bottom" aria-hidden="true" />
       <div className="mobile-top">
         <AccountMenu />
-        <button
-          type="button"
-          className="icon-button mobile-icon-button"
-          aria-label="New Skish"
-          onClick={() => openAgentPanel({ mode: "create" })}
-        >
-          <Icon name="plus" size={20} />
-        </button>
+        <NewChatMenu className="icon-button mobile-icon-button" iconSize={20} />
       </div>
       <div className="mobile-bottom">
         <button
@@ -217,7 +211,7 @@ function Roster({ rows }: { rows: RosterRow[] }) {
   const now = useNow(rows.some((row) => row.running) ? 1000 : 30_000);
   const agentRows = rows.filter(isAgentRow);
   const pinnedIds = agentRows.filter((row) => row.pinned).map((row) => row.agent.id);
-  // One line follows the pinned agents, and one comes before the conversations between agents.
+  // One line follows the pinned agents, and one comes before the conversations that agents share.
   const startsGroup = (index: number) => index > 0 && (index === pinnedIds.length || index === agentRows.length);
   return (
     <nav className="roster" aria-label="Skishes">
@@ -231,7 +225,7 @@ function Roster({ rows }: { rows: RosterRow[] }) {
   );
 }
 
-/** One row on the roster. A long press opens its menu, which pins it and moves it among the pinned agents, or settles a conversation between two agents. */
+/** One row on the roster. A long press opens its menu, which pins it and moves it among the pinned agents, or renames, settles, or deletes a conversation that agents share. */
 function RosterItem({ row, pinnedIds, now }: { row: RosterRow; pinnedIds: string[]; now: number }) {
   const { running, latest, dot } = row;
   const timed = running ?? latest;
@@ -243,11 +237,11 @@ function RosterItem({ row, pinnedIds, now }: { row: RosterRow; pinnedIds: string
       <button
         type="button"
         className="roster-row"
-        onClick={() => (isAgentRow(row) ? openAgent(row.agent.id, { kind: "feed" }, fromRoot) : openPair(row.thread, fromRoot))}
+        onClick={() => (isAgentRow(row) ? openAgent(row.agent.id, { kind: "feed" }, fromRoot) : openGroup(row.thread, fromRoot))}
         {...longPress}
       >
         <span className="roster-avatar">
-          {isAgentRow(row) ? <AgentAvatar agent={row.agent} size={46} /> : <PairMark members={row.members} size={46} />}
+          {isAgentRow(row) ? <AgentAvatar agent={row.agent} size={46} /> : <GroupMark members={row.members} size={46} />}
           {dot === "waiting" && <span className="roster-badge" aria-hidden="true" />}
         </span>
         <span className="roster-body">
@@ -275,7 +269,7 @@ function RosterItem({ row, pinnedIds, now }: { row: RosterRow; pinnedIds: string
       {isAgentRow(row) ? (
         <AgentActions agent={row.agent} pinnedIds={pinnedIds} open={menuOpen} onOpenChange={setMenuOpen} fromRoster />
       ) : (
-        <PairActions row={row} open={menuOpen} onOpenChange={setMenuOpen} />
+        <ThreadActions thread={row.thread} open={menuOpen} onOpenChange={setMenuOpen} />
       )}
     </div>
   );
@@ -383,9 +377,9 @@ function SearchResults({ query, rows: allRows, onOpenApp }: { query: string; row
           return (
             <ResultRow
               key={thread.id}
-              lead={agent && <AgentAvatar agent={agent} size={24} />}
+              lead={thread.source === "group" ? <GroupMark members={membersOf(thread, [...agentsById.values()])} size={26} /> : agent && <AgentAvatar agent={agent} size={24} />}
               title={<Highlight parts={matchParts(thread.title, needle)} />}
-              meta={agent ? `${agent.name} · ${state}` : state}
+              meta={thread.source === "group" ? `Group · ${state}` : agent ? `${agent.name} · ${state}` : state}
               onClick={() => openThread(thread.id, fromRoot)}
             />
           );
@@ -393,8 +387,7 @@ function SearchResults({ query, rows: allRows, onOpenApp }: { query: string; row
       </ResultSection>
       <ResultSection title="Messages">
         {messageResults.map((result) => {
-          const agent = result.agentId ? agentsById.get(result.agentId) : undefined;
-          const author = result.role === "user" ? "You" : (agent?.name ?? "Skish");
+          const { agent, author } = resultAuthor(result, agentsById);
           return (
             <ResultRow
               key={result.messageId}

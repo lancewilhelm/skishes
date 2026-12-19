@@ -2,8 +2,9 @@ import { type CSSProperties, Fragment, type KeyboardEvent, type ReactNode, useEf
 import { useNow } from "../hooks.ts";
 import { closeSearch, openSearch, useMessageSearch, useSearchOpen } from "../message-search.ts";
 import { appTileHue } from "../mobile.ts";
-import { hostMessageResults, loadedMessageResults, localSearchResults, matchParts, type TextPart } from "../search.ts";
-import { formatThreadAge, sidebarModel, threadTimeLabel } from "../sidebar.ts";
+import { hostMessageResults, loadedMessageResults, localSearchResults, matchParts, resultAuthor, type TextPart } from "../search.ts";
+import { GroupMark } from "./ThreadMark.tsx";
+import { formatThreadAge, membersOf, sidebarModel, threadTimeLabel } from "../sidebar.ts";
 import { loadAllApps, openAgent, openMessage, openThread, requestComposerFocus, useStore } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon } from "./Icon.tsx";
@@ -108,16 +109,15 @@ function SearchWindow() {
       return {
         key: `thread:${thread.id}`,
         section: "Threads",
-        lead: agent && <AgentAvatar agent={agent} size={22} />,
+        lead: thread.source === "group" ? <GroupMark members={membersOf(thread, agents)} size={24} /> : agent && <AgentAvatar agent={agent} size={22} />,
         title: <Highlight parts={matchParts(thread.title, needle)} />,
-        meta: agent ? `${agent.name} · ${state}` : state,
+        meta: thread.source === "group" ? `Group · ${state}` : agent ? `${agent.name} · ${state}` : state,
         conversation: true,
         open: () => openThread(thread.id),
       };
     }),
     ...messageResults.map((result): Item => {
-      const agent = result.agentId ? agentsById.get(result.agentId) : undefined;
-      const author = result.role === "user" ? "You" : (agent?.name ?? "Skish");
+      const { agent, author } = resultAuthor(result, agentsById);
       return {
         key: `message:${result.messageId}`,
         section: "Messages",

@@ -5,7 +5,7 @@ import {
   formatElapsedVerbose,
   formatThreadAge,
   formatWorkingDuration,
-  pairPeerId,
+  otherAgentIds,
   rowId,
   previewText,
   movePinned,
@@ -74,7 +74,7 @@ describe("sidebar model", () => {
     const pair = makeThread({
       id: "pair",
       agentId: "travel",
-      peerAgentId: "homework",
+      memberIds: ["homework", "travel"],
       source: "agent",
       activeAt: 50,
       updatedAt: 50,
@@ -83,25 +83,53 @@ describe("sidebar model", () => {
     });
     const threads = [pair, makeThread({ id: "skishes feed", source: "feed", activeAt: 20, updatedAt: 20 })];
     // Until then, its state shows on its agent.
-    expect(sidebarModel(threads, AGENTS, "travel")).toMatchObject({ pairs: [] });
+    expect(sidebarModel(threads, AGENTS, "travel")).toMatchObject({ groups: [] });
     expect(sidebarModel(threads, AGENTS, "travel").agents[0]).toMatchObject({ agent: { id: "travel" }, dot: "proposals" });
 
     const joined = { ...pair, repliedAt: 40 };
     const model = sidebarModel([joined, threads[1]!], AGENTS, "travel");
-    expect(model.pairs).toHaveLength(1);
-    expect(model.pairs[0]).toMatchObject({ name: "Homework and Travel", preview: "Homework: Yes, it fits.", dot: "proposals" });
+    expect(model.groups).toHaveLength(1);
+    expect(model.groups[0]).toMatchObject({ name: "Homework and Travel", preview: "Homework: Yes, it fits.", dot: "proposals" });
     expect(model.agents.map(rowId)).toEqual(["skishes", "travel", "homework"]);
     expect(model.agents.find((row) => row.agent.id === "travel")).toMatchObject({ latest: null, dot: null });
     expect(model.openThreads).toEqual([]);
 
     const mine = { ...joined, lastMessage: { role: "user" as const, text: "Keep it low" } };
-    expect(sidebarModel([mine], AGENTS, "travel").pairs[0]).toMatchObject({ preview: "You: Keep it low" });
-    expect(sidebarModel([{ ...joined, settledAt: 60 }], AGENTS, "travel").pairs).toEqual([]);
+    expect(sidebarModel([mine], AGENTS, "travel").groups[0]).toMatchObject({ preview: "You: Keep it low" });
+    expect(sidebarModel([{ ...joined, settledAt: 60 }], AGENTS, "travel").groups).toEqual([]);
     // A row needs both of its agents.
-    expect(sidebarModel([joined], AGENTS.slice(0, 2), "travel").pairs).toEqual([]);
+    expect(sidebarModel([joined], AGENTS.slice(0, 2), "travel").groups).toEqual([]);
 
     const newer = makeThread({ ...joined, id: "newer", agentId: "skishes", activeAt: 90 });
-    expect(sidebarModel([joined, newer], AGENTS, "travel").pairs.map(rowId)).toEqual(["newer", "pair"]);
+    expect(sidebarModel([joined, newer], AGENTS, "travel").groups.map(rowId)).toEqual(["newer", "pair"]);
+  });
+
+  test("lists every open group below the agents, also before its first message", () => {
+    const group = makeThread({
+      id: "group",
+      title: "Portland trip",
+      agentId: "travel",
+      memberIds: ["travel", "homework", "skishes"],
+      source: "group",
+      activeAt: 90,
+      updatedAt: 90,
+    });
+    const feed = makeThread({ id: "skishes feed", source: "feed", activeAt: 20, updatedAt: 20 });
+    const model = sidebarModel([group, feed], AGENTS, "travel");
+    expect(model.groups[0]).toMatchObject({ name: "Portland trip", preview: "No messages yet" });
+    expect(model.groups[0]!.members.map((agent) => agent.id)).toEqual(["travel", "homework", "skishes"]);
+    // Its activity does not move its lead.
+    expect(model.agents[0]!.agent.id).toBe("skishes");
+    expect(sidebarModel([{ ...group, settledAt: 95 }], AGENTS, "travel").groups).toEqual([]);
+
+    // Each member's Threads tab lists it, and the other members' names find it.
+    const names = new Map(AGENTS.map((agent) => [agent.id, agent.name]));
+    for (const id of group.memberIds!) {
+      expect(threadGroups([group], id).withAgents).toEqual([group]);
+      expect(sidebarModel([group], AGENTS, id).threadCount).toBe(1);
+    }
+    expect(threadGroups([group], "skishes", "homew", new Map(), names).withAgents).toEqual([group]);
+    expect(threadGroups([group], "garden").withAgents).toEqual([]);
   });
 
   test("lists the current agent's open threads newest first, without the feed or settled threads", () => {
@@ -252,7 +280,7 @@ describe("Threads tab", () => {
 
   test("lists an old thread from another agent as one row with the conversations between agents", () => {
     const list = [
-      makeThread({ id: "with walter", agentId: "skishes", peerAgentId: "walter", source: "agent", updatedAt: 30 }),
+      makeThread({ id: "with walter", agentId: "skishes", memberIds: ["walter", "skishes"], source: "agent", updatedAt: 30 }),
       makeThread({ id: "from margo", title: "From Margo: Passport photos", source: "agent", updatedAt: 20 }),
       makeThread({ id: "answered margo", source: "agent", repliedAt: 9, updatedAt: 10 }),
     ];
@@ -264,9 +292,9 @@ describe("Threads tab", () => {
 
   test("lists a conversation between two agents under both of them, and finds it by the other agent's name", () => {
     const list = [
-      makeThread({ id: "with walter", agentId: "skishes", peerAgentId: "walter", source: "agent", fromAgentId: "walter", updatedAt: 30 }),
-      makeThread({ id: "nora and walter", agentId: "nora", peerAgentId: "walter", source: "agent", updatedAt: 20 }),
-      makeThread({ id: "with nora", agentId: "nora", peerAgentId: "skishes", source: "agent", pendingRequests: 1, updatedAt: 10 }),
+      makeThread({ id: "with walter", agentId: "skishes", memberIds: ["walter", "skishes"], source: "agent", fromAgentId: "walter", updatedAt: 30 }),
+      makeThread({ id: "nora and walter", agentId: "nora", memberIds: ["walter", "nora"], source: "agent", updatedAt: 20 }),
+      makeThread({ id: "with nora", agentId: "nora", memberIds: ["skishes", "nora"], source: "agent", pendingRequests: 1, updatedAt: 10 }),
     ];
     const groups = threadGroups(list, "skishes");
     expect(ids(groups.withAgents)).toEqual(["with walter", "with nora"]);
@@ -274,9 +302,9 @@ describe("Threads tab", () => {
     expect(threadGroupsCount(groups)).toBe(2);
     const names = new Map([["walter", "Walter Haines"], ["nora", "Nora Quinn"]]);
     expect(ids(threadGroups(list, "skishes", "nora", new Map(), names).withAgents)).toEqual(["with nora"]);
-    expect(pairPeerId(list[0]!, "skishes")).toBe("walter");
-    expect(pairPeerId(list[2]!, "skishes")).toBe("nora");
-    expect(pairPeerId(threads[0]!, "skishes")).toBeUndefined();
+    expect(otherAgentIds(list[0]!, "skishes")).toEqual(["walter"]);
+    expect(otherAgentIds(list[2]!, "skishes")).toEqual(["nora"]);
+    expect(otherAgentIds(threads[0]!, "skishes")).toEqual([]);
   });
 
   test("filters by title, ignoring case and surrounding spaces", () => {

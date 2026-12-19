@@ -31,3 +31,30 @@ export function splitMentions<T extends { name: string }>(text: string, agents: 
 export function mentionedAgents<T extends { name: string }>(text: string, agents: readonly T[]): T[] {
   return [...new Set(splitMentions(text, agents).flatMap((part) => (typeof part === "string" ? [] : [part.agent])))];
 }
+
+/** Stands for every agent of a shared conversation when the person writes @everyone. */
+export const EVERYONE = { id: "everyone", name: "everyone" } as const;
+
+/** What a message in a shared conversation can mention: its agents, and everyone at once. */
+export function mentionTargets<T extends { name: string }>(members: readonly T[]): (T | typeof EVERYONE)[] {
+  return [...members, EVERYONE];
+}
+
+/** The agents of a shared conversation that the person's message asks by name, or all of them for @everyone. */
+export function askedMembers<T extends { name: string }>(text: string, members: readonly T[]): T[] {
+  const asked = mentionedAgents(text, mentionTargets(members));
+  return asked.includes(EVERYONE) ? [...members] : asked.filter((item): item is T => item !== EVERYONE);
+}
+
+/**
+ * The agents that another agent's Markdown asks by @name, which gives each of them a turn. A
+ * mention in quoted text or in code asks nobody, and neither does @everyone.
+ */
+export function agentsAskedByAgent<T extends { name: string }>(markdown: string, members: readonly T[]): T[] {
+  const own = markdown
+    .replace(/^ {0,3}(```+|~~~+)[\s\S]*?(?:^ {0,3}\1[^\n]*$|(?![\s\S]))/gm, " ")
+    .replace(/`[^`\n]*`/g, " ")
+    .replace(/^ {0,3}>.*$/gm, " ")
+    .replace(/\*+/g, " ");
+  return mentionedAgents(own, members);
+}

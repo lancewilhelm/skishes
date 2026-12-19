@@ -1,4 +1,4 @@
-import type { AgentSummary, QuestionPendingRequest } from "@skishes/protocol";
+import { mentionTargets, type AgentSummary, type QuestionPendingRequest } from "@skishes/protocol";
 import type { EditorState } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import {
@@ -26,7 +26,7 @@ import { celebrateThanks } from "../celebrate.ts";
 import { usePhoneLayout } from "../hooks.ts";
 import { advance, buildAnswers, canAdvance, type DockState, goTo, initialDock, toggleOption } from "../question-dock.ts";
 import { answerQuestions, clearComposerFocus, getState, openSettings, setComposing, useStore } from "../store.ts";
-import { AgentAvatar } from "./AgentAvatar.tsx";
+import { MentionMark } from "./MentionMark.tsx";
 import { formatFileSize } from "./Attachments.tsx";
 import { ComposerEditor } from "./ComposerEditor.tsx";
 import { Icon } from "./Icon.tsx";
@@ -34,7 +34,7 @@ import { QuestionDock } from "./QuestionDock.tsx";
 
 interface Props {
   agentId: string | null;
-  /** The agents of a conversation between two agents. Only they can be mentioned, and a message during an answer waits. */
+  /** The agents of a conversation that they share. Only they, or everyone, can be mentioned, and a message during an answer waits. */
   members?: readonly AgentSummary[];
   running: boolean;
   autoFocus?: boolean;
@@ -112,7 +112,7 @@ export function Composer({ agentId, members, running, autoFocus, placeholder = "
   const library = useStore((state) => state.skills);
   const self = roster.find((agent) => agent.id === agentId);
   const choosingSkill = picker?.query.trigger === "/";
-  const agents = picker && !choosingSkill ? (members ?? roster.filter((agent) => agent.id !== agentId)) : [];
+  const agents: MentionAgent[] = !picker || choosingSkill ? [] : members ? mentionTargets(members) : roster.filter((agent) => agent.id !== agentId);
   // The / menu offers the skills that are on for this agent and that a person may invoke.
   const skills = choosingSkill && self?.tools.skills
     ? library.filter((skill) => !skill.problem && skill.userInvocable && self.skills.includes(skill.name))
@@ -372,7 +372,7 @@ export function Composer({ agentId, members, running, autoFocus, placeholder = "
                     </>
                   ) : (
                     <>
-                      <AgentAvatar agent={option.agent} size={28} state="idle" />
+                      <MentionMark agent={option.agent} size={28} />
                       <span>{option.agent.name}</span>
                     </>
                   )}

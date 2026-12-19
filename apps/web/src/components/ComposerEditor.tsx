@@ -5,7 +5,7 @@ import { EditorView } from "prosemirror-view";
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { createComposerState, type MentionAgent } from "../composer-mentions.ts";
-import { AgentAvatar } from "./AgentAvatar.tsx";
+import { MentionMark } from "./MentionMark.tsx";
 
 interface Props {
   editorRef: RefObject<EditorView | null>;
@@ -179,7 +179,7 @@ export function ComposerEditor(props: Props) {
 
   return (
     <div className="composer-editor-mount" ref={mount}>
-      {avatars.map(({ key, agent, slot }) => createPortal(<AgentAvatar agent={agent} size={16} state="idle" />, slot, key))}
+      {avatars.map(({ key, agent, slot }) => createPortal(<MentionMark agent={agent} size={16} />, slot, key))}
     </div>
   );
 }

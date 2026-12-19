@@ -3,11 +3,28 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-18. A group is a new kind of thread, and existing conversations do not move
+
+**A group of three to six agents is a thread with the source `group`, and its agents are in a
+new `thread_members` table. The shared conversation of two agents keeps its own column and
+index.** The plan was one table for both, with a key that keeps one conversation for each pair.
+
+- **Why not one table.** It would have rewritten every existing conversation between agents to
+  gain nothing that the person sees. Apps already get one list of members for both kinds.
+- **No list of addressed agents on each message.** The plan had one, so that a rename could not
+  change who was asked. Only turns that have not started yet need it, and those are stored by
+  agent ID.
+- **Two agents do not make a second conversation.** **New group** with two agents opens the
+  conversation that they share, so what they said to each other stays in one place.
+- **Six agents at most.** One `@everyone` then fits in the six turns before the pause.
+- **A message from the person replaces what the agents still owed each other.** The person has
+  usually changed the subject or answered the question, so the old turns would only cost money.
+
 ## 2026-12-18. Group chats are one kind of conversation, and the person can write in all of them
 
 **A group chat holds a person and two or more of their agents. The person can always write in
 it, including in the shared conversation of two agents.** Writing in the conversation of two
-agents is built. The rest is planned work, described in
+agents and starting a group are built. The rest is planned work, described in
 [the spec](spec.md#inter-agent-messaging-and-group-chats).
 
 - **One kind, not two.** A group with the person and a group without them differ only in whether

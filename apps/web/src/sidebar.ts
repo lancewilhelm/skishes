@@ -27,11 +27,14 @@ export interface AgentRow {
   pinned: boolean;
 }
 
-/** A conversation between two agents that the person joined, which has a row below the agents'. */
-export interface PairRow {
+/**
+ * A conversation that several agents share, which has a row below the agents': a group, or a
+ * conversation between two agents that the person joined.
+ */
+export interface GroupRow {
   thread: ThreadSummary;
-  members: [AgentSummary, AgentSummary];
-  /** Both agents' names, such as "Atlas and Penny". */
+  members: AgentSummary[];
+  /** The group's name, or both agents' names, such as "Atlas and Penny". */
   name: string;
   /** The latest message, with "You: " or the name of the agent that wrote it. */
   preview: string;
@@ -39,13 +42,13 @@ export interface PairRow {
   dot: StatusDot;
 }
 
-export type ChatRow = AgentRow | PairRow;
+export type ChatRow = AgentRow | GroupRow;
 
 export function isAgentRow<T extends ChatRow>(row: T): row is Extract<T, AgentRow> {
   return "agent" in row;
 }
 
-/** A row's ID: the agent's, or the thread's for a conversation between two agents. */
+/** A row's ID: the agent's, or the thread's for a conversation that agents share. */
 export function rowId(row: ChatRow): string {
   return isAgentRow(row) ? row.agent.id : row.thread.id;
 }
@@ -56,8 +59,8 @@ export function rowName(row: ChatRow): string {
 
 interface SidebarModel {
   agents: AgentRow[];
-  /** The conversations between two agents that have their own rows, which always follow the agents. */
-  pairs: PairRow[];
+  /** The conversations that agents share and that have their own rows, which always follow the agents. */
+  groups: GroupRow[];
   /** The current agent's open threads, newest first, at most SIDEBAR_THREAD_LIMIT. */
   openThreads: ThreadSummary[];
   /** How many threads the current agent has, without its feed. */
@@ -67,6 +70,11 @@ interface SidebarModel {
 /** Whether a thread appears in thread lists. The agent's feed never does. */
 export function isListedThread(thread: ThreadSummary): boolean {
   return thread.source !== "feed";
+}
+
+/** Whether a thread is in an agent's Threads tab: its own threads, and those that it shares with other agents. */
+function isAgentThread(thread: ThreadSummary, agentId: string): boolean {
+  return isListedThread(thread) && (thread.agentId === agentId || thread.memberIds?.includes(agentId) === true);
 }
 
 export function threadDot(thread: ThreadSummary): StatusDot {
@@ -128,11 +136,12 @@ function isConversation(thread: ThreadSummary): boolean {
 }
 
 /**
- * Whether a thread has its own row in the sidebar: an open conversation between two agents that
- * the person wrote in. Its agents' rows then leave it out.
+ * Whether a thread has its own row in the sidebar: an open group, or an open conversation between
+ * two agents that the person wrote in. Its agents' rows then leave it out.
  */
 export function hasOwnRow(thread: ThreadSummary): boolean {
-  return thread.peerAgentId !== undefined && thread.repliedAt !== undefined && thread.settledAt === null;
+  if (thread.settledAt !== null) return false;
+  return thread.source === "group" || (thread.memberIds !== undefined && thread.repliedAt !== undefined);
 }
 
 /** A thread that belongs in the sidebar under its agent: an open conversation, and not the feed. */
@@ -174,18 +183,30 @@ function mostRecentlyActive(threads: ThreadSummary[]): ThreadSummary | null {
   return latest;
 }
 
-function pairRow(thread: ThreadSummary, agents: AgentSummary[]): PairRow[] {
-  // The agent that started the conversation comes first, as in the thread's title.
-  const first = agents.find((agent) => agent.id === thread.peerAgentId);
-  const second = agents.find((agent) => agent.id === thread.agentId);
-  if (!first || !second) return [];
+/** The agents of a shared conversation that still exist, in their order there. */
+export function membersOf(thread: Pick<ThreadSummary, "memberIds">, agents: readonly AgentSummary[]): AgentSummary[] {
+  return (thread.memberIds ?? []).flatMap((id) => agents.find((agent) => agent.id === id) ?? []);
+}
+
+/**
+ * The title of a thread. A group has its own name, and a conversation between two agents takes
+ * their current names, with the one that started it first.
+ */
+export function threadTitle(thread: Pick<ThreadSummary, "title" | "source" | "memberIds">, agents: readonly AgentSummary[]): string {
+  if (!thread.memberIds || thread.source === "group") return thread.title;
+  return thread.memberIds.map((id) => agents.find((agent) => agent.id === id)?.name ?? "Another Skish").join(" and ");
+}
+
+function groupRow(thread: ThreadSummary, agents: AgentSummary[]): GroupRow[] {
+  const members = membersOf(thread, agents);
+  if (members.length === 0 || (thread.source !== "group" && members.length < 2)) return [];
   const last = thread.lastMessage;
   const text = last ? previewText(last.text) : "";
-  const writer = last?.fromAgentId ? [first, second].find((agent) => agent.id === last.fromAgentId)?.name : "You";
+  const writer = last?.fromAgentId ? agents.find((agent) => agent.id === last.fromAgentId)?.name : "You";
   return [{
     thread,
-    members: [first, second],
-    name: `${first.name} and ${second.name}`,
+    members,
+    name: threadTitle(thread, agents),
     preview: text ? `${writer ?? "Another Skish"}: ${text}` : "No messages yet",
     latest: thread,
     dot: threadDot(thread),
@@ -195,7 +216,7 @@ function pairRow(thread: ThreadSummary, agents: AgentSummary[]): PairRow[] {
 /**
  * Everything the sidebar shows, derived from the thread list: the pinned agents first, then the
  * rest with the latest activity first. Agents with no activity keep their own order at the end.
- * The conversations between two agents follow all agents, with the latest activity first.
+ * The conversations that agents share follow all agents, with the latest activity first.
  */
 export function sidebarModel(
   threads: ThreadSummary[],
@@ -205,9 +226,9 @@ export function sidebarModel(
 ): SidebarModel {
   const pinned = new Set(pinnedIds);
   const byAgent = new Map<string, ThreadSummary[]>();
-  const pairs: PairRow[] = [];
+  const groups: GroupRow[] = [];
   for (const thread of newestFirst(threads)) {
-    if (hasOwnRow(thread)) pairs.push(...pairRow(thread, agents));
+    if (hasOwnRow(thread)) groups.push(...groupRow(thread, agents));
     const list = byAgent.get(thread.agentId);
     if (list) list.push(thread);
     else byAgent.set(thread.agentId, [thread]);
@@ -228,9 +249,9 @@ export function sidebarModel(
   const byActivity = (a: ChatRow, b: ChatRow) => lastActive(b) - lastActive(a);
   return {
     agents: pinnedFirst(agentRows.sort(byActivity), pinnedIds),
-    pairs: pairs.sort(byActivity),
+    groups: groups.sort(byActivity),
     openThreads: current.filter((thread) => isSidebarThread(thread) && !hasOwnRow(thread)).slice(0, SIDEBAR_THREAD_LIMIT),
-    threadCount: current.filter(isListedThread).length,
+    threadCount: threads.filter((thread) => isAgentThread(thread, currentAgentId)).length,
   };
 }
 
@@ -239,7 +260,7 @@ interface ThreadGroups {
   open: ThreadSummary[];
   /** Scheduled runs that are not conversations, one group per task. */
   scheduled: CollapsedGroup[];
-  /** The agent's conversations with other agents, one for each agent, newest first. */
+  /** The conversations that the agent shares with other agents, newest first. */
   withAgents: ThreadSummary[];
   settled: ThreadSummary[];
 }
@@ -280,12 +301,12 @@ export function threadGroups(
     group.threads.push(thread);
   };
   for (const thread of newestFirst(threads)) {
-    // A conversation between two agents belongs to both of them.
-    if ((thread.agentId !== agentId && thread.peerAgentId !== agentId) || !isListedThread(thread)) continue;
+    // A conversation that several agents share belongs to each of them.
+    if (!isAgentThread(thread, agentId)) continue;
     if (needle && !matches(thread, needle, agentNames, agentId)) continue;
     if (thread.settledAt !== null) groups.settled.push(thread);
     // An old thread from another agent, which Skishes deletes at its next start, waits here.
-    else if (thread.source === "agent") groups.withAgents.push(thread);
+    else if (thread.source === "agent" || thread.source === "group") groups.withAgents.push(thread);
     else if (isConversation(thread)) groups.open.push(thread);
     else {
       const titleName = runTaskName(thread.title);
@@ -296,26 +317,27 @@ export function threadGroups(
   return groups;
 }
 
-/** Whether a thread's title, or the name of the other agent in it, contains the query. */
+/** Whether a thread's title, or the name of another agent in it, contains the query. */
 function matches(thread: ThreadSummary, needle: string, agentNames: ReadonlyMap<string, string>, agentId: string): boolean {
   if (thread.title.toLocaleLowerCase().includes(needle)) return true;
-  const otherId = pairPeerId(thread, agentId) ?? (thread.source === "agent" ? thread.fromAgentId : undefined);
-  const other = otherId ? agentNames.get(otherId) : undefined;
-  return other !== undefined && other.toLocaleLowerCase().includes(needle);
+  return otherAgentIds(thread, agentId).some((id) => agentNames.get(id)?.toLocaleLowerCase().includes(needle));
 }
 
 /**
- * The agent that a thread's state belongs to: the answering agent in a conversation between
- * two agents, and otherwise the thread's own agent.
+ * The agent that a thread's state belongs to: the answering agent in a conversation that several
+ * agents share, and otherwise the thread's own agent.
  */
 export function workingAgentId(thread: Pick<ThreadSummary, "agentId" | "answeringAgentId">): string {
   return thread.answeringAgentId ?? thread.agentId;
 }
 
-/** The other agent in a conversation between two agents, as seen from `agentId`'s page. */
-export function pairPeerId(thread: Pick<ThreadSummary, "agentId" | "peerAgentId">, agentId: string): string | undefined {
-  if (!thread.peerAgentId) return undefined;
-  return thread.agentId === agentId ? thread.peerAgentId : thread.agentId;
+/**
+ * The other agents in a shared conversation, as seen from `agentId`'s page, or the agent that sent
+ * an older thread from another agent.
+ */
+export function otherAgentIds(thread: Pick<ThreadSummary, "source" | "fromAgentId" | "memberIds">, agentId: string): string[] {
+  if (thread.memberIds) return thread.memberIds.filter((id) => id !== agentId);
+  return thread.source === "agent" && thread.fromAgentId ? [thread.fromAgentId] : [];
 }
 
 /** How many threads the groups hold. */
@@ -337,6 +359,7 @@ const ORIGIN_LABELS: Record<ThreadSource, string> = {
   slack: "Started on Slack",
   schedule: "Scheduled run",
   agent: "From another Skish",
+  group: "Group chat",
 };
 
 /** Where a thread started, as the Threads tab says it. */

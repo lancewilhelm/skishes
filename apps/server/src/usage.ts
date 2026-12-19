@@ -139,6 +139,7 @@ function conversationKind(source: ThreadSource): UsageConversationKind {
     case "schedule":
       return "scheduled";
     case "agent":
+    case "group":
       return "agents";
     default:
       return "messaging";

@@ -35,6 +35,9 @@ $V up [run-id]
 - `SKISHES_HARNESS=fake`: every turn goes to the fake harness. It answers `You said: **<input>**`
   after one "search" step, with no model and no sign-in. A message that ends with
   `fake react <emoji>` gets only that reaction from the agent, with no text. A message that
+  in a conversation that agents share gets an echo of only the newest message, without the
+  conversation so far. Its @mentions are echoed too, so two agents that you mention together
+  go on asking each other until the group pauses. A message that
   is only `fake message_agent {"agentId":"<id>","message":"<text>"}` (add `"deliver":"user"`
   as needed) calls `message_agent` with those arguments and shows the call as a step. A message
   that ends with `fake memory {"action":"add","block":"notes","text":"<text>"}` calls the memory

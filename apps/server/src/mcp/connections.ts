@@ -201,8 +201,8 @@ export class McpConnections {
     if (scope.trigger !== "chat" || !scope.threadId || this.held() || !this.hostEnabled() || !this.personEnabled(scope.personId)) return false;
     const thread = this.store.getThread(scope.threadId);
     if (!thread || thread.personId !== scope.personId) return false;
-    // In a conversation between two agents, either one can answer the person.
-    if (thread.peerAgentId) return thread.agentId === scope.agentId || thread.peerAgentId === scope.agentId;
+    // In a conversation that several agents share, any of them can answer the person.
+    if (thread.memberIds) return thread.memberIds.includes(scope.agentId);
     return thread.agentId === scope.agentId && (thread.source === "feed" || thread.source === "chat");
   }
 

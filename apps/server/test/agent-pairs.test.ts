@@ -1,72 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentSummary } from "@skishes/protocol";
-import { CODEX, testHosts } from "./fixtures/test-app.ts";
+import { agentHosts, gate, type Handler } from "./fixtures/agents-harness.ts";
 import { callTool } from "./fixtures/skishes-tools.ts";
-import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../src/harness/types.ts";
+import { testHosts } from "./fixtures/test-app.ts";
 
 const { start } = testHosts();
-
-type Handler = (request: TurnRequest) => Promise<string>;
-
-/**
- * A harness that answers each agent's turns with that agent's handler, keyed by "agentId:trigger".
- * Without a handler, a turn answers "Reply from <agent>". It records every input and summary request.
- */
-class AgentsHarness implements HarnessAdapter {
-  readonly id = "codex";
-  readonly label = "ChatGPT";
-  readonly handlers = new Map<string, Handler>();
-  readonly inputs: Array<{ agentId: string; trigger: string; input: string; instructions: string }> = [];
-  readonly summaries: string[] = [];
-
-  async status() {
-    return { id: this.id, label: this.label, program: "Fake", signIn: "machine" as const, ready: true };
-  }
-  async listModels() {
-    return [{ id: "fake-1", name: "Fake 1", isDefault: true }];
-  }
-  async deleteSession() {}
-  async close() {}
-  async complete(request: { input: string }) {
-    this.summaries.push(request.input);
-    return "Walter asked Nora to stop the work emails.";
-  }
-  async runTurn(request: TurnRequest): Promise<TurnOutcome> {
-    const { agentId, trigger } = request.skishesTools!.run;
-    this.inputs.push({ agentId, trigger, input: request.input, instructions: request.instructions });
-    if (!request.sessionId) request.emit({ type: "session", sessionId: crypto.randomUUID() });
-    const handler = this.handlers.get(`${agentId}:${trigger}`);
-    request.emit({ type: "text", text: handler ? await handler(request) : `Reply from ${agentId}` });
-    return { status: "completed" };
-  }
-
-  /** The inputs of one agent's turns that another agent started. */
-  agentTurns(agentId: string): string[] {
-    return this.inputs.filter((entry) => entry.agentId === agentId && entry.trigger === "agent").map((entry) => entry.input);
-  }
-}
-
-function gate() {
-  let open!: () => void;
-  const opened = new Promise<void>((resolve) => {
-    open = resolve;
-  });
-  return { open, opened };
-}
-
-async function setup(names: string[]) {
-  const harness = new AgentsHarness();
-  const { app, client } = start({ harnesses: [harness] });
-  const agents: AgentSummary[] = [];
-  for (const name of names) agents.push(await client.createAgent({ name, ...CODEX, instructions: `# ${name}` }));
-  /** Starts a chat turn with an agent, as the person. */
-  const chat = async (agent: AgentSummary, text: string) => {
-    const thread = await client.createThread({ agentId: agent.id });
-    await client.sendMessage(thread.id, text);
-    return thread.id;
-  };
-  return { harness, app, client, agents, chat };
-}
+const setup = agentHosts(start);
 
 describe("Conversations between two agents", () => {
   test("both agents write in one shared thread, which each reads", async () => {
@@ -95,7 +34,7 @@ describe("Conversations between two agents", () => {
     expect(results[1]!.data.reply).toBe("Yes, until Lance says otherwise.");
 
     const pair = await client.getThread(pairId);
-    expect(pair.thread).toMatchObject({ source: "agent", agentId: nora.id, peerAgentId: walter.id });
+    expect(pair.thread).toMatchObject({ source: "agent", agentId: nora.id, memberIds: [walter.id, nora.id] });
     expect(pair.messages.map((message) => [message.role, message.fromAgentId, message.text])).toEqual([
       ["user", walter.id, "Please stop the work emails."],
       ["assistant", nora.id, "Done. The routine no longer sends email."],
@@ -300,7 +239,7 @@ describe("Conversations between two agents", () => {
     const left = (await client.listThreads()).filter((thread) => thread.source === "agent");
     expect(left.map((thread) => thread.id)).not.toContain(old.id);
     expect(left).toHaveLength(1);
-    expect(left[0]).toMatchObject({ agentId: nora.id, peerAgentId: walter.id });
+    expect(left[0]).toMatchObject({ agentId: nora.id, memberIds: [walter.id, nora.id] });
     expect(await app.chat.deleteOldAgentThreads()).toBe(0);
   });
 
@@ -372,7 +311,7 @@ describe("Conversations between two agents", () => {
 
     expect(personTurns().map((turn) => turn.agentId)).toEqual([walter.id, nora.id]);
     const second = personTurns()[1]!.input;
-    expect(second).toContain("They asked both of you");
+    expect(second).toContain("They asked several of you");
     expect(second).not.toContain(`Reply from ${walter.id}`);
     expect(second).toContain("Is the insurance paid?");
     // The question is sent once, after the conversation so far.
@@ -444,6 +383,20 @@ describe("Conversations between two agents", () => {
     await app.chat.idle();
     expect(result.isError).toBe(true);
     expect(result.text).toContain("@Walter Haines");
+  });
+
+  test("an agent that mentions the other one while it answers the person gives it the next turn", async () => {
+    const { harness, app, client, walter, nora, pairId } = await withPair();
+    harness.handlers.set(`${nora.id}:chat`, async () => "@Walter Haines, did you pay it?");
+    harness.handlers.set(`${walter.id}:agent`, async () => "Yes, on Monday.");
+    await client.sendMessage(pairId, "Is it paid?");
+    await app.chat.idle();
+    const { messages } = await client.getThread(pairId);
+    expect(messages.slice(2).map((message) => [message.fromAgentId, message.text])).toEqual([
+      [undefined, "Is it paid?"],
+      [nora.id, "@Walter Haines, did you pay it?"],
+      [walter.id, "Yes, on Monday."],
+    ]);
   });
 
   test("settling the conversation takes it off the person's list until they write again", async () => {

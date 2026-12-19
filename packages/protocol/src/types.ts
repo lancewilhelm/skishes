@@ -17,7 +17,7 @@ export type MessagingPlatform = "discord" | "slack";
  * direct message to the agent's Discord or Slack bot. Each agent has one feed per person: its
  * ongoing conversation, which also collects report cards and notices about new bot threads.
  */
-export type ThreadSource = "feed" | "chat" | "schedule" | "agent" | MessagingPlatform;
+export type ThreadSource = "feed" | "chat" | "schedule" | "agent" | "group" | MessagingPlatform;
 
 export interface ThreadSummary {
   id: string;
@@ -60,20 +60,28 @@ export interface ThreadSummary {
   /** The agent that started a thread whose source is "agent". Older threads may have none. */
   fromAgentId?: string;
   /**
-   * The other agent in a conversation between two agents, whose source is "agent". The two
-   * agents share one such thread for each person. Either one can write in it, and so can the
-   * person. Threads from before this change have none.
+   * The agents of a conversation that several agents share, where the person can write too.
+   * When the source is "agent", these are the two agents that share one such thread for each
+   * person, with the one that started it first. When the source is "group", the first one is the
+   * lead, which answers a message that mentions nobody. `agentId` is always one of them, and in
+   * a group it is the lead.
    */
-  peerAgentId?: string;
-  /** In a running conversation between two agents, the agent that is answering now. */
+  memberIds?: string[];
+  /** In a running conversation that several agents share, the agent that is answering now. */
   answeringAgentId?: string;
+  /**
+   * The agents whose turns wait because the agents of a shared conversation answered
+   * GROUP_TURN_LIMIT times in a row without the person. A message from the person, or Keep
+   * going, ends the pause.
+   */
+  pausedAgentIds?: string[];
   status: ThreadStatus;
   /** Unix time in milliseconds when the current active turn started, or null while idle. */
   runningSince: number | null;
   /**
    * The start of the thread's newest message that has text, or null when there is none yet.
    * The sidebar shows the feed's one as the agent's preview. `fromAgentId` names the agent that
-   * wrote it in a conversation between two agents.
+   * wrote it in a conversation that several agents share.
    */
   lastMessage?: { role: MessageRole; text: string; fromAgentId?: string } | null;
   /** Unix time in milliseconds. */
@@ -275,6 +283,8 @@ export interface MessageSearchHit {
   threadTitle: string;
   threadSource: ThreadSource;
   role: MessageRole;
+  /** The agent that wrote the message, in a conversation that several agents share. */
+  fromAgentId?: string;
   /** The words around the match, with "…" where the text was cut. */
   snippet: MessageSearchPart[];
   createdAt: number;
@@ -999,6 +1009,22 @@ export interface ProviderUsage {
 /** What `/api/health` returns to anyone who can reach the host. Harness status needs sign-in. */
 export interface HealthInfo {
   version: string;
+}
+
+/** The most agents in one group chat, so that each can answer a message to everyone before a pause. */
+export const MAX_GROUP_MEMBERS = 6;
+/** How many times in a row agents answer in a shared conversation before it pauses for the person. */
+export const GROUP_TURN_LIMIT = 6;
+
+/** Starts a conversation with several agents. */
+export interface CreateGroupRequest {
+  /**
+   * The agents, with the lead first. Two agents open the one conversation that they already
+   * share, or start it, and it has no lead.
+   */
+  memberIds: string[];
+  /** The group's name. Without one, it takes its agents' names. Two agents always do. */
+  title?: string;
 }
 
 export interface CreateThreadRequest {

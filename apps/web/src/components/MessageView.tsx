@@ -1,6 +1,7 @@
 import {
   SKILL_COMMAND_PATTERN,
   seededAvatar,
+  mentionTargets,
   splitMentions,
   type MemoryEntry,
   type Message,
@@ -20,6 +21,7 @@ import { FeedCard } from "./FeedCard.tsx";
 import { Icon } from "./Icon.tsx";
 import { MarkdownBody } from "./MarkdownBody.tsx";
 import { MemoryProposalCard } from "./MemoryProposals.tsx";
+import { MentionMark } from "./MentionMark.tsx";
 import { MessageActions, ReactionBadge } from "./MessageActions.tsx";
 import { PageReplyCard } from "./PageReplyCard.tsx";
 import { PendingRequestCard } from "./PendingRequestCard.tsx";
@@ -29,6 +31,7 @@ export const MessageView = memo(function MessageView({
   message,
   scheduledTrigger,
   agentChat = false,
+  reacted = false,
   proposals,
   requests,
 }: {
@@ -39,6 +42,8 @@ export const MessageView = memo(function MessageView({
    * avatar and name, because the person is not the only one who writes in it.
    */
   agentChat?: boolean;
+  /** Whether the message that this one answers got a reaction, which is then the whole answer. */
+  reacted?: boolean;
   proposals?: MemoryEntry[];
   requests?: PendingRequest[];
 }) {
@@ -53,11 +58,11 @@ export const MessageView = memo(function MessageView({
     if (scheduledTrigger) {
       return <ScheduledTriggerMessage message={message} />;
     }
-    return <UserMessage message={message} agentId={message.fromAgentId} />;
+    return <UserMessage message={message} agentId={message.fromAgentId} agentChat={agentChat} />;
   }
   if (saysNothing(message) && !proposals?.length && !requests?.length) {
-    // Between two agents, an answer with nothing to say is an agent that chose to stay quiet.
-    return agentChat && message.fromAgentId && !message.activities.length ? <QuietAnswer agentId={message.fromAgentId} /> : null;
+    // In a shared conversation, an answer with nothing to say is an agent that chose to stay quiet.
+    return agentChat && message.fromAgentId && !message.activities.length && !reacted ? <QuietAnswer agentId={message.fromAgentId} /> : null;
   }
   return <AssistantMessage message={message} proposals={proposals} requests={requests} speaker={agentChat} />;
 });
@@ -95,7 +100,7 @@ function QuietAnswer({ agentId }: { agentId: string }) {
  * A message from the person, on the right, or one that another agent (`agentId`) sent in a
  * thread that it started, on the left with its avatar.
  */
-function UserMessage({ message, agentId }: { message: Message; agentId?: string }) {
+function UserMessage({ message, agentId, agentChat }: { message: Message; agentId?: string; agentChat: boolean }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const longPress = useLongPress(() => setMenuOpen(true));
   const attachments = message.attachments.length > 0 && (
@@ -108,7 +113,7 @@ function UserMessage({ message, agentId }: { message: Message; agentId?: string 
         {!agentId && attachments}
         {message.text && (
           <div className="bubble">
-            <MessageText text={message.text} />
+            <MessageText text={message.text} everyone={agentChat} />
           </div>
         )}
         {agentId && attachments}
@@ -120,9 +125,9 @@ function UserMessage({ message, agentId }: { message: Message; agentId?: string 
 }
 
 /** A message's text, with each @name of an agent shown as a chip with its avatar, as in the composer. */
-function MessageText({ text }: { text: string }) {
+function MessageText({ text, everyone }: { text: string; everyone: boolean }) {
   const agents = useStore((state) => state.agents);
-  const parts = useMemo(() => splitMentions(text, agents), [text, agents]);
+  const parts = useMemo(() => splitMentions(text, everyone ? mentionTargets(agents) : agents), [text, agents, everyone]);
   return (
     <>
       {parts.map((part, index) =>
@@ -130,7 +135,7 @@ function MessageText({ text }: { text: string }) {
           <WithSkills key={index} text={part} />
         ) : (
           <span key={index} className="message-mention">
-            <AgentAvatar agent={part.agent} size={16} state="idle" className="message-mention-avatar" />
+            <span className="message-mention-avatar"><MentionMark agent={part.agent} size={16} /></span>
             {part.agent.name}
           </span>
         ),
@@ -248,7 +253,13 @@ function AssistantMessage({
   // External images stay placeholders until the reader loads each one.
   const [loadedImages, setLoadedImages] = useState<ReadonlySet<string>>(() => new Set());
   const complete = message.status === "complete";
-  const blocks = useMemo(() => renderReply(message.text, loadedImages, complete), [message.text, loadedImages, complete]);
+  // Agents in a shared conversation ask each other by name, so those names stand out.
+  const agents = useStore((s) => s.agents);
+  const mentions = useMemo(() => (speaker ? agents : []), [speaker, agents]);
+  const blocks = useMemo(
+    () => renderReply(message.text, loadedImages, complete, mentions),
+    [message.text, loadedImages, complete, mentions],
+  );
   const loadExternalImage = (event: MouseEvent<HTMLDivElement>) => {
     const url = (event.target as Element).closest(`[${EXTERNAL_IMAGE_ATTR}]`)?.getAttribute(EXTERNAL_IMAGE_ATTR);
     if (!url) return;

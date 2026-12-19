@@ -26,6 +26,7 @@ import type {
   CreatePersonRequest,
   CreatePersonResponse,
   CreateScheduledTaskRequest,
+  CreateGroupRequest,
   CreateThreadRequest,
   FollowUpMode,
   GoogleIntegrationStatus,
@@ -780,6 +781,16 @@ export class SkishesClient {
     if (options.limit !== undefined) query.set("limit", String(options.limit));
     const search = query.toString();
     return this.request("GET", `/api/threads/${encodeURIComponent(threadId)}/messages${search ? `?${search}` : ""}`);
+  }
+
+  /** Starts a conversation with several agents. Two agents open the one that they share. */
+  createGroup(input: CreateGroupRequest): Promise<ThreadSummary> {
+    return this.request("POST", "/api/groups", input);
+  }
+
+  /** Lets the agents of a paused conversation go on without a message from the person. */
+  continueGroup(id: string): Promise<ThreadSummary> {
+    return this.request("POST", `/api/threads/${encodeURIComponent(id)}/continue`);
   }
 
   updateThread(id: string, input: UpdateThreadRequest): Promise<ThreadSummary> {

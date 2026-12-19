@@ -1540,7 +1540,7 @@ describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, s
       expect(mayaThread.thread).toMatchObject({
         source: "agent",
         agentId: maya.id,
-        peerAgentId: director.id,
+        memberIds: [director.id, maya.id],
         fromAgentId: director.id,
         title: "Director and Dr. Maya Reyes",
       });

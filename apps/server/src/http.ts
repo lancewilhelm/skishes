@@ -33,6 +33,7 @@ import {
   type AgentSummary,
   type EffectiveAccess,
   type HostAccessEntry,
+  type CreateGroupRequest,
   type CreateMemoryRequest,
   type CreateScheduledTaskRequest,
   type HarnessInfo,
@@ -677,6 +678,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const id = req.params.id!;
         const agent = options.agents.update(id, edit, ctx.person.id);
         if (edit.tools !== undefined) chat.resetSessionsForAgent(agent.id, ctx.person.id);
+        if (edit.name !== undefined) chat.updateGroupNames(agent.id, ctx.person.id);
         if ([edit.harness, edit.model, edit.effort, edit.fast].some((value) => value !== undefined)) {
           chat.matchFeedToAgent(agent.id, ctx.person.id);
         }
@@ -1243,6 +1245,12 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         );
       }),
     },
+    "/api/groups": {
+      POST: api(async (req, _server, ctx) => json(chat.createGroup(readGroup(await readJson(req)), ctx.person.id), 201)),
+    },
+    "/api/threads/:id/continue": {
+      POST: api((req, _server, ctx) => json(chat.continueGroup(req.params.id!, ctx.person.id))),
+    },
     "/api/threads/:id": {
       GET: api((req, _server, ctx) => json(chat.getThread(req.params.id!, ctx.person.id))),
       PATCH: api(async (req, _server, ctx) => json(chat.updateThread(req.params.id!, readThreadPatch(await readJson(req)), ctx.person.id))),
@@ -1749,17 +1757,27 @@ function readSource(value: unknown): "chat" | "schedule" | undefined {
   throw new ChatError(400, 'Thread source must be "chat" or "schedule".');
 }
 
+function readThreadTitle(value: unknown): string {
+  if (typeof value !== "string") throw new ChatError(400, "Enter a thread title.");
+  const title = value.replace(/\s+/g, " ").trim();
+  if (!title || /\p{Cc}/u.test(title)) throw new ChatError(400, "Enter a thread title.");
+  if (title.length > MAX_THREAD_TITLE_LENGTH) {
+    throw new ChatError(400, `Use ${MAX_THREAD_TITLE_LENGTH} characters or fewer for the thread title.`);
+  }
+  return title;
+}
+
+function readGroup(body: Record<string, unknown>): CreateGroupRequest {
+  const { memberIds, title } = body;
+  if (!Array.isArray(memberIds) || !memberIds.every((id) => typeof id === "string")) {
+    throw new ChatError(400, "Send the IDs of the group's agents as memberIds.");
+  }
+  return { memberIds, ...(title !== undefined ? { title: readThreadTitle(title) } : {}) };
+}
+
 function readThreadPatch(body: Record<string, unknown>): UpdateThreadRequest {
   const patch: UpdateThreadRequest = readChoice(body);
-  if (body.title !== undefined) {
-    if (typeof body.title !== "string") throw new ChatError(400, "Enter a thread title.");
-    const title = body.title.replace(/\s+/g, " ").trim();
-    if (!title || /\p{Cc}/u.test(title)) throw new ChatError(400, "Enter a thread title.");
-    if (title.length > MAX_THREAD_TITLE_LENGTH) {
-      throw new ChatError(400, `Use ${MAX_THREAD_TITLE_LENGTH} characters or fewer for the thread title.`);
-    }
-    patch.title = title;
-  }
+  if (body.title !== undefined) patch.title = readThreadTitle(body.title);
   readField(body, patch, "settled", isFlag, "Settled must be true or false.");
   return patch;
 }

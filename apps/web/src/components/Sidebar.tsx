@@ -29,8 +29,7 @@ import {
   checkForUpdates,
   installAvailableUpdate,
   openAgent,
-  openAgentPanel,
-  openPair,
+  openGroup,
   openSettings,
   openThread,
   openYou,
@@ -41,9 +40,10 @@ import {
 import { sidebarUpdateControl } from "../updates.ts";
 import { openSearch } from "../message-search.ts";
 import { Icon, StatusDotMark } from "./Icon.tsx";
-import { PairMark, ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
+import { GroupMark, ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
-import { AgentActions, PairActions } from "./AgentActions.tsx";
+import { AgentActions } from "./AgentActions.tsx";
+import { NewChatMenu } from "./NewChatMenu.tsx";
 
 export function Sidebar() {
   const [layout, setLayout] = useState(readSidebarLayout);
@@ -61,7 +61,7 @@ export function Sidebar() {
   const pinnedIds = model.agents.filter((row) => row.pinned).map((row) => row.agent.id);
   const pinnedCount = pinnedIds.length;
   const openThreadId = view.page.kind === "thread" ? view.page.threadId : null;
-  const pairOpen = model.pairs.some((row) => row.thread.id === openThreadId);
+  const groupOpen = model.groups.some((row) => row.thread.id === openThreadId);
   const anyRunning = threads.some((thread) => thread.status === "running");
   const now = useNow(anyRunning ? 1000 : 30_000);
 
@@ -104,23 +104,15 @@ export function Sidebar() {
             >
               <Icon name="search" size={18} />
             </button>
-            <button
-              type="button"
-              className="sidebar-action"
-              onClick={go(() => openAgentPanel({ mode: "create" }))}
-              aria-label="New Skish"
-              title="New Skish"
-            >
-              <Icon name="plus" size={18} />
-            </button>
+            <NewChatMenu className="sidebar-action" iconSize={18} />
           </>
         )}
       </div>
 
       <nav className="sidebar-chats" aria-label="Skishes">
         {model.agents.map((row, index) => {
-          // A conversation between two agents that has its own row is open there, not under an agent.
-          const isCurrent = !pairOpen && row.agent.id === view.agentId;
+          // A conversation that has its own row is open there, not under an agent.
+          const isCurrent = !groupOpen && row.agent.id === view.agentId;
           return (
             <Fragment key={row.agent.id}>
               {index === pinnedCount && pinnedCount > 0 && <div className="sidebar-divider" role="separator" />}
@@ -160,8 +152,8 @@ export function Sidebar() {
             </Fragment>
           );
         })}
-        {model.pairs.length > 0 && <div className="sidebar-divider" role="separator" />}
-        {model.pairs.map((row) => (
+        {model.groups.length > 0 && <div className="sidebar-divider" role="separator" />}
+        {model.groups.map((row) => (
           <ChatRowItem
             key={row.thread.id}
             row={row}
@@ -169,7 +161,7 @@ export function Sidebar() {
             current={row.thread.id === openThreadId}
             active={row.thread.id === openThreadId}
             now={now}
-            onOpen={go(() => openPair(row.thread))}
+            onOpen={go(() => openGroup(row.thread))}
           />
         ))}
       </nav>
@@ -380,7 +372,7 @@ function ChatRowItem({
         {isAgentRow(row) ? (
           <AgentAvatar agent={row.agent} size={37} className="agent-avatar" />
         ) : (
-          <PairMark members={row.members} size={37} />
+          <GroupMark members={row.members} size={37} />
         )}
         {!collapsed && (
           <span className="agent-row-body">
@@ -400,7 +392,7 @@ function ChatRowItem({
       {!collapsed && (isAgentRow(row) ? (
         <AgentActions agent={row.agent} pinnedIds={pinnedIds} open={menuOpen} onOpenChange={setMenuOpen} />
       ) : (
-        <PairActions row={row} open={menuOpen} onOpenChange={setMenuOpen} />
+        <ThreadActions thread={row.thread} open={menuOpen} onOpenChange={setMenuOpen} />
       ))}
     </div>
   );

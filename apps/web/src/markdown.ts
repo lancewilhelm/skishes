@@ -1,5 +1,6 @@
 import DOMPurify from "dompurify";
 import { marked } from "marked";
+import { splitMentions } from "@skishes/protocol";
 import { pageFromLink } from "./view.ts";
 
 marked.setOptions({ gfm: true, breaks: false });
@@ -33,9 +34,18 @@ type ReplyBlock =
   | { kind: "markdown"; html: string }
   | { kind: "page"; agentId: string; slug: string; fallback: string };
 
-/** A paragraph that contains only a Skishes page link can be displayed as a card. */
-export function renderReply(text: string, loadedImages: ReadonlySet<string>, complete: boolean): ReplyBlock[] {
+/**
+ * A paragraph that contains only a Skishes page link can be displayed as a card. Each @name of an
+ * agent in `mentions` stands out from the text around it.
+ */
+export function renderReply(
+  text: string,
+  loadedImages: ReadonlySet<string>,
+  complete: boolean,
+  mentions: readonly { name: string }[] = [],
+): ReplyBlock[] {
   const body = markdownBody(text, loadedImages);
+  if (mentions.length && text.includes("@")) markMentions(body, mentions);
   if (!complete) return [{ kind: "markdown", html: body.innerHTML }];
 
   const blocks: ReplyBlock[] = [];
@@ -60,6 +70,26 @@ export function renderReply(text: string, loadedImages: ReadonlySet<string>, com
   }
   flush();
   return blocks;
+}
+
+/** Wraps each @name in the rendered text, apart from text in code and links. */
+function markMentions(body: HTMLElement, agents: readonly { name: string }[]): void {
+  const document = body.ownerDocument;
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  const nodes: Text[] = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+  for (const node of nodes) {
+    if (node.parentElement?.closest("code, pre, a")) continue;
+    const parts = splitMentions(node.data, agents);
+    if (parts.every((part) => typeof part === "string")) continue;
+    node.replaceWith(...parts.map((part) => {
+      if (typeof part === "string") return part;
+      const mark = document.createElement("span");
+      mark.className = "message-mention";
+      mark.textContent = part.text;
+      return mark;
+    }));
+  }
 }
 
 function markdownBody(text: string, loadedImages: ReadonlySet<string>): HTMLElement {

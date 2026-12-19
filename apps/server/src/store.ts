@@ -61,7 +61,7 @@ import {
   type UserPreferences,
 } from "@skishes/protocol";
 
-export const SCHEMA_VERSION = 44;
+export const SCHEMA_VERSION = 45;
 
 /** How much of one outside read, such as a long web page, the thread keeps for comparing memory saves. */
 const MAX_OUTSIDE_READ_CHARS = 200_000;
@@ -169,9 +169,14 @@ const THREAD_SELECT = `SELECT t.*,
   (SELECT m.from_agent_id ${LATEST_MESSAGE}) AS last_from_agent_id,
   CASE WHEN t.source = 'agent' THEN (SELECT m.from_agent_id FROM messages m
     WHERE m.thread_id = t.id AND m.from_agent_id IS NOT NULL ORDER BY m.created_at, m.rowid LIMIT 1) END AS from_agent_id,
-  CASE WHEN t.peer_agent_id IS NOT NULL AND t.status = 'running' THEN (SELECT m.from_agent_id FROM messages m
+  (SELECT json_group_array(agent_id) FROM (SELECT agent_id FROM thread_members
+    WHERE thread_id = t.id ORDER BY position)) AS member_ids,
+  CASE WHEN (t.peer_agent_id IS NOT NULL OR t.source = 'group') AND t.status = 'running' THEN (SELECT m.from_agent_id FROM messages m
     WHERE m.thread_id = t.id AND m.role = 'assistant' ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) END AS answering_agent_id
   FROM threads t`;
+/** A condition for a thread named `t` that `$agentId` owns or shares with other agents. */
+const AGENT_IN_THREAD = `(t.agent_id = $agentId OR t.peer_agent_id = $agentId
+  OR EXISTS (SELECT 1 FROM thread_members g WHERE g.thread_id = t.id AND g.agent_id = $agentId))`;
 
 interface ThreadRow {
   id: string;
@@ -204,6 +209,8 @@ interface ThreadRow {
   last_from_agent_id?: string | null;
   from_agent_id?: string | null;
   peer_agent_id?: string | null;
+  member_ids?: string | null;
+  paused_turns?: string | null;
   answering_agent_id?: string | null;
 }
 
@@ -325,6 +332,13 @@ interface HarnessSession {
   threadId: string;
 }
 
+/** A turn that an agent owes in a conversation that several agents share. */
+export interface OwedTurn {
+  agentId: string;
+  /** The message that asks for the turn, by the person or by another agent. */
+  messageId: string;
+}
+
 export interface StoredThread extends ThreadSummary {
   /** Owning person ID (default "default" for the host owner). */
   personId: string;
@@ -336,6 +350,13 @@ export interface StoredThread extends ThreadSummary {
   memorySnapshot: string | null;
   /** An unpublished scheduled result, including a result that finished quietly. */
   reportDraft: boolean;
+  /**
+   * The other agent in a conversation between two agents, which started it. It never changes,
+   * because the two agents together identify the conversation.
+   */
+  peerAgentId?: string;
+  /** The turns that wait while a shared conversation is paused. */
+  pausedTurns?: OwedTurn[];
 }
 
 export interface StoredScheduledTask extends ScheduledTask {
@@ -564,6 +585,27 @@ export class Store {
     if (version < 42) this.migrateToV42();
     if (version < 43) this.migrateToV43();
     if (version < 44) this.migrateToV44();
+    if (version < 45) this.migrateToV45();
+  }
+
+  /**
+   * Adds group chats: the agents of each one in order, the lead first, and the turns that wait
+   * while a shared conversation is paused. A conversation between two agents keeps its two
+   * agents on the thread itself, where a unique index allows one for each pair.
+   */
+  private migrateToV45(): void {
+    this.db.transaction(() => {
+      this.db.run(`
+        CREATE TABLE IF NOT EXISTS thread_members (
+          thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+          agent_id TEXT NOT NULL,
+          position INTEGER NOT NULL,
+          PRIMARY KEY (thread_id, agent_id)
+        )`);
+      const column = this.db.query("SELECT 1 FROM pragma_table_info('threads') WHERE name = 'paused_turns'").get();
+      if (!column) this.db.run("ALTER TABLE threads ADD COLUMN paused_turns TEXT");
+      this.db.run("PRAGMA user_version = 45");
+    })();
   }
 
   /**
@@ -1455,7 +1497,7 @@ export class Store {
       taskId: input.taskId ?? null,
       app: input.app ?? null,
       reportDraft: input.reportDraft ?? false,
-      ...(input.peerAgentId ? { peerAgentId: input.peerAgentId } : {}),
+      ...(input.peerAgentId ? { peerAgentId: input.peerAgentId, memberIds: [input.peerAgentId, input.agentId] } : {}),
       settledAt: null,
       pendingProposals: 0,
       sessionId: null,
@@ -1529,6 +1571,40 @@ export class Store {
     }
   }
 
+  /** Creates a conversation with several agents. The first of `memberIds` is the lead. */
+  createGroup(
+    input: Omit<Parameters<Store["createThread"]>[0], "agentId" | "source" | "taskId" | "app" | "reportDraft" | "peerAgentId"> & {
+      memberIds: readonly [string, ...string[]];
+      titleEdited: boolean;
+    },
+  ): StoredThread {
+    const { memberIds, titleEdited, ...settings } = input;
+    return this.db.transaction(() => {
+      const { id } = this.createThread({ ...settings, agentId: memberIds[0], source: "group" });
+      const add = this.db.query("INSERT INTO thread_members (thread_id, agent_id, position) VALUES ($id, $agentId, $position)");
+      memberIds.forEach((agentId, position) => add.run({ id, agentId, position }));
+      return this.updateThread(id, { titleEdited })!;
+    })();
+  }
+
+  /**
+   * Takes an agent out of a group, along with the turns that it owes there. The next agent in
+   * order becomes the lead when the lead leaves. The caller keeps at least one agent in it.
+   */
+  removeGroupMember(threadId: string, agentId: string): StoredThread {
+    return this.db.transaction(() => {
+      this.db.query("DELETE FROM thread_members WHERE thread_id = $threadId AND agent_id = $agentId").run({ threadId, agentId });
+      this.db
+        .query(
+          `UPDATE threads SET agent_id = (SELECT agent_id FROM thread_members WHERE thread_id = $threadId ORDER BY position LIMIT 1)
+           WHERE id = $threadId`,
+        )
+        .run({ threadId });
+      const turns = this.getThread(threadId)!.pausedTurns?.filter((turn) => turn.agentId !== agentId) ?? [];
+      return this.updateThread(threadId, { pausedTurns: turns.length ? turns : null })!;
+    })();
+  }
+
   /**
    * Creates the person's feed with an agent, or returns the feed that already exists. The
    * unique index keeps one feed per person and agent, even when two callers create it at once.
@@ -1555,7 +1631,7 @@ export class Store {
     return this.all(
       `SELECT * FROM (
          ${THREAD_SELECT}
-         WHERE t.person_id = $personId AND (t.agent_id = $agentId OR t.peer_agent_id = $agentId) AND t.report_draft = 0
+         WHERE t.person_id = $personId AND ${AGENT_IN_THREAD} AND t.report_draft = 0
            AND t.settled_at IS NULL AND t.source != 'feed' AND (t.peer_agent_id IS NULL OR t.replied_at IS NOT NULL)
        )
        WHERE source != 'schedule' OR pending_requests > 0 OR replied_at IS NOT NULL
@@ -1606,11 +1682,14 @@ export class Store {
       status?: ThreadStatus;
       runningSince?: number | null;
       touch?: boolean;
+      /** Null ends the pause of a shared conversation. */
+      pausedTurns?: OwedTurn[] | null;
     },
   ): StoredThread | null {
     const stored = this.getThread(id);
     if (!stored) return null;
-    const { repliedAt: firstReply, ...current } = stored;
+    const { repliedAt: firstReply, pausedTurns: paused, pausedAgentIds: _paused, ...current } = stored;
+    const pausedTurns = patch.pausedTurns === undefined ? paused : (patch.pausedTurns ?? undefined);
     const repliedAt = patch.repliedAt === null ? undefined : (firstReply ?? patch.repliedAt);
     const next: StoredThread = {
       ...current,
@@ -1624,6 +1703,7 @@ export class Store {
       // The first reply counts, so a later one never moves the time.
       ...(repliedAt !== undefined ? { repliedAt } : {}),
       ...(patch.activeAt !== undefined ? { activeAt: patch.activeAt } : {}),
+      ...pauseFields(pausedTurns),
       sessionId: patch.sessionId === undefined ? current.sessionId : patch.sessionId,
       memorySnapshot: patch.memorySnapshot === undefined ? current.memorySnapshot : patch.memorySnapshot,
       status: patch.status ?? current.status,
@@ -1634,7 +1714,7 @@ export class Store {
       .query(
         `UPDATE threads SET title = $title, title_edited = $titleEdited, harness = $harness, model = $model, effort = $effort, fast = $fast,
            settled_at = $settledAt, replied_at = $repliedAt, active_at = $activeAt, session_id = $sessionId, memory_snapshot = $memorySnapshot,
-           status = $status, running_since = $runningSince, updated_at = $updatedAt WHERE id = $id`,
+           status = $status, running_since = $runningSince, updated_at = $updatedAt, paused_turns = $pausedTurns WHERE id = $id`,
       )
       .run({
         id,
@@ -1652,6 +1732,7 @@ export class Store {
         status: next.status,
         runningSince: next.runningSince,
         updatedAt: next.updatedAt,
+        pausedTurns: next.pausedTurns ? JSON.stringify(next.pausedTurns) : null,
       });
     return next;
   }
@@ -1726,10 +1807,10 @@ export class Store {
     return row !== null;
   }
 
-  /** An agent's threads, including its conversations with other agents that the other one started. */
+  /** An agent's threads, including every conversation that it shares with other agents. */
   listThreadsForAgent(agentId: string, personId = DEFAULT_PERSON_ID): StoredThread[] {
     return this.all(
-      "SELECT * FROM threads WHERE person_id = $personId AND (agent_id = $agentId OR peer_agent_id = $agentId)",
+      `${THREAD_SELECT} WHERE t.person_id = $personId AND ${AGENT_IN_THREAD}`,
       { personId, agentId },
       toThread,
     );
@@ -1967,7 +2048,7 @@ export class Store {
       .iterate({ threadId }) as IterableIterator<{ id: string; role: MessageRole; text: string; fromAgentId: string | null; createdAt: number }>;
   }
 
-  /** The agent that wrote the newest message by an agent in a conversation between two agents. */
+  /** The agent that wrote the newest message by an agent in a conversation that agents share. */
   lastWriter(threadId: string): string | null {
     const row = this.db
       .query(
@@ -2212,7 +2293,7 @@ export class Store {
        JOIN threads t ON t.id = m.thread_id
        WHERE messages_fts MATCH $ftsQuery
          AND t.person_id = $personId
-         AND ($agentId IS NULL OR t.agent_id = $agentId OR t.peer_agent_id = $agentId)
+         AND ($agentId IS NULL OR ${AGENT_IN_THREAD})
          AND t.report_draft = 0
          AND m.status != 'streaming'
          AND ($excludeThreadId IS NULL OR m.thread_id != $excludeThreadId)
@@ -2258,6 +2339,7 @@ export class Store {
          t.title AS thread_title,
          t.source AS thread_source,
          m.role,
+         m.from_agent_id,
          snippet(messages_fts, 0, '${SNIPPET_OPEN}', '${SNIPPET_CLOSE}', '…', 20) AS snippet,
          m.created_at
        FROM messages_fts
@@ -2278,6 +2360,7 @@ export class Store {
         thread_title: string;
         thread_source: ThreadSource;
         role: MessageRole;
+        from_agent_id: string | null;
         snippet: string;
         created_at: number;
       }) => ({
@@ -2287,6 +2370,7 @@ export class Store {
         threadTitle: row.thread_title,
         threadSource: toThreadSource(row.thread_source),
         role: row.role,
+        ...(row.from_agent_id ? { fromAgentId: row.from_agent_id } : {}),
         snippet: snippetParts(row.snippet),
         createdAt: row.created_at,
       }),
@@ -2580,7 +2664,7 @@ export class Store {
        FROM attachments a
        JOIN messages m ON m.id = a.message_id
        JOIN threads t ON t.id = a.thread_id
-       WHERE t.person_id = $personId AND t.agent_id = $agentId AND t.report_draft = 0 AND m.role = 'assistant'
+       WHERE t.person_id = $personId AND COALESCE(m.from_agent_id, t.agent_id) = $agentId AND t.report_draft = 0 AND m.role = 'assistant'
        ORDER BY a.created_at DESC, a.rowid DESC`,
       { personId, agentId },
       (row: AttachmentRow & { thread_title: string }) => ({
@@ -4109,7 +4193,7 @@ function toPersonInvite(row: PersonInviteRow): StoredPersonInvite {
 }
 
 function toThreadSource(source: string): ThreadSource {
-  return source === "feed" || source === "schedule" || source === "agent" || source === "discord" || source === "slack"
+  return source === "feed" || source === "schedule" || source === "agent" || source === "group" || source === "discord" || source === "slack"
     ? source
     : "chat";
 }
@@ -4164,9 +4248,15 @@ function toConnection(row: ConnectionRow): StoredConnection {
   };
 }
 
+/** The turns that a paused conversation owes, and the agents that the person sees waiting. */
+function pauseFields(turns: OwedTurn[] | undefined): Pick<StoredThread, "pausedTurns" | "pausedAgentIds"> {
+  return turns?.length ? { pausedTurns: turns, pausedAgentIds: turns.map((turn) => turn.agentId) } : {};
+}
+
 function toThread(row: ThreadRow): StoredThread {
   const pendingProposals = row.pending_proposals ?? 0;
   const pendingRequests = row.pending_requests ?? 0;
+  const memberIds: string[] = row.peer_agent_id ? [row.peer_agent_id, row.agent_id] : JSON.parse(row.member_ids ?? "[]");
   return {
     lastMessage: row.last_role && row.last_text
       ? { role: row.last_role, text: row.last_text, ...(row.last_from_agent_id ? { fromAgentId: row.last_from_agent_id } : {}) }
@@ -4192,6 +4282,8 @@ function toThread(row: ThreadRow): StoredThread {
     ...(row.pending_question ? { pendingQuestion: true } : {}),
     ...(row.from_agent_id ? { fromAgentId: row.from_agent_id } : {}),
     ...(row.peer_agent_id ? { peerAgentId: row.peer_agent_id } : {}),
+    ...(memberIds.length ? { memberIds } : {}),
+    ...pauseFields(row.paused_turns ? (JSON.parse(row.paused_turns) as OwedTurn[]) : undefined),
     ...(row.answering_agent_id ? { answeringAgentId: row.answering_agent_id } : {}),
     sessionId: row.session_id,
     memorySnapshot: row.memory_snapshot ?? null,
@@ -4459,7 +4551,7 @@ function toScheduledBatch(row: ScheduledBatchRow): ScheduledBatch {
 
 /** The public view of a thread, without harness-internal fields. */
 export function publicThread(thread: StoredThread): ThreadSummary {
-  const { personId: _personId, sessionId: _sessionId, memorySnapshot: _memorySnapshot, reportDraft: _draft, titleEdited: _titleEdited, ...summary } = thread;
+  const { personId: _personId, sessionId: _sessionId, memorySnapshot: _memorySnapshot, reportDraft: _draft, titleEdited: _titleEdited, peerAgentId: _peer, pausedTurns: _turns, ...summary } = thread;
   return summary;
 }
 

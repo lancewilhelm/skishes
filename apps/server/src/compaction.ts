@@ -32,8 +32,8 @@ export const SUMMARY_INSTRUCTIONS = [
 ].join("\n");
 
 /** Instructions for the summary of a conversation between two of the person's agents. */
-export const AGENT_PAIR_SUMMARY_INSTRUCTIONS = [
-  "You summarize a long conversation between two AI agents that work for the same person, who can write in it too, so that either agent can continue it in a fresh session that sees only your summary and the last few messages.",
+export const SHARED_SUMMARY_INSTRUCTIONS = [
+  "You summarize a long conversation between AI agents that work for the same person, who can write in it too, so that each agent can continue it in a fresh session that sees only your summary and the last few messages.",
   "",
   "Write Markdown, at most about 600 words, in the third person, naming each agent (\"Walter asked Nora to…\", \"Nora agreed to…\"). Keep:",
   "- standing requests and instructions between the agents, and what the person asked for or decided, with dates;",
