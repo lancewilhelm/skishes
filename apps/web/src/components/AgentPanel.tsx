@@ -1,5 +1,6 @@
 import { randomAvatar, type AgentAvatar as Avatar } from "@skishes/protocol";
 import { useEffect, useRef, useState } from "react";
+import { accentScope } from "../accent.ts";
 import { type AgentPanelView, closeAgentPanel, openAgent, saveAgent, useHarnesses, useStore } from "../store.ts";
 import { AvatarEditor } from "./AvatarEditor.tsx";
 import { Icon } from "./Icon.tsx";
@@ -72,6 +73,7 @@ function NewAgentForm() {
   return (
     <form
       className="drawer-form"
+      {...accentScope(avatar)}
       onSubmit={(event) => {
         event.preventDefault();
         void create();

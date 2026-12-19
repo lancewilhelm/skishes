@@ -607,7 +607,9 @@ through the host's proxy, with the person's local-network grants.
   or custom color keeps its hue but is
   made deeper for light mode and brighter for dark mode until it reaches the same 4.5:1
   contrast. The palette still colors the app icon, and it sets the accent when no agent is
-  open or the avatar is a picture. The setting syncs like the others, and each browser caches
+  open or the avatar is a picture. The New Skish window and its avatar editor always use the
+  accent of the avatar that the person is making, whatever the switch says, and the page
+  behind them keeps its own. The setting syncs like the others, and each browser caches
   the last accent so that a reload draws it before the agents load. The installed app, Home Screen, and
   notification icons are fixed files in Bubblegum, which `bun scripts/icons.ts` redraws
   from the same code (`apps/web/src/brand.ts`).

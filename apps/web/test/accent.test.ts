@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { AVATAR_GLOWS, AVATAR_SOLIDS, type AvatarColor } from "@skishes/protocol";
-import { avatarAccent, contrast, solidAccent } from "../src/accent.ts";
+import { accentScope, avatarAccent, contrast, solidAccent } from "../src/accent.ts";
 
 const bot = (color: AvatarColor) => ({ kind: "bot" as const, shape: "block" as const, color });
 
@@ -18,6 +18,13 @@ describe("avatar accent", () => {
     expect(avatarAccent(bot("ink"))).toEqual({ palette: "mono" });
     expect(avatarAccent({ kind: "image", version: 1 })).toBeNull();
     expect(avatarAccent(undefined)).toBeNull();
+  });
+
+  test("an element can take an avatar's accent, and a picture leaves it alone", () => {
+    expect(accentScope(bot("lagoon"))).toEqual({ "data-palette": "lagoon" });
+    const { light, dark } = solidAccent("#63d9b4");
+    expect(accentScope(bot("#63d9b4"))).toEqual({ "data-palette": "custom", style: { "--accent-light": light, "--accent-dark": dark } as object });
+    expect(accentScope({ kind: "image", version: 1 })).toEqual({});
   });
 
   test("every solid and custom color stays readable under its text in both themes", () => {

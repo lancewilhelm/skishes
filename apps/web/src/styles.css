@@ -12,7 +12,6 @@
   --hover: rgba(0, 0, 0, 0.045);
   --active: rgba(0, 0, 0, 0.075);
   /* The accent comes from the palette (Bubblegum by default). See the palette rules below. */
-  --accent: #d81b74;
   --accent-text: #ffffff;
   /* Bubble letters: the sticker's shadow, and a faint line that shows the white border on a light page. */
   --letters-shadow: rgba(0, 0, 0, 0.2);
@@ -60,7 +59,6 @@
   --line: #2c2c2b;
   --hover: rgba(255, 255, 255, 0.05);
   --active: rgba(255, 255, 255, 0.09);
-  --accent: #ff6eb4;
   --accent-text: var(--bg);
   --user: #212121;
   --link: #8ab4ff;
@@ -78,26 +76,29 @@
 
 /* The accent of each palette, picked in Settings -> Appearance. The palette also colors the
    app icon (brand.ts) and an avatar glow. Light accents hold white text, and dark accents
-   hold the page color, at a contrast of at least 4.5:1. */
-:root[data-palette="lagoon"] { --accent: #0b6fd0; }
-:root[data-palette="marigold"] { --accent: #b85a00; }
-:root[data-palette="grape"] { --accent: #8a2be2; }
-:root[data-palette="lime"] { --accent: #23853a; }
-:root[data-palette="aurora"] { --accent: #3d3fe0; }
-:root[data-palette="mono"] { --accent: #5a5a56; }
-:root[data-theme="dark"][data-palette="lagoon"] { --accent: #3cc8f5; }
-:root[data-theme="dark"][data-palette="marigold"] { --accent: #ffb83d; }
-:root[data-theme="dark"][data-palette="grape"] { --accent: #c08aff; }
-:root[data-theme="dark"][data-palette="lime"] { --accent: #8fe04a; }
-:root[data-theme="dark"][data-palette="aurora"] { --accent: #7d8cff; }
-:root[data-theme="dark"][data-palette="mono"] { --accent: #c4c4bf; }
+   hold the page color, at a contrast of at least 4.5:1. The root element has a palette, and
+   an element inside the page can have its own (see accentScope in accent.ts). */
+:root,
+[data-palette="bubblegum"] { --accent-light: #d81b74; --accent-dark: #ff6eb4; }
+[data-palette="lagoon"] { --accent-light: #0b6fd0; --accent-dark: #3cc8f5; }
+[data-palette="marigold"] { --accent-light: #b85a00; --accent-dark: #ffb83d; }
+[data-palette="grape"] { --accent-light: #8a2be2; --accent-dark: #c08aff; }
+[data-palette="lime"] { --accent-light: #23853a; --accent-dark: #8fe04a; }
+[data-palette="aurora"] { --accent-light: #3d3fe0; --accent-dark: #7d8cff; }
+[data-palette="mono"] { --accent-light: #5a5a56; --accent-dark: #c4c4bf; }
 
 /* Scrollbars show only the thumb, in the accent color, over a clear track. Chrome and
    Firefox read scrollbar-color, which every element inherits. Safari reads the
-   ::-webkit-scrollbar rules below, which Chrome ignores once scrollbar-color is set. */
-:root {
+   ::-webkit-scrollbar rules below, which Chrome ignores once scrollbar-color is set.
+   Keep both properties in this one rule: Bun's bundler drops the first of two rules that
+   have this same selector list. */
+:root,
+[data-palette] {
+  --accent: var(--accent-light);
   scrollbar-color: var(--accent) transparent;
 }
+:root[data-theme="dark"],
+:root[data-theme="dark"] [data-palette] { --accent: var(--accent-dark); }
 
 ::-webkit-scrollbar {
   width: 10px;
