@@ -3,6 +3,31 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-18. Group chats are one kind of conversation, and the person can write in all of them
+
+**A group chat holds a person and two or more of their agents. The person can always write in
+it, including in the shared conversation of two agents.** Writing in the conversation of two
+agents is built. The rest is planned work, described in
+[the spec](spec.md#inter-agent-messaging-and-group-chats).
+
+- **One kind, not two.** A group with the person and a group without them differ only in whether
+  the agents wait. Two features would need two sets of rules for the same messages.
+- **A lead answers by default.** Letting every agent decide whether to reply would cost a model
+  turn for each member on every message, and each turn carries the conversation so far.
+- **The person can step in.** This replaces the rule of 2026-12-14 that only the agents write in
+  their shared conversation. Once groups have a message box, its absence there would be
+  arbitrary.
+- **A transcript, with every message in full.** We compared it with a view that folded the
+  agents' messages to each other, and with colored bubbles. Folding hides what the agents said,
+  and that is the reason to open the conversation.
+- **Groups come after all the agents, and cannot be pinned.** The list stays a list of agents
+  first. A busy group would otherwise move above them with every turn.
+- **Settling a conversation of two agents removes its row until the person writes again.** The
+  agents go on using the same conversation, so without this rule their next exchange would
+  bring the row back.
+- **Agents start groups only when asked.** Starting them on their own waits until groups have
+  been in daily use, because each group costs several model turns.
+
 ## 2026-12-17. Accept a sign-in server that names its own bare origin, and send a user agent
 
 **Skishes signs in to an MCP server whose sign-in server has an HTTPS issuer with a path and

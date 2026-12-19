@@ -2,7 +2,17 @@ import type { ThreadSummary } from "@skishes/protocol";
 import { type CSSProperties, Fragment, type HTMLAttributes, type KeyboardEvent, type PointerEvent, useRef, useState } from "react";
 import { useLongPress, useNow } from "../hooks.ts";
 import { personInitial } from "../person.ts";
-import { activeTimeLabel, type AgentRow, movePinned, pinDropIndex, sidebarModel, threadDot, threadTimeLabel } from "../sidebar.ts";
+import {
+  activeTimeLabel,
+  type ChatRow,
+  isAgentRow,
+  movePinned,
+  pinDropIndex,
+  rowName,
+  sidebarModel,
+  threadDot,
+  threadTimeLabel,
+} from "../sidebar.ts";
 import {
   SIDEBAR_COLLAPSED_WIDTH,
   SIDEBAR_DEFAULT_WIDTH,
@@ -20,6 +30,7 @@ import {
   installAvailableUpdate,
   openAgent,
   openAgentPanel,
+  openPair,
   openSettings,
   openThread,
   openYou,
@@ -30,9 +41,9 @@ import {
 import { sidebarUpdateControl } from "../updates.ts";
 import { openSearch } from "../message-search.ts";
 import { Icon, StatusDotMark } from "./Icon.tsx";
-import { ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
+import { PairMark, ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
-import { AgentActions } from "./AgentActions.tsx";
+import { AgentActions, PairActions } from "./AgentActions.tsx";
 
 export function Sidebar() {
   const [layout, setLayout] = useState(readSidebarLayout);
@@ -50,6 +61,7 @@ export function Sidebar() {
   const pinnedIds = model.agents.filter((row) => row.pinned).map((row) => row.agent.id);
   const pinnedCount = pinnedIds.length;
   const openThreadId = view.page.kind === "thread" ? view.page.threadId : null;
+  const pairOpen = model.pairs.some((row) => row.thread.id === openThreadId);
   const anyRunning = threads.some((thread) => thread.status === "running");
   const now = useNow(anyRunning ? 1000 : 30_000);
 
@@ -107,11 +119,12 @@ export function Sidebar() {
 
       <nav className="sidebar-chats" aria-label="Skishes">
         {model.agents.map((row, index) => {
-          const isCurrent = row.agent.id === view.agentId;
+          // A conversation between two agents that has its own row is open there, not under an agent.
+          const isCurrent = !pairOpen && row.agent.id === view.agentId;
           return (
             <Fragment key={row.agent.id}>
               {index === pinnedCount && pinnedCount > 0 && <div className="sidebar-divider" role="separator" />}
-              <AgentChatRow
+              <ChatRowItem
                 row={row}
                 collapsed={collapsed}
                 current={isCurrent}
@@ -147,6 +160,18 @@ export function Sidebar() {
             </Fragment>
           );
         })}
+        {model.pairs.length > 0 && <div className="sidebar-divider" role="separator" />}
+        {model.pairs.map((row) => (
+          <ChatRowItem
+            key={row.thread.id}
+            row={row}
+            collapsed={collapsed}
+            current={row.thread.id === openThreadId}
+            active={row.thread.id === openThreadId}
+            now={now}
+            onOpen={go(() => openPair(row.thread))}
+          />
+        ))}
       </nav>
 
       {!collapsed && (
@@ -316,33 +341,34 @@ function usePinnedReorder() {
   return { preview, draggingId, handlers };
 }
 
-function AgentChatRow({
+function ChatRowItem({
   row,
   collapsed,
   current,
   active,
   now,
-  pinnedIds,
-  dragging,
+  pinnedIds = [],
+  dragging = false,
   dragHandlers,
   onOpen,
 }: {
-  row: AgentRow;
+  row: ChatRow;
   collapsed: boolean;
   current: boolean;
   active: boolean;
   now: number;
-  pinnedIds: string[];
-  dragging: boolean;
-  dragHandlers: DragHandlers | undefined;
+  pinnedIds?: string[];
+  dragging?: boolean;
+  dragHandlers?: DragHandlers;
   onOpen: () => void;
 }) {
-  const { agent, latest } = row;
-  const label = collapsed ? agent.name : undefined;
+  const { latest } = row;
+  const name = rowName(row);
+  const label = collapsed ? name : undefined;
   const [menuOpen, setMenuOpen] = useState(false);
   const className = `agent-row${current ? " current" : ""}${active ? " active" : ""}${menuOpen ? " menu-open" : ""}${dragging ? " dragging" : ""}`;
   return (
-    <div className={className} data-pinned-id={row.pinned ? agent.id : undefined} {...dragHandlers}>
+    <div className={className} data-pinned-id={isAgentRow(row) && row.pinned ? row.agent.id : undefined} {...dragHandlers}>
       <button
         type="button"
         className="agent-link"
@@ -351,11 +377,15 @@ function AgentChatRow({
         title={label}
         onClick={onOpen}
       >
-        <AgentAvatar agent={agent} size={37} className="agent-avatar" />
+        {isAgentRow(row) ? (
+          <AgentAvatar agent={row.agent} size={37} className="agent-avatar" />
+        ) : (
+          <PairMark members={row.members} size={37} />
+        )}
         {!collapsed && (
           <span className="agent-row-body">
             <span className="agent-row-line">
-              <span className="agent-row-name">{agent.name}</span>
+              <span className="agent-row-name">{name}</span>
               <StatusDotMark dot={row.dot} />
               {latest && (
                 <span className={`thread-time${latest.status === "running" ? " working" : ""}`}>
@@ -367,7 +397,11 @@ function AgentChatRow({
           </span>
         )}
       </button>
-      {!collapsed && <AgentActions agent={agent} pinnedIds={pinnedIds} open={menuOpen} onOpenChange={setMenuOpen} />}
+      {!collapsed && (isAgentRow(row) ? (
+        <AgentActions agent={row.agent} pinnedIds={pinnedIds} open={menuOpen} onOpenChange={setMenuOpen} />
+      ) : (
+        <PairActions row={row} open={menuOpen} onOpenChange={setMenuOpen} />
+      ))}
     </div>
   );
 }

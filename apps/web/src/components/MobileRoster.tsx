@@ -14,13 +14,14 @@ import {
 } from "../mobile.ts";
 import { useMessageSearch } from "../message-search.ts";
 import { hostMessageResults, loadedMessageResults, localSearchResults, matchParts, type TextPart } from "../search.ts";
-import { activeTimeLabel, formatThreadAge, sidebarModel, threadTimeLabel } from "../sidebar.ts";
+import { activeTimeLabel, formatThreadAge, isAgentRow, rowId, rowName, sidebarModel, threadTimeLabel } from "../sidebar.ts";
 import {
   loadAllApps,
   logoutAccount,
   openAgent,
   openAgentPanel,
   openMessage,
+  openPair,
   openRoot,
   openSettings,
   openThread,
@@ -30,11 +31,12 @@ import {
 } from "../store.ts";
 import { personInitial } from "../person.ts";
 import { YouHeaderActions } from "./YouHeaderActions.tsx";
-import { AgentActions } from "./AgentActions.tsx";
+import { AgentActions, PairActions } from "./AgentActions.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon, StatusDotMark } from "./Icon.tsx";
 import { type AppReturn, MobileAgentSurface } from "./MobileAgent.tsx";
 import { PageThumbnail } from "./PageThumbnail.tsx";
+import { PairMark } from "./ThreadMark.tsx";
 
 const ROSTER: HomeSurface = { kind: "roster" };
 const APPS: HomeSurface = { kind: "apps" };
@@ -53,7 +55,8 @@ export function MobileApp({ notices, page }: { notices: ReactNode; page: ReactNo
   const agents = useStore((s) => s.agents);
   const currentAgentId = useStore((s) => s.view.agentId);
   const pinnedAgents = useStore((s) => s.preferences.pinnedAgents);
-  const rows = rosterRows(sidebarModel(threads, agents, currentAgentId, pinnedAgents).agents, threads);
+  const model = sidebarModel(threads, agents, currentAgentId, pinnedAgents);
+  const rows = rosterRows([...model.agents, ...model.pairs], threads);
   const historyState = readMobileHistoryState(history.state);
 
   const returnToHome = (next: HomeSurface, useHistoryBack: boolean) => {
@@ -212,12 +215,15 @@ function MobileHome({
 
 function Roster({ rows }: { rows: RosterRow[] }) {
   const now = useNow(rows.some((row) => row.running) ? 1000 : 30_000);
-  const pinnedIds = rows.filter((row) => row.pinned).map((row) => row.agent.id);
+  const agentRows = rows.filter(isAgentRow);
+  const pinnedIds = agentRows.filter((row) => row.pinned).map((row) => row.agent.id);
+  // One line follows the pinned agents, and one comes before the conversations between agents.
+  const startsGroup = (index: number) => index > 0 && (index === pinnedIds.length || index === agentRows.length);
   return (
     <nav className="roster" aria-label="Skishes">
       {rows.map((row, index) => (
-        <Fragment key={row.agent.id}>
-          {index === pinnedIds.length && index > 0 && <div className="roster-divider" role="separator" />}
+        <Fragment key={rowId(row)}>
+          {startsGroup(index) && <div className="roster-divider" role="separator" />}
           <RosterItem row={row} pinnedIds={pinnedIds} now={now} />
         </Fragment>
       ))}
@@ -225,27 +231,28 @@ function Roster({ rows }: { rows: RosterRow[] }) {
   );
 }
 
-/** One agent on the roster. A long press opens its menu, which pins it and moves it among the pinned agents. */
+/** One row on the roster. A long press opens its menu, which pins it and moves it among the pinned agents, or settles a conversation between two agents. */
 function RosterItem({ row, pinnedIds, now }: { row: RosterRow; pinnedIds: string[]; now: number }) {
-  const { agent, running, latest, dot } = row;
+  const { running, latest, dot } = row;
   const timed = running ?? latest;
   const [menuOpen, setMenuOpen] = useState(false);
   const longPress = useLongPress(() => setMenuOpen(true));
+  const fromRoot = { historyState: { skishesFromRoot: true } };
   return (
     <div className={`roster-item${menuOpen ? " menu-open" : ""}`}>
       <button
         type="button"
         className="roster-row"
-        onClick={() => openAgent(agent.id, { kind: "feed" }, { historyState: { skishesFromRoot: true } })}
+        onClick={() => (isAgentRow(row) ? openAgent(row.agent.id, { kind: "feed" }, fromRoot) : openPair(row.thread, fromRoot))}
         {...longPress}
       >
         <span className="roster-avatar">
-          <AgentAvatar agent={agent} size={46} />
+          {isAgentRow(row) ? <AgentAvatar agent={row.agent} size={46} /> : <PairMark members={row.members} size={46} />}
           {dot === "waiting" && <span className="roster-badge" aria-hidden="true" />}
         </span>
         <span className="roster-body">
           <span className="roster-line">
-            <span className="roster-name">{agent.name}</span>
+            <span className="roster-name">{rowName(row)}</span>
             {timed && (
               <span className={`roster-time${running ? " working" : ""}`}>{activeTimeLabel(timed, now)}</span>
             )}
@@ -256,7 +263,7 @@ function RosterItem({ row, pinnedIds, now }: { row: RosterRow; pinnedIds: string
                 <span className="mobile-spinner" aria-hidden="true">
                   <Icon name="spinner" size={13} />
                 </span>
-                <span className="roster-text">{runningLabel(running)}</span>
+                <span className="roster-text">{runningLabel(running, isAgentRow(row) ? [] : row.members)}</span>
               </span>
             ) : (
               <span className="roster-text roster-preview">{row.preview}</span>
@@ -265,7 +272,11 @@ function RosterItem({ row, pinnedIds, now }: { row: RosterRow; pinnedIds: string
           </span>
         </span>
       </button>
-    <AgentActions agent={agent} pinnedIds={pinnedIds} open={menuOpen} onOpenChange={setMenuOpen} fromRoster />
+      {isAgentRow(row) ? (
+        <AgentActions agent={row.agent} pinnedIds={pinnedIds} open={menuOpen} onOpenChange={setMenuOpen} fromRoster />
+      ) : (
+        <PairActions row={row} open={menuOpen} onOpenChange={setMenuOpen} />
+      )}
     </div>
   );
 }
@@ -321,7 +332,8 @@ function PageSearchIcon({ slug }: { slug: string }) {
   );
 }
 
-function SearchResults({ query, rows, onOpenApp }: { query: string; rows: RosterRow[]; onOpenApp: OpenApp }) {
+function SearchResults({ query, rows: allRows, onOpenApp }: { query: string; rows: RosterRow[]; onOpenApp: OpenApp }) {
+  const rows = allRows.filter(isAgentRow);
   const threads = useStore((s) => s.threads);
   const messages = useStore((s) => s.messages);
   const apps = useStore((s) => s.apps);

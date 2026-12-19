@@ -61,8 +61,8 @@ export interface ThreadSummary {
   fromAgentId?: string;
   /**
    * The other agent in a conversation between two agents, whose source is "agent". The two
-   * agents share one such thread for each person, and either one can write in it. Only the
-   * agents write there. Threads from before this change have none.
+   * agents share one such thread for each person. Either one can write in it, and so can the
+   * person. Threads from before this change have none.
    */
   peerAgentId?: string;
   /** In a running conversation between two agents, the agent that is answering now. */
@@ -72,9 +72,10 @@ export interface ThreadSummary {
   runningSince: number | null;
   /**
    * The start of the thread's newest message that has text, or null when there is none yet.
-   * The sidebar shows the feed's one as the agent's preview.
+   * The sidebar shows the feed's one as the agent's preview. `fromAgentId` names the agent that
+   * wrote it in a conversation between two agents.
    */
-  lastMessage?: { role: MessageRole; text: string } | null;
+  lastMessage?: { role: MessageRole; text: string; fromAgentId?: string } | null;
   /** Unix time in milliseconds. */
   createdAt: number;
   updatedAt: number;

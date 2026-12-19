@@ -166,6 +166,7 @@ const THREAD_SELECT = `SELECT t.*,
   EXISTS (SELECT 1 FROM pending_requests r WHERE r.thread_id = t.id AND r.status = 'pending' AND r.kind = 'question') AS pending_question,
   (SELECT m.role ${LATEST_MESSAGE}) AS last_role,
   (SELECT substr(m.text, 1, ${LAST_MESSAGE_LENGTH}) ${LATEST_MESSAGE}) AS last_text,
+  (SELECT m.from_agent_id ${LATEST_MESSAGE}) AS last_from_agent_id,
   CASE WHEN t.source = 'agent' THEN (SELECT m.from_agent_id FROM messages m
     WHERE m.thread_id = t.id AND m.from_agent_id IS NOT NULL ORDER BY m.created_at, m.rowid LIMIT 1) END AS from_agent_id,
   CASE WHEN t.peer_agent_id IS NOT NULL AND t.status = 'running' THEN (SELECT m.from_agent_id FROM messages m
@@ -200,6 +201,7 @@ interface ThreadRow {
   pending_question?: number;
   last_role?: MessageRole | null;
   last_text?: string | null;
+  last_from_agent_id?: string | null;
   from_agent_id?: string | null;
   peer_agent_id?: string | null;
   answering_agent_id?: string | null;
@@ -1545,16 +1547,16 @@ export class Store {
   }
 
   /**
-   * The person's open threads with an agent, newest first: not settled, not the feed, not a
-   * conversation with another agent, and not an unpublished report. A scheduled run's thread counts only after the person wrote in it, or
-   * while it waits for them.
+   * The person's open threads with an agent, newest first: not settled, not the feed, and not an
+   * unpublished report. A conversation with another agent counts only after the person wrote in
+   * it. A scheduled run's thread counts after that too, or while it waits for them.
    */
   listOpenThreads(personId: string, agentId: string, limit: number): StoredThread[] {
     return this.all(
       `SELECT * FROM (
          ${THREAD_SELECT}
-         WHERE t.person_id = $personId AND t.agent_id = $agentId AND t.report_draft = 0
-           AND t.settled_at IS NULL AND t.source != 'feed' AND t.peer_agent_id IS NULL
+         WHERE t.person_id = $personId AND (t.agent_id = $agentId OR t.peer_agent_id = $agentId) AND t.report_draft = 0
+           AND t.settled_at IS NULL AND t.source != 'feed' AND (t.peer_agent_id IS NULL OR t.replied_at IS NOT NULL)
        )
        WHERE source != 'schedule' OR pending_requests > 0 OR replied_at IS NOT NULL
        ORDER BY updated_at DESC
@@ -1596,7 +1598,8 @@ export class Store {
       effort?: string | null;
       fast?: boolean;
       settledAt?: number | null;
-      repliedAt?: number;
+      /** Null forgets the person's reply, so that the thread counts as Skishes' own again. */
+      repliedAt?: number | null;
       activeAt?: number;
       sessionId?: string | null;
       memorySnapshot?: string | null;
@@ -1605,9 +1608,10 @@ export class Store {
       touch?: boolean;
     },
   ): StoredThread | null {
-    const current = this.getThread(id);
-    if (!current) return null;
-    const repliedAt = current.repliedAt ?? patch.repliedAt;
+    const stored = this.getThread(id);
+    if (!stored) return null;
+    const { repliedAt: firstReply, ...current } = stored;
+    const repliedAt = patch.repliedAt === null ? undefined : (firstReply ?? patch.repliedAt);
     const next: StoredThread = {
       ...current,
       title: patch.title ?? current.title,
@@ -1961,6 +1965,18 @@ export class Store {
          ORDER BY created_at DESC, rowid DESC`,
       )
       .iterate({ threadId }) as IterableIterator<{ id: string; role: MessageRole; text: string; fromAgentId: string | null; createdAt: number }>;
+  }
+
+  /** The agent that wrote the newest message by an agent in a conversation between two agents. */
+  lastWriter(threadId: string): string | null {
+    const row = this.db
+      .query(
+        `SELECT from_agent_id AS agentId FROM messages
+         WHERE thread_id = $threadId AND from_agent_id IS NOT NULL
+         ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+      )
+      .get({ threadId }) as { agentId: string } | null;
+    return row?.agentId ?? null;
   }
 
   /** The context window that the thread's newest answer reported, if any did. */
@@ -4152,7 +4168,9 @@ function toThread(row: ThreadRow): StoredThread {
   const pendingProposals = row.pending_proposals ?? 0;
   const pendingRequests = row.pending_requests ?? 0;
   return {
-    lastMessage: row.last_role && row.last_text ? { role: row.last_role, text: row.last_text } : null,
+    lastMessage: row.last_role && row.last_text
+      ? { role: row.last_role, text: row.last_text, ...(row.last_from_agent_id ? { fromAgentId: row.last_from_agent_id } : {}) }
+      : null,
     id: row.id,
     personId: row.person_id ?? DEFAULT_PERSON_ID,
     title: row.title,

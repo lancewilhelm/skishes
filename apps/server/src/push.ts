@@ -432,7 +432,7 @@ export class PushService {
     if (!thread || thread.personId !== personId) return;
 
     const kind: PushNotificationKind = notice || thread.source === "schedule" ? "scheduled" : "reply";
-    const agentName = this.options.agents.get(thread.agentId, personId)?.name ?? "Skishes";
+    const agentName = this.options.agents.get(message.fromAgentId ?? thread.agentId, personId)?.name ?? "Skishes";
     const title = thread.title ? `${agentName} · ${thread.title}` : agentName;
     const body =
       message.status === "failed"

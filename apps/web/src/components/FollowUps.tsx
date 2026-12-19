@@ -3,9 +3,10 @@ import { Icon } from "./Icon.tsx";
 
 /**
  * The messages that the person sent during the answer and that the agent has not received yet.
- * Each one can switch between steering the answer and waiting for it, or be taken back.
+ * Each one can switch between steering the answer and waiting for it, or be taken back. Without
+ * `canSteer`, every message waits.
  */
-export function FollowUps({ threadId }: { threadId: string | null }) {
+export function FollowUps({ threadId, canSteer = true }: { threadId: string | null; canSteer?: boolean }) {
   const followUps = useThreadFollowUps(threadId);
   if (!threadId || followUps.length === 0) return null;
   return (
@@ -23,13 +24,15 @@ export function FollowUps({ threadId }: { threadId: string | null }) {
                 {files}
               </span>
             )}
-            <button
-              type="button"
-              className="follow-up-switch"
-              onClick={() => void setFollowUpMode(threadId, item.id, steering ? "queue" : "steer")}
-            >
-              {steering ? "Queue instead" : "Steer now"}
-            </button>
+            {canSteer && (
+              <button
+                type="button"
+                className="follow-up-switch"
+                onClick={() => void setFollowUpMode(threadId, item.id, steering ? "queue" : "steer")}
+              >
+                {steering ? "Queue instead" : "Steer now"}
+              </button>
+            )}
             <button
               type="button"
               className="follow-up-remove"

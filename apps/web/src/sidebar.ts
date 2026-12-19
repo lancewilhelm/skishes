@@ -27,8 +27,37 @@ export interface AgentRow {
   pinned: boolean;
 }
 
+/** A conversation between two agents that the person joined, which has a row below the agents'. */
+export interface PairRow {
+  thread: ThreadSummary;
+  members: [AgentSummary, AgentSummary];
+  /** Both agents' names, such as "Atlas and Penny". */
+  name: string;
+  /** The latest message, with "You: " or the name of the agent that wrote it. */
+  preview: string;
+  latest: ThreadSummary;
+  dot: StatusDot;
+}
+
+export type ChatRow = AgentRow | PairRow;
+
+export function isAgentRow<T extends ChatRow>(row: T): row is Extract<T, AgentRow> {
+  return "agent" in row;
+}
+
+/** A row's ID: the agent's, or the thread's for a conversation between two agents. */
+export function rowId(row: ChatRow): string {
+  return isAgentRow(row) ? row.agent.id : row.thread.id;
+}
+
+export function rowName(row: ChatRow): string {
+  return isAgentRow(row) ? row.agent.name : row.name;
+}
+
 interface SidebarModel {
   agents: AgentRow[];
+  /** The conversations between two agents that have their own rows, which always follow the agents. */
+  pairs: PairRow[];
   /** The current agent's open threads, newest first, at most SIDEBAR_THREAD_LIMIT. */
   openThreads: ThreadSummary[];
   /** How many threads the current agent has, without its feed. */
@@ -98,20 +127,26 @@ function isConversation(thread: ThreadSummary): boolean {
   return thread.repliedAt !== undefined || (thread.pendingRequests ?? 0) > 0;
 }
 
+/**
+ * Whether a thread has its own row in the sidebar: an open conversation between two agents that
+ * the person wrote in. Its agents' rows then leave it out.
+ */
+export function hasOwnRow(thread: ThreadSummary): boolean {
+  return thread.peerAgentId !== undefined && thread.repliedAt !== undefined && thread.settledAt === null;
+}
+
 /** A thread that belongs in the sidebar under its agent: an open conversation, and not the feed. */
 function isSidebarThread(thread: ThreadSummary): boolean {
   return isListedThread(thread) && thread.settledAt === null && isConversation(thread);
 }
 
 /**
- * The agents with the pinned ones first, in the order that they were pinned, and then the
+ * The agents' rows with the pinned ones first, in the order that they were pinned, and then the
  * others in their own order. Pinned IDs of agents that no longer exist are skipped.
  */
-export function pinnedFirst(agents: AgentSummary[], pinnedIds: readonly string[]): AgentSummary[] {
-  const byId = new Map(agents.map((agent) => [agent.id, agent]));
-  const pinned = pinnedIds.flatMap((id) => byId.get(id) ?? []);
-  const pinnedSet = new Set(pinned.map((agent) => agent.id));
-  return [...pinned, ...agents.filter((agent) => !pinnedSet.has(agent.id))];
+function pinnedFirst(rows: AgentRow[], pinnedIds: readonly string[]): AgentRow[] {
+  const byId = new Map(rows.map((row) => [row.agent.id, row]));
+  return [...pinnedIds.flatMap((id) => byId.get(id) ?? []), ...rows.filter((row) => !row.pinned)];
 }
 
 /** The pinned IDs with `agentId` moved to `toIndex`, which is clamped to the list. */
@@ -139,10 +174,28 @@ function mostRecentlyActive(threads: ThreadSummary[]): ThreadSummary | null {
   return latest;
 }
 
+function pairRow(thread: ThreadSummary, agents: AgentSummary[]): PairRow[] {
+  // The agent that started the conversation comes first, as in the thread's title.
+  const first = agents.find((agent) => agent.id === thread.peerAgentId);
+  const second = agents.find((agent) => agent.id === thread.agentId);
+  if (!first || !second) return [];
+  const last = thread.lastMessage;
+  const text = last ? previewText(last.text) : "";
+  const writer = last?.fromAgentId ? [first, second].find((agent) => agent.id === last.fromAgentId)?.name : "You";
+  return [{
+    thread,
+    members: [first, second],
+    name: `${first.name} and ${second.name}`,
+    preview: text ? `${writer ?? "Another Skish"}: ${text}` : "No messages yet",
+    latest: thread,
+    dot: threadDot(thread),
+  }];
+}
+
 /**
- * Everything the sidebar shows, derived from the thread list: the pinned agents first, then
- * the rest with the latest activity first. Agents with no activity keep their own order at
- * the end.
+ * Everything the sidebar shows, derived from the thread list: the pinned agents first, then the
+ * rest with the latest activity first. Agents with no activity keep their own order at the end.
+ * The conversations between two agents follow all agents, with the latest activity first.
  */
 export function sidebarModel(
   threads: ThreadSummary[],
@@ -152,31 +205,31 @@ export function sidebarModel(
 ): SidebarModel {
   const pinned = new Set(pinnedIds);
   const byAgent = new Map<string, ThreadSummary[]>();
+  const pairs: PairRow[] = [];
   for (const thread of newestFirst(threads)) {
+    if (hasOwnRow(thread)) pairs.push(...pairRow(thread, agents));
     const list = byAgent.get(thread.agentId);
     if (list) list.push(thread);
     else byAgent.set(thread.agentId, [thread]);
   }
   const current = byAgent.get(currentAgentId) ?? [];
-  const latestByAgent = new Map(agents.map((agent) => [agent.id, mostRecentlyActive(byAgent.get(agent.id) ?? [])]));
-  const lastActive = (agentId: string) => latestByAgent.get(agentId)?.activeAt ?? 0;
-  const byActivity = [...agents].sort((a, b) => lastActive(b.id) - lastActive(a.id));
+  const agentRows = agents.map((agent): AgentRow => {
+    const own = (byAgent.get(agent.id) ?? []).filter((thread) => !hasOwnRow(thread));
+    const latest = mostRecentlyActive(own);
+    const dot = strongestDot(own);
+    const feed = own.find((thread) => !isListedThread(thread));
+    const message = feed?.lastMessage ? previewText(feed.lastMessage.text) : "";
+    const preview = message
+      ? feed?.lastMessage?.role === "user" ? `You: ${message}` : message
+      : (own.find(isListedThread)?.title ?? "No messages yet");
+    return { agent, preview, latest, dot, pinned: pinned.has(agent.id) };
+  });
+  const lastActive = (row: ChatRow) => row.latest?.activeAt ?? 0;
+  const byActivity = (a: ChatRow, b: ChatRow) => lastActive(b) - lastActive(a);
   return {
-    agents: pinnedFirst(byActivity, pinnedIds).map((agent) => {
-      const own = byAgent.get(agent.id) ?? [];
-      const latest = latestByAgent.get(agent.id) ?? null;
-      const dot = strongestDot(own);
-      const isPinned = pinned.has(agent.id);
-      const feed = own.find((thread) => !isListedThread(thread));
-      const message = feed?.lastMessage ? previewText(feed.lastMessage.text) : "";
-      if (feed && message) {
-        const preview = feed.lastMessage?.role === "user" ? `You: ${message}` : message;
-        return { agent, preview, latest, dot, pinned: isPinned };
-      }
-      const title = own.find(isListedThread)?.title;
-      return { agent, preview: title ?? "No messages yet", latest, dot, pinned: isPinned };
-    }),
-    openThreads: current.filter(isSidebarThread).slice(0, SIDEBAR_THREAD_LIMIT),
+    agents: pinnedFirst(agentRows.sort(byActivity), pinnedIds),
+    pairs: pairs.sort(byActivity),
+    openThreads: current.filter((thread) => isSidebarThread(thread) && !hasOwnRow(thread)).slice(0, SIDEBAR_THREAD_LIMIT),
     threadCount: current.filter(isListedThread).length,
   };
 }

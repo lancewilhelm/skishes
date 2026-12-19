@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { compactionBudget, invokedSkillNames, isMcpToolEnabled, type CompactionSettings, type SkillDetail, type SkillSummary, type TokenUsage } from "@skishes/protocol";
+import { compactionBudget, invokedSkillNames, isMcpToolEnabled, mentionedAgents, type CompactionSettings, type SkillDetail, type SkillSummary, type TokenUsage } from "@skishes/protocol";
 import type {
   Activity,
   AgentReplyDelivery,
@@ -171,7 +171,9 @@ export class ChatError extends Error {
 }
 
 const FEED_TITLE = "Feed";
-const AGENT_PAIR_READ_ONLY = "Only the two agents write in their conversation. Message either agent in its own chat.";
+const AGENT_PAIR_QUEUES = "A message in a conversation between two agents waits for the current answer.";
+/** How the agents' shared conversation names the person. */
+const PERSON_SPEAKER = "the person";
 
 type ThreadChoice = { title?: string; harness?: string; model?: string | null; effort?: string | null; fast?: boolean };
 
@@ -453,6 +455,9 @@ export class ChatService {
       effort: change.effort !== undefined ? change.effort : switching ? null : thread.effort,
       fast: change.fast ?? (switching ? false : thread.fast),
       ...(settledAt !== undefined ? { settledAt } : {}),
+      // Agents go on writing in their own conversation, so settling it takes it off the person's
+      // list until they write in it again.
+      ...(change.settled && thread.peerAgentId ? { repliedAt: null } : {}),
       ...(switching ? { sessionId: null } : {}),
     })!;
     const summary = publicThread(updated);
@@ -739,7 +744,7 @@ export class ChatService {
     if (harness?.complete) {
       summary = this.store.latestSummary(threadId)?.text ?? "";
       try {
-        const speaker = names ? (message: Pick<Message, "fromAgentId">) => names.get(message.fromAgentId ?? "") ?? "Another Skish" : undefined;
+        const speaker = names ? (message: Pick<Message, "fromAgentId">) => pairSpeaker(names, message.fromAgentId) : undefined;
         for (const part of summaryParts(this.store.messagesSinceSummary(threadId), undefined, speaker)) {
           summary = await harness.complete({
             model,
@@ -787,18 +792,33 @@ export class ChatService {
   /**
    * The input of a turn in a conversation between two agents. Each turn starts a new session,
    * so it carries the conversation so far: the latest summary, if any, then the newest
-   * messages, oldest first, each with its writer and time, and then the new message.
+   * messages, oldest first, each with its writer and time, and then the new message. `callerName`
+   * is the agent that wrote the new message, or null for the person. When the person asked both
+   * agents, `askedMessageId` is the saved message, and the second agent does not see the first
+   * one's answer to it.
    */
-  private agentPairInput(thread: StoredThread, selfId: string, callerName: string, text: string): string {
+  private agentPairInput(
+    thread: StoredThread,
+    selfId: string,
+    callerName: string | null,
+    text: string,
+    asked: { both: boolean; messageId?: string } = { both: false },
+  ): string {
     const names = this.agentPairNames(thread);
+    const otherName = pairSpeaker(names, selfId === thread.agentId ? thread.peerAgentId : thread.agentId);
     const summary = this.store.latestSummary(thread.id)?.text.trim() ?? "";
     // After a summary, the recent messages take a quarter of the room, as in a compacted feed.
     const limit = summary ? HANDOFF_LENGTH / 4 : HANDOFF_LENGTH;
     const messages: string[] = [];
     let length = 0;
+    let earlier = asked.messageId === undefined;
     for (const message of this.store.recentMessageTexts(thread.id)) {
+      if (!earlier) {
+        earlier = message.id === asked.messageId;
+        continue;
+      }
       const body = message.text.trim();
-      const from = message.fromAgentId === selfId ? "you" : (names.get(message.fromAgentId ?? "") ?? "Another Skish");
+      const from = message.fromAgentId === selfId ? "you" : pairSpeaker(names, message.fromAgentId);
       const open = `<message from="${from.replaceAll('"', "'")}" at="${hostTime(message.createdAt)}">\n`;
       const turn = `${open}${body}\n</message>`;
       if (length + turn.length > limit) {
@@ -808,16 +828,32 @@ export class ChatService {
       messages.unshift(turn);
       length += turn.length;
     }
+    const opening = callerName
+      ? `this is your ongoing conversation with ${callerName}, another of the person's agents. The person can read it and write in it too.`
+      : `this is the conversation that you share with ${otherName}, another of the person's agents. The person wrote in it, so answer the person. ` +
+        (asked.both
+          ? `They asked both of you, and neither sees the other's answer before writing its own.`
+          : `${otherName} reads your answer the next time it writes here, and does not answer it now.`);
     return [
-      `[Skishes: this is your ongoing conversation with ${callerName}, another of the person's agents. Only the two of you write in it, and the person can read it.` +
+      `[Skishes: ${opening}` +
         (summary || messages.length
           ? ` Here is ${summary ? "Skishes' summary of the earlier conversation, then " : ""}the most recent messages, oldest first.]`
           : " This is its first message.]"),
       ...(summary ? [`<summary>\n${summary}\n</summary>`] : []),
       ...(messages.length ? [`<conversation>\n${messages.join("\n")}\n</conversation>`] : []),
-      ...(summary || messages.length ? [`[The new message from ${callerName} follows.]`] : []),
+      ...(summary || messages.length ? [`[The new message from ${callerName ?? PERSON_SPEAKER} follows.]`] : []),
       text,
     ].join("\n\n");
+  }
+
+  /**
+   * The agents that answer the person's message in a conversation between two agents: those
+   * that it mentions, or the one that wrote last.
+   */
+  private agentPairAnswerers(thread: StoredThread, text: string): [string, ...string[]] {
+    const members = [...this.agentPairNames(thread)].map(([id, name]) => ({ id, name }));
+    const [first, ...others] = mentionedAgents(text, members).map((member) => member.id);
+    return first ? [first, ...others] : [this.store.lastWriter(thread.id) ?? thread.agentId];
   }
 
   /**
@@ -916,8 +952,16 @@ export class ChatService {
     const target = this.loadAgent(input.targetAgentId, input.personId);
     if (!target) throw new ChatError(404, `There is no agent with ID "${input.targetAgentId}".`);
     const threadId = this.agentPairFor(input.callerAgentId, input.callerAgentName, target, input.personId).id;
+    if (threadId === input.callerThreadId) {
+      throw new ChatError(
+        409,
+        `${target.name} is in this conversation, which takes one answer at a time. Write what ${target.name} should know in your answer, and tell the person that they can ask it to answer with @${target.name}.`,
+      );
+    }
     const leave = await this.enterAgentPair(threadId, input.callerThreadId, target.name, input.signal);
     try {
+      // The person's messages do not join the line. They come first, and so does a summary.
+      for (let busy = this.threadBusy(threadId); busy; busy = this.threadBusy(threadId)) await untilAborted(busy, input.signal);
       return await this.exchangeAgentMessage({ ...input, threadId, target });
     } finally {
       leave();
@@ -967,14 +1011,16 @@ export class ChatService {
     };
     try {
       await untilAborted(before, signal);
-      // A summary that the last turn started comes before the next turn.
-      const summary = this.compacting.get(pairId);
-      if (summary) await untilAborted(summary.then(() => undefined, () => undefined), signal);
     } catch (error) {
       leave();
       throw error;
     }
     return leave;
+  }
+
+  /** Settles when the thread's running answer or summary ends, or null when neither is under way. */
+  private threadBusy(threadId: string): Promise<unknown> | null {
+    return this.running.get(threadId)?.done ?? this.compacting.get(threadId)?.catch(() => {}) ?? null;
   }
 
   /** Whether the turn in `from`, or a turn that it waits on, waits for a reply in `thread`. */
@@ -1187,7 +1233,8 @@ export class ChatService {
    * Sends the person's message, or keeps it when the thread's answer is still running. A kept
    * message steers that answer at its next step, or waits in a queue until the answer ends,
    * depending on `mode`. Only an answer to the person's own message can be steered. Any other
-   * answer, such as a scheduled run's, keeps steering messages until it ends.
+   * answer, such as a scheduled run's, keeps steering messages until it ends. In a conversation
+   * between two agents every message waits, because it may be for the other agent.
    */
   sendFollowUp(
     threadId: string,
@@ -1198,7 +1245,6 @@ export class ChatService {
   ): SendFollowUpResponse {
     if (!this.running.has(threadId)) return this.send(threadId, rawText, rawAttachmentIds, { personId });
     const thread = this.visibleThread(threadId, personId);
-    if (thread.peerAgentId !== undefined) throw new ChatError(400, AGENT_PAIR_READ_ONLY);
     const text = rawText.trim();
     const attachmentIds = [...new Set(rawAttachmentIds)];
     if (!text && attachmentIds.length === 0) throw new ChatError(400, "The message is empty.");
@@ -1218,7 +1264,7 @@ export class ChatService {
     const followUp: StoredFollowUp = {
       id: crypto.randomUUID(),
       text,
-      mode,
+      mode: thread.peerAgentId ? "queue" : mode,
       attachmentNames: attachments.map((item) => item.name),
       createdAt: Date.now(),
       personId: thread.personId,
@@ -1235,6 +1281,7 @@ export class ChatService {
   /** Changes whether a pending follow-up steers the running answer or waits for it to end. */
   updateFollowUp(threadId: string, followUpId: string, mode: FollowUpMode, personId = DEFAULT_PERSON_ID): PendingFollowUp {
     const followUp = this.pendingFollowUp(threadId, followUpId, personId);
+    if (mode === "steer" && this.store.getThread(threadId)?.peerAgentId) throw new ChatError(400, AGENT_PAIR_QUEUES);
     followUp.mode = mode;
     this.publishFollowUps(threadId, followUp.personId);
     return publicFollowUp(followUp);
@@ -1300,6 +1347,18 @@ export class ChatService {
     }
   }
 
+  /** Starts the next agent's answer to a message that asked both agents. Returns whether it started. */
+  private sendNextAnswer(threadId: string, text: string, message: Message, answererIds: [string, ...string[]]): boolean {
+    try {
+      this.send(threadId, text, [], { next: { message, answererIds } });
+      return true;
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      this.log?.record("error", "turn", `Skishes could not start the second answer to a message: ${detail}`, { thread: threadId });
+      return false;
+    }
+  }
+
   /**
    * Saves a steering message in the conversation and copies its uploads into the workspace.
    * Returns what the running turn adds before its next model request.
@@ -1351,11 +1410,13 @@ export class ChatService {
         scheduledTaskId?: string | null;
         parentSignal?: AbortSignal;
       };
+      /** The next agents to answer a saved message of the person, which asked both agents of a pair. */
+      next?: { message: Message; answererIds: [string, ...string[]] };
     } = {},
   ): SendMessageResponse {
     const text = rawText.trim();
     const attachmentIds = [...new Set(rawAttachmentIds)];
-    if (!text && attachmentIds.length === 0) throw new ChatError(400, "The message is empty.");
+    if (!text && attachmentIds.length === 0 && !options.next) throw new ChatError(400, "The message is empty.");
     const thread = this.store.getThread(threadId);
     if (
       !thread ||
@@ -1368,12 +1429,14 @@ export class ChatService {
     if (this.running.has(threadId)) {
       throw new ChatError(409, "Wait for the current answer to finish, or stop it first.");
     }
-    // In a conversation between two agents, only they write, and the one that did not send answers.
+    // In a conversation between two agents, the one that did not send answers the other, and the
+    // person's message can ask either one or both.
     const pair = thread.peerAgentId !== undefined;
-    if (pair && !options.delegation) {
-      throw new ChatError(400, AGENT_PAIR_READ_ONLY);
-    }
-    const answererId = pair && options.delegation!.callerAgentId === thread.agentId ? thread.peerAgentId! : thread.agentId;
+    const [answererId, ...nextAnswererIds]: [string, ...string[]] = !pair
+      ? [thread.agentId]
+      : options.delegation
+        ? [options.delegation.callerAgentId === thread.agentId ? thread.peerAgentId! : thread.agentId]
+        : (options.next?.answererIds ?? this.agentPairAnswerers(thread, text));
     const agent = this.loadAgent(answererId, thread.personId);
     if (!agent) throw new ChatError(409, `The agent "${answererId}" no longer exists.`);
     // Each turn there starts a new session on the answering agent's own model.
@@ -1381,16 +1444,18 @@ export class ChatService {
       ? { harness: this.harnessOverride ?? agent.harness, model: agent.model, effort: agent.effort, fast: agent.fast, sessionId: null }
       : thread;
 
-    const pendingAttachments = attachmentIds.map((id) => {
-      const item = this.store.getAttachment(id);
-      if (!item || item.threadId !== threadId) {
-        throw new ChatError(404, `Attachment "${id}" was not found in this thread.`);
-      }
-      if (item.messageId !== null) {
-        throw new ChatError(409, `Attachment "${item.name}" is already attached to a message.`);
-      }
-      return item;
-    });
+    const pendingAttachments = options.next
+      ? options.next.message.attachments.flatMap(({ id }) => this.store.getAttachment(id) ?? [])
+      : attachmentIds.map((id) => {
+          const item = this.store.getAttachment(id);
+          if (!item || item.threadId !== threadId) {
+            throw new ChatError(404, `Attachment "${id}" was not found in this thread.`);
+          }
+          if (item.messageId !== null) {
+            throw new ChatError(409, `Attachment "${item.name}" is already attached to a message.`);
+          }
+          return item;
+        });
 
     const earlier = this.store.countMessages(threadId);
     const isFirst = earlier.total === 0;
@@ -1465,8 +1530,13 @@ export class ChatService {
       : undefined;
     const handoff = isFirst || pair ? promptText : handoffInput(history, promptText, compacted);
     const withHistory = handoff === promptText ? undefined : handoff;
-    if (pair) promptText = this.agentPairInput(thread, agent.id, options.delegation!.callerAgentName, promptText);
-    const userMessage = this.store.addUserMessage(threadId, text, pendingAttachments, {
+    if (pair) {
+      promptText = this.agentPairInput(thread, agent.id, options.delegation?.callerAgentName ?? null, promptText, {
+        both: options.next !== undefined || nextAnswererIds.length > 0,
+        ...(options.next ? { messageId: options.next.message.id } : {}),
+      });
+    }
+    const userMessage = options.next?.message ?? this.store.addUserMessage(threadId, text, pendingAttachments, {
       ...(options.voiceCallId ? { voiceCallId: options.voiceCallId } : {}),
       ...(options.delegation ? { fromAgentId: options.delegation.callerAgentId } : {}),
     });
@@ -1559,7 +1629,7 @@ export class ChatService {
         ? { title: excerpt(text || pendingAttachments[0]!.name, TITLE_LENGTH) } : {}),
     })!;
     if (!thread.reportDraft) {
-      this.bus.publish({ type: "message.created", message: userMessage }, thread.personId);
+      if (!options.next) this.bus.publish({ type: "message.created", message: userMessage }, thread.personId);
       this.bus.publish({ type: "message.created", message: assistantMessage }, thread.personId);
       this.bus.publish({ type: "thread.upserted", thread: publicThread(updated) }, thread.personId);
     }
@@ -1627,7 +1697,7 @@ export class ChatService {
       imageIds: pendingAttachments.filter((attachment) => isModelImage(attachment.mimeType)).map((attachment) => attachment.id),
       message: assistantMessage,
       // Only an answer to the person's own typed message takes their steering.
-      steerable: trigger === "chat" && !options.delegation && !options.voiceCallId,
+      steerable: trigger === "chat" && !options.delegation && !options.voiceCallId && !pair,
       signal: controller.signal,
     })
       .finally(() => {
@@ -1638,6 +1708,8 @@ export class ChatService {
         if (run?.matchAgent) this.applyAgentChoices(threadId);
         if (run?.compacted) this.rollover(threadId);
         else if (run?.overBudget) this.startCompaction(threadId).catch((error: unknown) => console.error(`Skishes could not compact thread ${threadId}:`, error));
+        const [nextId, ...laterIds] = nextAnswererIds;
+        if (nextId && !controller.signal.aborted && this.sendNextAnswer(threadId, text, userMessage, [nextId, ...laterIds])) return;
         if (pair && this.agentPairOverBudget(threadId)) {
           this.startCompaction(threadId).catch((error: unknown) => console.error(`Skishes could not compact thread ${threadId}:`, error));
         }
@@ -2000,6 +2072,11 @@ export class ChatService {
 
 function publicFollowUp({ personId: _personId, attachmentIds: _attachmentIds, ...followUp }: StoredFollowUp): PendingFollowUp {
   return { ...followUp, attachmentNames: [...followUp.attachmentNames] };
+}
+
+/** Who wrote a message in a conversation between two agents: one of them, or the person. */
+function pairSpeaker(names: ReadonlyMap<string, string>, agentId: string | null | undefined): string {
+  return agentId ? (names.get(agentId) ?? "Another Skish") : PERSON_SPEAKER;
 }
 
 /** A time as the host's clock shows it, such as "Dec 14, 2026, 6:17 PM". */

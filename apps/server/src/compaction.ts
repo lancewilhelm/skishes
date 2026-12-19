@@ -33,10 +33,10 @@ export const SUMMARY_INSTRUCTIONS = [
 
 /** Instructions for the summary of a conversation between two of the person's agents. */
 export const AGENT_PAIR_SUMMARY_INSTRUCTIONS = [
-  "You summarize a long conversation between two AI agents that work for the same person, so that either agent can continue it in a fresh session that sees only your summary and the last few messages.",
+  "You summarize a long conversation between two AI agents that work for the same person, who can write in it too, so that either agent can continue it in a fresh session that sees only your summary and the last few messages.",
   "",
   "Write Markdown, at most about 600 words, in the third person, naming each agent (\"Walter asked Nora to…\", \"Nora agreed to…\"). Keep:",
-  "- standing requests and instructions between the agents, and the person's decisions that they passed on, with dates;",
+  "- standing requests and instructions between the agents, and what the person asked for or decided, with dates;",
   "- what each agent changed or promised, such as a routine, a schedule, or a message to the person;",
   "- facts, names, dates, numbers, and links that later messages may need;",
   "- anything still open or waiting for an answer.",

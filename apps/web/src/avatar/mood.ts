@@ -46,8 +46,10 @@ export function describeComposerStatus(input: {
   pendingRequests: readonly PendingRequest[];
   pendingCount: number;
   now: number;
+  /** In a conversation between two agents: the agent that answers, and "you" or the other agent. */
+  pair?: { answerer: string; asker: string };
 }): ComposerStatus | null {
-  const { latestAnswer, pendingRequests, pendingCount, now } = input;
+  const { latestAnswer, pendingRequests, pendingCount, now, pair } = input;
   if (latestAnswer?.status !== "streaming") return null;
 
   const startedAt = latestAnswer.createdAt;
@@ -68,6 +70,10 @@ export function describeComposerStatus(input: {
     };
   }
   const step = latestAnswer.activities.findLast((activity) => activity.status === "running");
+  if (pair && (!step || step.kind === "reasoning")) {
+    const speaking = !step && latestAnswer.text.trim().length > 0;
+    return { state: speaking ? "speaking" : "thinking", label: `${pair.answerer} is answering ${pair.asker}`, startedAt };
+  }
   if (step?.kind === "reasoning") {
     return { state: "thinking", label: withEllipsis(step.title || "Thinking"), startedAt };
   }
@@ -76,7 +82,7 @@ export function describeComposerStatus(input: {
     const delegation = step.kind === "agent" ? step.delegation : undefined;
     return {
       state: waiting ? "waiting" : "working",
-      label: withEllipsis(step.title || "Working"),
+      label: pair ? `${pair.answerer} · ${withEllipsis(step.title || "Working")}` : withEllipsis(step.title || "Working"),
       startedAt,
       ...(delegation
         ? {

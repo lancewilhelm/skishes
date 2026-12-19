@@ -1,6 +1,7 @@
 import type { AgentSummary, ThreadSummary } from "@skishes/protocol";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { threadGroups } from "../sidebar.ts";
+import { readMobileHistoryState } from "../mobile.ts";
+import { hasOwnRow, threadGroups } from "../sidebar.ts";
 import {
   effortName,
   modelName,
@@ -35,7 +36,7 @@ export function MobileAgentSurface({
 }: {
   notices: ReactNode;
   page: ReactNode;
-  /** How many other agents have something new, shown on the back button. */
+  /** How many other roster rows have something new, shown on the back button. */
   attention: number;
   onRoster: () => void;
   appReturn: AppReturn | null;
@@ -136,7 +137,7 @@ function MobileAgentHeader({
         </button>
         {attention > 0 && (
           <span id={attentionId} hidden>
-            {attention === 1 ? "1 other Skish has activity" : `${attention} other Skishes have activity`}
+            {attention === 1 ? "1 other chat has activity" : `${attention} other chats have activity`}
           </span>
         )}
         <button type="button" className="mobile-agent-name" aria-haspopup="dialog" onClick={onSheet}>
@@ -162,13 +163,15 @@ function MobileAgentHeader({
   }
 
   if (page.kind === "thread" || page.kind === "new-thread") {
+    // A conversation that was opened from its own row on the roster goes back there.
+    const fromRoster = thread !== null && hasOwnRow(thread) && readMobileHistoryState(history.state).skishesFromRoot === true;
     return (
       <header className="mobile-head">
         <button
           type="button"
           className="icon-button mobile-icon-button"
-          aria-label="Back to threads"
-          onClick={() => openAgent(agentId, { kind: "threads" })}
+          aria-label={fromRoster ? "Back to Skishes" : "Back to threads"}
+          onClick={fromRoster ? onRoster : () => openAgent(agentId, { kind: "threads" })}
         >
           <Icon name="back" size={22} />
         </button>

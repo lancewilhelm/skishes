@@ -1,4 +1,4 @@
-import type { QuestionPendingRequest } from "@skishes/protocol";
+import type { AgentSummary, QuestionPendingRequest } from "@skishes/protocol";
 import type { EditorState } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import {
@@ -34,6 +34,8 @@ import { QuestionDock } from "./QuestionDock.tsx";
 
 interface Props {
   agentId: string | null;
+  /** The agents of a conversation between two agents. Only they can be mentioned, and a message during an answer waits. */
+  members?: readonly AgentSummary[];
   running: boolean;
   autoFocus?: boolean;
   placeholder?: string;
@@ -72,9 +74,10 @@ function insertNewline(editor: EditorView | null): void {
   editor?.dispatch(editor.state.tr.insertText("\n").scrollIntoView());
 }
 
-export function Composer({ agentId, running, autoFocus, placeholder = "Ask anything", onSend, onStop, accessory, question = null }: Props) {
+export function Composer({ agentId, members, running, autoFocus, placeholder = "Ask anything", onSend, onStop, accessory, question = null }: Props) {
   const isPhone = usePhoneLayout();
-  const followUp = useStore((s) => s.preferences.followUp);
+  const preferredFollowUp = useStore((s) => s.preferences.followUp);
+  const followUp = members ? "queue" : preferredFollowUp;
   // Each piece of dock state names its request, so a new question starts fresh in the same render.
   const [dockEntry, setDockEntry] = useState<{ id: string; state: DockState } | null>(null);
   const [minimizedId, setMinimizedId] = useState<string | null>(null);
@@ -109,7 +112,7 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
   const library = useStore((state) => state.skills);
   const self = roster.find((agent) => agent.id === agentId);
   const choosingSkill = picker?.query.trigger === "/";
-  const agents = picker && !choosingSkill ? roster.filter((agent) => agent.id !== agentId) : [];
+  const agents = picker && !choosingSkill ? (members ?? roster.filter((agent) => agent.id !== agentId)) : [];
   // The / menu offers the skills that are on for this agent and that a person may invoke.
   const skills = choosingSkill && self?.tools.skills
     ? library.filter((skill) => !skill.problem && skill.userInvocable && self.skills.includes(skill.name))
@@ -178,8 +181,8 @@ export function Composer({ agentId, running, autoFocus, placeholder = "Ask anyth
   // While the person types, the agent's avatar listens.
   const typing = text.trim() !== "";
   useEffect(() => {
-    setComposing(typing ? getState().view.agentId : null);
-  }, [typing]);
+    setComposing(typing ? agentId : null);
+  }, [typing, agentId]);
   useEffect(() => () => setComposing(null), []);
 
   useEffect(() => {
