@@ -3,6 +3,21 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-19. An agent suggests a group only for a large plan
+
+**An agent asks the others and answers by itself. It suggests a group only for a large plan whose
+parts compete for the same money or time.** The first wording asked for a group whenever things had
+to be weighed against each other, and that was true of almost any question about money and dates.
+
+- **Too eager before.** In a live check, GPT-6.2-Sol and Claude Opus 5.5 each suggested a group in
+  all 6 tries with a single decision, such as whether a trip fits the budget. Opus did so without
+  asking the others anything, so its own answer was poorer too.
+- **"Only if you cannot recommend anything" was too strict.** A model can always recommend
+  something, so neither model suggested a group for any plan.
+- **The size of the plan is a test that a model can apply.** With it, Sol suggested a group for 4 of
+  6 large plans, and Opus for 12 of 12. Neither did in any of the other 35 tries.
+- **We tune this on Sol and Opus.** They are the models that the person uses as defaults.
+
 ## 2026-12-18. An agent can suggest a group, and the suggestion waits for nobody
 
 **When a question needs several agents, the one that answers can suggest a group under its

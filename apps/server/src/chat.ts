@@ -102,9 +102,10 @@ export function answersInApp(source: ThreadSource, trigger: RunTrigger): boolean
 
 /** When to suggest a group. Only a turn that can suggest one gets this. */
 const GROUP_SUGGESTION_INSTRUCTIONS =
-  "When a good answer depends on what two or more of these agents keep or know, and those things have to be weighed against each other, such as a plan that has to fit both money and dates, load the coworkers tools and call suggest_group before you write your answer. " +
-  "Skishes then offers the person a group in which all of you work it out, and nothing starts unless they choose it. " +
-  "Do not suggest one for separate facts, which message_agent can get, or when you can answer fully yourself.";
+  "When an answer needs what these agents keep or know, ask them with message_agent and answer the person yourself. That is enough for almost every question, also for a single decision that touches several of them, such as whether a trip fits the money and the dates. " +
+  "The one exception is a large plan with several parts that compete for the same money or time, such as a move to another city, where each agent would have to change its part in reply to the others. " +
+  "For such a plan, ask the agents first, then call suggest_group before you write your answer, and still give the person your best plan. " +
+  "Skishes then offers the person a group in which all of you work it out, and nothing starts unless they choose it.";
 
 /** The line that splits a reply for the person from the contacted agent's note to its caller. */
 const AGENT_NOTE_MARKER = "SKISHES_NOTE_TO_AGENT";

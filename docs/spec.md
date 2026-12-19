@@ -1929,11 +1929,14 @@ and lets a person talk with several of them in one group chat:
        or in a conversation that agents share. Every turn in such a group follows the rules of a
        message between agents, because the agent wrote the goal. An approval that a turn raises
        shows in the group.
-   - **An agent suggests a group.** When a question needs what several agents know, and the
-     person did not ask for a group, the agent answers as well as it can and calls
-     `suggest_group`. A card under the answer names the other agents, gives the reason in a
-     sentence, and shows the goal on request. Nothing waits for the card, so it raises no
-     approval, no `Waiting for you`, and no notification of its own.
+   - **An agent suggests a group.** An agent that needs what others know asks them with
+     `message_agent` and answers the person itself, also for a single decision that touches
+     several of them. Only a large plan whose parts compete for the same money or time, such as a
+     move to another city, calls for a group that the person did not ask for. The agent then asks
+     the others first, calls `suggest_group`, and answers as well as it can. A card under the
+     answer names the other agents, gives the reason in a sentence, and shows the goal on
+     request. Nothing waits for the card, so it raises no approval, no `Waiting for you`, and
+     no notification of its own.
      - **Start group** starts the group as above, with the suggesting agent as the lead, and the
        result comes back to the same chat. The card becomes `Started a group with …`. **Not now**
        removes the card. The agent hears about either with the person's next message.
@@ -1984,7 +1987,7 @@ and lets a person talk with several of them in one group chat:
    | 1. Step into a chat between two agents. **Built** | A message box in their shared conversation, and its row in the sidebar once the person writes there | `store.ts`, `chat.ts`, `ChatView.tsx`, `Sidebar.tsx`, `MobileRoster.tsx` | A message sent during an exchange is answered next, by the right agent |
    | 2. Start a group. **Built** | Members, a lead, mentions by the person and by agents, `@everyone`, and the pause | The same files, the **+** menu, and the composer's mention list | The migration keeps every existing conversation. Only the agents that were asked take a turn, and the seventh agent turn in a row does not start |
    | 3. Work it out. **Built** | A goal that the agents work on alone, with one result at the end. An agent can start a group when the person asks it to | `skishes-tools.ts`, `chat.ts`, `ChatView.tsx`, `MessageView.tsx` | One notification for the result, and the result appears in the chat that asked |
-   | 4. Agents suggest groups. **Built** | An agent suggests a group under its answer, and the person starts it or turns it down | `skishes-tools.ts`, `chat.ts`, `GroupSuggestionCard.tsx` | With a real model, it suggests a group for questions that need one, and never for the others |
+   | 4. Agents suggest groups. **Built** | An agent suggests a group under its answer, and the person starts it or turns it down | `skishes-tools.ts`, `chat.ts`, `GroupSuggestionCard.tsx` | With the current Sol and Opus models, it suggests a group for large plans whose parts compete, and never for a single decision |
 
    **Risks.**
    - A thread runs one turn at a time today, and much of `chat.ts` relies on that. Groups keep
