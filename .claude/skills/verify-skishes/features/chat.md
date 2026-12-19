@@ -74,6 +74,15 @@ Preconditions:
   opens the window on System prompt, over the page at `/`. Check this on a fresh run too, as the
   first page that its browser opens, because that browser remembers no agent yet.
 
+### Website icons on links
+
+This contacts the real sites that the message links to.
+
+- With the setting off, send `See [Bun](https://bun.sh/docs) and [a repo](https://github.com/a/b).`
+  No link has an icon, and `<run>/home/site-icons` does not exist.
+- Turn on `switch: Show website icons on links` in Settings → Appearance and open the feed again.
+  Both links have an icon, and the folder holds `bun.sh` and `github.com`. Check dark mode too.
+
 ## Gotchas
 
 - "ChatGPT isn't connected yet" can show above an empty new thread, because the default agent

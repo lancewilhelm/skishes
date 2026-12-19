@@ -39,7 +39,7 @@ bun run baseline       # measure check times, sizes, startup, memory, and hot pa
 - Never add telemetry, analytics, error-reporting SDKs, phone-home update checks, or
   third-party CDN assets (such as remote fonts). All stats and logs stay strictly on the
   host owner's machine.
-- There are two exceptions. Do not add anything to their requests or add another network
+- There are three exceptions. Do not add anything to their requests or add another network
   call. Network settings will be reviewed as a whole later.
   - **The update check** (`apps/server/src/updater.ts`). It stays off until the host owner
     turns on **Check automatically** or presses **Check now** in Settings → Updates. It
@@ -53,6 +53,12 @@ bun run baseline       # measure check times, sizes, startup, memory, and hot pa
     gave, with the user agent `skishes` and no cookies, tokens, or IDs. The only text from the
     household that leaves the host is the search words or the address that the person
     typed. Every skill is scanned and shown to the person before it is installed.
+  - **Website icons** (`apps/server/src/site-icons.ts`). They stay off until a person turns on
+    **Show website icons on links** in Settings → Appearance. The host then sends a plain GET
+    request for `/favicon.ico` to the registered domain of each site that a message links to, such
+    as `github.com`, and follows the site's own redirects. It sends the user agent `skishes` and no
+    cookies, paths, subdomains, or IDs, and it keeps each icon for 30 days. The reader's browser
+    never contacts the site.
 - A person's own connections are not exceptions, because Skishes never starts them on its
   own. Model providers, integrations such as Gmail, and MCP servers (`apps/server/src/mcp/`)
   are contacted only at addresses that the person configured, and only for that person's
