@@ -623,6 +623,11 @@ menu button in the top-left corner to reach the same sidebar.
   can also send a message from the **Threads** list. A new thread starts empty and
   leaves nothing in the feed. In a thread, the button next to its title goes back to
   the agent's feed.
+- **Pin a thread** that you keep going back to with the pin button at the top of the thread, or
+  with **Pin thread** in its ⋯ menu. It then stays under its agent in the sidebar, or in the
+  list of Skishes on a phone, so one press opens it. The arrow on the agent's row folds the
+  threads away and shows how many are pinned. Press the pin again when you no longer need the
+  thread there. Settling a thread also unpins it.
 - **Rename, settle, or delete a thread** from its ⋯ button, which shows when you point at
   the row or move to it with the keyboard. On a touch screen, press and hold the row
   instead. **Settle** takes the thread out of the sidebar, and **Move back to open**, in the

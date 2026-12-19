@@ -1,3 +1,4 @@
+import type { ThreadSummary } from "@skishes/protocol";
 import { useLayoutEffect, useRef, useState } from "react";
 import { usePhoneLayout } from "../hooks.ts";
 import {
@@ -8,6 +9,7 @@ import {
   openAgentSettings,
   openConversation,
   openSettings,
+  pinThread,
   useAuth,
   useStore,
 } from "../store.ts";
@@ -20,7 +22,7 @@ import { ConfirmDialog } from "./ConfirmDialog.tsx";
 import { Icon } from "./Icon.tsx";
 import { MemberStack, ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
-import { membersOf } from "../sidebar.ts";
+import { canPinThread, membersOf } from "../sidebar.ts";
 import { MobileApp } from "./MobileRoster.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { SearchDialog } from "./SearchDialog.tsx";
@@ -282,6 +284,7 @@ function ViewHeader({ callSlot }: { callSlot: (element: HTMLDivElement | null) =
           {thread && !group && <ThreadMark thread={thread} size={14} avatarSize={24} />}
           <h1 className="view-head-title">{threadTitle ?? "Thread"}</h1>
           {thread?.settledAt != null && <span className="settled-tag">Settled</span>}
+          {thread && canPinThread(thread) && <PinThreadButton thread={thread} />}
           {localVoice && !group && <div className="view-head-call" ref={callSlot} />}
           {group && <div className="group-head-menu"><ThreadActions thread={group} open={menuOpen} onOpenChange={setMenuOpen} /></div>}
         </>
@@ -331,6 +334,23 @@ function ViewHeader({ callSlot }: { callSlot: (element: HTMLDivElement | null) =
         </>
       )}
     </header>
+  );
+}
+
+/** Pins the open thread under its agent in the sidebar, or unpins it. */
+function PinThreadButton({ thread }: { thread: ThreadSummary }) {
+  const pinned = thread.pinnedAt !== undefined;
+  const label = pinned ? "Unpin thread" : "Pin thread";
+  return (
+    <button
+      type="button"
+      className={`icon-button pin-thread${pinned ? " pinned" : ""}`}
+      aria-label={label}
+      title={label}
+      onClick={() => void pinThread(thread.id, !pinned)}
+    >
+      <Icon name="pin" size={17} />
+    </button>
   );
 }
 

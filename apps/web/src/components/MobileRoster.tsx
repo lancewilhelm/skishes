@@ -1,5 +1,6 @@
-import type { AgentSummary } from "@skishes/protocol";
+import type { AgentSummary, ThreadSummary } from "@skishes/protocol";
 import { type CSSProperties, Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { useFoldedAgents } from "../folded-agents.ts";
 import { useDismiss, useLongPress, useNow } from "../hooks.ts";
 import {
   allAppsList,
@@ -14,7 +15,7 @@ import {
 } from "../mobile.ts";
 import { useMessageSearch } from "../message-search.ts";
 import { hostMessageResults, loadedMessageResults, localSearchResults, matchParts, resultAuthor, type TextPart } from "../search.ts";
-import { activeTimeLabel, formatThreadAge, isAgentRow, membersOf, rowId, rowName, sidebarModel, threadTimeLabel } from "../sidebar.ts";
+import { activeTimeLabel, formatThreadAge, isAgentRow, membersOf, rowId, rowName, sidebarModel, threadDot, threadTimeLabel } from "../sidebar.ts";
 import {
   loadAllApps,
   logoutAccount,
@@ -36,8 +37,9 @@ import { Icon, StatusDotMark } from "./Icon.tsx";
 import { type AppReturn, MobileAgentSurface } from "./MobileAgent.tsx";
 import { PageThumbnail } from "./PageThumbnail.tsx";
 import { NewChatMenu } from "./NewChatMenu.tsx";
+import { FoldThreads } from "./FoldThreads.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
-import { GroupMark } from "./ThreadMark.tsx";
+import { GroupMark, ThreadMark } from "./ThreadMark.tsx";
 
 const ROSTER: HomeSurface = { kind: "roster" };
 const APPS: HomeSurface = { kind: "apps" };
@@ -209,6 +211,7 @@ function MobileHome({
 
 function Roster({ rows }: { rows: RosterRow[] }) {
   const now = useNow(rows.some((row) => row.running) ? 1000 : 30_000);
+  const [folded, toggleFolded] = useFoldedAgents();
   const agentRows = rows.filter(isAgentRow);
   const pinnedIds = agentRows.filter((row) => row.pinned).map((row) => row.agent.id);
   // One line follows the pinned agents, and one comes before the conversations that agents share.
@@ -218,7 +221,18 @@ function Roster({ rows }: { rows: RosterRow[] }) {
       {rows.map((row, index) => (
         <Fragment key={rowId(row)}>
           {startsGroup(index) && <div className="roster-divider" role="separator" />}
-          <RosterItem row={row} pinnedIds={pinnedIds} now={now} />
+          <RosterItem
+            row={row}
+            pinnedIds={pinnedIds}
+            now={now}
+            folded={folded.has(rowId(row))}
+            onToggleFolded={() => toggleFolded(rowId(row))}
+          />
+          {isAgentRow(row) && row.pinnedThreads.length > 0 && !folded.has(rowId(row)) && (
+            <div className="roster-threads" role="group" aria-label={`${row.agent.name}'s pinned threads`}>
+              {row.pinnedThreads.map((thread) => <RosterThread key={thread.id} thread={thread} now={now} />)}
+            </div>
+          )}
         </Fragment>
       ))}
     </nav>
@@ -226,14 +240,27 @@ function Roster({ rows }: { rows: RosterRow[] }) {
 }
 
 /** One row on the roster. A long press opens its menu, which pins it and moves it among the pinned agents, or renames, settles, or deletes a conversation that agents share. */
-function RosterItem({ row, pinnedIds, now }: { row: RosterRow; pinnedIds: string[]; now: number }) {
+function RosterItem({
+  row,
+  pinnedIds,
+  now,
+  folded,
+  onToggleFolded,
+}: {
+  row: RosterRow;
+  pinnedIds: string[];
+  now: number;
+  folded: boolean;
+  onToggleFolded: () => void;
+}) {
   const { running, latest, dot } = row;
   const timed = running ?? latest;
   const [menuOpen, setMenuOpen] = useState(false);
   const longPress = useLongPress(() => setMenuOpen(true));
   const fromRoot = { historyState: { skishesFromRoot: true } };
+  const pinnedCount = isAgentRow(row) ? row.pinnedThreads.length : 0;
   return (
-    <div className={`roster-item${menuOpen ? " menu-open" : ""}`}>
+    <div className={`roster-item${menuOpen ? " menu-open" : ""}${pinnedCount > 0 ? " has-threads" : ""}`}>
       <button
         type="button"
         className="roster-row"
@@ -266,11 +293,34 @@ function RosterItem({ row, pinnedIds, now }: { row: RosterRow; pinnedIds: string
           </span>
         </span>
       </button>
+      {pinnedCount > 0 && <FoldThreads name={rowName(row)} count={pinnedCount} folded={folded} onToggle={onToggleFolded} />}
       {isAgentRow(row) ? (
         <AgentActions agent={row.agent} pinnedIds={pinnedIds} open={menuOpen} onOpenChange={setMenuOpen} fromRoster />
       ) : (
         <ThreadActions thread={row.thread} open={menuOpen} onOpenChange={setMenuOpen} />
       )}
+    </div>
+  );
+}
+
+/** A pinned thread under its agent's row. A long press opens its menu, which unpins it. */
+function RosterThread({ thread, now }: { thread: ThreadSummary; now: number }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const longPress = useLongPress(() => setMenuOpen(true));
+  return (
+    <div className={`roster-item${menuOpen ? " menu-open" : ""}`}>
+      <button
+        type="button"
+        className="roster-row roster-thread"
+        onClick={() => openThread(thread.id, { historyState: { skishesFromRoot: true } })}
+        {...longPress}
+      >
+        <ThreadMark thread={thread} size={14} />
+        <span className="roster-text">{thread.title}</span>
+        <StatusDotMark dot={threadDot(thread)} />
+        <span className={`roster-time${thread.status === "running" ? " working" : ""}`}>{threadTimeLabel(thread, now)}</span>
+      </button>
+      <ThreadActions thread={thread} open={menuOpen} onOpenChange={setMenuOpen} />
     </div>
   );
 }

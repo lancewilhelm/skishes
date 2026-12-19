@@ -14,6 +14,9 @@ moves back to open, or deletes the thread. The CLI lists the same threads.
 - `threads-rename` changes a thread's title in the `Rename thread` dialog, which the CLI then lists.
 - `threads-settle` settles a thread, which leaves the sidebar and moves to the Threads tab's
   Settled group, and `Move back to open` reverses it.
+- `threads-pin` keeps a thread under its agent's row in the sidebar and the phone's roster, from the
+  `Pin thread` button in its header or its ⋯ menu. `Hide <agent>'s threads` folds them, and the
+  folded row shows the count. Settling a thread unpins it.
 - `threads-tab` lists the agent's threads under `Open · n` and `Settled · n`, with where each one
   started, and its search box filters them by title.
 - `threads-tab-new` starts a new thread from the header's `New thread` button or the Threads
@@ -36,8 +39,9 @@ moves back to open, or deletes the thread. The CLI lists the same threads.
 - `All threads · N` below that group, or the header's `tab: Threads`. Both open
   `/a/<agent id>/threads`. N counts every thread except the feed, settled ones included.
 - The `More actions for "<title>"` button on each row, in the sidebar and in the Threads tab. It
-  opens `menu: Actions for "<title>"` with `Rename`, `Settle` (or `Move back to open` on a
-  settled thread), and `Delete`. On a touch screen, a long press on the row also opens it.
+  opens `menu: Actions for "<title>"` with `Pin thread` (or `Unpin thread`), `Rename`, `Settle` (or
+  `Move back to open` on a settled thread), and `Delete`. On a touch screen, a long press on the
+  row also opens it.
 - The `New thread` button in the Threads header, and the search and message boxes below it.
 - `skishes threads` in a terminal.
 
@@ -67,6 +71,12 @@ Preconditions:
   `$V browser click --role menuitem --name Settle`, then
   `$V browser wait-role --role button --name "thread keep now" --gone`. The row leaves the
   sidebar, `All threads · 2` stays, and the open thread's header shows a `Settled` tag.
+- **Pin.** Open a thread and run `$V browser click --role button --name "Pin thread"`. The button
+  becomes `Unpin thread`, and the agent's row gets `button: Hide Skish's threads`. Turn off
+  **Show open threads in the sidebar** first to see only pinned threads, in
+  `group: Skish's pinned threads`. Click `Hide Skish's threads`: the group leaves, the button
+  becomes `Show Skish's threads`, and a reload keeps it folded. `/api/threads` shows `pinnedAt`
+  on the thread. Click `Unpin thread` to undo it.
 - **Threads tab.** Run `$V browser click --role button --name "All threads · 2"`. The address is
   `/a/default/threads`, and `tab: Threads` is selected. Take a snapshot. It has
   `searchbox: Search Skishes' threads`, `heading: Open · 1` with the `thread drop` row, and

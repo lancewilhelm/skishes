@@ -477,7 +477,7 @@ export class ChatService {
   }
 
   /**
-   * Renames or settles a thread, or changes its model choices from the next message on.
+   * Renames, settles, or pins a thread, or changes its model choices from the next message on.
    * A new harness starts a new session, which
    * receives the earlier conversation with the next message.
    */
@@ -485,6 +485,8 @@ export class ChatService {
     const thread = this.visibleThread(id, personId);
     if (thread.source === "feed" && change.title !== undefined) throw new ChatError(400, "The feed cannot be renamed.");
     if (thread.source === "feed" && change.settled) throw new ChatError(400, "The feed cannot be settled.");
+    if (thread.source === "feed" && change.pinned) throw new ChatError(400, "The feed cannot be pinned.");
+    if (thread.memberIds && change.pinned) throw new ChatError(400, "A conversation that Skishes share cannot be pinned.");
     const changingModel =
       change.harness !== undefined ||
       change.model !== undefined ||
@@ -496,8 +498,11 @@ export class ChatService {
     const harness = change.harness ?? thread.harness;
     if (change.harness !== undefined) this.checkHarness(harness, null);
     const switching = harness !== thread.harness;
-    const settledAt =
-      change.settled === undefined ? undefined : change.settled ? (thread.settledAt ?? Date.now()) : null;
+    // A settled thread is never pinned, so settling unpins it and pinning moves it back to open.
+    const settled = change.settled ?? (change.pinned ? false : undefined);
+    const pinned = change.pinned ?? (change.settled ? false : undefined);
+    const settledAt = settled === undefined ? undefined : settled ? (thread.settledAt ?? Date.now()) : null;
+    const pinnedAt = pinned === undefined ? undefined : pinned ? (thread.pinnedAt ?? Date.now()) : null;
     const updated = this.store.updateThread(id, {
       ...(change.title !== undefined ? { title: change.title, titleEdited: true } : {}),
       harness,
@@ -505,6 +510,7 @@ export class ChatService {
       effort: change.effort !== undefined ? change.effort : switching ? null : thread.effort,
       fast: change.fast ?? (switching ? false : thread.fast),
       ...(settledAt !== undefined ? { settledAt } : {}),
+      ...(pinnedAt !== undefined ? { pinnedAt } : {}),
       // Agents go on writing in their own conversation, so settling it takes it off the person's
       // list until they write in it again.
       ...(change.settled && thread.peerAgentId ? { repliedAt: null } : {}),

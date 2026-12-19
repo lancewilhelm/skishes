@@ -163,8 +163,9 @@ function MobileAgentHeader({
   }
 
   if (page.kind === "thread" || page.kind === "new-thread") {
-    // A conversation that was opened from its own row on the roster goes back there.
-    const fromRoster = thread !== null && hasOwnRow(thread) && readMobileHistoryState(history.state).skishesFromRoot === true;
+    // A conversation that was opened from its row on the roster goes back there.
+    const onRosterRow = thread !== null && (hasOwnRow(thread) || thread.pinnedAt !== undefined);
+    const fromRoster = onRosterRow && readMobileHistoryState(history.state).skishesFromRoot === true;
     return (
       <header className="mobile-head">
         <button

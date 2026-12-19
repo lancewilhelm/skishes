@@ -3,6 +3,25 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-19. Threads can be pinned under their agent in the sidebar
+
+**A pin button in a thread's header keeps that thread under its agent's row in the sidebar and in
+the phone's roster, until the person unpins it. An arrow on the agent's row folds its threads
+away.** Going back to a thread took two steps, through the agent and then its Threads tab. The
+setting that lists open threads in the sidebar did not solve this, because it lists all of them,
+and only for the current agent.
+
+- **Pinned threads show under every agent.** One press from anywhere is the reason to pin one.
+- **The pin is on the thread, not in a preference.** A thread belongs to one person, so `pinnedAt`
+  (schema 49) sits beside `settledAt`. Deleting a thread then removes its pin, and no list of
+  IDs can go out of date. Pinned agents stay a preference, because people share the agents.
+- **A settled thread is never pinned.** Settling means that the person is done with a thread, so
+  it also unpins it, and pinning a settled thread opens it again.
+- **The order is the order of pinning.** The rows do not move when a thread gets a message, so the
+  person can learn where each one is.
+- **Each browser keeps which agents are folded**, like the sidebar's width.
+- **Groups and conversations between two agents have no pin,** because they get their own rows.
+
 ## 2026-12-19. Reactions sit under the message, and people can add their own emoji
 
 **Reactions are chips in a line under each message, a message can have several, and a host has custom

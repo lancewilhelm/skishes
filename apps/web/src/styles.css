@@ -450,13 +450,52 @@ textarea:focus-visible {
   color: var(--muted);
 }
 
-/* The current agent's open threads sit under its row. */
+/* The arrow that folds an agent's threads. It sits on the preview's line, under the time, so that
+   the time stays in line with the other rows and the ⋯ button can take its place. */
+.fold-threads {
+  position: absolute;
+  right: 4px;
+  bottom: 5px;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  height: 22px;
+  padding: 0 4px;
+  border-radius: 7px;
+  color: var(--faint);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fold-threads:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.fold-threads svg {
+  transition: rotate 120ms ease;
+}
+
+.fold-threads[aria-expanded="true"] svg {
+  rotate: 90deg;
+}
+
+.agent-row.has-threads .agent-row-preview {
+  padding-right: 36px;
+}
+
+/* An agent's pinned threads sit under its row, and under the current agent its open ones can too. */
 
 .agent-threads {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  margin: 1px 0 6px 18px;
+  margin: 1px 0 6px 25px;
+}
+
+/* The titles line up with the agents' names, and the times with the agents' times. */
+.agent-threads .thread-link {
+  padding-right: 8px;
 }
 
 .all-threads {
@@ -580,6 +619,19 @@ textarea:focus-visible {
   z-index: 2;
 }
 
+@media (hover: hover) {
+  .agent-row.has-threads .thread-actions {
+    position: absolute;
+    top: 3px;
+    right: 4px;
+    margin-right: 0;
+  }
+
+  .agent-row.has-threads:is(:hover, :focus-within, .menu-open) .agent-row-line {
+    padding-right: 24px;
+  }
+}
+
 .thread-action {
   display: grid;
   place-items: center;
@@ -620,6 +672,17 @@ textarea:focus-visible {
   .thread-row .thread-time,
   .agent-row .thread-time {
     display: inline;
+  }
+
+  .agent-row .fold-threads {
+    position: static;
+    justify-content: center;
+    min-width: 36px;
+    height: 44px;
+  }
+
+  .agent-row.has-threads .agent-row-preview {
+    padding-right: 0;
   }
 }
 
@@ -828,6 +891,18 @@ textarea:focus-visible {
 .view-head-call .icon-button:disabled {
   background: transparent;
   color: var(--faint);
+}
+
+.pin-thread {
+  flex-shrink: 0;
+}
+
+.pin-thread.pinned {
+  color: var(--accent);
+}
+
+.pin-thread.pinned svg {
+  fill: currentColor;
 }
 
 .view-head-title {
@@ -9156,6 +9231,33 @@ button.delegation-agent-chip:focus-visible {
 
   .roster-row:active {
     background: var(--m-fill);
+  }
+
+  /* The arrow takes the end of the preview's line, with room around it for a finger. */
+  .roster-item .fold-threads {
+    right: 6px;
+    bottom: 2px;
+    justify-content: flex-end;
+    min-width: 48px;
+    height: 34px;
+    padding: 0 8px;
+    font-size: 12.5px;
+  }
+
+  .roster-item.has-threads .roster-line:last-child {
+    padding-right: 34px;
+  }
+
+  .roster-threads {
+    margin-bottom: 4px;
+  }
+
+  /* A pinned thread's title lines up with the agents' names. */
+  .roster-row.roster-thread {
+    gap: 8px;
+    min-height: 44px;
+    padding: 6px 16px 6px 74px;
+    font-size: 15px;
   }
 
   .roster-avatar {

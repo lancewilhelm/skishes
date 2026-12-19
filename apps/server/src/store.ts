@@ -65,7 +65,7 @@ import {
   type UserPreferences,
 } from "@skishes/protocol";
 
-export const SCHEMA_VERSION = 48;
+export const SCHEMA_VERSION = 49;
 
 /** How much of one outside read, such as a long web page, the thread keeps for comparing memory saves. */
 const MAX_OUTSIDE_READ_CHARS = 200_000;
@@ -196,6 +196,7 @@ interface ThreadRow {
   task_id: string | null;
   app: string | null;
   settled_at: number | null;
+  pinned_at?: number | null;
   replied_at?: number | null;
   active_at?: number | null;
   session_id: string | null;
@@ -623,6 +624,16 @@ export class Store {
     if (version < 46) this.migrateToV46();
     if (version < 47) this.migrateToV47();
     if (version < 48) this.migrateToV48();
+    if (version < 49) this.migrateToV49();
+  }
+
+  /** Lets a person pin a thread under its agent in the sidebar. */
+  private migrateToV49(): void {
+    this.db.transaction(() => {
+      const column = this.db.query("SELECT 1 FROM pragma_table_info('threads') WHERE name = 'pinned_at'").get();
+      if (!column) this.db.run("ALTER TABLE threads ADD COLUMN pinned_at INTEGER");
+      this.db.run("PRAGMA user_version = 49");
+    })();
   }
 
   /**
@@ -1776,6 +1787,8 @@ export class Store {
       effort?: string | null;
       fast?: boolean;
       settledAt?: number | null;
+      /** Null unpins the thread. */
+      pinnedAt?: number | null;
       /** Null forgets the person's reply, so that the thread counts as Skishes' own again. */
       repliedAt?: number | null;
       activeAt?: number;
@@ -1792,9 +1805,10 @@ export class Store {
   ): StoredThread | null {
     const stored = this.getThread(id);
     if (!stored) return null;
-    const { repliedAt: firstReply, pausedTurns: paused, pausedAgentIds: _paused, work: currentWork, workingOut: _working, ...current } = stored;
+    const { repliedAt: firstReply, pinnedAt: currentPin, pausedTurns: paused, pausedAgentIds: _paused, work: currentWork, workingOut: _working, ...current } = stored;
     const pausedTurns = patch.pausedTurns === undefined ? paused : (patch.pausedTurns ?? undefined);
     const repliedAt = patch.repliedAt === null ? undefined : (firstReply ?? patch.repliedAt);
+    const pinnedAt = patch.pinnedAt === undefined ? currentPin : (patch.pinnedAt ?? undefined);
     const next: StoredThread = {
       ...current,
       title: patch.title ?? current.title,
@@ -1804,6 +1818,7 @@ export class Store {
       effort: patch.effort === undefined ? current.effort : patch.effort,
       fast: patch.fast ?? current.fast,
       settledAt: patch.settledAt === undefined ? current.settledAt : patch.settledAt,
+      ...(pinnedAt !== undefined ? { pinnedAt } : {}),
       // The first reply counts, so a later one never moves the time.
       ...(repliedAt !== undefined ? { repliedAt } : {}),
       ...(patch.activeAt !== undefined ? { activeAt: patch.activeAt } : {}),
@@ -1818,7 +1833,7 @@ export class Store {
     this.db
       .query(
         `UPDATE threads SET title = $title, title_edited = $titleEdited, harness = $harness, model = $model, effort = $effort, fast = $fast,
-           settled_at = $settledAt, replied_at = $repliedAt, active_at = $activeAt, session_id = $sessionId, memory_snapshot = $memorySnapshot,
+           settled_at = $settledAt, pinned_at = $pinnedAt, replied_at = $repliedAt, active_at = $activeAt, session_id = $sessionId, memory_snapshot = $memorySnapshot,
            status = $status, running_since = $runningSince, updated_at = $updatedAt, paused_turns = $pausedTurns, work = $work WHERE id = $id`,
       )
       .run({
@@ -1830,6 +1845,7 @@ export class Store {
         effort: next.effort,
         fast: next.fast ? 1 : 0,
         settledAt: next.settledAt,
+        pinnedAt: next.pinnedAt ?? null,
         repliedAt: next.repliedAt ?? null,
         activeAt: next.activeAt ?? null,
         sessionId: next.sessionId,
@@ -4497,6 +4513,7 @@ function toThread(row: ThreadRow): StoredThread {
     app: row.app ?? null,
     reportDraft: row.report_draft === 1,
     settledAt: row.settled_at,
+    ...(row.pinned_at != null ? { pinnedAt: row.pinned_at } : {}),
     ...(row.replied_at != null ? { repliedAt: row.replied_at } : {}),
     ...(row.active_at != null ? { activeAt: row.active_at } : {}),
     ...(pendingProposals > 0 ? { pendingProposals } : {}),

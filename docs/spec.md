@@ -449,7 +449,8 @@ through the host's proxy, with the person's local-network grants.
     **Skish menu** button, open the agent sheet. The sheet switches between **Feed**,
     **Threads**, and **Apps**, and opens the agent's settings page and its Memory,
     Schedules, and Artifacts pages. A thread's header has **Back to threads**,
-    the title, and the ⋯ menu. An app's header has a way back, its name, and **Chat**,
+    the title, and the ⋯ menu, and one opened from its row on the roster has **Back to
+    Skishes** instead. An app's header has a way back, its name, and **Chat**,
     **Source**, and **History**. An app opened from All apps or Search goes back there.
   - **The message box** floats over the conversation, with `+` to attach a file. In a
     thread, the model picker sits beside **Send**. The feed has no model picker.
@@ -1413,9 +1414,21 @@ Inbox and the two sidebar modes.
   order, the line, and the drag. On a phone, the roster uses the same order and line, and a
   long press on a row opens the same menu. The pins are a synced preference
   (`pinnedAgents`), so they follow the person to every device.
+- **Pinned threads.** The pin button in a thread's header, or **Pin thread** in its ⋯ menu,
+  keeps the thread under its agent's row in the sidebar, in the order that the threads were
+  pinned. Pinned threads show under every agent, not only the current one. An arrow on the
+  agent's row folds them away, and a folded row shows how many are pinned. A folded agent's
+  dot still shows when one of its threads needs the person. When **Show open threads in the
+  sidebar** is on, the current agent's pinned threads come first, up to eight other open ones
+  follow, and the arrow folds them all. The roster on a phone shows the same pinned threads
+  and arrow. A thread stays pinned until the person unpins or settles it, and pinning a
+  settled thread moves it back to open. The feed, a group, and a conversation between two agents cannot be pinned. The
+  host keeps the pin on the thread (`pinnedAt`), so it follows the person to every device,
+  and each browser keeps which agents are folded.
 - **Thread rows.** Each row shows the thread's origin icon, its title, one status dot, and
   its time. The dot is amber when the thread waits for the person and blue when it has
-  memory proposals. A ⋯ menu holds **Rename**, **Settle**, and **Delete**. Settling stays
+  memory proposals. A ⋯ menu holds **Pin thread** (or **Unpin thread**), **Rename**,
+  **Settle**, and **Delete**. Settling stays
   for now as the way to put a finished thread away, and report cards no longer offer it. On a
   touch screen, the ⋯ button always shows, and a long press also opens the menu.
 - **Closing a menu.** Escape or a press outside closes a row's menu or another popup menu.

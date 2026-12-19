@@ -1839,6 +1839,8 @@ function readThreadPatch(body: Record<string, unknown>): UpdateThreadRequest {
   const patch: UpdateThreadRequest = readChoice(body);
   if (body.title !== undefined) patch.title = readThreadTitle(body.title);
   readField(body, patch, "settled", isFlag, "Settled must be true or false.");
+  readField(body, patch, "pinned", isFlag, "Pinned must be true or false.");
+  if (patch.settled && patch.pinned) throw new ChatError(400, "A settled thread cannot be pinned.");
   return patch;
 }
 

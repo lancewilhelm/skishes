@@ -1,5 +1,6 @@
 import type { ThreadSummary } from "@skishes/protocol";
-import { type CSSProperties, Fragment, type HTMLAttributes, type KeyboardEvent, type PointerEvent, useRef, useState } from "react";
+import { type CSSProperties, Fragment, type HTMLAttributes, type KeyboardEvent, type PointerEvent, type ReactNode, useRef, useState } from "react";
+import { useFoldedAgents } from "../folded-agents.ts";
 import { useLongPress, useNow } from "../hooks.ts";
 import { personInitial } from "../person.ts";
 import {
@@ -41,6 +42,7 @@ import { sidebarUpdateControl } from "../updates.ts";
 import { openSearch } from "../message-search.ts";
 import { Icon, StatusDotMark } from "./Icon.tsx";
 import { GroupMark, ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
+import { FoldThreads } from "./FoldThreads.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
 import { AgentActions } from "./AgentActions.tsx";
 import { NewChatMenu } from "./NewChatMenu.tsx";
@@ -55,6 +57,8 @@ export function Sidebar() {
   // Off by default: the Threads tab in the header lists an agent's threads.
   const showThreads = useStore((s) => s.preferences.sidebarThreads);
   const pinnedAgents = useStore((s) => s.preferences.pinnedAgents);
+
+  const [folded, toggleFolded] = useFoldedAgents();
 
   const reorder = usePinnedReorder();
   const model = sidebarModel(threads, agents, view.agentId, reorder.preview ?? pinnedAgents);
@@ -113,6 +117,11 @@ export function Sidebar() {
         {model.agents.map((row, index) => {
           // A conversation that has its own row is open there, not under an agent.
           const isCurrent = !groupOpen && row.agent.id === view.agentId;
+          // The person's pinned threads show under every agent, and the other open ones only here.
+          const listsOpen = isCurrent && showThreads;
+          const hasThreads = listsOpen || row.pinnedThreads.length > 0;
+          const isFolded = folded.has(row.agent.id);
+          const listed = listsOpen ? [...row.pinnedThreads, ...model.openThreads] : row.pinnedThreads;
           return (
             <Fragment key={row.agent.id}>
               {index === pinnedCount && pinnedCount > 0 && <div className="sidebar-divider" role="separator" />}
@@ -125,11 +134,19 @@ export function Sidebar() {
                 pinnedIds={pinnedIds}
                 dragging={reorder.draggingId === row.agent.id}
                 dragHandlers={row.pinned ? reorder.handlers(row.agent.id, pinnedIds) : undefined}
+                fold={hasThreads ? (
+                  <FoldThreads
+                    name={row.agent.name}
+                    count={row.pinnedThreads.length}
+                    folded={isFolded}
+                    onToggle={() => toggleFolded(row.agent.id)}
+                  />
+                ) : undefined}
                 onOpen={go(() => openAgent(row.agent.id))}
               />
-              {!collapsed && isCurrent && showThreads && (
-                <div className="agent-threads" role="group" aria-label={`${row.agent.name}'s open threads`}>
-                  {model.openThreads.map((thread) => (
+              {!collapsed && hasThreads && !isFolded && (
+                <div className="agent-threads" role="group" aria-label={`${row.agent.name}'s ${listsOpen ? "open" : "pinned"} threads`}>
+                  {listed.map((thread) => (
                     <ThreadRow
                       key={thread.id}
                       thread={thread}
@@ -138,15 +155,17 @@ export function Sidebar() {
                       onOpen={go(() => openThread(thread.id))}
                     />
                   ))}
-                  <button
-                    type="button"
-                    className={`all-threads${view.page.kind === "threads" ? " active" : ""}`}
-                    aria-current={view.page.kind === "threads" ? "page" : undefined}
-                    onClick={go(() => openAgent(row.agent.id, { kind: "threads" }))}
-                  >
-                    <Icon name="list" size={14} />
-                    <span>All threads · {model.threadCount}</span>
-                  </button>
+                  {listsOpen && (
+                    <button
+                      type="button"
+                      className={`all-threads${view.page.kind === "threads" ? " active" : ""}`}
+                      aria-current={view.page.kind === "threads" ? "page" : undefined}
+                      onClick={go(() => openAgent(row.agent.id, { kind: "threads" }))}
+                    >
+                      <Icon name="list" size={14} />
+                      <span>All threads · {model.threadCount}</span>
+                    </button>
+                  )}
                 </div>
               )}
             </Fragment>
@@ -319,7 +338,7 @@ function usePinnedReorder() {
     onPointerDown: (event) => {
       swallowClick.current = false;
       if (event.button !== 0 || event.pointerType !== "mouse") return;
-      if (event.target instanceof Element && event.target.closest(".thread-actions")) return;
+      if (event.target instanceof Element && event.target.closest(".thread-actions, .fold-threads")) return;
       start(agentId, pinnedIds, event.clientY);
     },
     onClickCapture: (event) => {
@@ -342,6 +361,7 @@ function ChatRowItem({
   pinnedIds = [],
   dragging = false,
   dragHandlers,
+  fold,
   onOpen,
 }: {
   row: ChatRow;
@@ -352,13 +372,15 @@ function ChatRowItem({
   pinnedIds?: string[];
   dragging?: boolean;
   dragHandlers?: DragHandlers;
+  /** The arrow that folds the threads under the row, when it has any. */
+  fold?: ReactNode;
   onOpen: () => void;
 }) {
   const { latest } = row;
   const name = rowName(row);
   const label = collapsed ? name : undefined;
   const [menuOpen, setMenuOpen] = useState(false);
-  const className = `agent-row${current ? " current" : ""}${active ? " active" : ""}${menuOpen ? " menu-open" : ""}${dragging ? " dragging" : ""}`;
+  const className = `agent-row${current ? " current" : ""}${active ? " active" : ""}${menuOpen ? " menu-open" : ""}${dragging ? " dragging" : ""}${fold ? " has-threads" : ""}`;
   return (
     <div className={className} data-pinned-id={isAgentRow(row) && row.pinned ? row.agent.id : undefined} {...dragHandlers}>
       <button
@@ -389,6 +411,7 @@ function ChatRowItem({
           </span>
         )}
       </button>
+      {!collapsed && fold}
       {!collapsed && (isAgentRow(row) ? (
         <AgentActions agent={row.agent} pinnedIds={pinnedIds} open={menuOpen} onOpenChange={setMenuOpen} />
       ) : (
