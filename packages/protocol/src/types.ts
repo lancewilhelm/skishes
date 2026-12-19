@@ -41,6 +41,11 @@ export interface ThreadSummary {
   /** Unix time in milliseconds when this thread was settled, or null while active. */
   settledAt: number | null;
   /**
+   * Unix time in milliseconds when the person pinned this thread under its agent in the sidebar.
+   * Unset while it is not pinned. A settled thread is never pinned.
+   */
+  pinnedAt?: number;
+  /**
    * Unix time in milliseconds when the person first wrote in a thread that Skishes started, such as
    * a scheduled run or a message from another agent. The Threads tab then lists it with the
    * person's conversations instead of in its group.
@@ -1104,15 +1109,17 @@ export interface CreateThreadRequest {
 
 export const MAX_THREAD_TITLE_LENGTH = 120;
 
-/** Changes a thread's title, model choices, or settled state. */
+/** Changes a thread's title, model choices, or settled or pinned state. */
 export interface UpdateThreadRequest {
   title?: string;
   harness?: string;
   model?: string | null;
   effort?: string | null;
   fast?: boolean;
-  /** True settles the thread; false moves it back to unsettled. */
+  /** True settles the thread, which also unpins it; false moves it back to unsettled. */
   settled?: boolean;
+  /** True pins the thread under its agent in the sidebar, which also moves a settled thread back to open. */
+  pinned?: boolean;
 }
 
 export interface LoginStart {

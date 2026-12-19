@@ -68,6 +68,7 @@ import {
   type UpdatePreferencesRequest,
   type UpdateSettingsPatch,
   type UpdateStatus,
+  type UpdateThreadRequest,
   type UserPreferences,
   type HostAccessEntry,
 } from "@skishes/protocol";
@@ -1923,16 +1924,30 @@ export async function renameThread(id: string, title: string): Promise<void> {
   }));
 }
 
-export async function settleThread(id: string, settled: boolean): Promise<void> {
+/** Settles a thread, which also unpins it, or moves it back to open. */
+export function settleThread(id: string, settled: boolean): Promise<void> {
+  return changeThread(id, { settled }, (thread) =>
+    settled ? { settledAt: thread.settledAt ?? Date.now(), pinnedAt: undefined } : { settledAt: null },
+  );
+}
+
+/** Pins a thread under its agent in the sidebar, which also moves a settled thread back to open, or unpins it. */
+export function pinThread(id: string, pinned: boolean): Promise<void> {
+  return changeThread(id, { pinned }, (thread) =>
+    pinned ? { pinnedAt: thread.pinnedAt ?? Date.now(), settledAt: null } : { pinnedAt: undefined },
+  );
+}
+
+/** Shows a change to a thread at once, saves it, and takes it back when the host refuses it. */
+async function changeThread(
+  id: string,
+  change: UpdateThreadRequest,
+  optimistic: (thread: ThreadSummary) => Partial<ThreadSummary>,
+): Promise<void> {
   const previous = state.threads;
-  const optimisticAt = settled ? Date.now() : null;
-  set({
-    threads: previous.map((thread) =>
-      thread.id === id ? { ...thread, settledAt: settled ? (thread.settledAt ?? optimisticAt) : null } : thread,
-    ),
-  });
+  set({ threads: previous.map((thread) => (thread.id === id ? { ...thread, ...optimistic(thread) } : thread)) });
   try {
-    const updated = await api.updateThread(id, { settled });
+    const updated = await api.updateThread(id, change);
     set((current) => ({ threads: upsertThread(current.threads, updated) }));
   } catch (error) {
     set({ threads: previous });

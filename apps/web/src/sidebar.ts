@@ -25,6 +25,8 @@ export interface AgentRow {
   dot: StatusDot;
   /** Whether the person pinned the agent to the top of the sidebar. */
   pinned: boolean;
+  /** The agent's threads that the person pinned under its row, in the order that they were pinned. */
+  pinnedThreads: ThreadSummary[];
 }
 
 /**
@@ -61,7 +63,7 @@ interface SidebarModel {
   agents: AgentRow[];
   /** The conversations that agents share and that have their own rows, which always follow the agents. */
   groups: GroupRow[];
-  /** The current agent's open threads, newest first, at most SIDEBAR_THREAD_LIMIT. */
+  /** The current agent's open threads that are not pinned, newest first, at most SIDEBAR_THREAD_LIMIT. */
   openThreads: ThreadSummary[];
   /** How many threads the current agent has, without its feed. */
   threadCount: number;
@@ -144,9 +146,21 @@ export function hasOwnRow(thread: ThreadSummary): boolean {
   return thread.source === "group" || (thread.memberIds !== undefined && thread.repliedAt !== undefined);
 }
 
-/** A thread that belongs in the sidebar under its agent: an open conversation, and not the feed. */
+/** A thread that belongs in the sidebar under its agent: an open conversation that is not pinned, and not the feed. */
 function isSidebarThread(thread: ThreadSummary): boolean {
-  return isListedThread(thread) && thread.settledAt === null && isConversation(thread);
+  return isListedThread(thread) && thread.settledAt === null && thread.pinnedAt === undefined && isConversation(thread);
+}
+
+/**
+ * Whether a thread can be pinned under its agent. The feed is the agent's own row, and a
+ * conversation that agents share gets a row of its own once the person writes in it.
+ */
+export function canPinThread(thread: ThreadSummary): boolean {
+  return isListedThread(thread) && !thread.memberIds;
+}
+
+function pinnedThreads(threads: ThreadSummary[]): ThreadSummary[] {
+  return threads.filter((thread) => thread.pinnedAt !== undefined).sort((a, b) => a.pinnedAt! - b.pinnedAt!);
 }
 
 /**
@@ -243,7 +257,7 @@ export function sidebarModel(
     const preview = message
       ? feed?.lastMessage?.role === "user" ? `You: ${message}` : message
       : (own.find(isListedThread)?.title ?? "No messages yet");
-    return { agent, preview, latest, dot, pinned: pinned.has(agent.id) };
+    return { agent, preview, latest, dot, pinned: pinned.has(agent.id), pinnedThreads: pinnedThreads(own) };
   });
   const lastActive = (row: ChatRow) => row.latest?.activeAt ?? 0;
   const byActivity = (a: ChatRow, b: ChatRow) => lastActive(b) - lastActive(a);

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Message, MessageCard, ThreadSummary } from "@skishes/protocol";
 import {
+  canPinThread,
   cardsWithProposals,
   formatElapsedVerbose,
   formatThreadAge,
@@ -143,6 +144,35 @@ describe("sidebar model", () => {
     ];
     expect(ids(sidebarModel(threads, AGENTS, "skishes").openThreads)).toEqual(["newer", "discord", "older"]);
     expect(ids(sidebarModel(threads, AGENTS, "travel").openThreads)).toEqual(["other agent"]);
+  });
+
+  test("lists pinned threads under every agent in the order they were pinned, and not again among the open ones", () => {
+    const threads = [
+      makeThread({ id: "open", updatedAt: 10 }),
+      makeThread({ id: "pinned second", pinnedAt: 20, updatedAt: 90 }),
+      makeThread({ id: "pinned first", pinnedAt: 10, updatedAt: 5 }),
+      makeThread({ id: "pinned run", agentId: "travel", source: "schedule", pinnedAt: 30 }),
+    ];
+    const model = sidebarModel(threads, AGENTS, "skishes");
+    expect(model.agents.map((row) => [row.agent.id, ids(row.pinnedThreads)])).toEqual([
+      ["skishes", ["pinned first", "pinned second"]],
+      ["travel", ["pinned run"]],
+      ["homework", []],
+    ]);
+    expect(ids(model.openThreads)).toEqual(["open"]);
+  });
+
+  test("pinned threads do not use up the places of the open ones", () => {
+    const threads = Array.from({ length: 11 }, (_, i) => makeThread({ id: `t${i}`, updatedAt: i, ...(i > 8 ? { pinnedAt: i } : {}) }));
+    expect(ids(sidebarModel(threads, AGENTS, "skishes").openThreads)).toEqual(["t8", "t7", "t6", "t5", "t4", "t3", "t2", "t1"]);
+  });
+
+  test("only an agent's own threads can be pinned", () => {
+    expect(canPinThread(makeThread({ id: "chat" }))).toBe(true);
+    expect(canPinThread(makeThread({ id: "run", source: "schedule" }))).toBe(true);
+    expect(canPinThread(makeThread({ id: "feed", source: "feed" }))).toBe(false);
+    expect(canPinThread(makeThread({ id: "group", source: "group", memberIds: ["skishes", "travel", "homework"] }))).toBe(false);
+    expect(canPinThread(makeThread({ id: "pair", source: "agent", memberIds: ["skishes", "travel"] }))).toBe(false);
   });
 
   test("shows a scheduled run among open threads only while it waits for the person", () => {

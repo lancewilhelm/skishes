@@ -1,7 +1,8 @@
 import { MAX_THREAD_TITLE_LENGTH, type ThreadSummary } from "@skishes/protocol";
 import { useState } from "react";
 import { confirmAction } from "../confirm.ts";
-import { deleteThread, renameThread, settleThread } from "../store.ts";
+import { canPinThread } from "../sidebar.ts";
+import { deleteThread, pinThread, renameThread, settleThread } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { RenameDialog, RowActionsMenu } from "./RowActions.tsx";
 import { useThreadTitle } from "./ThreadMark.tsx";
@@ -29,6 +30,7 @@ export function ThreadActions({
 }) {
   const [renaming, setRenaming] = useState(false);
   const settled = thread.settledAt !== null;
+  const pinned = thread.pinnedAt !== undefined;
   const title = useThreadTitle(thread) ?? thread.title;
   // A conversation between two agents always takes their names.
   const canRename = !thread.memberIds || thread.source === "group";
@@ -36,6 +38,12 @@ export function ThreadActions({
   return (
     <>
       <RowActionsMenu name={title} open={open} onOpenChange={onOpenChange}>
+        {canPinThread(thread) && (
+          <button type="button" role="menuitem" className="menu-item" onClick={() => void pinThread(thread.id, !pinned)}>
+            <Icon name={pinned ? "pin-off" : "pin"} size={15} />
+            <span className="menu-label">{pinned ? "Unpin thread" : "Pin thread"}</span>
+          </button>
+        )}
         {canRename && (
           <button type="button" role="menuitem" className="menu-item" onClick={() => setRenaming(true)}>
             <Icon name="edit" size={15} />
