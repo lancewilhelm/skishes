@@ -18,8 +18,8 @@ agent's last answer and the person's open threads with the agent. The header's `
 - `feed-tabs` switches between `tab: Feed` (`/a/<agent id>`) and `tab: Threads`
   (`/a/<agent id>/threads`).
 - `feed-report-card` posts a card for a scheduled run that reports, with `Open run`. Hovering
-  the card shows `Add reaction` and `Copy message`. A reaction shows as `image: You reacted <emoji>`
-  and reaches the feed's next turn.
+  the card shows `Add reaction` and `Copy message`. A reaction shows as
+  `button: Remove your reaction <emoji>` and reaches the feed's next turn.
 - `feed-failed-card` posts a card that says `This run failed.` for a run that fails for good.
 - `feed-sidebar` shows the agent's row, its open threads, and `All threads · N` in the sidebar.
 - `feed-bot-notice` posts `You started <title> on Discord` for a new bot thread. The
@@ -95,7 +95,7 @@ Preconditions:
   same thread as before. Click `--role button --name "Back to Skishes"`.
 - **React to the card.** Run `$V browser hover --role button --name "Open run"`, click
   `--role button --name "Add reaction"`, then `--role button --name "React 👍"`. The card shows
-  `image: You reacted 👍`. Send a message in the feed. The feed's last answer echoes
+  `button: Remove your reaction 👍`. Send a message in the feed. The feed's last answer echoes
   `the person reacted 👍 to your scheduled report "Daily brief · <date>"`. On the Threads tab,
   `region: Scheduled runs` holds a collapsed `DisclosureTriangle: Daily brief 1 thread <time>`.
 - **See a failed card.** Run `$V restart SKISHES_FAKE_FAIL="The fake model is unavailable (verify feed)."`,

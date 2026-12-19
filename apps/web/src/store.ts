@@ -17,6 +17,8 @@ import {
   type AuthStatus,
   type ConnectMcpInput,
   type ConnectionSummary,
+  type CustomEmoji,
+  type MessageReaction,
   type CreateConnectionRequest,
   type CreateInviteResponse,
   type CreatePersonRequest,
@@ -142,6 +144,8 @@ interface State {
   secrets: SecretSummary[];
   /** The person's skill library. Agents list the ones that are turned on for them. */
   skills: SkillSummary[];
+  /** The custom emoji that everyone on this host shares. */
+  emoji: CustomEmoji[];
   /** Status of person-scoped integrations (such as Gmail). */
   integrations: IntegrationsSummary | null;
   mcpSettings: McpSettings | null;
@@ -315,6 +319,7 @@ function emptySession() {
     followUps: {},
     secrets: [],
     skills: [],
+    emoji: [],
     integrations: null,
     mcpSettings: null,
     mcpSettingsError: null,
@@ -1057,6 +1062,34 @@ export async function loadSkills(): Promise<void> {
   await attempt(async () => {
     const skills = await api.listSkills();
     if (newest()) set({ skills });
+  });
+}
+
+export async function loadEmoji(): Promise<void> {
+  const newest = startLoad("emoji");
+  await attempt(async () => {
+    const emoji = await api.listEmoji();
+    if (newest()) set({ emoji });
+  });
+}
+
+/** Adds a custom emoji. It throws when the host refuses it, so that the form can say why. */
+export async function addEmoji(input: { name: string; description: string; image: Blob }): Promise<void> {
+  await api.addEmoji(input);
+  await loadEmoji();
+}
+
+export function describeEmoji(name: string, description: string): Promise<boolean> {
+  return attempt(async () => {
+    await api.describeEmoji(name, description);
+    await loadEmoji();
+  });
+}
+
+export function deleteEmoji(name: string): Promise<boolean> {
+  return attempt(async () => {
+    await api.deleteEmoji(name);
+    await loadEmoji();
   });
 }
 
@@ -1913,14 +1946,18 @@ export async function stopAnswer(threadId = openConversation(state)): Promise<vo
   await attempt(() => api.interrupt(threadId));
 }
 
-/** Sets the person's reaction on an answer at once, or removes it with null, and saves it. */
-export async function reactToMessage(threadId: string, messageId: string, reaction: string | null): Promise<void> {
-  const before = state.messages[threadId]?.find((message) => message.id === messageId)?.reaction ?? null;
-  setReaction(threadId, messageId, reaction);
+/** Adds the person's reaction to an answer at once, or removes it, and saves the change. */
+export async function reactToMessage(threadId: string, messageId: string, emoji: string, on: boolean): Promise<void> {
+  const change = (add: boolean) =>
+    patchMessage(threadId, messageId, (message) => {
+      const others = (message.reactions ?? []).filter((reaction) => reaction.agentId || reaction.emoji !== emoji);
+      return withReactions(message, add ? [...others, { emoji }] : others);
+    });
+  change(on);
   try {
-    await api.setReaction(threadId, messageId, reaction);
+    await api.setReaction(threadId, messageId, emoji, on);
   } catch (error) {
-    setReaction(threadId, messageId, before);
+    change(!on);
     report(error);
   }
 }
@@ -1933,10 +1970,8 @@ export async function answerGroupSuggestion(threadId: string, messageId: string,
   });
 }
 
-function setReaction(threadId: string, messageId: string, reaction: string | null): void {
-  patchMessage(threadId, messageId, ({ reaction: _old, ...message }) =>
-    reaction === null ? message : { ...message, reaction },
-  );
+function withReactions({ reactions: _old, ...message }: Message, reactions: MessageReaction[]): Message {
+  return reactions.length ? { ...message, reactions } : message;
 }
 
 export async function deleteThread(id: string): Promise<void> {
@@ -2073,8 +2108,11 @@ function apply(event: StreamEvent): void {
       if (owner && (owner in state.artifacts || panelOpenFor(owner))) void loadAgentArtifacts(owner);
       return;
     }
-    case "message.reaction":
-      setReaction(event.threadId, event.messageId, event.reaction);
+    case "message.reactions":
+      patchMessage(event.threadId, event.messageId, (message) => withReactions(message, event.reactions));
+      return;
+    case "emoji.changed":
+      void loadEmoji();
       return;
     case "message.suggestion":
       patchMessage(event.threadId, event.messageId, (message) => ({ ...message, groupSuggestion: event.suggestion }));
@@ -2524,6 +2562,7 @@ function loadEverything(): void {
   void loadHarnesses().catch(() => {});
   void loadAgents({ openView: true }).catch(report);
   void loadSkills();
+  void loadEmoji();
   void loadPreferences().catch(() => {});
   void loadIntegrations().catch(() => {});
   void loadHostState();

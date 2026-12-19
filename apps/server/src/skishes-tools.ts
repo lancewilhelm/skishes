@@ -342,12 +342,12 @@ const SKISHES_TOOLS = [
   {
     name: "react",
     description:
-      "React with one emoji to the person's message that started this turn, such as 👍, ❤️, or 😂. A new reaction replaces your earlier one on that message. " +
+      "React with an emoji to the person's message that started this turn, such as 👍, ❤️, or 😂, or with a custom emoji by its name. One is usually enough. A second call adds another. " +
       "When a reaction says everything needed, such as an acknowledgement or thanks, react and end your turn without text. " +
       "It works in conversations with the person in the Skishes app.",
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: objectSchema(["emoji"], {
-      emoji: { type: "string", description: "Exactly one emoji." },
+      emoji: { type: "string", description: "Exactly one emoji, or the name of one custom emoji between colons, such as :party-parrot:." },
     }),
   },
   {
@@ -1844,12 +1844,12 @@ export class SkishesTools {
   }
 
   private react(run: RunContext, args: Record<string, unknown>): Record<string, unknown> {
-    if (!isReaction(args.emoji)) throw new ToolInputError("Give exactly one emoji, such as 👍.");
+    if (!isReaction(args.emoji)) throw new ToolInputError("Give exactly one emoji, such as 👍, or the name of one custom emoji between colons.");
     const source = this.deps.store.getThread(run.threadId)?.source;
     if (!source || !answersInApp(source, run.trigger)) {
       throw new ToolInputError("Reactions show only in the Skishes app and require a message from the person.");
     }
-    const message = this.deps.chat.reactToPerson(run.threadId, run.messageId, args.emoji);
+    const message = this.deps.chat.reactToPerson(run.threadId, run.messageId, args.emoji, run.agentId);
     return { reacted: true, emoji: args.emoji, messageId: message.id };
   }
 

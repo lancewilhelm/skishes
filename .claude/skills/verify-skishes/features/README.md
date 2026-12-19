@@ -72,6 +72,8 @@ state, commands, and observable proof.
   session from the summary, and check the context readout with **Settings → Labs → Chat context stats** enabled.
 - [Chat](./chat.md): start a thread from the Threads tab and with the CLI, and see the
   streamed answer and the new thread.
+- [Reactions](./reactions.md): react to an answer from the quick row and the full picker, add a
+  custom emoji with a meaning, see an agent react with it, and change and delete it.
 - [Personal apps](./apps.md): make an app in the agent's workspace, open its tab, see a version
   saved after each turn, view and restore an old version from History, see the page reload and
   the tab go away with its folder, and check the phone layout.

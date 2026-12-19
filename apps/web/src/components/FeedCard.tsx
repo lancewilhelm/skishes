@@ -5,7 +5,7 @@ import { renderMarkdown } from "../markdown.ts";
 import { openThread, useStore } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { MarkdownBody } from "./MarkdownBody.tsx";
-import { MessageActions, ReactionBadge } from "./MessageActions.tsx";
+import { MessageActions } from "./MessageActions.tsx";
 
 const PLATFORM_NAMES: Record<MessagingPlatform, string> = { discord: "Discord", slack: "Slack" };
 
@@ -57,29 +57,26 @@ export function FeedCard({
   const failed = card.outcome === "failed";
   return (
     <div className="message feed-card-message" {...longPress}>
-      <div className="reaction-anchor">
-        <article className={`feed-card${failed ? " failed" : ""}`}>
-          <div className="feed-card-head">
-            <Icon name={failed ? "alert" : "clock"} size={14} />
-            <span className="feed-card-title">{thread?.title ?? "Scheduled run"}</span>
-            <span className="feed-card-time">· {time}</span>
-            {thread && (
-              <button
-                type="button"
-                className="icon-button feed-card-open"
-                onClick={() => openThread(thread.id)}
-                title="Open run"
-                aria-label="Open run"
-              >
-                <Icon name="open" size={16} />
-              </button>
-            )}
-          </div>
-          {failed && <p className="feed-card-failed">This run failed.</p>}
-          <CardText text={message.text} />
-        </article>
-        <ReactionBadge reaction={message.reaction} mine />
-      </div>
+      <article className={`feed-card${failed ? " failed" : ""}`}>
+        <div className="feed-card-head">
+          <Icon name={failed ? "alert" : "clock"} size={14} />
+          <span className="feed-card-title">{thread?.title ?? "Scheduled run"}</span>
+          <span className="feed-card-time">· {time}</span>
+          {thread && (
+            <button
+              type="button"
+              className="icon-button feed-card-open"
+              onClick={() => openThread(thread.id)}
+              title="Open run"
+              aria-label="Open run"
+            >
+              <Icon name="open" size={16} />
+            </button>
+          )}
+        </div>
+        {failed && <p className="feed-card-failed">This run failed.</p>}
+        <CardText text={message.text} />
+      </article>
       <MessageActions message={message} menuOpen={menuOpen} onMenuClose={() => setMenuOpen(false)} />
     </div>
   );

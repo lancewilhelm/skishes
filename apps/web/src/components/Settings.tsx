@@ -59,6 +59,7 @@ import { SystemPromptPane } from "./SystemPromptPane.tsx";
 import { LogsPane } from "./LogsPane.tsx";
 import { Deferred, lazyView } from "./Deferred.tsx";
 import { SkillsPane } from "./SkillsPane.tsx";
+import { EmojiPane } from "./EmojiPane.tsx";
 import { PlanUsage, USAGE_PROVIDERS, UsageViewSetting } from "./PlanUsage.tsx";
 import { McpConnectionSettings, McpHostSettings } from "./McpConnectionSettings.tsx";
 import { personInitial } from "../person.ts";
@@ -96,6 +97,7 @@ const GROUPS: Array<{ label: string; owner?: boolean; items: SectionItem[] }> = 
     items: [
       { id: "defaults", icon: "spark", keywords: "model new skish conversations steer queue follow-up compact feeds thread titles" },
       { id: "skills", icon: "note", keywords: "install search clawhub skills.sh" },
+      { id: "emoji", icon: "reaction", keywords: "custom reactions react slackmojis picture upload meaning" },
       { id: "labs", icon: "flask", keywords: "experimental context stats voice calls confetti" },
     ],
   },
@@ -215,6 +217,7 @@ export function Settings({ view }: { view: SettingsView }) {
             {activeSection === "voice" && localVoice && <VoicePane isOwner={isOwner} />}
             {activeSection === "defaults" && <DefaultsPane isOwner={isOwner} />}
             {activeSection === "skills" && <SkillsPane />}
+            {activeSection === "emoji" && <EmojiPane />}
             {activeSection === "labs" && <LabsPane />}
             {activeSection === "google" && <GooglePane />}
             {activeSection === "mcp" && <div className="integrations-pane"><McpConnectionSettings isOwner={isOwner} /></div>}

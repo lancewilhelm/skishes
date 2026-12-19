@@ -1613,7 +1613,7 @@ describe("Inter-agent messaging (list_coworkers, message_agent, quiet replies, s
       expect(quietRes.activity?.delegation).toMatchObject({ quiet: true, reply: null });
       // Raw SKISHES_NO_REPLY sentinel was stripped from the stored child message.
       const noraMsgs = app.store.listMessages(quietRes.data.threadId as string);
-      expect(noraMsgs.find((m) => m.role === "user")?.reaction).toBeUndefined();
+      expect(noraMsgs.find((m) => m.role === "user")?.reactions).toBeUndefined();
       const noraReply = noraMsgs.find((m) => m.role === "assistant")!;
       expect(noraReply.text).toBe("");
       expect(seenInputs.get(nora.id)?.[0]).toContain("SKISHES_NO_REPLY");

@@ -25,7 +25,8 @@ bun run baseline       # measure check times, sizes, startup, memory, and hot pa
   benchmarks, `bun run memory-bench`), `baseline.ts` (the numbers that an efficiency change has to
   move, `bun run baseline`), `build.ts` (every build, with its version baked in),
   `release-manifest.ts` (signs a release), `release-key.sh` (makes the signing key once), `icons.ts`
-  (redraws the fixed app icons with headless Chrome), `letters/` (traces the bubble letter sheet
+  (redraws the fixed app icons with headless Chrome), `emoji.ts` (writes the picker's list of
+  standard emoji from Unicode's data), `letters/` (traces the bubble letter sheet
   into `apps/web/src/avatar/letter-glyphs.ts`), and `deploy.sh`.
 - `.github/workflows/release.yml`: dev builds of `main` and stable releases.
 

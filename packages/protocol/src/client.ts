@@ -1,4 +1,5 @@
 import type { AgentComputer, ComputerLab } from "./computers.ts";
+import type { CustomEmoji } from "./reactions.ts";
 import type { ConnectMcpInput, McpConnectionSummary, McpConnectResult, McpGrant, McpSettings } from "./mcp.ts";
 // A small API client that works in browsers, Bun, and (later) React Native.
 
@@ -846,13 +847,36 @@ export class SkishesClient {
     return this.request("GET", `/api/threads/${encodeURIComponent(threadId)}/voice-calls/${encodeURIComponent(callId)}`);
   }
 
-  /** Sets the person's reaction on one of the agent's answers, or removes it with null. */
-  setReaction(threadId: string, messageId: string, emoji: string | null): Promise<Message> {
+  /** Adds one of the person's reactions to one of the agent's answers, or removes it. */
+  setReaction(threadId: string, messageId: string, emoji: string, on: boolean): Promise<Message> {
     return this.request(
       "PUT",
-      `/api/threads/${encodeURIComponent(threadId)}/messages/${encodeURIComponent(messageId)}/reaction`,
-      { emoji },
+      `/api/threads/${encodeURIComponent(threadId)}/messages/${encodeURIComponent(messageId)}/reactions`,
+      { emoji, on },
     );
+  }
+
+  /** The custom emoji that everyone on this host shares, in the order of their names. */
+  listEmoji(): Promise<CustomEmoji[]> {
+    return this.request("GET", "/api/emoji");
+  }
+
+  async addEmoji(input: { name: string; description: string; image: Blob }): Promise<CustomEmoji> {
+    const form = new FormData();
+    form.append("file", input.image, "emoji");
+    form.append("name", input.name);
+    form.append("description", input.description);
+    return this.request("POST", "/api/emoji", form);
+  }
+
+  /** Changes what a custom emoji means. Its name and picture stay. */
+  describeEmoji(name: string, description: string): Promise<CustomEmoji> {
+    return this.request("PATCH", `/api/emoji/${encodeURIComponent(name)}`, { description });
+  }
+
+  /** Deletes a custom emoji. Messages that have it show its name instead. */
+  deleteEmoji(name: string): Promise<void> {
+    return this.request("DELETE", `/api/emoji/${encodeURIComponent(name)}`);
   }
 
   /** Starts the group that an answer suggests, or turns it down. Returns the answer with the suggestion as it is now. */
