@@ -107,6 +107,10 @@ const GROUP_SUGGESTION_INSTRUCTIONS =
   "For such a plan, ask the agents first, then call suggest_group before you write your answer, and still give the person your best plan. " +
   "Skishes then offers the person a group in which all of you work it out, and nothing starts unless they choose it.";
 
+/** Goes before the first message of a thread that an agent started, which only the agent reads. */
+const OPENED_THREAD_NOTE =
+  "[Skishes: the person asked you in another chat to start this thread, and you wrote the brief below there. Your answer is the first message that they see here. Start on it now, and write to the person.]";
+
 /** The line that splits a reply for the person from the contacted agent's note to its caller. */
 const AGENT_NOTE_MARKER = "SKISHES_NOTE_TO_AGENT";
 
@@ -947,6 +951,32 @@ export class ChatService {
     return thread.work && this.store.getMessage(thread.work.goalId)?.text;
   }
 
+  /** Why a turn cannot start a thread for the person, if so. */
+  threadProblem(run: Partial<Pick<RunContext, "threadId" | "trigger" | "surfaceThreadId">>): string | undefined {
+    const source = (run.threadId && this.store.getThread(run.threadId)?.source) || "chat";
+    return run.surfaceThreadId || (run.trigger && !answersInApp(source, run.trigger))
+      ? "A thread can start only from an answer to the person in the Skishes app."
+      : undefined;
+  }
+
+  /**
+   * Starts a thread that the person asked an agent for. The agent's message opens it, and the
+   * agent answers that message there. The agent wrote it, not the person, so the first turn
+   * follows the rules of a message between agents.
+   */
+  startThread(input: { personId: string; agentId: string; title: string; message: string }): ThreadSummary {
+    const { id } = this.createThread(input.agentId, { title: input.title }, input.personId);
+    // The link in the agent's answer shows this title, so the title model does not replace it.
+    this.store.updateThread(id, { title: input.title, titleEdited: true });
+    try {
+      this.send(id, input.message, [], { trigger: "agent", personId: input.personId, openedBy: input.agentId });
+    } catch (error) {
+      void this.deleteThread(id, input.personId).catch(() => {});
+      throw error;
+    }
+    return publicThread(this.store.getThread(id)!);
+  }
+
   /** Why a turn cannot start a group, or suggest one, if so. Without a thread or a trigger, only the rest is checked. */
   groupProblem(
     run: Pick<RunContext, "agentId" | "personId"> & Partial<Pick<RunContext, "threadId" | "trigger" | "surfaceThreadId">>,
@@ -1753,6 +1783,8 @@ export class ChatService {
       next?: { message: Message; agentId: string; closing?: boolean };
       /** Makes the message a goal that the group works out without the person. */
       work?: { reportThreadId?: string; /** The agent that gives the goal for the person. */ fromAgentId?: string };
+      /** The agent that started the thread for the person and wrote this first message. */
+      openedBy?: string;
     } = {},
   ): SendMessageResponse {
     const text = rawText.trim();
@@ -1861,7 +1893,8 @@ export class ChatService {
         : `[FYI from agent ${options.delegation.callerAgentName} (${options.delegation.callerAgentId}) — reply only if there is something urgent or actionable; otherwise return ${NO_AGENT_REPLY}]`;
       promptText = `${header}\n\n${promptText}`;
     }
-    let history: Iterable<{ id: string; role: Message["role"]; text: string }> = this.store.recentMessageTexts(threadId);
+    if (options.openedBy) promptText = `${OPENED_THREAD_NOTE}\n\n${promptText}`;
+    let history: Iterable<{ id: string; role: Message["role"]; text: string; fromAgentId: string | null }> = this.store.recentMessageTexts(threadId);
     let overflowFeedCards: Message[] = [];
     if (results.length) {
       promptText = `${results.map((result) => groupResultNote(this.store, result)).join("\n\n")}\n\n${promptText}`;
@@ -1906,6 +1939,7 @@ export class ChatService {
       ...(options.voiceCallId ? { voiceCallId: options.voiceCallId } : {}),
       ...(options.delegation ? { fromAgentId: options.delegation.callerAgentId } : {}),
       ...(options.work?.fromAgentId ? { fromAgentId: options.work.fromAgentId } : {}),
+      ...(options.openedBy ? { fromAgentId: options.openedBy } : {}),
       ...(options.work ? { work: { kind: "goal" } } : {}),
     });
 
@@ -2463,7 +2497,7 @@ export class ChatService {
         // While a group works something out, the person hears only about how it ended, once.
         const quiet = workOutcome !== null
           ? workOutcome === "open" || reportThreadId !== undefined
-          : (stripMarker || reactionOnly || input.trigger === "agent") && outcome.status === "completed";
+          : (stripMarker || reactionOnly || (input.trigger === "agent" && thread.source !== "chat")) && outcome.status === "completed";
         this.bus.publish({
           type: "message.completed",
           message: answer,
@@ -2602,7 +2636,7 @@ function mergeActivity(activities: Activity[], next: Activity): Activity {
  * compaction, the feed's summary comes first, and the messages are the most recent ones.
  */
 export function handoffInput(
-  newestFirst: Iterable<Pick<Message, "role" | "text">>,
+  newestFirst: Iterable<Pick<Message, "role" | "text"> & { fromAgentId?: string | null }>,
   text: string,
   compacted?: { summary: string; length: number },
 ): string {
@@ -2612,7 +2646,8 @@ export function handoffInput(
   for (const message of newestFirst) {
     const body = message.text.trim();
     if (!body) continue;
-    const tag = message.role === "user" ? "person" : message.role === "card" ? "skishes-update" : "assistant";
+    // An agent writes the first message of a thread that it starts for the person.
+    const tag = message.role === "user" && !message.fromAgentId ? "person" : message.role === "card" ? "skishes-update" : "assistant";
     const turn = `<${tag}>\n${body}\n</${tag}>`;
     if (length + turn.length > limit) {
       // The newest message always comes along, cut to fit, so the new session knows where things stand.

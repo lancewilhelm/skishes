@@ -7,7 +7,8 @@ import type { HarnessAdapter, TurnOutcome, TurnRequest } from "./types.ts";
  * gets only that reaction, or the react tool's error as text when Skishes refuses it. One that
  * ends with `fake message_agent {...}` calls message_agent with those arguments, one that
  * ends with `fake memory {...}` calls the memory tool with those arguments, and one that ends
- * with `fake suggest_group {...}` suggests that group and says so, and one that ends with
+ * with `fake suggest_group {...}` suggests that group and says so, one that ends with
+ * `fake start_thread {...}` starts that thread and links to it, and one that ends with
  * `fake ask_questions {...}` asks the person those questions and answers with the result.
  *
  * An agent whose instructions hold a fake script follows it instead, as a recorded model would.
@@ -144,6 +145,13 @@ export class FakeHarness implements HarnessAdapter {
         activity: { ...step, ...(result.activity ?? {}), status: succeeded ? "done" : "failed", completedAt: Date.now() },
       });
       request.emit({ type: "text", text: succeeded ? `The group "${String(result.data.name)}" is working on it.` : result.message });
+      return { status: "completed" };
+    }
+
+    const threadArgs = /(?:^|\n)fake start_thread (\{[^\n]*\})\s*$/u.exec(request.input)?.[1];
+    if (threadArgs && request.skishesTools) {
+      const result = await request.skishesTools.call("start_thread", JSON.parse(threadArgs));
+      request.emit({ type: "text", text: result.kind === "success" ? `The thread is ready: ${String(result.data.link)}` : result.message });
       return { status: "completed" };
     }
 
