@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { HTMLBundle } from "bun";
 import { MODEL_PROVIDER_IDS } from "@skishes/protocol";
 import { Agents, migrateLegacyAgentsLayout, legacyProfileLimits, migrateMemoryDefaults } from "./agents.ts";
+import { SiteIcons, type SiteIconFetch } from "./site-icons.ts";
 import { Apps } from "./apps.ts";
 import { SkillInstaller } from "./skill-install.ts";
 import { type SkillFetch, SkillSources } from "./skill-sources.ts";
@@ -77,6 +78,8 @@ export interface AppOptions {
   chatgptImageFetch?: typeof fetch;
   /** Replaces the fetch that installs skills from GitHub, skills.sh, ClawHub, and other addresses (used in tests). */
   skillFetch?: SkillFetch;
+  /** Replaces the requests for the icons of linked sites, for tests. */
+  siteIconFetch?: SiteIconFetch;
   /** Sends ChatGPT image generation calls to this base URL instead of ChatGPT (used in tests). */
   chatgptApiBase?: string | null;
   /** Sends every Google call to this origin instead of Google, for a fake Google in checks. */
@@ -304,6 +307,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
   const calendar = new Calendar(google);
   const apps = new Apps(store, bus);
   const skills = new SkillLibrary(paths.people, join(paths.home, "trash"));
+  const siteIcons = new SiteIcons(join(paths.home, "site-icons"), options.siteIconFetch);
   const skillInstaller = new SkillInstaller(skills, new SkillSources(options.skillFetch ? { fetch: options.skillFetch } : {}));
   const chat = new ChatService(
     store,
@@ -468,6 +472,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     host,
     skills,
     skillInstaller,
+    siteIcons,
     accessFor,
     allowedHosts,
     web: options.web,

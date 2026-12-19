@@ -562,7 +562,9 @@ menu button in the top-left corner to reach the same sidebar.
 - **Follow links in a chat.** An agent can name another agent or point you to a place in
   Skishes, such as **Settings → Skills** or its own memory. Each of these is a link that opens
   in the same tab. Web addresses in your own messages are links too. If you changed **Names and
-  places** in **Settings → System prompt**, your text decides what agents link to.
+  places** in **Settings → System prompt**, your text decides what agents link to. To see each
+  website's icon in front of links to it, turn on **Show website icons on links** in **Settings →
+  Appearance**. Your host then asks those websites for their icons.
 - **Keep a long feed going.** When the feed reaches its context budget, Skishes writes a
   summary and starts a fresh session from it and the most recent messages. The feed shows
   an **Earlier messages summarized** divider there. Click it to read the summary. Every

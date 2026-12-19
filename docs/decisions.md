@@ -47,6 +47,21 @@ a thread, and say "Let's resume".
   Once, Opus started one without being asked, because its memory said that the person wants a
   thread for each topic.
 
+## 2026-12-19. Links can show website icons, which the host fetches
+
+**A link can show the icon of its website. This is a third exception to the rule against new
+network calls, so it stays off until a person turns it on.**
+
+- **The host asks, not the browser.** A request from the browser would tell the site who reads a
+  message and when, which is why external images wait for a press. An icon service such as Google's
+  would see every site that a household links to.
+- **Only the registered domain.** Icons load without a press, so a harmful page could make an
+  agent write private text into a link such as `https://<text>.example.com`. The host asks only
+  `example.com`. The cost is that `docs.google.com` shows Google's icon.
+- **Only `/favicon.ico`.** It gave an icon for 23 of 26 common sites. Reading each home page for
+  the rest would mean a second, larger request.
+- **No SVG.** An SVG file can hold scripts, and few sites serve one at that address.
+
 ## 2026-12-19. Names and places in a chat are links
 
 **An agent's name opens its feed, in the agent's color, and an answer can link to a place in

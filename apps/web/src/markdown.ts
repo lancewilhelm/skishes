@@ -1,6 +1,6 @@
 import DOMPurify from "dompurify";
 import { marked } from "marked";
-import { type AgentSummary, splitMentions } from "@skishes/protocol";
+import { type AgentSummary, siteDomain, siteIconPath, splitMentions } from "@skishes/protocol";
 import { mentionColors } from "./accent.ts";
 import { placeFromHref } from "./links.ts";
 import { feedView, pageFromLink, pathForView } from "./view.ts";
@@ -36,8 +36,24 @@ const NO_IMAGES: ReadonlySet<string> = new Set();
  * unless its URL is in `loadedImages`. Images that Skishes serves itself load as usual. Other
  * passive resources (styles, `srcset`, media, and `background`) are removed.
  */
-export function renderMarkdown(text: string, loadedImages: ReadonlySet<string> = NO_IMAGES): string {
-  return markdownBody(text, loadedImages).innerHTML;
+export function renderMarkdown(text: string, loadedImages: ReadonlySet<string> = NO_IMAGES, siteIcons = false): string {
+  const body = markdownBody(text, loadedImages);
+  if (siteIcons) addSiteIcons(body);
+  return body.innerHTML;
+}
+
+/**
+ * Puts a site's icon in front of each link to a public site. This host serves the icon, so the
+ * reader's browser does not contact the site.
+ */
+function addSiteIcons(body: HTMLElement): void {
+  for (const link of body.querySelectorAll("a[href]")) {
+    const domain = siteDomain(link.getAttribute("href")!);
+    // A link around an image already shows what it is.
+    if (!domain || !link.textContent?.trim() || link.querySelector("img, button")) continue;
+    link.classList.add("site-link");
+    link.setAttribute("style", `--site-icon:url("${siteIconPath(domain)}")`);
+  }
 }
 
 type ReplyBlock =
@@ -53,9 +69,11 @@ export function renderReply(
   loadedImages: ReadonlySet<string>,
   complete: boolean,
   agents: readonly MentionedAgent[] = [],
+  siteIcons = false,
 ): ReplyBlock[] {
   const body = markdownBody(text, loadedImages);
   if (agents.length && text.includes("@")) linkMentions(body, agents);
+  if (siteIcons) addSiteIcons(body);
   if (!complete) return [{ kind: "markdown", html: body.innerHTML }];
 
   const blocks: ReplyBlock[] = [];

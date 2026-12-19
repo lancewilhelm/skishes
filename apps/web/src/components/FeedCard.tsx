@@ -86,7 +86,8 @@ export function FeedCard({
 }
 
 function CardText({ text }: { text: string }) {
-  const html = useMemo(() => renderMarkdown(text), [text]);
+  const siteIcons = useStore((s) => s.preferences.siteIcons);
+  const html = useMemo(() => renderMarkdown(text, undefined, siteIcons), [text, siteIcons]);
   if (!text.trim()) return null;
   return <MarkdownBody className="feed-card-body" html={html} />;
 }

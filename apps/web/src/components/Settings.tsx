@@ -87,7 +87,7 @@ const GROUPS: Array<{ label: string; owner?: boolean; items: SectionItem[] }> = 
   {
     label: "App",
     items: [
-      { id: "appearance", icon: "appearance", keywords: "theme dark light color palette font sidebar plan usage padding" },
+      { id: "appearance", icon: "appearance", keywords: "theme dark light color palette font sidebar links website icons favicon plan usage padding" },
       { id: "voice", icon: "audio", keywords: "call speech interrupt progress" },
     ],
   },
@@ -1205,6 +1205,7 @@ function AppearancePane() {
   const avatarAccent = useStore((s) => s.preferences.avatarAccent);
   const font = useStore((s) => s.preferences.font);
   const sidebarThreads = useStore((s) => s.preferences.sidebarThreads);
+  const siteIcons = useStore((s) => s.preferences.siteIcons);
   const sample = useStore((s) => s.agents.find((a) => a.id === s.view.agentId)?.name ?? "Skishes");
 
   return (
@@ -1299,8 +1300,21 @@ function AppearancePane() {
         </span>
       </Switch>
 
+      <h3 className="appearance-heading">Links</h3>
+      <Switch
+        label="Show website icons on links"
+        on={siteIcons}
+        onChange={(on) => void updatePreferences({ siteIcons: on })}
+      >
+        <strong>Show website icons on links</strong>
+        <span className="field-note">
+          Puts each website's icon in front of links to it. Your Skishes host asks the website for its icon and keeps a
+          copy, so the website can see the host's network address, but not when you read a message.
+        </span>
+      </Switch>
+
       <p className="field-note">
-        Theme, color, font, and sidebar choices are saved on your Skishes host and sync across your browsers and devices.
+        Theme, color, font, sidebar, and link choices are saved on your Skishes host and sync across your browsers and devices.
       </p>
 
       <h3 className="appearance-heading">Plan usage</h3>

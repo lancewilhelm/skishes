@@ -2820,6 +2820,19 @@ a.message-link:focus-visible {
   border-radius: 4px;
 }
 
+/* The icon is a background, so a line break cannot separate it from the first word. */
+.site-link {
+  padding-inline-start: 1.3em;
+  background: var(--site-icon) 0 50% / 1em 1em no-repeat;
+}
+
+/* Many icons are black on nothing, so a dark page puts them on a light tile. */
+:root[data-theme="dark"] .site-link {
+  background:
+    var(--site-icon) 0.1em 50% / 0.9em 0.9em no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 11'%3E%3Crect width='11' height='11' rx='2.5' fill='%23ececea'/%3E%3C/svg%3E") 0 50% / 1.1em 1.1em no-repeat;
+}
+
 .message-link {
   color: var(--link);
   text-decoration: none;

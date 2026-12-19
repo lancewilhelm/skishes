@@ -326,6 +326,15 @@ through the host's proxy, with the person's local-network grants.
   links, because the addresses have no host.
 - **Web addresses in the person's messages** are links. Skishes links only addresses that start
   with `http://` or `https://`, and shows the rest of the message as it was typed.
+- **Website icons on links.** **Settings → Appearance → Show website icons on links** puts a
+  site's icon in front of each link to it, in answers, reports, and the person's messages. It is
+  off by default and saved per person. The browser loads the icon from
+  `/api/site-icons/<domain>` on this host, which asks the site for `/favicon.ico` once and keeps
+  the result in `site-icons/` in the data folder for 30 days, or for 7 days when the site has no
+  icon. A backup leaves this folder out. The host asks only for the registered domain
+  (`packages/protocol/src/sites.ts`), so a link cannot carry private text out in a subdomain. It
+  connects only to public addresses over HTTPS and accepts only PNG, ICO, JPEG, GIF, and WebP
+  files of at most 256 KB. A site without an icon gets a plain globe.
 - **The return key.** On a device without a precise pointer, such as a phone, the return key
   in the web composer starts a new line, and only the send button sends. Elsewhere, Enter
   sends and Shift+Enter starts a new line. ⌘+Enter or Ctrl+Enter always sends.
