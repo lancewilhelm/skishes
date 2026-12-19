@@ -40,12 +40,12 @@ was written by hand without one, get a random bot when Skishes starts.
 | Shape | Kind | How it turns |
 |---|---|---|
 | Block | Rounded box with depth | The outline widens by its depth, and the eyes slide across the front face. |
-| Coin | Thin disc | Turns nearly edge-on. |
+| Disk | Smooth, flat disc | Turns nearly edge-on. |
 | Capsule | Wide rounded box | Like Block, wider. |
 | Tower | Tall rounded box | Like Block, taller. |
 | Sphere | Ball | The outline stays round, and the eyes wrap around the surface. |
 | Egg | Tall ball | Like Sphere, taller. |
-| Drop | Teardrop | The outline narrows as it turns. |
+| Drop | Teardrop with a spherical base | The base stays round as the eyes turn around it. |
 | Triangle | Rounded triangle | The outline narrows as it turns. |
 | Clover | Four rounded lobes | The outline narrows as it turns. |
 | Spark | Four rounded points | The outline narrows as it turns. |
@@ -60,7 +60,7 @@ as it settles after a hop. Reduced motion disables the extra jiggle. Try **Spin*
   mouth. There is no shading, highlight, rim, or shadow. A glow uses its middle color.
   Switching back to Gummy restores the full glow.
 - **Gummy** adds a short white shine and a pale lower rim. Large bots also have a soft
-  ground shadow and a dot beside the shine. The Coin has a raised ring.
+  ground shadow and a dot beside the shine.
 
 Older profiles that used Bubble now show Gummy with the same shape, color, and mouth.
 In both styles, **Thinking** shrinks the body into the middle one of three drops.
@@ -323,8 +323,9 @@ arrive (see the spec's product backlog), it can follow the audio level instead.
   geometry. A body is its outline with depth and a rounded edge, stored as a stack of flat
   slices from back to front. A flat slice of a turned body projects to the same path under
   one transform, so the slices together make the true silhouette at any angle. One more
-  polygon fills the body's side, where the slices alone would leave gaps. Round shapes are
-  ellipsoids, whose outline is always an ellipse. The silhouette clips the face
+  polygon fills the body's side, where the slices alone would leave gaps. Sphere and Egg
+  project to ellipses. Drop joins two projected circles, one for the spherical base and
+  one for the rounded tip. The silhouette clips the face
   and the fill. Flat skips the lighting and reflection calculations. Both styles reuse
   the last outline until the turn exceeds one degree for a small avatar or 0.12 degrees
   for a large one. The eyes, mouth, and squash still update on every frame.

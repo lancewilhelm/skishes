@@ -1,3 +1,4 @@
+import { bodyExtent } from "../src/avatar/body.ts";
 import { describe, expect, test } from "bun:test";
 import { AVATAR_SHAPES, PALETTES } from "@skishes/protocol";
 import { everyPose, poseReach, Player, SHAPES, viewBoxFor } from "../src/avatar/engine.ts";
@@ -6,6 +7,15 @@ import { PALETTE_COLORS } from "../src/brand.ts";
 import { buildSolid, ellipsoidOutline, flattenPath, highlightBar, inset, resample, rotation, roundedRect, sidePath, solidExtent } from "../src/avatar/solid.ts";
 
 describe("bot avatar engine", () => {
+  test("Disk turns edge-on while Drop keeps its round base", () => {
+    expect(SHAPES.coin.label).toBe("Disk");
+    expect(bodyExtent("coin", SHAPES.coin, 90, 0, 0).x).toBeLessThan(20);
+    const front = bodyExtent("drop", SHAPES.drop, 0, 0, 0);
+    expect(bodyExtent("drop", SHAPES.drop, 90, 0, 0)).toEqual(front);
+    const above = bodyExtent("drop", SHAPES.drop, 0, 90, 0);
+    expect(above.bottom - above.top).toBeCloseTo(2 * front.x);
+  });
+
   test("Flat draws a single solid color even for a custom glow", () => {
     expect(flatFill("ink")).toBe("var(--text)");
     expect(flatFill("#123456")).toBe("#123456");

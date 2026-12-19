@@ -537,6 +537,7 @@ through the host's proxy, with the person's local-network grants.
   letters, or a picture. A bot is flat by default, with eyes and a smile in the current theme's page
   background. Flat and Gummy share the same 3D shape, turns, and bounce. Flat draws a solid
   silhouette, using the middle color of a glow. Gummy adds shading, a rim, and a highlight.
+  Disk has a smooth, flat face. Drop has a spherical base that stays round as it turns.
   Saved Bubble avatars use Gummy. A Little Skish is a flat rounded body in one color with two
   small dark eyes. A person picks its body shape, face, and color, and it shows six looks
   (idle, thinking, working, your turn, happy, and sleeping) with small CSS animations.

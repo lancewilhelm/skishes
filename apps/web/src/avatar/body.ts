@@ -16,22 +16,20 @@ interface Spec {
   bar: [from: number, to: number, inward: number, cx: number, cy: number];
   /** The angle of the highlight's dot. */
   dot: number;
-  /** A raised ring on the face. */
-  ring?: true;
   notched?: true;
 }
 
-/** Round shapes are ellipsoids, so they need no depth or edge. */
+/** Round shapes need no depth or edge. */
 const ROUND = { depth: 0, edge: 0, bar: [-150.64, -117.36, 0.74, 0, 0], dot: -171 } satisfies Spec;
 
 const SPECS: Record<AvatarShape, Spec> = {
   block: { depth: 36, edge: 24, bar: [-152.56, -123.44, 0.8, 0, 0], dot: -171 },
-  coin: { depth: 12, edge: 8, bar: [-149.12, -116.88, 0.84, 0, 0], dot: -169, ring: true },
+  coin: { depth: 12, edge: 8, bar: [-149.12, -116.88, 0.84, 0, 0], dot: -169 },
   capsule: { depth: 39, edge: 36, bar: [-154, -128, 0.8, 0, 0], dot: -171 },
   tower: { depth: 35, edge: 31, bar: [-135.92, -114.08, 0.8, 0, 0], dot: -151 },
   sphere: ROUND,
   egg: ROUND,
-  drop: { depth: 31, edge: 24, bar: [-141.44, -118.56, 0.8, 0, 21], dot: -157 },
+  drop: ROUND,
   triangle: { depth: 24, edge: 15, bar: [-131.84, -114.16, 0.78, 0, 11], dot: -145 },
   // The clover's highlight sits on its top left leaf.
   clover: { depth: 29, edge: 21, bar: [-154.48, -103.52, 0.66, -38, -38], dot: -183, notched: true },
@@ -40,7 +38,7 @@ const SPECS: Record<AvatarShape, Spec> = {
 
 const solids = new Map<AvatarShape, Solid>();
 function solidFor(shape: AvatarShape, g: Geometry): Solid | null {
-  if (g.type === "round") return null;
+  if (g.type !== "prism") return null;
   let solid = solids.get(shape);
   if (!solid) {
     const spec = SPECS[shape];
@@ -65,6 +63,14 @@ export function bodyExtent(shape: AvatarShape, g: Geometry, yaw: number, pitch: 
   const r = rotation(yaw, -pitch, roll);
   const solid = solidFor(shape, g);
   if (solid) return solidExtent(solid, r);
+  if (g.type === "drop") {
+    const base = g.ry - g.rx, tip = g.tip - g.ry;
+    return {
+      x: Math.max(Math.abs(base * r.r01) + g.rx, Math.abs(tip * r.r01) + g.tip),
+      top: Math.min(base * r.r11 - g.rx, tip * r.r11 - g.tip),
+      bottom: Math.max(base * r.r11 + g.rx, tip * r.r11 + g.tip),
+    };
+  }
   if (g.type !== "round") throw new Error("unreachable");
   const e = ellipsoidOutline(g.rx, g.ry, g.rx, r);
   const c = Math.cos((e.angle * Math.PI) / 180), s = Math.sin((e.angle * Math.PI) / 180);
@@ -151,9 +157,9 @@ export class BotBody {
   private readonly shadow: SVGEllipseElement | null;
   private readonly slices: SVGPathElement[] = [];
   private readonly side: SVGPathElement | null = null;
+  private readonly drop: SVGPathElement | null = null;
   private readonly ball: SVGEllipseElement | null = null;
   private readonly drops: SVGCircleElement[] = [];
-  private readonly ring: SVGGElement | null = null;
   private readonly shine: {
     group: SVGGElement;
     bar: SVGPathElement;
@@ -183,6 +189,8 @@ export class BotBody {
     if (this.solid) {
       for (const slice of this.solid.slices) this.slices.push(el("path", { d: slice.d }, outline));
       this.side = el("path", { d: "M0 0" }, outline);
+    } else if (g.type === "drop") {
+      this.drop = el("path", {}, outline);
     } else {
       this.ball = el("ellipse", {}, outline);
     }
@@ -221,12 +229,6 @@ export class BotBody {
         }
       } else {
         el("ellipse", { cx: 0, cy: -h * 0.18, rx: w * 0.54, ry: h * 0.58, fill: `url(#${id}soft)` }, body);
-      }
-      if (this.spec.ring) {
-        this.ring = el("g", { fill: "none", "stroke-width": 4.6 }, body);
-        const radius = (w / 2) * 0.72;
-        el("circle", { r: radius, cx: 1.2, cy: 1.8, style: `stroke:${tones.rim}`, opacity: 0.75 }, this.ring);
-        el("circle", { r: radius, cx: -0.7, cy: -1, style: `stroke:${tones.face[2]}`, opacity: 0.5 }, this.ring);
       }
       // At small sizes the bar is thicker and the dot is left out, so the highlight still reads.
       const width = options.compact ? 9.5 : 7.4;
@@ -325,13 +327,9 @@ export class BotBody {
       if (!shine) return;
       const cz = solid.cap.z * front;
       const tx = q * r.r02 * cz, ty = q * r.r12 * cz + oy;
-      // Nearly edge-on, the face is a sliver, so its highlight and ring fade out.
+      // Nearly edge-on, the face is a sliver, so its highlight fades out.
       const edgeOn = clamp((Math.abs(r.r22) - 0.12) * 5);
       barFade *= edgeOn;
-      if (this.ring) {
-        this.ring.setAttribute("transform", matrix(q * r.r00, q * r.r10, q * r.r01, q * r.r11, q * r.r02 * spec.depth * front, q * r.r12 * spec.depth * front + oy));
-        this.ring.setAttribute("opacity", (edgeOn * shown).toFixed(3));
-      }
       const p = solid.cap.points;
       const count = p.length / 2;
       for (let i = 0; i < count; i++) {
@@ -343,6 +341,27 @@ export class BotBody {
       found = barFade > 0.01
         ? highlightBar(shine.xs, shine.ys, count, q * (r.r00 * bx + r.r01 * by) + tx, q * (r.r10 * bx + r.r11 * by) + ty, spec.bar[0], spec.bar[1], spec.bar[2], spec.dot)
         : null;
+    } else if (g.type === "drop") {
+      // A sphere projects to a circle at every angle. Join the outermost points
+      // of the base and tip in each direction to draw their common envelope.
+      const base = g.ry - g.rx, tip = g.tip - g.ry;
+      let path = "";
+      for (let i = 0; i < CIRCLE; i++) {
+        const nx = circleX[i]!, ny = circleY[i]!;
+        const axis = nx * r.r01 + ny * r.r11;
+        const atTip = tip * axis + g.tip > base * axis + g.rx;
+        const center = atTip ? tip : base, radius = atTip ? g.tip : g.rx;
+        const x = q * (center * r.r01 + radius * nx);
+        const y = q * (center * r.r11 + radius * ny) + oy;
+        path += (i ? "L" : "M") + x.toFixed(2) + " " + y.toFixed(2);
+        if (shine) {
+          shine.xs[i] = x;
+          shine.ys[i] = y;
+        }
+      }
+      this.drop!.setAttribute("d", path + "Z");
+      if (!shine) return;
+      found = barFade > 0.01 ? highlightBar(shine.xs, shine.ys, CIRCLE, q * base * r.r01, q * base * r.r11 + oy, spec.bar[0], spec.bar[1], spec.bar[2], spec.dot) : null;
     } else {
       if (g.type !== "round") return;
       // A turned ellipsoid's outline is always an ellipse.
@@ -389,7 +408,9 @@ export class BotBody {
       const a = (side * g.eyeAngle * Math.PI) / 180;
       const ca = Math.cos(a), sa = Math.sin(a);
       const py = g.eyeY + down;
-      const out = g.rx * 0.93 * Math.sqrt(Math.max(0, 1 - (py / (g.ry * 0.93)) ** 2));
+      const center = g.type === "drop" ? g.ry - g.rx : 0;
+      const radius = g.type === "drop" ? g.rx : g.ry;
+      const out = g.rx * 0.93 * Math.sqrt(Math.max(0, 1 - ((py - center) / (radius * 0.93)) ** 2));
       ax = r.r00 * ca - r.r02 * sa;
       ay = r.r10 * ca - r.r12 * sa;
       const zx = r.r00 * sa + r.r02 * ca, zy = r.r10 * sa + r.r12 * ca;
