@@ -26,6 +26,7 @@ import {
 } from "../store.ts";
 
 import { ComputerPermission } from "./AgentComputer.tsx";
+import { AgentSkillPermission } from "./SkillPermissionChoice.tsx";
 
 export function ToolsPane({ agent }: { agent: AgentSummary }) {
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -112,6 +113,7 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
           ))}
         </div>
 
+        {tool.id === "skills" && enabled && <AgentSkillPermission agent={agent} />}
         {tool.id === "scheduled_tasks" && enabled && <TaskPreauthorizationChoices agent={agent} />}
       </article>
     );

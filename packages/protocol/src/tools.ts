@@ -109,7 +109,7 @@ export const SKISHES_TOOL_CATALOG: readonly SkishesToolDefinition[] = [
     id: "skills",
     name: "Skills",
     description:
-      "Load the skills that you turned on for this Skish when a task matches them, and create or edit skills in your library. Skills that the Skish makes are turned on for it.",
+      "Load the skills that you turned on for this Skish when a task matches them, and create, edit, and turn on skills in your library. Skills that the Skish makes are turned on for it.",
     mcpTools: ["skill_view", "skill_manage"],
     defaultEnabled: true,
   },

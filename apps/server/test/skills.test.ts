@@ -203,4 +203,93 @@ describe("Skills in a conversation", () => {
     await client.deleteSkill("meal-plan");
     expect((await client.listAgents()).find((agent) => agent.id === "default")!.skills).toEqual(["pantry-check"]);
   });
+
+  test("an agent turns on a skill after a card, and remembers when the person says not to ask", async () => {
+    const harness = new GateHarness();
+    const { app, client } = start({ harnesses: [harness] });
+    for (const name of ["one", "two", "three", "four", "five"]) await client.createSkill({ content: skillText(name) });
+    const other = await client.createAgent({ name: "Theo", harness: "codex", model: null, effort: null, fast: false, instructions: "" });
+    const find = async (id: string) => (await client.listAgents()).find((agent) => agent.id === id)!;
+    const pending = async () => ((await client.getThread(thread.id)).pendingRequests ?? []).filter((request) => request.status === "pending");
+    const card = async () => {
+      for (let i = 0; i < 200; i++) {
+        const [request] = await pending();
+        if (request) return request;
+        await Bun.sleep(5);
+      }
+      throw new Error("No card appeared.");
+    };
+
+    const thread = await client.createThread();
+    const req = await harness.send(client, thread.id, "Set up Theo");
+    const manage = (args: Record<string, unknown>) => callTool(req, "skill_manage", args);
+
+    // Without Manage other Skishes, an agent reaches only itself.
+    const refused = await manage({ action: "turn_on", name: "one", agentId: other.id });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("only for yourself");
+    expect((await manage({ action: "list" })).data.skills[0]).toEqual({ name: "five", description: "Plans five.", onForYou: false });
+    await client.updateAgent("default", { tools: { manage_agents: true } });
+    expect((await manage({ action: "turn_on", name: "missing", agentId: other.id })).isError).toBe(true);
+
+    // It asks by default, and a rejection changes nothing.
+    const first = manage({ action: "turn_on", name: "one", agentId: other.id });
+    const firstCard = await card();
+    expect(firstCard).toMatchObject({
+      kind: "approval",
+      toolName: "skill_manage",
+      title: "Turn on one for Theo",
+      always: [{ id: "agent", label: "Always allow" }, { id: "everyone", label: "Allow for all Skishes" }],
+    });
+    await client.rejectPendingRequest(firstCard.id);
+    expect((await first).data).toMatchObject({ on: false, changed: false, decision: "rejected" });
+    expect((await find(other.id)).skills).toEqual([]);
+
+    // A plain approval covers one skill, so the next one asks again.
+    const second = manage({ action: "turn_on", name: "one", agentId: other.id });
+    await client.approvePendingRequest((await card()).id);
+    expect((await second).data).toMatchObject({ on: true, changed: true, agentName: "Theo" });
+    expect((await find(other.id)).skills).toEqual(["one"]);
+    expect((await find("default")).skillPermission).toBeNull();
+
+    // "Always allow" is saved on the agent that asked, and nowhere else.
+    const third = manage({ action: "turn_on", name: "two", agentId: other.id });
+    await client.approvePendingRequest((await card()).id, { always: "agent" });
+    expect((await third).data.changed).toBe(true);
+    expect((await find("default")).skillPermission).toBe("allow");
+    expect((await find(other.id)).skillPermission).toBeNull();
+    expect((await client.getPreferences()).skillPermission).toBe("ask");
+    expect((await manage({ action: "turn_on", name: "three" })).data).toMatchObject({ changed: true, agentId: "default" });
+    expect(await pending()).toEqual([]);
+
+    // "Allow for all Skishes" is saved for the person, and an agent's own "ask" wins over it.
+    await client.updateAgent("default", { skillPermission: "ask" });
+    const fourth = manage({ action: "turn_on", name: "four" });
+    await client.approvePendingRequest((await card()).id, { always: "everyone" });
+    expect((await fourth).data.changed).toBe(true);
+    expect((await client.getPreferences()).skillPermission).toBe("allow");
+    expect((await find("default")).skillPermission).toBeNull();
+    await client.updateAgent("default", { skillPermission: "ask" });
+    const fifth = manage({ action: "turn_on", name: "five" });
+    await client.rejectPendingRequest((await card()).id);
+    expect((await fifth).data.changed).toBe(false);
+
+    // Turning a skill off never asks, and the agent cannot change its own permission.
+    expect((await manage({ action: "turn_off", name: "one", agentId: other.id })).data).toMatchObject({ on: false, changed: true });
+    expect((await find(other.id)).skills).toEqual(["two"]);
+    expect((await callTool(req, "update_my_profile", { skillPermission: "allow" })).isError).toBe(true);
+    expect((await callTool(req, "update_agent", { agentId: other.id, skillPermission: "allow" })).isError).toBe(true);
+    await expect(client.updateAgent("default", { skillPermission: "never" as never })).rejects.toMatchObject({ status: 400 });
+    await expect(client.updatePreferences({ skillPermission: "never" as never })).rejects.toMatchObject({ status: 400 });
+    harness.release();
+    await app.chat.waitForThread(thread.id);
+
+    // A permission does not let a scheduled run change skills.
+    await client.updateAgent("default", { skillPermission: "allow" });
+    const turn = harness.nextTurn();
+    app.chat.send(thread.id, "Morning check", [], { trigger: "schedule" });
+    expect((await callTool(await turn, "skill_manage", { action: "turn_on", name: "five" })).isError).toBe(true);
+    harness.release();
+    await app.chat.waitForThread(thread.id);
+  });
 });

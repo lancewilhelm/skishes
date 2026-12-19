@@ -3,6 +3,32 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-19. An agent can turn on skills, and the person chooses how much it asks
+
+**An agent can turn a library skill on for itself or for an agent that it manages. It asks first,
+until the person chooses Always allow for that agent or Allow for all Skishes.** An agent that set
+up a new tutor agent had put the skill in the library, but the person then had to open Settings
+to turn it on.
+
+- **Control is a range, not a switch.** A person can approve each skill, trust one agent, or trust
+  all of them, and can still have one agent ask. This is the first permission with a choice for all
+  agents. MCP tools and memory keep their choices per agent for now.
+- **An agent's own choice wins.** Without that, a person who trusts most agents could not make an
+  exception for one.
+- **It starts on asking.** A skill can hold instructions and scripts that the agent then follows.
+- **Still only in the person's chats.** Scheduled runs and turns that another agent started cannot
+  change skills, whatever the person chose, because outside content could have started the change.
+- **Turning a skill off does not ask.** It only takes something away, and it is easy to undo.
+
+## 2026-12-19. Agents start new agents on the person's default model
+
+**`create_agent` without a provider now uses the model from Settings → Defaults, as the New Skish
+window does, and `list_agents` shows that default.** The tool had ignored the setting and used
+ChatGPT, and nothing told the agent that a default existed. An agent therefore chose ChatGPT for a
+person whose default was Claude Opus. The tool's description now says to leave the model out unless
+the person asks for a particular one. Another provider or model does not take the default's
+reasoning level or fast mode, because those may not fit it.
+
 ## 2026-12-19. An agent suggests a group only for a large plan
 
 **An agent asks the others and answers by itself. It suggests a group only for a large plan whose
