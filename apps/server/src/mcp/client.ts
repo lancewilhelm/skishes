@@ -884,7 +884,7 @@ function boundedResponse(response: Response, budget: { remaining: number }, fail
   return new Response(body, { status: response.status, headers: response.headers });
 }
 
-function fetchPinned(url: URL, address: string, init: RequestInit): Promise<Response> {
+export function fetchPinned(url: URL, address: string, init: RequestInit): Promise<Response> {
   init.signal?.throwIfAborted();
   const hostname = url.hostname.replace(/^\[|\]$/g, "");
   const headers = new Headers(init.headers);

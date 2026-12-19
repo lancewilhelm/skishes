@@ -2,6 +2,8 @@ import {
   SKILL_COMMAND_PATTERN,
   seededAvatar,
   mentionTargets,
+  siteDomain,
+  siteIconPath,
   splitMentions,
   type AgentSummary,
   type MemoryEntry,
@@ -9,7 +11,7 @@ import {
   type PendingRequest,
   type QuestionPendingRequest,
 } from "@skishes/protocol";
-import { type MouseEvent, type ReactNode, memo, useMemo, useState } from "react";
+import { type CSSProperties, type MouseEvent, type ReactNode, memo, useMemo, useState } from "react";
 import type { MentionAgent } from "../composer-mentions.ts";
 import { useElapsed, useLongPress } from "../hooks.ts";
 import { EXTERNAL_IMAGE_ATTR, renderMarkdown, renderReply } from "../markdown.ts";
@@ -186,10 +188,23 @@ function Mention({ agent }: { agent: MentionAgent }) {
 
 /** A message's text, with each web address as a link. An address on this host opens in this tab. */
 function WithLinks({ text }: { text: string }) {
+  const siteIcons = useStore((s) => s.preferences.siteIcons);
   return splitLinks(text).map((part, index) => {
     if (typeof part === "string") return <WithSkills key={index} text={part} />;
     const newTab = placeFromHref(part.href) ? {} : { target: "_blank", rel: "noopener noreferrer" };
-    return <a key={index} className="message-link" href={part.href} onClick={followPlace} {...newTab}>{part.href}</a>;
+    const domain = siteIcons ? siteDomain(part.href) : null;
+    return (
+      <a
+        key={index}
+        className={domain ? "message-link site-link" : "message-link"}
+        style={domain ? ({ "--site-icon": `url("${siteIconPath(domain)}")` } as CSSProperties) : undefined}
+        href={part.href}
+        onClick={followPlace}
+        {...newTab}
+      >
+        {part.href}
+      </a>
+    );
   });
 }
 
@@ -305,9 +320,10 @@ function AssistantMessage({
   const complete = message.status === "complete";
   // Only an answer that can name an agent renders again when the agents change.
   const agents = useStore((s) => (message.text.includes("@") ? s.agents : NO_AGENTS));
+  const siteIcons = useStore((s) => s.preferences.siteIcons);
   const blocks = useMemo(
-    () => renderReply(message.text, loadedImages, complete, agents),
-    [message.text, loadedImages, complete, agents],
+    () => renderReply(message.text, loadedImages, complete, agents, siteIcons),
+    [message.text, loadedImages, complete, agents, siteIcons],
   );
   const loadExternalImage = (event: MouseEvent<HTMLDivElement>) => {
     const url = (event.target as Element).closest(`[${EXTERNAL_IMAGE_ATTR}]`)?.getAttribute(EXTERNAL_IMAGE_ATTR);

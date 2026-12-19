@@ -121,6 +121,13 @@ describe("names and places in an answer", () => {
   });
 });
 
+test("a link to a website gets an icon from this host, only when icons are on", () => {
+  const text = "[Bun](https://docs.bun.sh/a) [Skills](/settings/skills) [box](http://192.168.1.4/) [![x](/api/attachments/a/b.png)](https://example.com)";
+  const styles = (html: string) => [...parse(html).querySelectorAll("a")].map((a) => a.getAttribute("style"));
+  expect(styles(renderMarkdown(text))).toEqual([null, null, null, null]);
+  expect(styles(renderMarkdown(text, undefined, true))).toEqual(['--site-icon:url("/api/site-icons/bun.sh")', null, null, null]);
+});
+
 test("Markdown tables keep their headers and cells inside a scroll container", () => {
   const html = renderMarkdown([
     "| Stage | Details |",

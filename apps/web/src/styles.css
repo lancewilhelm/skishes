@@ -2820,6 +2820,12 @@ a.message-link:focus-visible {
   border-radius: 4px;
 }
 
+/* The icon is a background, so a line break cannot separate it from the first word. */
+.site-link {
+  padding-inline-start: 1.3em;
+  background: var(--site-icon) 0 50% / 1em 1em no-repeat;
+}
+
 .message-link {
   color: var(--link);
   text-decoration: none;

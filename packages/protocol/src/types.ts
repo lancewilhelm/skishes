@@ -1171,6 +1171,11 @@ export interface UserPreferences {
   font: FontPreference;
   /** Whether the sidebar lists each agent's open threads under it. Off by default. */
   sidebarThreads: boolean;
+  /**
+   * Whether a link to a website shows the site's icon. The host then asks each linked site for
+   * its icon, so this is off by default.
+   */
+  siteIcons: boolean;
   /** Whether to display chat context stats. Off by default. */
   contextStats: boolean;
   /** Whether this person can start a local voice call. Off by default. */

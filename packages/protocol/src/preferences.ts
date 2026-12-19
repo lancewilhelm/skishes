@@ -63,6 +63,7 @@ export const DEFAULT_PREFERENCES: Readonly<UserPreferences> = {
   avatarAccent: false,
   font: "sans",
   sidebarThreads: false,
+  siteIcons: false,
   contextStats: false,
   localVoice: false,
   voiceInterruption: "speech",

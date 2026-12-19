@@ -62,6 +62,7 @@ import {
   promptSectionWhen,
 } from "./agents.ts";
 import { AppError, type Apps } from "./apps.ts";
+import { GLOBE_ICON, type SiteIcons } from "./site-icons.ts";
 import { contentDisposition, isInlineMime } from "./attachments.ts";
 import { AuthError, isLocalRequest, streamScope, type AuthContext, type AuthService } from "./auth.ts";
 import type { EventBus } from "./bus.ts";
@@ -124,6 +125,7 @@ interface HttpOptions {
   host: HostControl;
   skills: SkillLibrary;
   skillInstaller: SkillInstaller;
+  siteIcons: SiteIcons;
   /** Where an agent's commands run and what they reach. */
   accessFor: (agent: AccessSubject) => EffectiveAccess;
   computers: ComputerService;
@@ -1330,6 +1332,21 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return json(chat.answerGroupSuggestion(req.params.id!, req.params.messageId!, start, ctx.person.id));
       }),
     },
+    "/api/site-icons/:domain": {
+      GET: api(async (req, _server, ctx) => {
+        // The setting decides whether Skishes contacts a site, so the host checks it too.
+        if (!options.store.getPreferences(ctx.person.id).siteIcons) throw new ChatError(404, "Site icons are off.");
+        const icon = await options.siteIcons.get(req.params.domain!);
+        return new Response(icon?.bytes ?? GLOBE_ICON, {
+          headers: {
+            "content-type": icon?.type ?? "image/svg+xml",
+            "x-content-type-options": "nosniff",
+            "content-security-policy": "default-src 'none'",
+            "cache-control": `private, max-age=${icon ? 86_400 : 3_600}`,
+          },
+        });
+      }),
+    },
     "/api/attachments/:id": {
       GET: api((req, _server, ctx) => {
         const { attachment, fullPath } = chat.getAttachmentFile(req.params.id!, ctx.person.id);
@@ -1921,6 +1938,7 @@ function readPreferencesPatch(body: Record<string, unknown>): UpdatePreferencesR
   readField(body, patch, "avatarAccent", isFlag, "avatarAccent must be true or false.");
   readField(body, patch, "font", isFontPreference, "Unknown font.");
   readField(body, patch, "sidebarThreads", isFlag, "sidebarThreads must be true or false.");
+  readField(body, patch, "siteIcons", isFlag, "siteIcons must be true or false.");
   readField(body, patch, "contextStats", isFlag, "contextStats must be true or false.");
   readField(body, patch, "localVoice", isFlag, "localVoice must be true or false.");
   readField(body, patch, "voiceInterruption", isVoiceInterruption, "voiceInterruption must be \"speech\" or \"tap\".");
