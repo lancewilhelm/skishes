@@ -19,6 +19,7 @@ import {
   LITTLE_FACES,
   LITTLE_SHAPES,
   parseAvatar,
+  SKILL_PERMISSIONS,
   SKISHES_TOOL_CATALOG,
   type Activity,
   type AgentMemorySettings,
@@ -26,6 +27,7 @@ import {
   MAX_GROUP_MEMBERS,
   MAX_THREAD_TITLE_LENGTH,
   type ApprovalAlwaysOption,
+  type ApprovalFile,
   type ApprovalDetailRow,
   type CreateScheduledTaskRequest,
   type EffectiveAccess,
@@ -33,6 +35,7 @@ import {
   type NewAgentModel,
   type ScheduledTask,
   type SecretRequestField,
+  type SkillPermission,
   type SkishesToolId,
   type TaskPreauthorizationId,
   type TaskSchedule,
@@ -76,11 +79,11 @@ import {
 } from "./plugins/calendar.ts";
 import { UNTRUSTED_EMAIL_NOTICE, type Gmail } from "./plugins/gmail.ts";
 import type { GoogleAccount } from "./plugins/google.ts";
-import { scheduledTaskOf, type PendingRequestService } from "./requests.ts";
+import { scheduledTaskOf, type ApprovalDecision, type PendingRequestService } from "./requests.ts";
 import { changedTaskFields, isPreauthorizedOneTime, preauthorizationForUpdate, type TaskFields } from "./schedule-approval.ts";
 import type { Scheduler } from "./scheduler.ts";
 import type { SecretStore } from "./secrets.ts";
-import { SKILL_FILE, type SkillLibrary } from "./skills.ts";
+import { SKILL_FILE, type SkillChange, type SkillChangeInput, type SkillLibrary } from "./skills.ts";
 import type { Store } from "./store.ts";
 import { McpOutcomeUnknownError } from "./mcp/client.ts";
 import { MCP_TOOL_PREFIX, readMcpConnection, readMcpToolNames, type McpConnections } from "./mcp/connections.ts";
@@ -436,13 +439,13 @@ const SKISHES_TOOLS = [
     description:
       "Create or change a skill in the person's library, or turn one on or off for an agent, only when the person asks you to in this chat. A skill is a SKILL.md file that starts with YAML frontmatter (name: lowercase-with-hyphens; description: what it does and when to use it, in one or two sentences), then Markdown instructions: when to use it, the steps, and the pitfalls. " +
       "Write the reusable method for a kind of task, not a log of one conversation. Put long detail in references/ files and repeatable code in scripts/ files, and point to them from SKILL.md. " +
-      "Skills that you create are turned on for you, and you can change the text only of skills that are turned on for you. Prefer patch for small fixes. turn_on may show the person an approval card first.",
+      "Skills that you create are turned on for you, and you can change the text only of skills that are turned on for you. Prefer patch for small fixes. The person chose how much you may change without asking, so a change can show them an approval card first. Make each change complete, so that they answer one card and not several.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: objectSchema(["action"], {
       action: {
         type: "string",
         enum: ["list", "create", "edit", "patch", "write_file", "remove_file", "turn_on", "turn_off"],
-        description: "list: every skill in the library, and who has each one on. create: a new skill from content. edit: replace SKILL.md with content. patch: replace exact text in SKILL.md, or in file_path. write_file: add or replace a file. remove_file: delete a file. turn_on and turn_off: let an agent use a skill, or stop it.",
+        description: "list: every skill in the library, and who has each one on. create: a new skill from content, with its other files in files. edit: replace SKILL.md with content. patch: replace exact text in SKILL.md, or in file_path. write_file: add or replace a file. remove_file: delete a file. turn_on and turn_off: let an agent use a skill, or stop it.",
       },
       name: { type: "string", description: "The skill to change. Required for every action except list and create." },
       content: { type: "string", description: "The whole SKILL.md text, with frontmatter (create and edit)." },
@@ -451,6 +454,14 @@ const SKISHES_TOOLS = [
       replace_all: { type: "boolean", description: "Replace every match (patch)." },
       file_path: { type: "string", description: "A path inside the skill's folder, such as scripts/fetch.py (write_file, remove_file, and patch of a file other than SKILL.md)." },
       file_content: { type: "string", description: "The file's text (write_file)." },
+      files: {
+        type: "array",
+        description: "The new skill's other files, so that the person reviews the whole skill at once (create).",
+        items: objectSchema(["file_path", "file_content"], {
+          file_path: { type: "string", description: "A path inside the skill's folder, such as scripts/fetch.py." },
+          file_content: { type: "string", description: "The file's text." },
+        }),
+      },
       agentId: { type: "string", description: "The agent to turn the skill on or off for. Leave it out for yourself. Another agent needs your Manage other Skishes tool." },
     }),
   },
@@ -2234,54 +2245,118 @@ export class SkishesTools {
     }
     const action = args.action;
     if (action === "list") return success(this.listSkills(run, library, agent));
+    if (this.skillPermission(run, agent) === "use") throw new ToolInputError(USE_ONLY);
     if (action === "turn_on" || action === "turn_off") return this.switchSkill(run, args, action === "turn_on");
-    let skill;
-    if (action === "create") {
-      if (typeof args.content !== "string") throw new ToolInputError("Pass the whole SKILL.md text as content.");
-      skill = library.create(run.personId, args.content);
-      this.deps.agents.update(agent.id, { skills: [...agent.skills, skill.name] }, run.personId);
+    return this.changeSkill(run, readSkillChange(args));
+  }
+
+  /** How much the agent may do with skills without asking: its own choice, or the person's for all agents. */
+  private skillPermission(run: RunContext, agent: Agent): SkillPermission {
+    return agent.skillPermission ?? this.deps.store.getPreferences(run.personId).skillPermission;
+  }
+
+  /** Creates a skill or changes its files, after a card when the agent's permission or the scan asks for one. */
+  private async changeSkill(run: RunContext, input: SkillChangeInput): Promise<ToolResult> {
+    // The person can change the skill, or who uses it, while a card waits, so each step reads them again.
+    const read = () => {
+      const { library, agent } = this.skillScope(run);
+      if (input.action !== "create") this.requireSkillOn(agent, input.name);
+      const change = library.prepareChange(run.personId, input);
+      const sharedWith = change.created
+        ? []
+        : this.deps.agents.list(run.personId).filter((other) => other.id !== agent.id && other.skills.includes(change.name));
+      return { library, agent, change, sharedWith, needs: sharedWith.length ? "library" as const : "own" as const };
+    };
+    const { agent, change, sharedWith, needs } = read();
+    const { name, created } = change;
+    const others = sharedWith.map((other) => other.name).join(", ");
+    const written = change.files.flatMap(({ path, after }) => (after ? [{ path, bytes: after }] : []));
+    const changed = change.files.some(({ before, after }) => !sameBytes(before, after));
+    const approval = changed
+      ? await this.approveSkillChange(run, agent, needs, {
+          title: created ? `Create skill ${name}` : `Change skill ${name}`,
+          summary: created
+            ? `${agent.name} wrote this skill and asks to add it to your library. It turns on for ${agent.name}.`
+            : others
+              ? `${agent.name} wants to change this skill, which your other Skishes also use.`
+              : `${agent.name} wants to change this skill.`,
+          details: [{ label: "Skill", value: name }, ...(others ? [{ label: "Also used by", value: others }] : [])],
+          files: change.files.map(skillApprovalFile),
+          ...(written.length ? { scan: scanSkill(written) } : {}),
+        })
+      : null;
+    if (approval && approval.decision !== "approved") {
+      return success(
+        { saved: false, name, decision: approval.decision, reason: approval.note ?? "The person did not approve this change." },
+        { title: created ? `Did not create skill ${name}` : `Did not change skill ${name}` },
+      );
+    }
+    const now = read();
+    if (approval && (!sameSkillChange(now.change, change) || (now.needs === "library" && needs === "own"))) {
+      throw new ToolInputError(`The skill "${name}" changed while the card waited, so nothing was saved. View it again, and ask the person again.`);
+    }
+    if (approval?.always) this.rememberSkillPermission(run, approval.always, needs);
+    const skill = now.library.applyChange(run.personId, now.change);
+    if (created) {
+      this.deps.agents.update(agent.id, { skills: [...now.agent.skills.filter((item) => item !== name), name] }, run.personId);
       this.deps.bus.publish({ type: "agents.changed" }, run.personId);
-    } else {
-      const name = requireString(args.name, "Name the skill to change.");
-      this.requireSkillOn(agent, name);
-      const filePath = optionalString(args.file_path, "file_path");
-      switch (action) {
-        case "edit":
-          if (typeof args.content !== "string") throw new ToolInputError("Pass the whole SKILL.md text as content.");
-          skill = library.save(run.personId, name, args.content);
-          break;
-        case "patch":
-          if (typeof args.old_string !== "string" || typeof args.new_string !== "string") {
-            throw new ToolInputError("Pass old_string and new_string.");
-          }
-          skill = library.patch(run.personId, name, {
-            oldString: args.old_string,
-            newString: args.new_string,
-            replaceAll: args.replace_all === true,
-            ...(filePath && filePath !== SKILL_FILE ? { path: filePath } : {}),
-          });
-          break;
-        case "write_file":
-          if (!filePath) throw new ToolInputError("Pass file_path.");
-          if (typeof args.file_content !== "string") throw new ToolInputError("Pass the file's text as file_content.");
-          skill = library.writeFile(run.personId, name, filePath, args.file_content);
-          break;
-        case "remove_file":
-          if (!filePath) throw new ToolInputError("Pass file_path.");
-          skill = library.removeFile(run.personId, name, filePath);
-          break;
-        default:
-          throw new ToolInputError('action must be "list", "create", "edit", "patch", "write_file", "remove_file", "turn_on", or "turn_off".');
-      }
     }
     this.deps.bus.publish({ type: "skills.changed" }, run.personId);
-    return success({
-      saved: true,
-      name: skill.name,
-      folder: library.folder(run.personId, skill.name),
-      ...(skill.problem ? { problem: skill.problem } : {}),
-      files: skill.files,
+    return success(
+      {
+        saved: true,
+        name,
+        folder: now.library.folder(run.personId, name),
+        ...(skill.problem ? { problem: skill.problem } : {}),
+        files: skill.files,
+      },
+      changed && !approval && others ? { detail: `${agent.name} changed this for ${others} too, without asking, because you let it manage the library.` } : undefined,
+    );
+  }
+
+  /**
+   * Shows a card for a skill change, unless the agent has the permission that the change needs and
+   * the scan finds nothing dangerous. Returns null when no card is needed.
+   */
+  private async approveSkillChange(
+    run: RunContext,
+    agent: Agent,
+    needs: GrantedSkillPermission,
+    card: Omit<Parameters<PendingRequestService["requestApproval"]>[1], "toolName" | "always">,
+  ): Promise<ApprovalDecision | null> {
+    const allowed = skillPermissionCovers(this.skillPermission(run, agent), needs);
+    const dangerous = card.scan?.verdict === "dangerous";
+    if (allowed && !dangerous) return null;
+    const decision = await this.deps.requests.requestApproval(run, {
+      ...card,
+      toolName: "skill_manage",
+      // A dangerous change always asks, so there is nothing to remember.
+      ...(dangerous ? {} : { always: skillAlwaysOptions(agent, needs, this.deps.store.getPreferences(run.personId).skillPermission) }),
     });
+    if (decision.decision !== "approved") return decision;
+    this.requireToolAccess(run, "skill_manage");
+    if (this.skillPermission(run, this.skillScope(run).agent) === "use") throw new ToolInputError(USE_ONLY);
+    return decision;
+  }
+
+  /** Saves the choice that the person made on a card. It only ever adds to what they already allow. */
+  private rememberSkillPermission(run: RunContext, always: string, granted: GrantedSkillPermission): void {
+    const { agent } = this.skillScope(run);
+    if (always === "agent") {
+      if (!skillPermissionCovers(this.skillPermission(run, agent), granted)) {
+        this.deps.agents.update(agent.id, { skillPermission: granted }, run.personId);
+      }
+    } else if (always === "everyone") {
+      if (!skillPermissionCovers(this.deps.store.getPreferences(run.personId).skillPermission, granted)) {
+        const preferences = this.deps.store.updatePreferences({ skillPermission: granted }, run.personId);
+        this.deps.bus.publish({ type: "preferences.changed", preferences }, run.personId);
+      }
+      // This agent's own lower choice would keep the new one from covering it.
+      if (agent.skillPermission && !skillPermissionCovers(agent.skillPermission, granted)) {
+        this.deps.agents.update(agent.id, { skillPermission: null }, run.personId);
+      }
+    }
+    this.deps.bus.publish({ type: "agents.changed" }, run.personId);
   }
 
   /** The person's whole library. An agent that manages the others also sees who has each skill on. */
@@ -2308,9 +2383,8 @@ export class SkishesTools {
   }
 
   /**
-   * Turns a library skill on or off for this agent or one that it manages. Turning one on shows a
-   * card, unless the person chose not to be asked: for this agent, or else for all of their agents.
-   * Turning one off takes something away, so it applies at once.
+   * Turns a library skill on or off for this agent or one that it manages. Turning one on can
+   * show a card. Turning one off takes something away, so it applies at once.
    */
   private async switchSkill(run: RunContext, args: ToolArguments, on: boolean): Promise<ToolResult> {
     const name = requireString(args.name, "Name the skill.");
@@ -2329,37 +2403,33 @@ export class SkishesTools {
     const result = { name, agentId: target.id, agentName: target.name, on };
     if (target.skills.includes(name) === on) return success({ ...result, changed: false });
 
-    const allowed = (agent.skillPermission ?? this.deps.store.getPreferences(run.personId).skillPermission) === "allow";
-    if (on && !allowed) {
-      const self = target.id === agent.id;
-      const decision = await this.deps.requests.requestApproval(run, {
-        toolName: "skill_manage",
-        title: self ? `Turn on ${name}` : `Turn on ${name} for ${target.name}`,
-        summary: `${agent.name} wants to turn on this skill for ${self ? "itself" : target.name}.`,
-        details: [
-          { label: "Skill", value: name },
-          { label: "What it does", value: skill!.description },
-          { label: "Files", value: ["SKILL.md", ...skill!.files].join(", ") },
-        ],
-        always: skillAlwaysOptions(agent),
-      });
-      if (decision.decision !== "approved") {
-        return success(
-          { ...result, on: false, changed: false, decision: decision.decision, reason: decision.note ?? "The person did not approve turning on this skill." },
-          { title: `Did not turn on skill ${name}` },
-        );
-      }
-      this.requireToolAccess(run, "skill_manage");
-      read();
-      if (decision.always === "agent") {
-        this.deps.agents.update(agent.id, { skillPermission: "allow" }, run.personId);
-      } else if (decision.always === "everyone") {
-        const preferences = this.deps.store.updatePreferences({ skillPermission: "allow" }, run.personId);
-        this.deps.bus.publish({ type: "preferences.changed", preferences }, run.personId);
-        // This agent's own "ask" would keep the choice from covering it.
-        if (agent.skillPermission) this.deps.agents.update(agent.id, { skillPermission: null }, run.personId);
-      }
+    const self = target.id === agent.id;
+    const needs = self ? "own" : "library";
+    const { library } = this.skillScope(run);
+    const scan = on ? scanSkill(library.files(run.personId, name)) : null;
+    const approval = on
+      ? await this.approveSkillChange(run, agent, needs, {
+          title: self ? `Turn on ${name}` : `Turn on ${name} for ${target.name}`,
+          summary: `${agent.name} wants to turn on this skill for ${self ? "itself" : target.name}.`,
+          details: [
+            { label: "Skill", value: name },
+            { label: "What it does", value: skill!.description },
+            { label: "Files", value: ["SKILL.md", ...skill!.files].join(", ") },
+          ],
+          ...(scan && scan.verdict !== "clean" ? { scan } : {}),
+        })
+      : null;
+    if (approval && approval.decision !== "approved") {
+      return success(
+        { ...result, on: false, changed: false, decision: approval.decision, reason: approval.note ?? "The person did not approve turning on this skill." },
+        { title: `Did not turn on skill ${name}` },
+      );
     }
+    read();
+    if (approval && scan && JSON.stringify(scanSkill(library.files(run.personId, name))) !== JSON.stringify(scan)) {
+      throw new ToolInputError(`The skill "${name}" changed while the card waited, so it was not turned on. Ask the person again.`);
+    }
+    if (approval?.always) this.rememberSkillPermission(run, approval.always, needs);
     const current = read().target.skills.filter((item) => item !== name);
     this.deps.agents.update(target.id, { skills: on ? [...current, name] : current }, run.personId);
     this.deps.bus.publish({ type: "agents.changed" }, run.personId);
@@ -2369,7 +2439,7 @@ export class SkishesTools {
         changed: true,
         ...(on ? { note: `${target.id === agent.id ? "You" : target.name} can load it with skill_view now.` } : {}),
       },
-      on && allowed ? { detail: `${agent.name} turned this on for ${target.id === agent.id ? "itself" : target.name} without asking, because you allowed it.` } : undefined,
+      on && !approval ? { detail: `${agent.name} turned this on for ${target.id === agent.id ? "itself" : target.name} without asking, because you allowed it.` } : undefined,
     );
   }
 
@@ -3787,22 +3857,95 @@ function describeFleetTaskUpdate(
   return rows;
 }
 
-/** How the person can approve turning on a skill and stop being asked, for one agent or for all. */
-function skillAlwaysOptions(agent: Agent): ApprovalAlwaysOption[] {
-  const manages = isMcpToolEnabled("update_agent", agent.tools);
-  const risk = "A skill can hold instructions and scripts that the Skish then follows, and only skills that are already in your library can be turned on.";
+const USE_ONLY = "The person lets you use skills but not change them. They can change this under Tools in your settings, or make the change themselves in Settings → Skills.";
+
+/** A permission that a card can grant: for changes that reach only the agent, or for the whole library. */
+type GrantedSkillPermission = Extract<SkillPermission, "own" | "library">;
+
+function skillPermissionCovers(permission: SkillPermission, needed: SkillPermission): boolean {
+  return SKILL_PERMISSIONS.indexOf(permission) >= SKILL_PERMISSIONS.indexOf(needed);
+}
+
+/** How the person can approve a skill change and stop being asked, for one agent or for all. */
+function skillAlwaysOptions(agent: Agent, granted: GrantedSkillPermission, shared: SkillPermission): ApprovalAlwaysOption[] {
+  const what = granted === "own"
+    ? "can turn on skills, create them, and change ones that no other Skish uses, without asking first. A change that reaches another Skish still asks"
+    : "can create skills, change ones that your other Skishes use, and turn skills on for a Skish that it manages, without asking first";
+  const danger = granted === "own" ? ", and so does a skill that the scan finds dangerous." : ". A skill that the scan finds dangerous still asks.";
   return [
     {
       id: "agent",
       label: "Always allow",
-      description: `${agent.name} turns on skills ${manages ? "for itself and for your other Skishes" : "for itself"} in your chats without asking first. ${risk} You can change this under Tools in ${agent.name}'s settings.`,
+      description: `In your chats, ${agent.name} ${what}${danger} You can change this under Tools in ${agent.name}'s settings.`,
     },
-    {
+    // All Skishes may have this already, when only this one has a lower choice of its own.
+    ...(skillPermissionCovers(shared, granted) ? [] : [{
       id: "everyone",
       label: "Allow for all Skishes",
-      description: `All of your Skishes, including ones that you make later, turn on skills in your chats without asking first, except a Skish that you set to ask. ${risk} You can change this in Settings → Skills.`,
-    },
+      description: `In your chats, each of your Skishes, including ones that you make later, ${what}${danger} A Skish with its own choice keeps it. You can change this in Settings → Skills.`,
+    }]),
   ];
+}
+
+function readSkillChange(args: ToolArguments): SkillChangeInput {
+  const action = args.action;
+  const content = () => {
+    if (typeof args.content !== "string") throw new ToolInputError("Pass the whole SKILL.md text as content.");
+    return args.content;
+  };
+  if (action === "create") {
+    if (args.files !== undefined && !Array.isArray(args.files)) throw new ToolInputError("files must be a list.");
+    const files = ((args.files ?? []) as Record<string, unknown>[]).map((file) => {
+      if (typeof file?.file_path !== "string" || typeof file.file_content !== "string") {
+        throw new ToolInputError("Give each of the files a file_path and its text as file_content.");
+      }
+      return { path: file.file_path, content: file.file_content };
+    });
+    return { action, content: content(), files };
+  }
+  if (action !== "edit" && action !== "patch" && action !== "write_file" && action !== "remove_file") {
+    throw new ToolInputError('action must be "list", "create", "edit", "patch", "write_file", "remove_file", "turn_on", or "turn_off".');
+  }
+  const name = requireString(args.name, "Name the skill to change.");
+  if (action === "edit") return { action, name, content: content() };
+  const path = optionalString(args.file_path, "file_path");
+  if (action === "patch") {
+    if (typeof args.old_string !== "string" || typeof args.new_string !== "string") throw new ToolInputError("Pass old_string and new_string.");
+    return {
+      action,
+      name,
+      oldString: args.old_string,
+      newString: args.new_string,
+      replaceAll: args.replace_all === true,
+      ...(path && path !== SKILL_FILE ? { path } : {}),
+    };
+  }
+  if (!path) throw new ToolInputError("Pass file_path.");
+  if (action === "remove_file") return { action, name, path };
+  if (typeof args.file_content !== "string") throw new ToolInputError("Pass the file's text as file_content.");
+  return { action, name, path, content: args.file_content };
+}
+
+function skillApprovalFile({ path, before, after }: SkillChange["files"][number]): ApprovalFile {
+  const [file] = approvalFiles([{ path, bytes: after ?? before! }]);
+  if (!before) return file!;
+  const old = approvalFiles([{ path, bytes: before }])[0]!.text;
+  const { text, ...rest } = file!;
+  return {
+    ...rest,
+    change: after ? "replace" : "remove",
+    ...(after && text !== undefined ? { text } : {}),
+    ...(old === undefined ? {} : { before: old }),
+  };
+}
+
+function sameBytes(a: Uint8Array | null, b: Uint8Array | null): boolean {
+  return a === b || (a !== null && b !== null && Buffer.compare(a, b) === 0);
+}
+
+function sameSkillChange(a: SkillChange, b: SkillChange): boolean {
+  return a.files.length === b.files.length &&
+    a.files.every((file, index) => file.path === b.files[index]!.path && sameBytes(file.before, b.files[index]!.before) && sameBytes(file.after, b.files[index]!.after));
 }
 
 /** Prevents any agent from granting manage_agents to itself or to another agent. */

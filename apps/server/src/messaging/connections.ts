@@ -707,6 +707,8 @@ function approvalText(request: Extract<PendingRequest, { kind: "approval" }>): s
     `**Approval needed · ${request.title}**`,
     request.summary,
     ...request.details.map((row) => `${row.label}: ${row.value}`),
+    request.scan?.verdict === "dangerous" ? "**The scan found dangerous patterns.**" : "",
+    request.files?.length ? "Open this thread in Skishes to read the files before you approve." : "",
   ]
     .filter(Boolean)
     .join("\n");

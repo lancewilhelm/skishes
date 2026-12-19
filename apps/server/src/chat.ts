@@ -2163,7 +2163,7 @@ export class ChatService {
         imageGenerationAvailable: this.getSkishesTools?.().isImageGenerationAvailable() ?? false,
         overrides: this.store.getSystemPromptOverrides(),
       }),
-      ...(this.skills && agent.tools.skills ? [skillsInstructions(this.agentSkills(agent))] : []),
+      ...(this.skills && agent.tools.skills ? [skillsInstructions(this.agentSkills(agent), (agent.skillPermission ?? this.store.getPreferences(agent.personId).skillPermission) !== "use")] : []),
     ].join("\n\n");
   }
 

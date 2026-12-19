@@ -3,6 +3,28 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-19. One skill level for each agent covers every kind of change
+
+**Each agent has one of four levels for skills: use only, ask first, manage its own, or manage the
+library. Creating and editing a skill now ask by default, as turning one on does.** Before this,
+turning on a skill for one agent showed a card, but rewriting a skill that every agent used did not.
+
+- **One level, not a switch for each action.** What matters to the person is how far a change
+  reaches: only the agent that makes it, or other agents too. An agent's own skills are the ones that
+  no other agent has on.
+- **The card shows what would be saved.** It holds the new files or the lines that change, with the
+  scan. An agent could already add a skill that it had copied from the web, without the scan that an
+  install gets.
+- **A dangerous scan result always asks.** A trusted agent can still copy harmful text, and the scan
+  finds few dangerous patterns in normal skills, so this card should be rare.
+- **A card grants the lowest level that covers the change.** Approving a change to an agent's own
+  skill for good does not let it change the skills of the others.
+- **A new skill arrives in one call.** `create` takes the skill's other files, because asking once
+  for each file would make the person answer several cards for one skill.
+- **The older "without asking" became "manage its own".** That choice covered only turning skills on,
+  so it does not turn into the right to rewrite shared skills. Such an agent asks again before it
+  turns a skill on for another one.
+
 ## 2026-12-19. An agent can start a thread for the person
 
 **When the person asks for a new thread, the agent starts it, writes the first message there, and

@@ -6755,6 +6755,10 @@ dl.access-rows dd {
   padding: 0;
 }
 
+.skill-permission-choices + .field-note {
+  margin-top: 4px;
+}
+
 .skill-permission {
   display: flex;
   flex-direction: column;
@@ -10088,6 +10092,34 @@ button.delegation-agent-chip:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.skill-preview-text .request-diff {
+  padding: 8px 0;
+}
+
+.request-diff > span {
+  display: block;
+  padding: 0 12px;
+}
+
+.request-diff > .added {
+  background: color-mix(in srgb, var(--ok-text) 14%, transparent);
+}
+
+.request-diff > .removed {
+  background: color-mix(in srgb, var(--error-text) 12%, transparent);
+}
+
+.request-diff > .gap {
+  color: var(--muted);
+}
+
+.request-diff-mark {
+  display: inline-block;
+  width: 1.6ch;
+  color: var(--muted);
+  user-select: none;
 }
 
 .request-file-path {

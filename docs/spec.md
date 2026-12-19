@@ -2119,22 +2119,38 @@ they are. See [agents.md](agents.md#skills) for how to use them.
   skill with `skill_view` when the person names it or a task clearly matches, and it reads
   other files with `skill_view` and `file_path`. Because the list is in the instructions,
   a change to the library reaches the agent on its next turn.
-- **Writing skills.** `skill_manage` creates a skill (which turns on for that agent) and
-  edits, patches, adds, or removes files in skills that are on for the agent. It cannot
-  delete a skill. The person starts every change: the instructions tell the agent to change
-  skills only when the person asks, and to offer a fix when a skill misled it rather than
-  make one. Its `list` action returns the whole library. `skill_manage` refuses in scheduled runs and in turns that another agent
-  started, and scheduled scripts cannot call it. Skishes has no background review of skills. Each call shows as a step, such as "Used skill meal-plan" or "Updated
-  skill meal-plan".
-- **Turning skills on from a chat.** `skill_manage` can turn a library skill on or off for the
-  agent itself, and for the person's other agents when **Manage other Skishes** is on. Turning
-  one on shows an approval card by default. The card offers **Always allow**, which covers the
-  agent that asked, and **Allow for all Skishes**, which covers every agent, including later
-  ones. The first is saved as `skillPermission` in that agent's `agent.json`, and the second as
-  `skillPermission` in the person's preferences. An agent's own choice (`"ask"` or `"allow"`)
-  wins over the person's, and a missing one follows it. **Settings → Skills** and the
-  **Skills** card in an agent's **Tools** show both choices, and agent tools cannot change them.
-  Turning a skill off never asks, because it only takes something away.
+- **Writing skills.** `skill_manage` creates a skill (which turns on for that agent), with its
+  other files in the same call, and edits, patches, adds, or removes files in skills that are on
+  for the agent. It cannot delete a skill. It also turns a library skill on or off, for the agent
+  itself, and for the person's other agents when **Manage other Skishes** is on. The person starts
+  every change: the instructions tell the agent to change skills only when the person asks, and to
+  offer a fix when a skill misled it rather than make one. Its `list` action returns the whole
+  library. `skill_manage` refuses changes in scheduled runs and in turns that another agent started,
+  and scheduled scripts cannot call it. Skishes has no background review of skills. Each call shows
+  as a step, such as "Used skill meal-plan" or "Updated skill meal-plan".
+- **Skill permission.** How much an agent may do without a card is one choice with four levels:
+
+  | Level | Turn on for itself, create, or change a skill that only it uses | Change a skill that another agent uses, or turn one on for another agent |
+  |---|---|---|
+  | **Use only** (`"use"`) | Refused | Refused |
+  | **Ask me first** (`"ask"`, the default) | Card | Card |
+  | **Manage its own** (`"own"`) | No card | Card |
+  | **Manage the library** (`"library"`) | No card | No card |
+
+  - A change that the scan finds dangerous always shows a card, at every level. For a change to a
+    file, the scan reads the file as it would be saved. For turning a skill on, it reads the whole
+    skill.
+  - The card for a new skill shows each file, and the card for a change shows the lines that change.
+    Both show the scan and which other agents use the skill. If the skill, or who uses it, changes
+    while the card waits, Skishes saves nothing and tells the agent to ask again.
+  - **Always allow** on a card gives the agent that asked the lowest level that covers the change,
+    and **Allow for all Skishes** gives it to every agent, including later ones. A card never lowers
+    a level, and a card about a dangerous change offers neither.
+  - An agent's own choice is `skillPermission` in its `agent.json`, and the one for all agents is
+    `skillPermission` in the person's preferences. The agent's own choice wins, and a missing one
+    follows the person's. **Settings → Skills** and the **Skills** card in an agent's **Tools** show
+    them. Agent tools cannot change them. An older `"allow"` reads as `"own"`.
+  - Turning a skill off does not ask, because it only takes something away.
 - **Sandbox.** The agent's commands and file tools can read the person's skill folder, so
   the agent can run a skill's scripts, but they cannot change it. Only `skill_manage` and
   the web app write skills, so each change is checked.

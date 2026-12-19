@@ -11,7 +11,7 @@ import {
   isVoiceInterruption,
   isConfettiIntensity,
   isFollowUpMode,
-  isSkillPermission,
+  readSkillPermission,
   readNewAgentModel,
   readPinnedAgents,
   isPalette,
@@ -4270,7 +4270,7 @@ function normalizePreferences(value: unknown): UserPreferences {
     confettiIntensity: isConfettiIntensity(data.confettiIntensity) ? data.confettiIntensity : DEFAULT_PREFERENCES.confettiIntensity,
     followUp: isFollowUpMode(data.followUp) ? data.followUp : DEFAULT_PREFERENCES.followUp,
     newAgentModel: readNewAgentModel(data.newAgentModel),
-    skillPermission: isSkillPermission(data.skillPermission) ? data.skillPermission : DEFAULT_PREFERENCES.skillPermission,
+    skillPermission: readSkillPermission(data.skillPermission) ?? DEFAULT_PREFERENCES.skillPermission,
     pinnedAgents: readPinnedAgents(data.pinnedAgents),
   };
 }

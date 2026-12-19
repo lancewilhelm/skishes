@@ -9,6 +9,7 @@ import {
   DEFAULT_SPEECH_VOICE,
   isLocalSpeechVoice,
   isSkillPermission,
+  readSkillPermission,
   isSkishesToolId,
   MAX_MEMORY_LIMIT,
   NO_TASK_PREAUTHORIZATION,
@@ -762,7 +763,7 @@ function parseSettings(id: string, raw: unknown): AgentSettings {
     taskPreauthorization: parseTaskPreauthorization(id, value.taskPreauthorization),
     ...(value.skillPermission === undefined
       ? {}
-      : { skillPermission: field("skillPermission", isSkillPermission, '"ask" or "allow"') }),
+      : { skillPermission: readSkillPermission(value.skillPermission) ?? field("skillPermission", isSkillPermission, '"use", "ask", "own", or "library"') }),
     skills: field("skills", isStringList, "a list of skill names"),
     ...parseHostAccess(id, value.hostAccess),
     // A broken avatar only changes how the agent looks, so it never stops the agent from loading.

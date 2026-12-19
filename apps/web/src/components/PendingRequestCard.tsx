@@ -7,6 +7,7 @@ import {
   submitSecretRequest,
 } from "../store.ts";
 import { answerText } from "../question-dock.ts";
+import { lineDiff } from "../line-diff.ts";
 import { AlwaysAllowButton } from "./AlwaysAllowButton.tsx";
 import { Icon } from "./Icon.tsx";
 import { ScanResult } from "./ScanResult.tsx";
@@ -78,7 +79,9 @@ function ApprovalRequestCard({ request }: { request: Extract<PendingRequest, { k
         </dl>
       )}
 
-      {request.scan && <ScanResult scan={request.scan} noun="server" readFirst="Read its code before you approve it." />}
+      {request.scan && (request.toolName === "skill_manage"
+        ? <ScanResult scan={request.scan} noun="skill" readFirst="Read it before you approve it." />
+        : <ScanResult scan={request.scan} noun="server" readFirst="Read its code before you approve it." />)}
 
       {request.files && request.files.length > 0 && <RequestFiles files={request.files} />}
 
@@ -103,19 +106,43 @@ function ApprovalRequestCard({ request }: { request: Extract<PendingRequest, { k
   );
 }
 
-/** The files that an approval would install, each one opened on its own so that a long server stays readable. */
+/** The files that an approval would install or change, each one opened on its own so that a long list stays readable. */
 function RequestFiles({ files }: { files: NonNullable<ApprovalPendingRequest["files"]> }) {
   return (
     <div className="request-files">
       {files.map((file) => (
-        <details key={file.path} className="skill-preview-text" open={files.length === 1}>
+        <details key={file.path} className="skill-preview-text" open={files.length === 1 || file.path === "SKILL.md"}>
           <summary>
-            <span className="request-file-path">{file.path}</span> · {formatSize(file.size)}
+            <span className="request-file-path">{file.path}</span> · {file.change === "remove" ? "removed" : file.change === "replace" ? "changed" : formatSize(file.size)}
           </summary>
-          {file.text === undefined ? <p className="field-note">This file is not text, so Skishes cannot show it.</p> : <pre>{file.text}</pre>}
+          <RequestFileText file={file} />
         </details>
       ))}
     </div>
+  );
+}
+
+/** A new file's text, or the lines that change in a file that exists already. */
+function RequestFileText({ file }: { file: NonNullable<ApprovalPendingRequest["files"]>[number] }) {
+  const text = file.change === "remove" ? file.before : file.text;
+  if (text === undefined) return <p className="field-note">This file is not text, so Skishes cannot show it.</p>;
+  if (file.change !== "replace") return <pre>{text}</pre>;
+  if (file.before === undefined) {
+    return (
+      <>
+        <p className="field-note">This replaces a file that is not text.</p>
+        <pre>{text}</pre>
+      </>
+    );
+  }
+  return (
+    <pre className="request-diff">
+      {lineDiff(file.before, text).map((line, index) => (
+        <span key={index} className={line.kind}>
+          {line.kind === "gap" ? "⋯" : <><span className="request-diff-mark">{line.kind === "added" ? "+" : line.kind === "removed" ? "−" : " "}</span>{line.text}</>}
+        </span>
+      ))}
+    </pre>
   );
 }
 
