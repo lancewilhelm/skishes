@@ -71,7 +71,8 @@ Preconditions:
   the answer both have `link: Theo (L1D)`. Click it: the address is `/a/theo-l1d`.
 - **Places.** Go back, then click `link: Skills` in the answer. Wait for `dialog: Settings`, which
   is open on Skills while the address stays the same. `$V browser open /settings/system-prompt`
-  opens the window on System prompt, over the page at `/`.
+  opens the window on System prompt, over the page at `/`. Check this on a fresh run too, as the
+  first page that its browser opens, because that browser remembers no agent yet.
 
 ## Gotchas
 

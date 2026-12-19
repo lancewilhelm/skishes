@@ -1759,7 +1759,10 @@ async function loadAgents(options: { openView?: boolean } = {}): Promise<void> {
       }
     } else if (agents[0]) {
       // The root keeps its address, because a phone shows the roster there.
+      // A browser that remembers no agent can still open on Settings, which stays open.
+      const { settings } = state;
       navigate({ agentId: agents[0].id, page: view.page }, { replace: true, keepPath: location.pathname === "/" });
+      set({ settings });
       loadedAppsFor = agents[0].id;
     }
   }
