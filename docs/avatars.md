@@ -314,7 +314,8 @@ arrive (see the spec's product backlog), it can follow the audio level instead.
   body projected flat with two stroked eyes. Its motion comes from short clips of keyframes
   on six tracks: rotation, position, squash, scale, lids, and blink. A state plays a list
   of clips over a base pose. Actions such as a nod play once on top. One animation loop
-  draws every bot on the page and stops while the page is hidden.
+  draws every bot on the screen and stops while the page is hidden. A bot that is scrolled out
+  of view keeps its last pose.
 - The body's outline clips the eyes and the glow, so neither can leave the body. Each
   shape's view box is sized from the farthest that any state or action carries it, so no
   pose is cut off. A test checks both.

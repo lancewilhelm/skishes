@@ -431,8 +431,29 @@ export class Player {
   }
 }
 
-// One loop draws every bot on the page, and it stops when none are left or the page is hidden.
+// One loop draws every bot on the screen, and it stops when there are none or the page is hidden.
 const bots = new Set<BotAvatar>();
+/** Every moving bot by its element, on the screen or not. */
+const moving = new Map<Element, BotAvatar>();
+let screen: IntersectionObserver | null = null;
+
+/** A bot that is scrolled out of view keeps its last pose, and moves again when it comes back. */
+function watchScreen(svg: SVGSVGElement, bot: BotAvatar): void {
+  screen ??= new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+      const bot = moving.get(target);
+      if (!bot) continue;
+      if (isIntersecting) bots.add(bot);
+      else bots.delete(bot);
+    }
+    wake();
+  });
+  moving.set(svg, bot);
+  // It starts as if it were on the screen, so that its first pose is drawn either way.
+  bots.add(bot);
+  screen.observe(svg);
+}
+
 const pointer = { x: 0, y: 0, at: -1e9 };
 let frameId = 0;
 let last = 0;
@@ -519,7 +540,7 @@ export class BotAvatar {
     }
     listenOnce();
     if (!this.opts.follow) this.unwatch = watchNear(svg, (x, y) => { this.pull = { x, y }; });
-    bots.add(this);
+    watchScreen(svg, this);
     if (this.opts.blinks) this.scheduleBlink();
     wake();
   }
@@ -529,7 +550,7 @@ export class BotAvatar {
     if (shape === this.opts.shape && color === this.opts.color && mouth === this.opts.mouth && botStyle === this.opts.botStyle) return;
     this.opts = { ...this.opts, shape, color, mouth, botStyle };
     this.build();
-    if (this.opts.still) this.draw(0, performance.now());
+    if (!bots.has(this)) this.draw(0, performance.now());
   }
 
   setState(state: AvatarState): void {
@@ -549,6 +570,8 @@ export class BotAvatar {
 
   destroy(): void {
     bots.delete(this);
+    moving.delete(this.svg);
+    screen?.unobserve(this.svg);
     this.unwatch();
     window.clearTimeout(this.blinkTimer);
     window.clearTimeout(this.secondBlink);
@@ -557,7 +580,7 @@ export class BotAvatar {
   private scheduleBlink(): void {
     this.blinkTimer = window.setTimeout(() => {
       const def = STATES[this.player.state];
-      if (!def.noBlink && !def.morph) {
+      if (bots.has(this) && !def.noBlink && !def.morph) {
         this.poke("blink");
         if (Math.random() < 0.2) this.secondBlink = window.setTimeout(() => this.poke("blink"), 230);
       }

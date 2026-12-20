@@ -307,14 +307,3 @@ each action. The spec lists what gateway support needs (MCP client slice 7).
 **What settles it.** A gateway that starts with no network access other than the connected
 services, and that tells a client which account and operation each call uses. The host owner
 also decides who may connect a gateway, since it holds a second copy of people's credentials.
-
-## Which choices from the efficiency pass should Skishes make?
-
-**Why it matters.** Four of them are about security: running without a password behind a proxy,
-sign-in attempts without a limit, app pages that can open other addresses, and skill addresses that
-can reach the home network.
-
-**What we know.** The [efficiency pass](reviews/2026-12-20-efficiency-pass.md#decisions-to-make) lists
-seven choices with a recommendation for each. None of them is built.
-
-**What settles it.** The host owner decides on each one.
