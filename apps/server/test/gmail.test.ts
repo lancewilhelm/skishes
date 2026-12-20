@@ -2,6 +2,7 @@ import { callTool } from "./fixtures/skishes-tools.ts";
 import { describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { stripHtml } from "../src/plugins/gmail.ts";
 import { CODEX, GateHarness, testHosts } from "./fixtures/test-app.ts";
 import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 
@@ -495,5 +496,24 @@ describe("Gmail integration (slice 4b)", () => {
     expect(app.store.getThread(tBrief.id)?.sessionId).not.toBeNull();
     await client.updateAgent(briefing.id, { tools: { gmail_read: true } });
     expect(app.store.getThread(tBrief.id)?.sessionId).toBeNull();
+  });
+});
+
+describe("the text of an HTML mail", () => {
+  test("drops tags, styles, and scripts, and keeps the lines", () => {
+    expect(stripHtml('<STYLE>p{}</STYLE><script>x("</p>")</script><p>Hi  <b>Sam</b>,</p><div>See you<br/>soon</div>')).toBe("Hi Sam ,\n See you\nsoon");
+    expect(stripHtml("<p>1 < 2</p> and 3 < 4")).toBe("1 < 2\n and 3 < 4");
+    expect(stripHtml("<p>open</p><style>never closed")).toBe("open\n never closed");
+  });
+
+  test("decodes each entity once, with characters above U+FFFF", () => {
+    expect(stripHtml("Tom &amp; Ana&nbsp;&#128512; &#39;&quot;&#39; &amp;lt;b&amp;gt; &#99999999;")).toBe("Tom & Ana 😀 '\"' &lt;b&gt; &#99999999;");
+  });
+
+  test("stays quick on a mail that never closes its tags", () => {
+    const started = performance.now();
+    for (const part of ["<", "<style", "<script", "<br ", "<p", " ", "<>"]) stripHtml(`${part.repeat(1_000_000 / part.length)}x`);
+    // It took minutes for each part before.
+    expect(performance.now() - started).toBeLessThan(3000);
   });
 });
