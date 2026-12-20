@@ -1,5 +1,5 @@
 import type { TokenUsage } from "@skishes/protocol";
-import type { FunctionCall, LoopItem, ModelCallbacks, ModelCodec, ModelRequest, ModelRound, ModelSettings } from "./model-codec.ts";
+import { readEvents, type FunctionCall, type LoopItem, type ModelCallbacks, type ModelCodec, type ModelRequest, type ModelRound, type ModelSettings } from "./model-codec.ts";
 
 export const DEFAULT_ANTHROPIC_MAX_TOKENS = 16_384;
 export const MAX_ANTHROPIC_OUTPUT_TOKENS = 64_000;
@@ -194,23 +194,10 @@ export async function readAnthropicRound(events: AsyncIterable<unknown>, callbac
   return { resolvedModel, usage, calls };
 }
 
-async function* eventsFromResponse(response: Response): AsyncGenerator<unknown> {
-  if (!response.body) throw new Error("Anthropic returned an empty stream.");
-  const decoder = new TextDecoder();
-  let buffer = "";
-  for await (const chunk of response.body) {
-    buffer += decoder.decode(chunk, { stream: true });
-    let match: RegExpExecArray | null;
-    while ((match = /\r?\n\r?\n/.exec(buffer))) {
-      const frame = buffer.slice(0, match.index);
-      buffer = buffer.slice(match.index + match[0].length);
-      const data = frame.split(/\r?\n/).filter((line) => line.startsWith("data:")).map((line) => line.slice(5).replace(/^ /, "")).join("\n");
-      if (data) yield JSON.parse(data);
-    }
-  }
-}
-
 export const anthropicCodec: ModelCodec = {
   encode: encodeAnthropic,
-  read: (response, callbacks) => readAnthropicRound(eventsFromResponse(response), callbacks),
+  async read(response, callbacks) {
+    if (!response.body) throw new Error("Anthropic returned an empty stream.");
+    return readAnthropicRound(readEvents(response.body), callbacks);
+  },
 };

@@ -74,6 +74,8 @@ interface ActiveWaiter {
   resolve: (value: unknown) => void;
 }
 
+/** Why a request ended when the turn that raised it stopped. */
+const STOPPED = "The turn was stopped.";
 const MAX_FIELDS = 8;
 const MAX_QUESTIONS = 4;
 const MIN_OPTIONS = 2;
@@ -132,7 +134,6 @@ export class PendingRequestService {
     },
   ): Promise<ApprovalDecision> {
     run.signal?.throwIfAborted();
-    const id = crypto.randomUUID();
     const surfaceThreadId = run.surfaceThreadId ?? run.threadId;
     const surfaceAgentId = run.surfaceAgentId ?? run.agentId;
     const delegated = surfaceThreadId !== run.threadId;
@@ -145,8 +146,7 @@ export class PendingRequestService {
     ].slice(0, 16);
     const now = this.clock.now();
     const expiry = this.expiryFor(run, now);
-    const created = this.store.createPendingRequest({
-      id,
+    const request = this.open({
       personId: run.personId,
       kind: "approval",
       threadId: surfaceThreadId,
@@ -165,35 +165,14 @@ export class PendingRequestService {
       },
       createdAt: now,
     });
-    this.store.publishReport(surfaceThreadId);
-    this.publishChange(run.personId, surfaceThreadId, surfaceAgentId, [created]);
-    this.onCreated?.(publicPendingRequest(created), run.personId);
+    const stopped: ApprovalDecision = { decision: "cancelled", note: STOPPED };
+    if (!expiry) return this.wait(request, { signal: run.signal, stopped });
 
-    return new Promise<ApprovalDecision>((resolve) => {
-      const onAbort = () => {
-        if (!this.waiters.has(id)) return;
-        const cancelled = this.store.resolvePendingRequest(id, { status: "cancelled", resolutionNote: "The turn was stopped." });
-        this.finishWaiter(id, { decision: "cancelled", note: "The turn was stopped." } satisfies ApprovalDecision);
-        this.publishChange(run.personId, surfaceThreadId, surfaceAgentId, cancelled ? [cancelled] : []);
-      };
-      const onExpire = () => {
-        if (!this.waiters.has(id)) return;
-        const note = `Nobody answered ${expiry!.reason}, so it expired and nothing was done.`;
-        const expired = this.store.resolvePendingRequest(id, { status: "expired", resolutionNote: note, resolvedAt: this.clock.now() });
-        this.finishWaiter(id, { decision: "expired", note } satisfies ApprovalDecision);
-        this.publishChange(run.personId, surfaceThreadId, surfaceAgentId, expired ? [expired] : []);
-      };
-      if (run.signal) run.signal.addEventListener("abort", onAbort, { once: true });
-      const timer = expiry ? this.clock.setTimeout(onExpire, Math.max(0, expiry.at - now)) : null;
-      this.waiters.set(id, {
-        kind: "approval",
-        resolve: (value: unknown) => {
-          if (run.signal) run.signal.removeEventListener("abort", onAbort);
-          if (timer !== null) this.clock.clearTimeout(timer);
-          resolve(value as ApprovalDecision);
-        },
-      });
-    });
+    const timer = this.clock.setTimeout(() => {
+      const note = `Nobody answered ${expiry.reason}, so it expired and nothing was done.`;
+      this.settle(request, { status: "expired", resolutionNote: note, resolvedAt: this.clock.now() }, { decision: "expired", note } satisfies ApprovalDecision);
+    }, Math.max(0, expiry.at - now));
+    return this.wait(request, { signal: run.signal, stopped, onSettled: () => this.clock.clearTimeout(timer) });
   }
 
   /** When an approval in a scheduled run expires, and why then. Null outside a scheduled run. */
@@ -277,9 +256,7 @@ export class PendingRequestService {
       };
     });
 
-    const id = crypto.randomUUID();
-    const created = this.store.createPendingRequest({
-      id,
+    const request = this.open({
       personId: run.personId,
       kind: "secret",
       threadId: run.threadId,
@@ -293,16 +270,7 @@ export class PendingRequestService {
         fields,
       },
     });
-    this.store.publishReport(run.threadId);
-    this.publishChange(run.personId, run.threadId, run.agentId, [created]);
-    this.onCreated?.(publicPendingRequest(created), run.personId);
-
-    return new Promise<SecretRequestOutcome>((resolve) => {
-      this.waiters.set(id, {
-        kind: "secret",
-        resolve: resolve as (value: unknown) => void,
-      });
-    });
+    return this.wait<SecretRequestOutcome>(request);
   }
 
   /**
@@ -336,9 +304,7 @@ export class PendingRequestService {
   }
 
   private openQuestions(run: RunContext, toolName: string, title: string, questions: QuestionItem[]): Promise<QuestionOutcome> {
-    const id = crypto.randomUUID();
-    const created = this.store.createPendingRequest({
-      id,
+    const request = this.open({
       personId: run.personId,
       kind: "question",
       threadId: run.threadId,
@@ -348,26 +314,40 @@ export class PendingRequestService {
       title,
       payload: { questions },
     });
-    this.store.publishReport(run.threadId);
-    this.publishChange(run.personId, run.threadId, run.agentId, [created]);
-    this.onCreated?.(publicPendingRequest(created), run.personId);
+    return this.wait<QuestionOutcome>(request, { signal: run.signal, stopped: { status: "cancelled", reason: STOPPED } });
+  }
 
-    return new Promise<QuestionOutcome>((resolve) => {
-      const onAbort = () => {
-        if (!this.waiters.has(id)) return;
-        const cancelled = this.store.resolvePendingRequest(id, { status: "cancelled", resolutionNote: "The turn was stopped." });
-        this.finishWaiter(id, { status: "cancelled", reason: "The turn was stopped." } satisfies QuestionOutcome);
-        this.publishChange(run.personId, run.threadId, run.agentId, cancelled ? [cancelled] : []);
-      };
-      if (run.signal) run.signal.addEventListener("abort", onAbort, { once: true });
-      this.waiters.set(id, {
-        kind: "question",
-        resolve: (value: unknown) => {
-          if (run.signal) run.signal.removeEventListener("abort", onAbort);
-          resolve(value as QuestionOutcome);
+  /** Saves a new request and shows it to the person. */
+  private open(input: Omit<Parameters<Store["createPendingRequest"]>[0], "id">): StoredPendingRequest {
+    const request = this.store.createPendingRequest({ ...input, id: crypto.randomUUID() });
+    this.store.publishReport(request.threadId);
+    this.publishChange(request.personId, request.threadId, request.agentId, [request]);
+    this.onCreated?.(publicPendingRequest(request), request.personId);
+    return request;
+  }
+
+  /** Pauses until the request is settled. When `until.signal` aborts first, the request is cancelled and this returns `until.stopped`. */
+  private wait<T>(request: StoredPendingRequest, until?: { signal?: AbortSignal; stopped: T; onSettled?: () => void }): Promise<T> {
+    return new Promise<T>((resolve) => {
+      const onAbort = () => this.settle(request, { status: "cancelled", resolutionNote: STOPPED }, until!.stopped);
+      until?.signal?.addEventListener("abort", onAbort, { once: true });
+      this.waiters.set(request.id, {
+        kind: request.kind,
+        resolve: (value) => {
+          until?.signal?.removeEventListener("abort", onAbort);
+          until?.onSettled?.();
+          resolve(value as T);
         },
       });
     });
+  }
+
+  /** Ends a request that the person did not answer, and resumes the waiting tool call with `result`. */
+  private settle(request: StoredPendingRequest, patch: Parameters<Store["resolvePendingRequest"]>[1], result: unknown): void {
+    if (!this.waiters.has(request.id)) return;
+    const settled = this.store.resolvePendingRequest(request.id, patch);
+    this.finishWaiter(request.id, result);
+    this.publishChange(request.personId, request.threadId, request.agentId, settled ? [settled] : []);
   }
 
   /** Records the person's answers to a question request and resumes the waiting tool call. */
@@ -508,13 +488,12 @@ export class PendingRequestService {
   }
 
   /** Cancels all pending requests belonging to a thread (called on interrupt or thread deletion). */
-  cancelForThread(threadId: string, reason = "The turn was stopped."): void {
-    const existing = this.store.listPendingRequestsForThread(threadId);
+  cancelForThread(threadId: string, reason = STOPPED): void {
+    const existing = this.store.listPendingRequestsForThread(threadId, "unanswered");
     const cancelled: StoredPendingRequest[] = [];
     let agentId = "";
     let personId = DEFAULT_PERSON_ID;
     for (const req of existing) {
-      if (req.status !== "pending") continue;
       agentId = req.agentId;
       personId = req.personId;
       const updated = this.store.resolvePendingRequest(req.id, {

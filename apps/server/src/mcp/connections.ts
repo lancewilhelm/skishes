@@ -47,7 +47,6 @@ interface ConnectionRow {
   revision: number;
 }
 
-/** What to do when a person finishes signing in on the server's page. */
 /** Connection settings that are not secret. */
 interface ConnectionConfig {
   headerNames?: string[];
@@ -127,8 +126,7 @@ export class McpConnections {
   }
 
   hostEnabled(): boolean {
-    return this.store.db.query<{ value: string }, []>("SELECT value FROM host_settings WHERE key = 'mcp_client'")
-      .get()?.value === "true";
+    return this.hostSetting("mcp_client");
   }
 
   personEnabled(personId: string): boolean {
@@ -162,12 +160,11 @@ export class McpConnections {
   }
 
   private hostSetting(key: string): boolean {
-    return this.store.db.query<{ value: string }, [string]>("SELECT value FROM host_settings WHERE key = ?").get(key)?.value === "true";
+    return this.store.hostSetting(key) === "true";
   }
 
   private setHostSetting(key: string, value: boolean): void {
-    this.store.db.run(`INSERT INTO host_settings (key, value, updated_at) VALUES (?, ?, ?)
-      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, [key, String(value), Date.now()]);
+    this.store.saveHostSetting(key, value);
     this.bus.publish({ type: "mcp.changed" });
   }
 

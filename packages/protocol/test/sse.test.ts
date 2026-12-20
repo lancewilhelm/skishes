@@ -15,3 +15,13 @@ test("SseParser keeps multi-byte characters that are split across chunks", () =>
   expect(parser.push(encoded.slice(0, 8))).toEqual([]);
   expect(parser.push(encoded.slice(8))).toEqual(['"é"']);
 });
+
+test("SseParser keeps events apart when a chunk ends inside a line ending", () => {
+  const encoded = bytes('data: {"a":1}\r\n\r\ndata: {"b":2}\r\n\r\n');
+  for (let size = 1; size < encoded.length; size++) {
+    const parser = new SseParser();
+    const out: string[] = [];
+    for (let at = 0; at < encoded.length; at += size) out.push(...parser.push(encoded.slice(at, at + size)));
+    expect(out).toEqual(['{"a":1}', '{"b":2}']);
+  }
+});

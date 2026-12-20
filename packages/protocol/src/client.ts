@@ -1026,10 +1026,15 @@ function recordPath(agentId: string, slug: string, collection: string, id?: stri
 /** Collects the `data:` payload of each server-sent event from raw byte chunks. */
 export class SseParser {
   private buffer = "";
+  private heldReturn = "";
   private readonly decoder = new TextDecoder();
 
   push(chunk: Uint8Array): string[] {
-    this.buffer += this.decoder.decode(chunk, { stream: true }).replace(/\r\n/g, "\n");
+    let text = this.heldReturn + this.decoder.decode(chunk, { stream: true });
+    // A chunk can end between the two characters of a line ending, so a last "\r" waits for the next chunk.
+    this.heldReturn = text.endsWith("\r") ? "\r" : "";
+    if (this.heldReturn) text = text.slice(0, -1);
+    this.buffer += text.replaceAll("\r\n", "\n");
     const out: string[] = [];
     let end: number;
     while ((end = this.buffer.indexOf("\n\n")) >= 0) {

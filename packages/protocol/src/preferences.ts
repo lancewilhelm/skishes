@@ -110,8 +110,6 @@ export function readPinnedAgents(value: unknown): string[] {
   return [...new Set(ids)].slice(0, MAX_PINNED_AGENTS);
 }
 
-export const FOLLOW_UP_MODES: readonly FollowUpMode[] = ["steer", "queue"];
-
 export function isFollowUpMode(value: unknown): value is FollowUpMode {
   return value === "steer" || value === "queue";
 }

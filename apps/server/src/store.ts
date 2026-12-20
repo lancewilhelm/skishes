@@ -2059,14 +2059,16 @@ export class Store {
     const nextCard = patch.card === undefined ? current.card : patch.card;
     if (nextCard) next.card = nextCard;
     else delete next.card;
+    const textChanged = next.text !== current.text;
     this.db
       .query(
-        `UPDATE messages SET text = $text, activities = $activities, status = $status,
+        // Setting the text rebuilds its search index entry, even when it is the same text.
+        `UPDATE messages SET ${textChanged ? "text = $text, " : ""}activities = $activities, status = $status,
            error = $error, meta = $meta, card = $card, completed_at = $completedAt WHERE id = $id`,
       )
       .run({
         id,
-        text: next.text,
+        ...(textChanged ? { text: next.text } : {}),
         activities: JSON.stringify(next.activities),
         status: next.status,
         error: next.error ?? null,
@@ -3717,18 +3719,16 @@ export class Store {
   }
 
   markHostStepDone(key: string): void {
-    this.db.query(
-      `INSERT INTO host_settings (key, value, updated_at) VALUES ($key, 'true', $now)
-       ON CONFLICT(key) DO UPDATE SET updated_at = excluded.updated_at`,
-    ).run({ key: `step:${key}`, now: Date.now() });
+    this.saveHostSetting(`step:${key}`, true);
   }
 
-  private hostSetting(key: string): string | null {
+  /** A host setting as the JSON that was saved, or null when it was never saved. */
+  hostSetting(key: string): string | null {
     const row = this.db.query("SELECT value FROM host_settings WHERE key = $key").get({ key }) as { value: string } | null;
     return row?.value ?? null;
   }
 
-  private saveHostSetting(key: string, value: unknown): void {
+  saveHostSetting(key: string, value: unknown): void {
     this.db.query(
       `INSERT INTO host_settings (key, value, updated_at) VALUES ($key, $value, $now)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
@@ -3878,9 +3878,10 @@ export class Store {
     );
   }
 
-  listPendingRequestsForThread(threadId: string): StoredPendingRequest[] {
+  /** Every request of a thread, also the settled ones, or only those that still wait for an answer. */
+  listPendingRequestsForThread(threadId: string, only?: "unanswered"): StoredPendingRequest[] {
     return this.all(
-      "SELECT * FROM pending_requests WHERE thread_id = $threadId ORDER BY created_at ASC",
+      `SELECT * FROM pending_requests WHERE thread_id = $threadId ${only ? "AND status = 'pending'" : ""} ORDER BY created_at ASC`,
       { threadId },
       toPendingRequest,
     );

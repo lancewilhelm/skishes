@@ -1257,12 +1257,6 @@ const MAX_UNKNOWN_OUTCOMES = 200;
 export class SkishesTools {
   constructor(private readonly deps: SkishesToolsDeps) {}
 
-  /**
-   * MCP calls that reached the server without an answer, by person, thread, and tool. The next
-   * approval card for that tool in that thread tells the person that the earlier attempt may
-   * have run. Memory only: a restart forgets them.
-   */
-
   /** The effective access of an agent, or of an agent with a different network setting. */
   private accessOf(agent: AccessSubject, network = agent.access.network): EffectiveAccess {
     const changed = { ...agent, access: { ...agent.access, network } };

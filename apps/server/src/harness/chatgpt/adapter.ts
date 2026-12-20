@@ -21,7 +21,7 @@ import { sendSignedIn, type ChatGptAuth } from "./auth.ts";
 import { claudeModelId, type ClaudeSubscription } from "./claude-subscription.ts";
 import { EXA_TOOLS, isExaTool, type ExaWeb } from "./exa.ts";
 import { imageReference, inputWithImages, stripImageReferences } from "./images.ts";
-import type { FunctionCall, LoopItem as Item, ModelCallbacks, ModelCodec, ModelRequest, ModelRound, ModelSettings } from "./model-codec.ts";
+import { readEvents, type FunctionCall, type LoopItem as Item, type ModelCallbacks, type ModelCodec, type ModelRequest, type ModelRound, type ModelSettings } from "./model-codec.ts";
 import { describeCall, parseArguments, runTool, TOOLS, type ToolContext, type ToolResult } from "./tools.ts";
 import { LOAD_TOOLS, routeTools, unwrapUseTool, USE_TOOL, type ToolRoute } from "./tool-router.ts";
 
@@ -921,7 +921,7 @@ async function streamResponse(
   let sawToolCall = false;
   let suppressFirstSeparator = continuingText;
   if (!res.body) throw new Error(`${label} returned an empty stream.`);
-  for await (const event of readEvents(res)) {
+  for await (const event of readEvents<Record<string, unknown> & { type: string }>(res.body)) {
     switch (event.type) {
       case "response.output_text.delta":
         callbacks.text(String(event.delta ?? ""));
@@ -1192,26 +1192,6 @@ function environment(folders: ShellPaths): string {
       ? "- The host owner lets your commands run directly on the host, with the host user's access to its files. File tools are scoped to the workspace, home folder, and granted folders."
       : "- Commands and file tools are sandboxed. Other files on the host are outside your access.",
   ].join("\n");
-}
-
-/** Yields the JSON events of a server-sent event stream. */
-async function* readEvents(res: Response): AsyncGenerator<Record<string, unknown> & { type: string }> {
-  const decoder = new TextDecoder();
-  let buffer = "";
-  for await (const chunk of res.body!) {
-    buffer += decoder.decode(chunk, { stream: true }).replaceAll("\r\n", "\n");
-    let end: number;
-    while ((end = buffer.indexOf("\n\n")) >= 0) {
-      const frame = buffer.slice(0, end);
-      buffer = buffer.slice(end + 2);
-      const data = frame
-        .split("\n")
-        .filter((line) => line.startsWith("data:"))
-        .map((line) => line.slice(5).trimStart())
-        .join("\n");
-      if (data && data !== "[DONE]") yield JSON.parse(data);
-    }
-  }
 }
 
 /** The requested level and fast mode, kept only when the model offers them. */

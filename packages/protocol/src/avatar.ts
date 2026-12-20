@@ -62,7 +62,6 @@ export type AgentAvatar =
  * glossy sticker capitals from scripts/letters/sheet.webp in the avatar's color.
  */
 export const LETTERS_STYLES = ["plain", "bubble"] as const;
-export type LettersStyle = (typeof LETTERS_STYLES)[number];
 
 /**
  * One or two characters. Every field after `color` is optional and left out at its default,
