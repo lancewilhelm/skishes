@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { TIME_GAP_MS, timeDividerLabel, timeDividers } from "../src/time-dividers.ts";
+import { formatTime } from "../src/dates.ts";
+import { cardTime, TIME_GAP_MS, timeDividers } from "../src/time-dividers.ts";
 
 const at = (month: number, day: number, hour: number, minute = 0, year = 2026) =>
   new Date(year, month - 1, day, hour, minute).getTime();
@@ -21,13 +22,9 @@ describe("time lines in a conversation", () => {
     expect(timeDividers([]).size).toBe(0);
   });
 
-  test("the label names today, yesterday, a weekday and date, or a date with its year", () => {
+  test("a card shows only the time today, and the day as well before today", () => {
     const now = at(12, 14, 18, 30);
-    expect(timeDividerLabel(at(12, 14, 9, 32), now, "en-US")).toBe("Today 9:32 AM");
-    expect(timeDividerLabel(at(12, 13, 17, 28), now, "en-US")).toBe("Yesterday 5:28 PM");
-    expect(timeDividerLabel(at(12, 7, 8, 31), now, "en-US")).toBe("Mon, Dec 7 8:31 AM");
-    expect(timeDividerLabel(at(11, 30, 8, 31, 2025), now, "en-US")).toBe("Sun, Nov 30, 2025 8:31 AM");
-    // Just after midnight, the evening before is yesterday.
-    expect(timeDividerLabel(at(12, 13, 23, 59), at(12, 14, 0, 1), "en-US")).toBe("Yesterday 11:59 PM");
+    expect(cardTime(at(12, 14, 9, 32), now)).toBe(formatTime(at(12, 14, 9, 32)));
+    expect(cardTime(at(12, 13, 17, 28), now)).toBe(`Yesterday ${formatTime(at(12, 13, 17, 28))}`);
   });
 });

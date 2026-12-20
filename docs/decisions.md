@@ -3,6 +3,34 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-20. One date format module, one error style, and the plain fixes from the consistency scan
+
+These carry out findings 1 and 5 to 8 of the
+[interface consistency scan](reviews/2026-12-20-interface-consistency.md), as the host owner
+approved them.
+
+**Dates and times come from one module** (`apps/web/src/dates.ts`) in three formats: a time, a day
+with a time, and a date. Before, the web app had six formats, including the browser's full default
+("12/7/2026, 6:17:42 PM") in Logs and Updates and its bare date ("12/7/2026") in Secrets and Skills.
+The day with a time is the format that the chat's time lines already used, and it now also says
+"Tomorrow", for a time such as a plan's reset or a task's next run. A sentence form ("measured today
+at 6:17 PM", "Resets on Wed, Dec 23 at 9:00 AM") lets the format sit inside text without "on Today".
+The log keeps seconds, because two entries can come in the same minute. Counts keep their own number
+formatting.
+
+**Every error message uses `field-note error`.** Ten errors used the classes `secret-error` and
+`auth-error`, which never had a style, so they showed as ordinary 16 px text. They now match the
+other errors: 12.5 px in the error color.
+
+**The task form is a page** (`/a/:id/settings/tasks/new` or `/tasks/<id>`). The page's top row leads
+back to the list, so the form no longer adds its own "‹ Tasks" row, and a phone's back gesture closes
+the form instead of leaving Scheduled tasks. Saving or cancelling steps back in the browser's history,
+so the form leaves no entry behind.
+
+**Smaller changes.** **Save memory without asking** is a switch, because it saves at once. **New task**
+is a plain button like the other buttons that add something. Fields in a `.secret-field` label (the
+`Field` component) take the `.field` style (14 px text, 10 px corners), which more fields used.
+
 ## 2026-12-20. On a phone, Settings is a list that opens into pages
 
 **Settings on a phone opens on a list of every section, and each section is a page with a way back**

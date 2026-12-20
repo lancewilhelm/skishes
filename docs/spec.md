@@ -324,6 +324,19 @@ through the host's proxy, with the person's local-network grants.
   address under `/settings` opens the Settings window over the current page, and it also works
   when it is opened in a new tab. Discord and Slack messages keep only the words of these
   links, because the addresses have no host.
+- **Shared looks for the same job.** Skishes keeps one look for each kind of control:
+  - **Dates and times** come from `apps/web/src/dates.ts` in three formats: a time
+    ("6:17 PM"), a day with a time ("Today 6:17 PM", "Yesterday 5:28 AM", "Tomorrow 9:00 AM",
+    or "Mon, Dec 7 8:31 AM"), and a date ("Dec 7"). Each adds the year for another year. In
+    the middle of a sentence, the day with a time reads "today at 6:17 PM" or "on Mon, Dec 7
+    at 8:31 AM". The log adds seconds.
+  - **Errors** use `field-note error`: 12.5 px in the error color, with `role="alert"` when
+    they appear after an action.
+  - **On and off:** a switch (`Switch.tsx`) for a setting that takes effect at once, and a
+    checkbox in a form that saves with a button or in a list of items.
+  - **Buttons that add something,** such as **New task** or **Add secret**, are plain. The
+    accent marks the step that finishes a form.
+  - **Text fields** in a `.field` or `.secret-field` label share one style.
 - **Web addresses in the person's messages** are links. Skishes links only addresses that start
   with `http://` or `https://`, and shows the rest of the message as it was typed.
 - **Website icons on links.** **Settings → Appearance → Show website icons on links** puts a
@@ -574,7 +587,9 @@ through the host's proxy, with the person's local-network grants.
   - **What the Skish keeps** on the right: summaries of **Memory** (the first notes and any
     waiting proposals), **Scheduled tasks**, and **Artifacts**, each with a link to its full
     page (`/a/:id/settings/memory`, `tasks`, or `artifacts`), and a **Danger zone** with
-    **Clear feed** and **Delete**.
+    **Clear feed** and **Delete**. The form for a scheduled task is a page of its own under
+    Scheduled tasks (`/a/:id/settings/tasks/new`, or the task's ID), so that the page's one top
+    row, and a phone's back gesture, return to the list of tasks.
   The hero at the top holds the avatar, the name, and the harness, model, and thread count.
   Changes save on their own: text saves 700 ms after the person stops typing, and other
   changes save at once. A status beside the name says **Saving…**, **Saved**, or the error.
@@ -1479,8 +1494,8 @@ Inbox and the two sidebar modes.
   - it was sent on a different local day than the message before it;
   - it came more than one hour after the message before it (`TIME_GAP_MS`).
 
-  The line reads "Today 6:17 PM", "Yesterday 5:28 AM", or "Mon, Dec 7 8:31 AM", with the
-  year for a message from another year. The web app works the lines out from the messages'
+  The line uses the app's day with a time ("Today 6:17 PM", "Yesterday 5:28 AM", or
+  "Mon, Dec 7 8:31 AM", with the year for a message from another year). The web app works the lines out from the messages'
   times in the person's time zone, and nothing is stored.
 - **Agent header.** On desktop, the avatar and name align with the left edge of the chat,
   and the **Feed**, **Threads**, and **Apps** tabs align with the right edge. On phones,
