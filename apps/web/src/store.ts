@@ -355,6 +355,7 @@ let state: State = {
     theme: initialPreferences.theme,
     palette: initialPreferences.palette,
     avatarAccent: initialPreferences.avatarAccent,
+    accentCursor: initialPreferences.accentCursor,
     font: initialPreferences.font,
   },
   settings: initialSettings,

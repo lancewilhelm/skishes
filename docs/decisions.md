@@ -3,6 +3,14 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-20. The color of the cursor is a setting
+
+**Settings → Appearance → Color the cursor in the message box turns the accent on the cursor on or
+off.** It is on by default, so nothing changes for a person who likes the colored cursor. When it is
+off, the cursor has the color of the text, as it did before 2026-12-19. The setting syncs like the
+other appearance settings. It covers only the cursor: the marks of a working agent keep the accent,
+because they carry information.
+
 ## 2026-12-19. The feed records finished steps, and the status row shows the running one
 
 **While an answer runs, the line above it names the last finished action and counts the finished

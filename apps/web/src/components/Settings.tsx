@@ -1262,6 +1262,7 @@ function AppearancePane() {
   const setting = useStore((s) => s.preferences.theme);
   const palette = useStore((s) => s.preferences.palette);
   const avatarAccent = useStore((s) => s.preferences.avatarAccent);
+  const accentCursor = useStore((s) => s.preferences.accentCursor);
   const font = useStore((s) => s.preferences.font);
   const sidebarThreads = useStore((s) => s.preferences.sidebarThreads);
   const siteIcons = useStore((s) => s.preferences.siteIcons);
@@ -1324,6 +1325,16 @@ function AppearancePane() {
         <span className="field-note">
           Buttons and other highlights take the color of the open Skish's avatar. The color above still colors the app
           icon, and it colors highlights when no Skish is open or the avatar is a picture.
+        </span>
+      </Switch>
+      <Switch
+        label="Color the cursor in the message box"
+        on={accentCursor}
+        onChange={(on) => void updatePreferences({ accentCursor: on })}
+      >
+        <strong>Color the cursor in the message box</strong>
+        <span className="field-note">
+          The cursor takes the same color as buttons and other highlights. When this is off, it has the color of the text.
         </span>
       </Switch>
 

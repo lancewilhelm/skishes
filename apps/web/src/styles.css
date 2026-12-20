@@ -3435,7 +3435,6 @@ a.message-link:focus-visible {
   outline: none;
   background: none;
   color: var(--text);
-  caret-color: var(--accent);
   font: inherit;
   line-height: 1.5;
   max-height: 40vh;
@@ -3443,6 +3442,12 @@ a.message-link:focus-visible {
   overflow-wrap: anywhere;
   white-space: break-spaces;
   padding: 7px 0;
+}
+
+/* Settings -> Appearance -> Color the cursor in the message box. Without it, the cursor has the
+   color of the text. */
+:root[data-cursor="accent"] .composer-editor {
+  caret-color: var(--accent);
 }
 
 .composer-editor[data-empty="true"]::before {
@@ -5296,6 +5301,10 @@ dl.access-rows dd {
 .appearance-pane .appearance-heading,
 .appearance-pane > .field-note {
   margin-top: 22px;
+}
+
+.palette-note ~ .connection-switch + .connection-switch {
+  margin-top: 14px;
 }
 
 .agents-pane-reset {

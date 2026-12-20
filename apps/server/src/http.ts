@@ -1996,6 +1996,7 @@ function readPreferencesPatch(body: Record<string, unknown>): UpdatePreferencesR
   readField(body, patch, "theme", isThemePreference, 'Theme must be "system", "light", or "dark".');
   readField(body, patch, "palette", isPalette, `Palette must be one of: ${PALETTES.join(", ")}.`);
   readField(body, patch, "avatarAccent", isFlag, "avatarAccent must be true or false.");
+  readField(body, patch, "accentCursor", isFlag, "accentCursor must be true or false.");
   readField(body, patch, "font", isFontPreference, "Unknown font.");
   readField(body, patch, "sidebarThreads", isFlag, "sidebarThreads must be true or false.");
   readField(body, patch, "siteIcons", isFlag, "siteIcons must be true or false.");

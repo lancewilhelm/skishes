@@ -23,6 +23,8 @@ const FONT_KEY = "skishes.font";
 const PALETTE_KEY = "skishes.palette";
 /** Set to "1" while the accent follows the open agent's avatar. */
 const AVATAR_ACCENT_KEY = "skishes.avatarAccent";
+/** Set to "0" while the cursor in the message box keeps the color of the text. */
+const ACCENT_CURSOR_KEY = "skishes.accentCursor";
 /** The avatar accent that applied last, as JSON, so index.html can draw it before React mounts. */
 const ACCENT_KEY = "skishes.accent";
 /** Older builds cached the new-chat heading font here. */
@@ -43,6 +45,7 @@ interface CachedPreferences {
   theme: ThemePreference;
   palette: Palette;
   avatarAccent: boolean;
+  accentCursor: boolean;
   font: FontPreference;
   synced: boolean;
 }
@@ -57,16 +60,17 @@ export function readCachedPreferences(): CachedPreferences {
       theme: parseThemePreference(localStorage.getItem(THEME_KEY)),
       palette: parsePalette(localStorage.getItem(PALETTE_KEY)),
       avatarAccent: localStorage.getItem(AVATAR_ACCENT_KEY) === "1",
+      accentCursor: localStorage.getItem(ACCENT_CURSOR_KEY) !== "0",
       font: readFontPreference(localStorage.getItem(FONT_KEY), localStorage.getItem(LEGACY_FONT_KEY)),
       synced: localStorage.getItem(SYNCED_KEY) === "1",
     };
   } catch {
-    const { theme, palette, avatarAccent, font } = DEFAULT_PREFERENCES;
-    return { theme, palette, avatarAccent, font, synced: false };
+    const { theme, palette, avatarAccent, accentCursor, font } = DEFAULT_PREFERENCES;
+    return { theme, palette, avatarAccent, accentCursor, font, synced: false };
   }
 }
 
-type AppliedPreferences = Pick<UserPreferences, "theme" | "palette" | "avatarAccent" | "font">;
+type AppliedPreferences = Pick<UserPreferences, "theme" | "palette" | "avatarAccent" | "accentCursor" | "font">;
 
 export function writeCachedPreferences(preferences: AppliedPreferences): void {
   try {
@@ -76,6 +80,8 @@ export function writeCachedPreferences(preferences: AppliedPreferences): void {
     else localStorage.setItem(PALETTE_KEY, preferences.palette);
     if (preferences.avatarAccent) localStorage.setItem(AVATAR_ACCENT_KEY, "1");
     else localStorage.removeItem(AVATAR_ACCENT_KEY);
+    if (preferences.accentCursor) localStorage.removeItem(ACCENT_CURSOR_KEY);
+    else localStorage.setItem(ACCENT_CURSOR_KEY, "0");
     if (preferences.font === DEFAULT_PREFERENCES.font) localStorage.removeItem(FONT_KEY);
     else localStorage.setItem(FONT_KEY, preferences.font);
     localStorage.removeItem(LEGACY_FONT_KEY);
@@ -132,6 +138,12 @@ export function applyTheme(setting: ThemePreference = readCachedPreferences().th
 export function applyFont(font: FontPreference = readCachedPreferences().font): void {
   if (typeof document === "undefined") return;
   document.documentElement.dataset.font = font;
+}
+
+/** Gives the cursor in the message box the accent, or the color of the text (see styles.css). */
+export function applyAccentCursor(on: boolean = readCachedPreferences().accentCursor): void {
+  if (typeof document === "undefined") return;
+  document.documentElement.dataset.cursor = on ? "accent" : "text";
 }
 
 /** Sets the browser tab's icon, and the accent unless the open agent's avatar sets it. */
@@ -191,6 +203,7 @@ function renderAccent(): void {
 export function applyPreferences(preferences: AppliedPreferences): void {
   applyTheme(preferences.theme);
   applyPalette(preferences.palette);
+  applyAccentCursor(preferences.accentCursor);
   applyFont(preferences.font);
 }
 

@@ -2,10 +2,11 @@ import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./components/App.tsx";
 import { openThread } from "./store.ts";
-import { applyFont, applyPalette, applyTheme } from "./theme.ts";
+import { applyAccentCursor, applyFont, applyPalette, applyTheme } from "./theme.ts";
 
 applyTheme();
 applyPalette();
+applyAccentCursor();
 applyFont();
 
 if ("serviceWorker" in navigator) {

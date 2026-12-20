@@ -634,6 +634,7 @@ through the host's proxy, with the person's local-network grants.
     `Cache-Control: private, no-store`.
   - Editing, uploading, renaming, and moving files are **Planned**.
 - **Synced preferences** (slice 2): Appearance preferences (theme, color, font,
+  whether the cursor in the message box takes the accent,
   whether the sidebar lists open threads, and which agents are pinned) are stored on the host per person and synced
   across all devices and sessions.
 - **App icon and color palettes:** the app icon is a glossy bubble "S" in a white sticker
@@ -642,7 +643,8 @@ through the host's proxy, with the person's local-network grants.
   the browser tab, on the sign-in and welcome screens, and in the picker itself. It also
   sets the accent of the interface (primary buttons, selected tabs and options, and
   switches), with a deeper accent in light mode and a brighter one in dark mode, each at a
-  contrast of at least 4.5:1 with its text. It also colors the cursor in the message box, and,
+  contrast of at least 4.5:1 with its text. It also colors the cursor in the message box, unless the person
+  turns off **Color the cursor in the message box** below the palettes, and,
   in a tone that keeps 4.5:1 as small text on every row, the marks of a working agent. Each
   palette is also an avatar glow of the same
   name. Links and the other status colors keep their own colors. **Match the Skish's avatar**, a switch

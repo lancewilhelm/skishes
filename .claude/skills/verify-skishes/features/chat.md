@@ -78,6 +78,9 @@ Preconditions:
 
 This contacts the real sites that the message links to.
 
+- Turn off `switch: Color the cursor in the message box` in Settings → Appearance, which starts on.
+  The `caret-color` of the message box (`.composer-editor`) changes from the accent to the color of
+  the text, and it stays that way after a reload.
 - Turn off `switch: Show website icons on links` in Settings → Appearance, which starts on. Send
   `See [Bun](https://bun.sh/docs) and [a repo](https://github.com/a/b).` No link has an icon, and
   `<run>/home/site-icons` does not exist.
