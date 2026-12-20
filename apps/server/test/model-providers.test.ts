@@ -215,6 +215,46 @@ test("Claude Subscription requires a Claude account sign-in", async () => {
   expect(await subscription.status()).toMatchObject({ ready: false, signedIn: false });
 });
 
+test("Claude Subscription mentions the version of Claude Code only when it is too old", async () => {
+  const old = await new ClaudeSubscription([...claudeFixture, "old-version"]).status();
+  expect(old).toMatchObject({ ready: false, detail: "Claude Code on the Skishes host is 2.1.300. Update it to 2.1.337 or newer." });
+  expect(old.signedIn).toBeUndefined();
+  const signedOut = await new ClaudeSubscription([...claudeFixture, "api-key"]).status();
+  expect(signedOut.detail).toContain("sign-in expired");
+  expect(`${signedOut.note} ${signedOut.detail}`).not.toMatch(/version|update|newer/i);
+});
+
+test("the host owner signs in to Claude Subscription with the code from its page", async () => {
+  const root = tempHome();
+  const { store } = tempStore();
+  let changes = 0;
+  const loop = new ChatGptLoopAdapter({
+    history: store,
+    subscription: new ClaudeSubscription([...claudeFixture, "signed-out", join(root, "signed-in")]),
+    onStatusChange: () => changes++,
+  });
+  const { client } = start({ harnesses: [loop] }, join(root, "host"));
+  expect(await client.listHarnesses()).toMatchObject([{ ready: false, signedIn: false }]);
+  await expect(client.finishLogin("claude-subscription", "good#code")).rejects.toMatchObject({ status: 502 });
+
+  const page = { url: "https://claude.example/oauth/authorize?fixture=1", pasteCode: true };
+  expect(await client.startLogin("claude-subscription")).toEqual(page);
+  // An unusable paste never reaches Claude Code, so the sign-in goes on waiting.
+  await expect(client.finishLogin("claude-subscription", "good#code\nmore")).rejects.toMatchObject({ status: 400 });
+  await expect(client.finishLogin("claude-subscription", "bad#code")).rejects.toMatchObject({
+    status: 502, message: "Couldn't log in: That code wasn't accepted.",
+  });
+  // Claude Code ends the sign-in after a refused code, so the good code needs a new one.
+  await expect(client.finishLogin("claude-subscription", "good#code")).rejects.toMatchObject({ status: 502 });
+  expect(changes).toBe(0);
+
+  await client.startLogin("claude-subscription");
+  expect(await client.startLogin("claude-subscription")).toEqual(page);
+  await client.finishLogin("claude-subscription", " good#code ");
+  expect(changes).toBe(1);
+  expect(await client.listHarnesses()).toMatchObject([{ ready: true, signedIn: true }]);
+});
+
 test("a host owner configures a local provider and an agent uses it through Skishes HTTP", async () => {
   const root = tempHome();
   let posted = 0;

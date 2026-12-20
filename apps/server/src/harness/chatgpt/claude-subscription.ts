@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { HarnessInfo, ModelInfo, ProviderUsage, UsageWindow } from "@skishes/protocol";
+import type { HarnessInfo, LoginStart, ModelInfo, ProviderUsage, UsageWindow } from "@skishes/protocol";
 import { isOverflowErrorMessage } from "../../compaction.ts";
 import { encodeAnthropic, readAnthropicRound } from "./anthropic-codec.ts";
 import type { LoopItem, ModelCallbacks, ModelRequest, ModelRound, ModelSettings } from "./model-codec.ts";
@@ -58,7 +58,10 @@ const MIN_VERSION = "2.1.337";
 const USAGE_TIMEOUT_MS = 15_000;
 /** How much of Claude Code's own error text Skishes shows. */
 const MAX_DETAIL = 500;
-const LOGIN_HINT = "Run claude auth login on the host as the user running Skishes.";
+const LOGIN_TIMEOUT_MS = 15 * 60_000;
+/** How long Claude Code may take to print its sign-in link, or to check a pasted code. */
+const LOGIN_STEP_TIMEOUT_MS = 45_000;
+const LOGIN_HINT = "Sign in under Settings → Providers, or run `claude auth login` on the host as the user running Skishes.";
 const CLEAN_ENV = ["HOME", "PATH", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG", "LC_ALL", "CLAUDE_CONFIG_DIR"];
 
 /** Uses the official Claude Code binary as a model client, with history and tools owned by Skishes. */
@@ -67,6 +70,7 @@ export class ClaudeSubscription {
   readonly label = "Claude Subscription";
   readonly listModels = CLAUDE_MODELS.map((model) => model.id === DEFAULT_MODEL ? { ...model, isDefault: true } : model);
   private probe?: { expires: number; status: Promise<HarnessInfo> };
+  private login?: PendingLogin;
 
   constructor(private readonly command?: string[]) {}
 
@@ -83,7 +87,7 @@ export class ClaudeSubscription {
       label: this.label,
       program: "Claude Code",
       signIn: "machine",
-      note: `Uses your Claude plan. Requires Claude Code ${MIN_VERSION} or newer on the Skishes host.`,
+      note: "Uses your Claude plan.",
       ready: false,
     };
     const command = this.command ?? (Bun.which("claude") ? ["claude"] : undefined);
@@ -91,18 +95,76 @@ export class ClaudeSubscription {
     try {
       const options = { env: claudeEnvironment(), stderr: "ignore" as const, signal: AbortSignal.timeout(5_000) };
       const version = Bun.spawn([...command, "--version"], options);
-      if (!supportedVersion(await new Response(version.stdout).text()) || await version.exited !== 0) {
-        return { ...base, detail: `Update Claude Code to ${MIN_VERSION} or newer.` };
+      const installed = /^\d+\.\d+\.\d+/.exec(await new Response(version.stdout).text())?.[0];
+      if (await version.exited !== 0 || !installed) {
+        return { ...base, detail: "Skishes could not check the version of Claude Code on the host." };
+      }
+      if (!Bun.semver.satisfies(installed, `>=${MIN_VERSION}`)) {
+        return { ...base, detail: `Claude Code on the Skishes host is ${installed}. Update it to ${MIN_VERSION} or newer.` };
       }
       const auth = Bun.spawn([...command, "auth", "status"], options);
       const status: unknown = await new Response(auth.stdout).json();
       const signedIn = await auth.exited === 0 && Boolean(status && typeof status === "object" &&
         "loggedIn" in status && status.loggedIn === true && "authMethod" in status && status.authMethod === "claude.ai" &&
         "apiProvider" in status && status.apiProvider === "firstParty");
-      return signedIn ? { ...base, ready: true, signedIn } : { ...base, signedIn: false, detail: LOGIN_HINT };
+      return signedIn
+        ? { ...base, ready: true, signedIn }
+        : { ...base, signedIn: false, detail: `Claude Code is not signed in, or its sign-in expired. ${LOGIN_HINT}` };
     } catch {
       return { ...base, detail: `Skishes could not check Claude Code. ${LOGIN_HINT}` };
     }
+  }
+
+  /**
+   * Starts `claude auth login` and returns its sign-in page. The page shows a code, which
+   * `finishLogin` passes to Claude Code. Claude Code gets the tokens and keeps them, so Skishes
+   * never sees them. A new sign-in replaces one that is still waiting for its code.
+   */
+  async startLogin(): Promise<LoginStart> {
+    const status = await this.status();
+    if (status.signedIn === undefined) throw new Error(status.detail);
+    this.cancelLogin();
+    const proc = Bun.spawn([...(this.command ?? ["claude"]), "auth", "login", "--claudeai"], {
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+      // The person signs in from their own browser, so Claude Code must not open one on the host.
+      env: { ...claudeEnvironment(), BROWSER: "true" },
+    });
+    const timer = setTimeout(() => proc.kill("SIGKILL"), LOGIN_TIMEOUT_MS);
+    const login: PendingLogin = { proc, errors: new Response(proc.stderr).text() };
+    this.login = login;
+    void proc.exited.then(() => {
+      clearTimeout(timer);
+      if (this.login === login) this.login = undefined;
+    });
+    const url = await within(LOGIN_STEP_TIMEOUT_MS, signInPage(proc.stdout));
+    if (!url) {
+      proc.kill("SIGKILL");
+      throw new Error("Claude Code did not give a sign-in link. Run `claude auth login` on the host instead.");
+    }
+    return { url, pasteCode: true };
+  }
+
+  /** Passes the code from the sign-in page to Claude Code, which ends the sign-in either way. */
+  async finishLogin(code: string): Promise<void> {
+    const login = this.login;
+    if (!login) throw new Error("This sign-in is no longer waiting for a code. Start it again.");
+    this.login = undefined;
+    login.proc.stdin.write(`${code}\n`);
+    await login.proc.stdin.end();
+    const exit = await within(LOGIN_STEP_TIMEOUT_MS, login.proc.exited);
+    if (exit === undefined) {
+      login.proc.kill("SIGKILL");
+      throw new Error("Claude Code took too long to check the code. Start the sign-in again.");
+    }
+    this.probe = undefined;
+    if (exit !== 0) throw new Error((await login.errors).trim().slice(0, MAX_DETAIL) || "Claude Code did not accept the code. Start the sign-in again.");
+  }
+
+  cancelLogin(): void {
+    this.login?.proc.kill("SIGKILL");
+    this.login = undefined;
   }
 
   /**
@@ -229,9 +291,38 @@ export function claudeUsage(body: unknown, checkedAt: number): ProviderUsage | n
   return { harness: "claude-subscription", ...(plan ? { plan } : {}), windows, checkedAt };
 }
 
-function supportedVersion(version: string): boolean {
-  const match = /^\d+\.\d+\.\d+/.exec(version);
-  return match !== null && Bun.semver.satisfies(match[0], `>=${MIN_VERSION}`);
+interface PendingLogin {
+  proc: Bun.Subprocess<"pipe", "pipe", "pipe">;
+  errors: Promise<string>;
+}
+
+/**
+ * The link that `claude auth login` prints, or undefined when it ends without one. It keeps
+ * reading afterward, so that Claude Code can go on writing to its output.
+ */
+function signInPage(stdout: ReadableStream<Uint8Array>): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    void (async () => {
+      const decoder = new TextDecoder();
+      let text = "";
+      for await (const chunk of stdout) {
+        text += decoder.decode(chunk, { stream: true });
+        // The white space after the link shows that all of it has arrived.
+        const url = /(https:\/\/\S+)\s/.exec(text)?.[1];
+        if (url) resolve(url);
+      }
+    })().catch(() => {}).finally(() => resolve(undefined));
+  });
+}
+
+/** The promise's value, or undefined when it takes longer than `ms`. */
+async function within<T>(ms: number, promise: Promise<T>): Promise<T | undefined> {
+  let timer: Timer | undefined;
+  try {
+    return await Promise.race([promise, new Promise<undefined>((resolve) => { timer = setTimeout(resolve, ms); })]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function claudeEnvironment(): Record<string, string | undefined> {

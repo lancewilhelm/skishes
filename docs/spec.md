@@ -1348,7 +1348,8 @@ Skishes runs every agent through its own loop. See [decisions.md](decisions.md).
    They use the same Skishes loop for streaming, history, and tool calls. Skishes sends keys to
    the configured provider from the host process and stores them separately from agent
    secrets. The **Claude Subscription** provider also uses this loop. It starts
-   the official Claude Code CLI with its own sign-in and sends the conversation and tool
+   the official Claude Code CLI with its own sign-in, which the host owner can start under
+   **Settings → Providers**, and sends the conversation and tool
    definitions on each request. Skishes executes the calls and saves their results. Claude Code
    runs without its built-in tools or session persistence and with fast mode off.
 7. **Retire the old runtimes.** Done. Skishes removed the Codex, Antigravity, and Claude

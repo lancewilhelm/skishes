@@ -248,7 +248,11 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
         auth: chatGptAuth,
         onStatusChange: () => bus.publish({ type: "harnesses.changed" }),
       }),
-      new ChatGptLoopAdapter({ ...loopOptions, subscription: new ClaudeSubscription() }),
+      new ChatGptLoopAdapter({
+        ...loopOptions,
+        subscription: new ClaudeSubscription(),
+        onStatusChange: () => bus.publish({ type: "harnesses.changed" }),
+      }),
       ...MODEL_PROVIDER_IDS.map((id) => new ChatGptLoopAdapter({
         ...loopOptions,
         provider: new ApiModelProvider(id, providerSettings),

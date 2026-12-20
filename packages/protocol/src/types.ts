@@ -1127,6 +1127,8 @@ export interface LoginStart {
   url: string;
   /** A code to enter on that page, for a device-code sign-in. */
   code?: string;
+  /** True when the page gives the person a code to paste into Skishes, which ends the sign-in. */
+  pasteCode?: boolean;
 }
 
 export interface SendMessageResponse {

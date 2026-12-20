@@ -275,6 +275,7 @@ function ProviderCard({ harness }: { harness: HarnessInfo }) {
   const [login, setLogin] = useState<LoginStart | null>(null);
   useEffect(() => setLogin(null), [harness.signedIn, harness.account]);
   const pendingCode = login?.code ? login : null;
+  const startSignIn = () => void signIn(harness.id).then(setLogin);
   // Stoplight: green when ready, yellow when a sign-in would fix it, red otherwise.
   const status = harness.ready
     ? { label: "Ready", tone: "ok" }
@@ -291,20 +292,26 @@ function ProviderCard({ harness }: { harness: HarnessInfo }) {
         <span className={`status ${status.tone}`}>{status.label}</span>
       </header>
       {harness.note && <p>{harness.note}</p>}
-      {!harness.ready && harness.detail && <p className="field-note error">{harness.detail}</p>}
+      {!harness.ready && harness.detail && !login?.pasteCode && <p className="field-note error">{harness.detail}</p>}
       {harness.signIn === "api" ? (
         <ModelProviderFields harness={harness} />
       ) : harness.signIn === "skishes" ? (
         <div className="provider-actions">
           {harness.account && <span className="account">Signed in as {harness.account}</span>}
-          <button type="button" className="button" onClick={() => void signIn(harness.id).then(setLogin)}>
+          <button type="button" className="button" onClick={startSignIn}>
             {harness.signedIn ? "Sign in again" : "Sign in"}
           </button>
         </div>
       ) : (
-        !harness.ready && <div className="provider-actions">
+        !harness.ready && !login?.pasteCode && <div className="provider-actions">
           <button type="button" className="button" onClick={() => void loadHarnesses()}>Refresh status</button>
+          {harness.signedIn === false && (
+            <button type="button" className="button primary" onClick={startSignIn}>Sign in</button>
+          )}
         </div>
+      )}
+      {login?.pasteCode && (
+        <PasteCodeForm harness={harness} login={login} onRestart={startSignIn} onCancel={() => setLogin(null)} />
       )}
       {harness.ready && USAGE_PROVIDERS.has(harness.id) && <PlanUsage harness={harness.id} refresh />}
       {pendingCode && (
@@ -314,6 +321,55 @@ function ProviderCard({ harness }: { harness: HarnessInfo }) {
         </p>
       )}
     </section>
+  );
+}
+
+/** Takes the code that a provider's sign-in page shows. A refused code ends the sign-in, so the form offers a new one. */
+function PasteCodeForm({ harness, login, onRestart, onCancel }: {
+  harness: HarnessInfo;
+  login: LoginStart;
+  onRestart: () => void;
+  onCancel: () => void;
+}) {
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  // The old code and error do not belong to a new sign-in.
+  useEffect(() => {
+    setCode("");
+    setError(undefined);
+  }, [login]);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      await api.finishLogin(harness.id, code);
+      await loadHarnesses();
+      onCancel();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Skishes could not finish the sign-in.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="fields provider-code" onSubmit={submit}>
+      {error ? <p className="field-note error" role="alert">{error}</p> : <>
+        <p className="field-note">
+          Sign in on <a href={login.url} target="_blank" rel="noreferrer">the page that opened</a>, then paste the code that it shows.
+        </p>
+        <label className="field">
+          <span>Sign-in code</span>
+          <input required autoComplete="off" autoCapitalize="off" spellCheck={false} value={code} onChange={(e) => setCode(e.target.value)} />
+        </label>
+      </>}
+      <div className="provider-actions">
+        <button type="button" className="button" onClick={onCancel} disabled={busy}>Cancel</button>
+        {error
+          ? <button type="button" className="button primary" onClick={onRestart}>Sign in again</button>
+          : <button type="submit" className="button primary" disabled={busy}>{busy ? "Checking…" : "Finish sign-in"}</button>}
+      </div>
+    </form>
   );
 }
 
