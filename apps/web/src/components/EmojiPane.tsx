@@ -5,6 +5,7 @@ import { deleteEmoji, describeEmoji, useStore } from "../store.ts";
 import { EmojiForm } from "./EmojiForm.tsx";
 import { EmojiGlyph } from "./EmojiGlyph.tsx";
 import { Icon } from "./Icon.tsx";
+import { SectionActions } from "./SettingsHead.tsx";
 
 /** Settings → Emoji: the custom emoji that everyone on this host shares. */
 export function EmojiPane() {
@@ -12,21 +13,14 @@ export function EmojiPane() {
   const [adding, setAdding] = useState(false);
   return (
     <div className="secrets-pane emoji-pane">
-      <div className="secrets-head">
-        <div>
-          <h3>Custom emoji</h3>
-          <p className="field-note">
-            Everyone on this host can react with these, and so can your Skishes. A Skish reads the name and the meaning,
-            because it cannot see the picture.
-          </p>
-        </div>
-        {!adding && (
+      {!adding && (
+        <SectionActions>
           <button type="button" className="button" onClick={() => setAdding(true)}>
             <Icon name="plus" size={14} />
             Add emoji
           </button>
-        )}
-      </div>
+        </SectionActions>
+      )}
       {adding && (
         <div className="secret-add-form">
           <EmojiForm several onAdded={() => setAdding(false)} onCancel={() => setAdding(false)} />

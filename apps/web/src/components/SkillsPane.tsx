@@ -141,17 +141,6 @@ export function SkillsPane() {
 
   return (
     <div className="secrets-pane skills-pane">
-      <div className="secrets-head">
-        <div>
-          <h3>Skills</h3>
-          <p className="field-note">
-            Skills are saved instructions for tasks, in the open Agent Skills format: a folder with a <code>SKILL.md</code> file
-            and any scripts or notes that it uses. Turn a skill on for a Skish, then type <kbd>/</kbd> in the message box to
-            use it, or let the Skish load it when a task matches. Skishes write and change skills when you ask them to.
-          </p>
-        </div>
-      </div>
-
       <form className="skill-find" onSubmit={find} role="search">
         <label className="secret-field">
           <span className="secret-field-label">Install a skill</span>
@@ -291,6 +280,11 @@ export function SkillsPane() {
           ))}
         </div>
       )}
+      <p className="field-note">
+        A skill is a folder with a <code>SKILL.md</code> file and any scripts or notes that it uses, in the open Agent Skills
+        format. Turn a skill on for a Skish, then type <kbd>/</kbd> in the message box to use it, or let the Skish load it when
+        a task matches. Skishes write and change skills when you ask them to.
+      </p>
 
       <SkillPermissionDefault />
     </div>

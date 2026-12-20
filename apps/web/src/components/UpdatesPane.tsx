@@ -45,9 +45,6 @@ export function UpdatesPane() {
   if (!status) {
     return (
       <div className="secrets-pane updates-pane">
-        <div className="updates-header">
-          <h3>Updates</h3>
-        </div>
         {error ? <p className="field-note error">{error}</p> : <p className="field-note">Loading…</p>}
       </div>
     );
@@ -67,7 +64,6 @@ export function UpdatesPane() {
   return (
     <div className="secrets-pane updates-pane">
       <div className="updates-header">
-        <h3>Updates</h3>
         <p className="update-version">
           Version <code>{formatBuildVersion(build)}</code>
           {status.buildUrl && (

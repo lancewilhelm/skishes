@@ -29,7 +29,7 @@ export function SkillPermissionDefault() {
   const permission = useStore((s) => s.preferences.skillPermission);
   return (
     <section className="skill-permission" aria-labelledby="skill-permission-heading">
-      <h4 id="skill-permission-heading">What a Skish can do with skills</h4>
+      <h4 id="skill-permission-heading" className="settings-group-heading">What a Skish can do with skills</h4>
       <Segments
         className="skill-permission-choices"
         label="What a Skish can do with skills"

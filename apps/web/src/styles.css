@@ -1041,12 +1041,6 @@ textarea:focus-visible {
   border-top: 1px solid var(--line);
 }
 
-.title-settings h4 {
-  margin: 0 0 4px;
-  font-size: 14px;
-  font-weight: 600;
-}
-
 .title-settings-fields {
   display: grid;
   gap: 12px;
@@ -4357,12 +4351,61 @@ button.link {
   overflow-y: auto;
 }
 
-.integrations-intro h3,
-.secrets-head h3,
-.secrets-intro h3 {
+/* Every section starts with its name and one sentence, with its main action on the right. */
+.settings-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 18px 20px 0;
+}
+
+.settings-head h3 {
   margin: 0 0 4px;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
+}
+
+.settings-head .field-note {
+  margin: 0 0 14px;
+}
+
+.settings-head-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.settings-head-actions:empty {
+  display: none;
+}
+
+.settings-head-actions .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.settings-pane > .settings-head + * {
+  padding-top: 0;
+}
+
+/* The one heading for the groups inside a section, such as Theme or Thread titles. */
+.settings-group-heading {
+  margin: 14px 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.settings-group-heading:first-child {
+  margin-top: 0;
+}
+
+.system-prompt-section-head .settings-group-heading,
+.usage-section-head .settings-group-heading {
+  margin: 0;
 }
 
 /* Dedicated agent settings panel */
@@ -4909,13 +4952,6 @@ dl.access-rows dd {
   overflow-wrap: anywhere;
 }
 
-.host-access-person h4 {
-  margin: 18px 0 8px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--muted);
-}
-
 .host-access-row {
   align-items: flex-start;
 }
@@ -5293,13 +5329,6 @@ dl.access-rows dd {
   padding: 18px 20px;
 }
 
-.appearance-pane h3 {
-  margin: 0 0 10px;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.appearance-pane .appearance-heading,
 .appearance-pane > .field-note {
   margin-top: 22px;
 }
@@ -5323,10 +5352,19 @@ dl.access-rows dd {
   gap: 18px;
 }
 
-.labs-pane > h3,
+.labs-pane > .field-note,
 .lab-settings > .field-note,
 .lab-settings > .provider-actions {
   margin: 0;
+}
+
+/* The pane spaces its parts with a gap, so a heading pulls in toward the part below it. */
+.labs-pane > .settings-group-heading {
+  margin: 6px 0 -8px;
+}
+
+.labs-pane > .settings-group-heading:first-child {
+  margin-top: 0;
 }
 
 /* Thank-you confetti in Labs: an intensity bar and a button that share a tray. */
@@ -6974,11 +7012,6 @@ dl.access-rows dd {
   padding: 18px 20px;
 }
 
-.integrations-intro .field-note {
-  margin: 0;
-  line-height: 1.5;
-}
-
 .integration-card {
   display: flex;
   flex-direction: column;
@@ -7169,12 +7202,6 @@ dl.access-rows dd {
   border-top: 1px solid var(--line);
 }
 
-.skill-permission h4 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-}
-
 .danger-link {
   color: var(--error-text);
 }
@@ -7184,29 +7211,6 @@ dl.access-rows dd {
   flex-direction: column;
   gap: 14px;
   padding: 18px 20px;
-}
-
-.secrets-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 14px;
-}
-
-.secrets-head .button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.secrets-head .field-note,
-.secrets-intro .field-note {
-  margin: 0;
-  line-height: 1.5;
 }
 
 .secret-add-form {
@@ -7374,14 +7378,15 @@ dl.access-rows dd {
     align-items: flex-start;
   }
 
-  .secrets-head {
+  .settings-head {
     flex-direction: column;
     align-items: stretch;
-    gap: 10px;
+    gap: 0;
+    padding: 14px 16px 0;
   }
 
-  .secrets-head .button {
-    align-self: flex-start;
+  .settings-head-actions {
+    margin-bottom: 14px;
   }
 
   .secret-add-form {
@@ -7610,12 +7615,6 @@ dl.access-rows dd {
   gap: 2px;
 }
 
-.updates-header h3 {
-  margin: 0 0 2px;
-  font-size: 15px;
-  font-weight: 600;
-}
-
 .update-version {
   margin: 0;
   font-size: 13.5px;
@@ -7703,19 +7702,6 @@ dl.access-rows dd {
   min-width: 0;
   padding-top: 14px;
   border-top: 1px solid var(--line);
-}
-
-.usage-section h4 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.usage-section h5 {
-  margin: 6px 0 0;
-  color: var(--muted);
-  font-size: 12.5px;
-  font-weight: 550;
 }
 
 .usage-section > .field-note {
@@ -10680,13 +10666,6 @@ button.delegation-agent-chip:focus-visible {
   margin: 10px 0 4px;
 }
 
-.follow-up-settings h4,
-.compaction-settings h4 {
-  margin: 0 0 4px;
-  font-size: 14px;
-  font-weight: 600;
-}
-
 .compaction-settings {
   margin-top: 28px;
   padding-top: 20px;
@@ -10714,12 +10693,6 @@ button.delegation-agent-chip:focus-visible {
   justify-content: space-between;
   gap: 12px;
   min-height: 32px;
-}
-
-.system-prompt-section h4 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
 }
 
 .system-prompt-section-head .button {

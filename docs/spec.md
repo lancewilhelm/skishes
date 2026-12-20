@@ -650,6 +650,12 @@ through the host's proxy, with the person's local-network grants.
   loaded. An amber dot marks Providers when none is ready, and Updates when one is ready to install.
   Each step adds an entry to the browser's history, so the back gesture returns to the list, and
   then to the page below Settings. A link to a section still opens that section directly.
+- **Every Settings section starts the same way** (`SettingsHead.tsx`): its name as it appears in the
+  navigation, and one sentence about the section under it. A section's main action, such as **Add
+  secret**, **Add emoji**, or **Refresh** in Usage and Logs, sits on the right of the name. On a
+  phone, the page header already shows the name, so the section shows only the sentence. Longer
+  explanations are notes in the section itself. Inside a section there are two heading styles: a
+  group heading, such as Theme or Thread titles, and the title of a card, such as a provider.
 - **Settings → System prompt** (the owner only) lists the sections of Skishes' built-in
   guidance in prompt order, each with when Skishes adds it (always, or when a tool is on). The
   owner can change any section, empty it to leave it out, or press **Use default**. Changes

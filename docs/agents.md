@@ -511,7 +511,7 @@ private service](deployment.md#command-network-access).
 **Access** also shows what the agent's commands can reach now: where they run (in Skishes'
 sandbox, or directly on the host), what network they reach, and which folders they can
 change. Only the host owner can let an agent run commands on the host, in [**Settings →
-Host access**](deployment.md#host-access). An agent cannot turn host access on for itself
+Access**](deployment.md#host-access). An agent cannot turn host access on for itself
 or for an agent that it creates, and a coworker that it messages keeps its own access.
 
 Each command's processes end when the command ends, including ones that it starts in the

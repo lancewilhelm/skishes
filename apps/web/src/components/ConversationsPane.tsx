@@ -21,9 +21,6 @@ import { errorMessage } from "../errors.ts";
 export function ConversationsPane({ isOwner }: { isOwner: boolean }) {
   return (
     <div className="secrets-pane">
-      <div className="secrets-intro">
-        <h3>Conversations</h3>
-      </div>
       <FollowUpChoice />
       {isOwner && <FeedCompaction />}
       {isOwner && <ThreadTitles />}
@@ -41,7 +38,7 @@ function FollowUpChoice() {
   const followUp = useStore((s) => s.preferences.followUp);
   return (
     <section className="follow-up-settings" aria-labelledby="follow-up-settings-heading">
-      <h4 id="follow-up-settings-heading">Messages sent while a Skish works</h4>
+      <h4 id="follow-up-settings-heading" className="settings-group-heading">Messages sent while a Skish works</h4>
       <div className="theme-options follow-up-options" role="radiogroup" aria-label="Messages sent while a Skish works">
         {FOLLOW_UPS.map((option) => (
           <button
@@ -107,7 +104,7 @@ function FeedCompaction() {
 
   return (
     <section className="compaction-settings" aria-labelledby="compaction-settings-heading">
-      <h4 id="compaction-settings-heading">Long feeds</h4>
+      <h4 id="compaction-settings-heading" className="settings-group-heading">Long feeds</h4>
       <p className="field-note">
           When a feed reaches its context budget, Skishes can write a summary. The next reply uses that summary and the
           most recent messages. Every message stays in the feed. The model picker shows the last reply's context
@@ -212,7 +209,7 @@ function ThreadTitles() {
 
   return (
     <section className="title-settings" aria-labelledby="title-settings-heading">
-      <h4 id="title-settings-heading">Thread titles</h4>
+      <h4 id="title-settings-heading" className="settings-group-heading">Thread titles</h4>
       <p className="field-note">
         Without a title model, Skishes names each thread after the start of its first message. With one, Skishes asks it for a
         short title after the first answer. It sends the first message and the start of the answer to that provider.

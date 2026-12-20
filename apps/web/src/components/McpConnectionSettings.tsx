@@ -40,7 +40,6 @@ export function McpConnectionSettings({ isOwner }: { isOwner: boolean }) {
   if (!settings) {
     return (
       <section className="provider integration-card">
-        <h3>MCP servers</h3>
         {loadingError ? (
           <>
             <p className="field-note error" role="alert">{loadingError}</p>
@@ -89,13 +88,6 @@ export function McpConnectionSettings({ isOwner }: { isOwner: boolean }) {
 
   return (
     <section className="provider integration-card">
-      <header>
-        <div>
-          <h3>MCP servers</h3>
-          <p className="provider-sub">Connect services and choose which Skishes may use their tools.</p>
-        </div>
-      </header>
-
       {settings.held && (
         <p className="field-note">This is a restored copy, so it contacts no MCP server until the host owner activates it.</p>
       )}
