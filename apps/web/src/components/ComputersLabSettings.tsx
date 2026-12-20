@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "../store.ts";
 import { Switch } from "./Switch.tsx";
 import { errorMessage } from "../errors.ts";
+import { Loading } from "./EmptyState.tsx";
 
 export function ComputersLabSettings() {
   const [lab, setLab] = useState<ComputerLab | null>(null);
@@ -34,7 +35,7 @@ export function ComputersLabSettings() {
   return (
     <div className="lab-settings">
       {error && <p role="alert" className="field-note">{error}</p>}
-      {!lab && !error && <p role="status" className="field-note">Checking this host…</p>}
+      {!lab && !error && <Loading>Checking this host…</Loading>}
       {lab && (
         <>
           <Switch on={lab.enabled} disabled={busy} label="Skish computers" onChange={(enabled) => void change(() => api.setComputerLab(enabled))}>

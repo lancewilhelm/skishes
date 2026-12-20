@@ -6,6 +6,7 @@ import { EmojiForm } from "./EmojiForm.tsx";
 import { EmojiGlyph } from "./EmojiGlyph.tsx";
 import { Icon } from "./Icon.tsx";
 import { SectionActions } from "./SettingsHead.tsx";
+import { EmptyState } from "./EmptyState.tsx";
 
 /** Settings → Emoji: the custom emoji that everyone on this host shares. */
 export function EmojiPane() {
@@ -27,7 +28,7 @@ export function EmojiPane() {
         </div>
       )}
       {emoji.length === 0 ? (
-        !adding && <p className="secrets-empty">No custom emoji yet. Download some from a site such as Slackmojis, then add them here.</p>
+        !adding && <EmptyState size="inline">No custom emoji yet. Download some from a site such as Slackmojis, then add them here.</EmptyState>
       ) : (
         <div className="secrets-list">
           {emoji.map((item) => <EmojiRow key={item.name} emoji={item} />)}

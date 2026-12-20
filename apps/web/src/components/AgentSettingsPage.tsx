@@ -35,6 +35,7 @@ import { ModelPickerField, type ModelPickerValue } from "./ModelPicker.tsx";
 import { ScheduledTasksPane } from "./ScheduledTasksPane.tsx";
 import { ToolsPane } from "./ToolsPane.tsx";
 import { errorMessage } from "../errors.ts";
+import { EmptyState, Loading } from "./EmptyState.tsx";
 
 /**
  * An agent's settings page. Setup is on the left: model, instructions, tools, connections,
@@ -365,9 +366,9 @@ function MemorySummary({ agent }: { agent: AgentSummary }) {
   return (
     <SummaryCard id="memory-summary-heading" title="Memory" link="Open" onOpen={open}>
       {!snapshot ? (
-        <div className="profile-row"><span className="field-note">Loading…</span></div>
+        <div className="profile-row"><Loading /></div>
       ) : notes.length === 0 ? (
-        <div className="profile-row"><span className="field-note">No Skish notes yet.</span></div>
+        <div className="profile-row"><EmptyState size="inline">No Skish notes yet.</EmptyState></div>
       ) : (
         notes.slice(0, 3).map((entry) => (
           <div key={entry.id} className="profile-row"><span className="profile-row-text">{entry.text}</span></div>
@@ -441,9 +442,9 @@ function ArtifactsSummary({ agent }: { agent: AgentSummary }) {
       onOpen={open}
     >
       {!artifacts ? (
-        <div className="profile-row"><span className="field-note">Loading…</span></div>
+        <div className="profile-row"><Loading /></div>
       ) : delivered.length === 0 ? (
-        <div className="profile-row"><span className="field-note">No files sent in chat yet.</span></div>
+        <div className="profile-row"><EmptyState size="inline">No files sent in chat yet.</EmptyState></div>
       ) : (
         delivered.slice(0, 3).map((file, index) => (
           <button key={`${file.url}-${index}`} type="button" className="profile-row profile-row-link" onClick={open}>

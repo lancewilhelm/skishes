@@ -24,6 +24,7 @@ import {
 import { Switch } from "./Switch.tsx";
 import { Icon } from "./Icon.tsx";
 import { formatDayTime } from "../dates.ts";
+import { Loading } from "./EmptyState.tsx";
 
 const CHANNELS: { id: ReleaseChannel; label: string; hint: string }[] = [
   { id: "stable", label: "Stable", hint: "Releases that the owner publishes on purpose." },
@@ -45,7 +46,7 @@ export function UpdatesPane() {
   if (!status) {
     return (
       <div className="secrets-pane updates-pane">
-        {error ? <p className="field-note error">{error}</p> : <p className="field-note">Loading…</p>}
+        {error ? <p className="field-note error">{error}</p> : <Loading />}
       </div>
     );
   }
@@ -221,8 +222,9 @@ function BackupsSection({ keep, locked }: { keep: number; locked: boolean }) {
       <h4 id="update-backups-title" className="settings-group-heading">Backups</h4>
       <p className="field-note">
         Before each update, Skishes copies the database into the backups folder, so that you can go back.{" "}
-        {backups ? backupsSummary(backups) : "Measuring…"}
+        {backups && backupsSummary(backups)}
       </p>
+      {!backups && <Loading>Measuring…</Loading>}
       <label className="field">
         <span>Backups to keep</span>
         <select

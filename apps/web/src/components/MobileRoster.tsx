@@ -41,6 +41,7 @@ import { FoldThreads } from "./FoldThreads.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
 import { GroupMark, ThreadMark } from "./ThreadMark.tsx";
 import { Highlight } from "./Highlight.tsx";
+import { EmptyState, Loading } from "./EmptyState.tsx";
 
 const ROSTER: HomeSurface = { kind: "roster" };
 const APPS: HomeSurface = { kind: "apps" };
@@ -359,9 +360,9 @@ function AllApps({ onOpenApp }: { onOpenApp: OpenApp }) {
         </ul>
       ) : (
         loaded && (
-          <p className="mobile-empty">
-            No pages yet. Ask a Skish to build one, such as a budget calculator or a task board.
-          </p>
+          <EmptyState size="page" icon="app" title="No pages yet">
+            Ask a Skish to build one, such as a budget calculator or a task board.
+          </EmptyState>
         )
       )}
     </section>
@@ -387,14 +388,14 @@ function SearchResults({ query, rows: allRows, onOpenApp }: { query: string; row
   const needle = query.trim();
 
   if (!needle) {
-    return <p className="mobile-empty">Search Skishes, pages, threads, and every message in your conversations.</p>;
+    return <EmptyState size="inline">Search Skishes, pages, threads, and every message in your conversations.</EmptyState>;
   }
 
   const results = localSearchResults({ query, rows, threads, messages, apps });
   const messageResults = host.hits ? hostMessageResults(host.hits) : loadedMessageResults(results.messages, needle);
   const agentsById = new Map<string, AgentSummary>(rows.map((row) => [row.agent.id, row.agent]));
   const empty = results.agents.length + results.threads.length + messageResults.length + results.apps.length === 0;
-  if (empty) return <p className="mobile-empty">{host.settled ? `Nothing matches “${needle}”.` : "Searching…"}</p>;
+  if (empty) return host.settled ? <EmptyState size="inline">Nothing matches “{needle}”.</EmptyState> : <Loading>Searching…</Loading>;
   const fromRoot = { historyState: { skishesFromRoot: true } };
 
   return (

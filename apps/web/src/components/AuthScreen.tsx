@@ -4,6 +4,7 @@ import { acceptInviteAndSignIn, api, dismissInviteToken, loginWithPassword } fro
 import { Icon } from "./Icon.tsx";
 import { SkishIcon } from "./SkishIcon.tsx";
 import { errorMessage } from "../errors.ts";
+import { Loading } from "./EmptyState.tsx";
 
 export function AuthScreen({ inviteToken }: { inviteToken?: string | null }) {
   if (inviteToken) {
@@ -158,7 +159,7 @@ function InviteSetupScreen({ token }: { token: string }) {
         loadError ? (
           <p className="field-note error">{loadError}</p>
         ) : !invite ? (
-          <p className="field-note">Checking your invite link…</p>
+          <Loading>Checking your invite link…</Loading>
         ) : invite.kind === "reset" ? (
           <p className="field-note">
             Set a new password for <strong>{invite.name}</strong> (<code>@{invite.username}</code>).

@@ -13,6 +13,7 @@ import { api, loadHarnesses, updatePreferences, useHarnesses, useStore } from ".
 import { ModelPickerField } from "./ModelPicker.tsx";
 import { Switch } from "./Switch.tsx";
 import { errorMessage } from "../errors.ts";
+import { Loading } from "./EmptyState.tsx";
 
 /**
  * Settings → Defaults. Everyone chooses what their messages do during an answer. Only the
@@ -118,7 +119,7 @@ function FeedCompaction() {
       )}
 
       {!settings ? (
-        !error && <p className="field-note">Loading…</p>
+        !error && <Loading />
       ) : (
         <>
           <Switch

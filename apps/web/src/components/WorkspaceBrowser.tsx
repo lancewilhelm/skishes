@@ -22,6 +22,7 @@ import { Icon } from "./Icon.tsx";
 import { MarkdownBody } from "./MarkdownBody.tsx";
 import { errorMessage } from "../errors.ts";
 import { formatDayTime } from "../dates.ts";
+import { EmptyState, Loading } from "./EmptyState.tsx";
 
 const SEARCH_DELAY_MS = 200;
 
@@ -154,7 +155,7 @@ export function WorkspaceBrowser({
       ) : needle ? (
         <SearchResults results={results} onOpen={open} />
       ) : failed ? (
-        <p className="memory-empty">
+        <p className="field-note error" role="alert">
           This folder could not be opened.{" "}
           {folder && (
             <button type="button" className="link" onClick={() => openFolder("")}>
@@ -163,7 +164,7 @@ export function WorkspaceBrowser({
           )}
         </p>
       ) : listing === null || listing.path !== folder ? (
-        <p className="memory-empty">Loading…</p>
+        <Loading />
       ) : (
         <FolderView listing={listing} agentName={agent.name} onOpen={open} onUp={() => openFolder(parentFolder(folder))} />
       )}
@@ -248,20 +249,20 @@ function FolderView({
         ))}
       </ul>
       {listing.entries.length === 0 && (
-        <p className="memory-empty">
+        <EmptyState size="inline">
           {listing.path ? "This folder is empty." : `No files in ${agentName}'s workspace yet.`}
-        </p>
+        </EmptyState>
       )}
     </>
   );
 }
 
 function SearchResults({ results, onOpen }: { results: WorkspaceSearchResult | null; onOpen: (entry: WorkspaceEntry) => void }) {
-  if (!results) return <p className="memory-empty">Searching…</p>;
+  if (!results) return <Loading>Searching…</Loading>;
   return (
     <>
       {results.entries.length === 0 ? (
-        <p className="memory-empty">No matching files or folders.</p>
+        <EmptyState size="inline">No matching files or folders.</EmptyState>
       ) : (
         <ul className="workspace-list">
           {results.entries.map((entry) => (
@@ -447,8 +448,8 @@ function TextPreview({ agentId, file, markdown }: { agentId: string; file: Works
     [markdown, state, file.path, file.url],
   );
 
-  if (!state) return <p className="memory-empty">Loading…</p>;
-  if ("error" in state) return <p className="memory-empty">This file could not be read. {state.error}</p>;
+  if (!state) return <Loading />;
+  if ("error" in state) return <p className="field-note error" role="alert">This file could not be read. {state.error}</p>;
   if (state.text.includes("\u0000")) {
     return <NoPreview file={file} reason="This file is not plain text." />;
   }

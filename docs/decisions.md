@@ -3,6 +3,29 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-20. One look for empty and loading messages
+
+**Every message that says that a list is empty, or that something is still loading, now comes
+from one component with two sizes** (`EmptyState` and `Loading` in
+`apps/web/src/components/EmptyState.tsx`). The interface consistency scan of the same day found
+eight different looks for these messages, and "Loading…" in five of them.
+
+- **The owner picked the "centered note" design.** The page size is for a page or tab that has
+  nothing else to show, such as Pages, Threads, or Scheduled tasks with nothing in them. It shows
+  an icon in a soft square, a title such as "No pages yet", one sentence, and a button only when
+  there is one obvious next step, as Scheduled tasks has. The inline size is one line of muted
+  text, for a card, list, popup, or pane that has other content, such as Memory or Secrets.
+  Popups that center their content, such as the search window, center it too.
+- **Loading uses the inline size with a small spinner** before the text, so a pane that is
+  loading looks like the same pane when it turns out to be empty. The spinner stops for people who
+  ask for reduced motion. Buttons that say "Loading…" during a refresh stay as they were.
+- **The size follows a simple rule,** so that a new screen does not need a new style: the page
+  size when the message is the only content, and the inline size everywhere else. The old CSS
+  classes for each screen are gone.
+- **Error messages keep the `field-note error` style.** They need to stand out, so they never use
+  these components. That includes the workspace browser's "could not be opened" and "could not be
+  read" lines, which used the muted style of an empty list before.
+
 ## 2026-12-20. Every Settings section starts with its name and one sentence
 
 **Each section in Settings opens with its name from the navigation and one sentence about it**

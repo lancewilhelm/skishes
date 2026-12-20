@@ -8,6 +8,7 @@ import { Icon } from "./Icon.tsx";
 import { PageThumbnail } from "./PageThumbnail.tsx";
 import { RenameDialog, RowActionsMenu } from "./RowActions.tsx";
 import { formatDayTime } from "../dates.ts";
+import { EmptyState } from "./EmptyState.tsx";
 
 export function PagesView() {
   const agentId = useStore((s) => s.view.agentId);
@@ -20,9 +21,9 @@ export function PagesView() {
       <div className="messages">
         <div className="column">
           {pages?.length === 0 && (
-            <p className="threads-empty">
-              No pages yet. Ask {name} to build one, such as a budget calculator or a task board.
-            </p>
+            <EmptyState size="page" icon="app" title="No pages yet">
+              Ask {name} to build one, such as a budget calculator or a task board.
+            </EmptyState>
           )}
           {pages && pages.length > 0 && (
             <ul className="page-grid" aria-label={`${name}'s pages`}>

@@ -16,6 +16,7 @@ import { ScanResult } from "./ScanResult.tsx";
 import { SkillPermissionDefault } from "./SkillPermissionChoice.tsx";
 import { errorMessage } from "../errors.ts";
 import { formatDate } from "../dates.ts";
+import { EmptyState } from "./EmptyState.tsx";
 
 const NEW_SKILL = `---
 name: my-skill
@@ -262,10 +263,10 @@ export function SkillsPane() {
       )}
 
       {skills.length === 0 ? (
-        <p className="secrets-empty">
+        <EmptyState size="inline">
           No skills yet. Install one, make one here, import a skill folder, or ask a Skish to save a task that it worked out as a
           skill.
-        </p>
+        </EmptyState>
       ) : (
         <div className="secrets-list">
           {skills.map((skill) => (

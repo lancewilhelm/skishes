@@ -17,6 +17,7 @@ import { Composer } from "./Composer.tsx";
 import { Icon, RowTime, StatusDotMark } from "./Icon.tsx";
 import { ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
+import { EmptyState } from "./EmptyState.tsx";
 
 /**
  * The agent's Threads tab, with a search box: the pinned threads, then the person's other open
@@ -66,9 +67,11 @@ export function ThreadsView() {
       <div className="messages">
         <div className="column">
           {total === 0 ? (
-            <p className="threads-empty">No threads with {name} yet. A message below starts one.</p>
+            <EmptyState size="page" icon="chat" title="No threads yet">
+              A message below starts a thread with {name}.
+            </EmptyState>
           ) : threadGroupsCount(shown) === 0 ? (
-            <p className="threads-empty">No threads match “{query.trim()}”.</p>
+            <EmptyState size="inline">No threads match “{query.trim()}”.</EmptyState>
           ) : (
             <>
               <ThreadGroup label="Pinned" threads={shown.pinned} now={now} />

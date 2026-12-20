@@ -76,6 +76,7 @@ import { Field } from "./Field.tsx";
 import { PhoneSettings } from "./PhoneSettings.tsx";
 import { formatDate } from "../dates.ts";
 import { SectionActions, SettingsHead } from "./SettingsHead.tsx";
+import { EmptyState, Loading } from "./EmptyState.tsx";
 
 const UsagePane = lazyView(() => import("./UsagePane.tsx").then((module) => module.UsagePane));
 
@@ -264,7 +265,7 @@ export function Settings({ view }: { view: SettingsView }) {
                 ))}
               </div>
             ))}
-            {groups.length === 0 && <p className="field-note settings-search-empty">No settings match.</p>}
+            {groups.length === 0 && <EmptyState size="inline">No settings match.</EmptyState>}
           </nav>
           <div className="settings-pane">{pane}</div>
         </div>
@@ -1017,9 +1018,9 @@ function SecretsPane() {
       )}
 
       {secrets.length === 0 ? (
-        <p className="secrets-empty">
+        <EmptyState size="inline">
           No secrets saved yet. Skishes can request credentials privately in chat, or you can add them here.
-        </p>
+        </EmptyState>
       ) : (
         <div className="secrets-list">
           {secrets.map((item) => (
@@ -1189,11 +1190,11 @@ function useSpeechSetup() {
 /** What a member sees: whether calls can work on this host. */
 function SpeechStatus() {
   const { setup, error } = useSpeechSetup();
+  if (!setup && !error) return <Loading>Checking speech setup…</Loading>;
   const ready = setup && !setup.unavailable && (setup.external || Object.values(setup.engines).some((engine) => engine.device));
   return (
     <p className="field-note" role={error ? "alert" : "status"}>
-      {error || (!setup ? "Checking speech setup…"
-        : ready ? "Local speech is ready." : "Ask the host owner to set up local speech in Settings → Host features.")}
+      {error || (ready ? "Local speech is ready." : "Ask the host owner to set up local speech in Settings → Host features.")}
     </p>
   );
 }
@@ -1224,7 +1225,7 @@ function LocalSpeechSetup() {
   return (
     <div className="lab-settings">
       {error && <p className="field-note" role="alert">{error}</p>}
-      {!setup && !error && <p className="field-note" role="status">Checking speech setup…</p>}
+      {!setup && !error && <Loading>Checking speech setup…</Loading>}
       {setup?.unavailable && <p className="field-note" role="alert">{setup.unavailable}</p>}
       {setup?.external && !setup.unavailable && (
         <p className="field-note" role="status">Local speech is ready. The host owner runs it outside Skishes.</p>

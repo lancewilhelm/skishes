@@ -21,6 +21,7 @@ import {
 import { Conversation } from "./ChatView.tsx";
 import { Icon, type IconName } from "./Icon.tsx";
 import { errorMessage } from "../errors.ts";
+import { Loading } from "./EmptyState.tsx";
 
 /** The page's Chat, Source, and History buttons, in the desktop and the phone header. */
 export function AppPanelButtons({ iconSize, titles = false }: { iconSize: number; titles?: boolean }) {
@@ -366,7 +367,7 @@ function AppSourceEditor({ agentId, slug }: { agentId: string; slug: string }) {
         </div>
       )}
       {source === null ? (
-        <p className="app-history-empty">Loading…</p>
+        <Loading />
       ) : (
         <textarea
           className="app-source-text"
@@ -420,7 +421,7 @@ function AppHistory({
       </div>
       <div className="app-history-list">
         {versions === null ? (
-          <p className="app-history-empty">Loading…</p>
+          <Loading />
         ) : (
           versions.map((version) => (
             <button

@@ -2,6 +2,7 @@ import { SYSTEM_PROMPT_SECTION_LENGTH, type SystemPromptSection } from "@skishes
 import { useEffect, useState } from "react";
 import { api, useStore } from "../store.ts";
 import { errorMessage } from "../errors.ts";
+import { Loading } from "./EmptyState.tsx";
 
 /**
  * Settings → System prompt (the host owner only). Shows each section of Skishes' built-in
@@ -64,7 +65,7 @@ export function SystemPromptPane() {
         </p>
       )}
       {!sections ? (
-        !error && <p className="field-note">Loading…</p>
+        !error && <Loading />
       ) : (
         <>
           {sections.map((section) => {
@@ -188,8 +189,10 @@ function SystemPromptPreview({ version }: { version: number }) {
         <p className="field-note error" role="alert">
           {error}
         </p>
+      ) : text === null ? (
+        <Loading />
       ) : (
-        <pre className="system-prompt-preview-text">{text ?? "Loading…"}</pre>
+        <pre className="system-prompt-preview-text">{text}</pre>
       )}
     </details>
   );
