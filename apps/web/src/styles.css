@@ -7607,6 +7607,28 @@ dl.access-rows dd {
   font-weight: 600;
 }
 
+.update-backups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.update-backups h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.update-backups .field-note {
+  margin: 0;
+}
+
+.update-backups .field {
+  max-width: 320px;
+}
+
 @media (max-width: 640px) {
   .update-channels {
     grid-template-columns: 1fr;

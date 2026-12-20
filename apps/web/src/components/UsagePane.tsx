@@ -383,8 +383,8 @@ function Storage({ storage, error, measuring, onMeasure }: {
             </>
           )}
           <p className="field-note">
-            {count(storage.threads.total)} conversations, {count(storage.threads.scheduled)} of them scheduled runs. Old
-            backups and the trash stay until you delete them by hand.
+            {count(storage.threads.total)} conversations, {count(storage.threads.scheduled)} of them scheduled runs. The
+            trash stays until you delete it by hand. Settings → Updates sets how many backups from before updates to keep.
           </p>
         </>
       )}

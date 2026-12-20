@@ -129,7 +129,7 @@ const GROUPS: SectionGroup[] = [
       { id: "access", icon: "shield", keywords: "host access commands mcp local command servers" },
       { id: "systemPrompt", icon: "edit", keywords: "instructions prompt guidance model behavior" },
       { id: "hostFeatures", icon: "tool", keywords: "skish computers browser speech install cuda gpu" },
-      { id: "updates", icon: "download", keywords: "version channel stable dev install" },
+      { id: "updates", icon: "download", keywords: "version channel stable dev install backups" },
       { id: "usage", icon: "chart", keywords: "tokens turns storage" },
       { id: "logs", icon: "logs", keywords: "errors log" },
     ],
