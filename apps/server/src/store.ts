@@ -65,7 +65,7 @@ import {
   type UserPreferences,
 } from "@skishes/protocol";
 
-export const SCHEMA_VERSION = 49;
+export const SCHEMA_VERSION = 50;
 
 /** How much of one outside read, such as a long web page, the thread keeps for comparing memory saves. */
 const MAX_OUTSIDE_READ_CHARS = 200_000;
@@ -625,6 +625,19 @@ export class Store {
     if (version < 47) this.migrateToV47();
     if (version < 48) this.migrateToV48();
     if (version < 49) this.migrateToV49();
+    if (version < 50) this.migrateToV50();
+  }
+
+  /**
+   * Gives everyone the accent of the open agent's avatar once, when that became the default. Each
+   * saved row holds every preference, so an "off" says nothing about whether the person chose it.
+   */
+  private migrateToV50(): void {
+    this.db.transaction(() => {
+      this.db.run(`UPDATE preferences SET data = json_remove(data, '$.avatarAccent')
+                   WHERE CASE WHEN json_valid(data) THEN json_extract(data, '$.avatarAccent') END = 0`);
+      this.db.run("PRAGMA user_version = 50");
+    })();
   }
 
   /** Lets a person pin a thread under its agent in the sidebar. */
