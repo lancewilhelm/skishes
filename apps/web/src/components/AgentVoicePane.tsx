@@ -9,6 +9,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { api, openSettings, saveAgentVoice } from "../store.ts";
 import { Icon } from "./Icon.tsx";
+import { errorMessage } from "../errors.ts";
 
 /** Picks the voice that reads this agent's replies in a voice call. It saves on selection. */
 export function AgentVoicePane({ agent }: { agent: AgentSummary }) {
@@ -28,7 +29,7 @@ export function AgentVoicePane({ agent }: { agent: AgentSummary }) {
       const all = Object.keys(SPEECH_ENGINES) as SpeechEngine[];
       setEngines(setup.external ? ["pocket"] : all.filter((engine) => setup.engines[engine].device));
     }, (cause) => {
-      if (!disposed) setError(cause instanceof Error ? cause.message : "Could not check speech setup.");
+      if (!disposed) setError(errorMessage(cause, "Could not check speech setup."));
     });
     return () => { disposed = true; };
   }, []);
@@ -75,7 +76,7 @@ export function AgentVoicePane({ agent }: { agent: AgentSummary }) {
       }, { once: true });
       await player.play();
     } catch (cause) {
-      if (!session.signal.aborted) setError(cause instanceof Error ? cause.message : "The voice sample failed.");
+      if (!session.signal.aborted) setError(errorMessage(cause, "The voice sample failed."));
       finish();
     }
   }

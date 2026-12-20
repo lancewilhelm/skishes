@@ -20,6 +20,7 @@ import {
 import { DownloadLink, fileTypeLabel, formatFileSize } from "./Attachments.tsx";
 import { Icon } from "./Icon.tsx";
 import { MarkdownBody } from "./MarkdownBody.tsx";
+import { errorMessage } from "../errors.ts";
 
 const SEARCH_DELAY_MS = 200;
 
@@ -442,7 +443,7 @@ function TextPreview({ agentId, file, markdown }: { agentId: string; file: Works
     let current = true;
     readAgentWorkspaceText(agentId, file.path).then(
       (text) => current && setState({ text }),
-      (error: unknown) => current && setState({ error: error instanceof Error ? error.message : String(error) }),
+      (error: unknown) => current && setState({ error: errorMessage(error) }),
     );
     return () => {
       current = false;

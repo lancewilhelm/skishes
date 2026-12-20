@@ -1,5 +1,6 @@
 import { SKILL_PERMISSIONS, type AgentSummary, type SkillPermission } from "@skishes/protocol";
 import { saveAgentSkillPermission, updatePreferences, useStore } from "../store.ts";
+import { Segments } from "./Segments.tsx";
 
 const LABELS: Record<SkillPermission, string> = {
   use: "Use only",
@@ -7,6 +8,8 @@ const LABELS: Record<SkillPermission, string> = {
   own: "Manage its own",
   library: "Manage the library",
 };
+
+const OPTIONS = SKILL_PERMISSIONS.map((id) => ({ id, label: LABELS[id] }));
 
 const MEANINGS: Record<SkillPermission, string> = {
   use: "It uses the skills that you turn on for it, and it cannot change any.",
@@ -27,9 +30,10 @@ export function SkillPermissionDefault() {
   return (
     <section className="skill-permission" aria-labelledby="skill-permission-heading">
       <h4 id="skill-permission-heading">What a Skish can do with skills</h4>
-      <Choices
+      <Segments
+        className="skill-permission-choices"
         label="What a Skish can do with skills"
-        options={SKILL_PERMISSIONS.map((id) => [id, LABELS[id]])}
+        options={OPTIONS}
         value={permission}
         onChange={(value) => void updatePreferences({ skillPermission: value })}
       />
@@ -48,30 +52,14 @@ export function AgentSkillPermission({ agent }: { agent: AgentSummary }) {
   return (
     <div className="task-preauthorization">
       <p className="tool-card-desc">What {agent.name} can do with skills when you ask in a chat:</p>
-      <Choices
+      <Segments
+        className="skill-permission-choices"
         label={`What ${agent.name} can do with skills`}
-        options={[["default", `Same as all Skishes (${LABELS[shared].toLowerCase()})`], ...SKILL_PERMISSIONS.map((id): [SkillPermission, string] => [id, LABELS[id]])]}
+        options={[{ id: "default", label: `Same as all Skishes (${LABELS[shared].toLowerCase()})` }, ...OPTIONS]}
         value={agent.skillPermission ?? "default"}
         onChange={(value) => void saveAgentSkillPermission(agent.id, value === "default" ? null : value)}
       />
       <p className="field-note" aria-live="polite">{meaning(agent.skillPermission ?? shared)}</p>
-    </div>
-  );
-}
-
-function Choices<T extends string>({ label, options, value, onChange }: {
-  label: string;
-  options: [id: T, label: string][];
-  value: T;
-  onChange: (value: T) => void;
-}) {
-  return (
-    <div className="segments skill-permission-choices" role="radiogroup" aria-label={label}>
-      {options.map(([id, text]) => (
-        <button key={id} type="button" role="radio" aria-checked={value === id} className={value === id ? "selected" : ""} onClick={() => onChange(id)}>
-          {text}
-        </button>
-      ))}
     </div>
   );
 }

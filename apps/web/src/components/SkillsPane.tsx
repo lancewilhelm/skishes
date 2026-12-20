@@ -14,6 +14,7 @@ import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon } from "./Icon.tsx";
 import { ScanResult } from "./ScanResult.tsx";
 import { SkillPermissionDefault } from "./SkillPermissionChoice.tsx";
+import { errorMessage } from "../errors.ts";
 
 const NEW_SKILL = `---
 name: my-skill
@@ -42,7 +43,6 @@ type Found =
 // An address, owner/repo, or a ClawHub @owner/slug installs; anything else searches the registries.
 const looksLikeSource = (text: string) => /^[a-z]+:\/\//i.test(text) || /^@?[\w.-]+\/[\w.-]+/.test(text) || /^clawhub:/i.test(text);
 
-const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** The person's skill library: add, edit, and delete skills, and turn each one on for agents. */
 export function SkillsPane() {
@@ -84,7 +84,7 @@ export function SkillsPane() {
       if (!editing.name) await turnOnForCurrent(skill.name);
       setEditing(null);
     } catch (error) {
-      setEditing({ ...editing, error: error instanceof Error ? error.message : String(error) });
+      setEditing({ ...editing, error: errorMessage(error) });
     } finally {
       setBusy(false);
     }
@@ -98,7 +98,7 @@ export function SkillsPane() {
       const next = await step();
       if (next) setFound(next);
     } catch (error) {
-      setFindError(errorText(error));
+      setFindError(errorMessage(error));
     } finally {
       setFinding(false);
     }
@@ -132,7 +132,7 @@ export function SkillsPane() {
       setQuery("");
       setFound(null);
     } catch (error) {
-      setFindError(errorText(error));
+      setFindError(errorMessage(error));
     } finally {
       setFinding(false);
     }

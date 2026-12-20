@@ -6,6 +6,9 @@
 // - startup: the page opens on /t/t1, and the event stream says "ready".
 // - stale: the same, except the first response for the thread list and for the thread is
 //   slow and holds older data. While they wait, the stream reconnects and says "ready" again.
+// - arrived: while the first response for the thread is on its way, a new answer starts, streams,
+//   and finishes. The response was made before the answer, so it leaves the answer out.
+// - streaming: an answer streams in pieces, the thread loads again in the middle, and more follows.
 // - mcp-signout: the owner session changes while previous MCP requests are still in flight.
 
 import { DEFAULT_PREFERENCES } from "@skishes/protocol";
@@ -66,6 +69,8 @@ const message = (text: string) => ({
   status: "complete",
   createdAt: 1,
 });
+const answer = (text: string, status: string) => ({ ...message(text), id: "m2", status, createdAt: 2 });
+const delta = (text: string) => ({ type: "message.delta", threadId: "t1", messageId: "m2", text });
 const json = (body: unknown) => Response.json(body);
 const releaseMcp = Promise.withResolvers<void>();
 let switchedAccount = false;
@@ -75,7 +80,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   const url = new URL(input instanceof Request ? input.url : input.toString());
   const key = `${init?.method ?? "GET"} ${url.pathname}`;
   const count = (requests[key] = (requests[key] ?? 0) + 1);
-  const old = scenario === "stale" && count === 1;
+  const old = (scenario === "stale" || scenario === "arrived") && count === 1;
   switch (url.pathname) {
     case "/api/auth/status":
       return json({
@@ -101,6 +106,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
       if (old) await sleep(SLOW_MS);
       return json([thread(old ? "Older title" : "Newer title")]);
     case "/api/threads/t1":
+      if (scenario === "streaming" && count > 1) return json({ thread: thread("Newer title"), messages: [message("newer text"), answer("One two", "streaming")] });
       if (old) await sleep(SLOW_MS);
       return json({ thread: thread(old ? "Older title" : "Newer title"), messages: [message(old ? "older text" : "newer text")] });
     case "/api/harnesses":
@@ -131,12 +137,29 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   return Response.json({ error: `No route for ${key}` }, { status: 404 });
 }) as typeof fetch;
 
-const { getState, loadMcpGrants, loadMcpSettings, loadPeople, saveMcpHostAccess } = await import("../../src/store.ts");
+const { getState, loadMcpGrants, loadMcpSettings, loadPeople, loadThread, saveMcpHostAccess } = await import("../../src/store.ts");
 
 if (scenario === "stale") {
   await sleep(SLOW_MS / 3);
   // The stream dropped and came back: the store reconciles with a fresh load.
   sendEvent({ type: "ready" });
+}
+if (scenario === "arrived") {
+  await sleep(SLOW_MS / 3);
+  sendEvent({ type: "message.created", message: answer("", "streaming") });
+  sendEvent(delta("The answer"));
+  sendEvent({ type: "message.completed", message: answer("The answer.", "complete") });
+}
+if (scenario === "streaming") {
+  await sleep(SLOW_MS / 3);
+  sendEvent({ type: "message.created", message: answer("", "streaming") });
+  sendEvent(delta("One"));
+  sendEvent(delta(" two"));
+  await sleep(0);
+  // The host made this copy after both pieces, so they must not be added to it again.
+  await loadThread("t1");
+  sendEvent(delta(" three"));
+  sendEvent(delta(" four"));
 }
 if (scenario === "mcp-signout") {
   await sleep(SLOW_MS / 3);

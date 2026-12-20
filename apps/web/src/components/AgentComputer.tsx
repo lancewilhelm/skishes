@@ -3,6 +3,7 @@ import { Monitor } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../store.ts";
 import { Switch } from "./Switch.tsx";
+import { errorMessage } from "../errors.ts";
 
 export function ComputerPermission({ agent }: { agent: AgentSummary }) {
   const [status, setStatus] = useState<AgentComputer | null>(null);
@@ -25,7 +26,7 @@ export function ComputerPermission({ agent }: { agent: AgentSummary }) {
     try {
       setStatus(await api.setAgentComputer(agent.id, !enabled));
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+      setError(errorMessage(failure));
     } finally {
       setBusy(false);
     }

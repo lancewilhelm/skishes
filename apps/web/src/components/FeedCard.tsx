@@ -6,6 +6,7 @@ import { openThread, useStore } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { MarkdownBody } from "./MarkdownBody.tsx";
 import { MessageActions } from "./MessageActions.tsx";
+import { cardTime } from "../time-dividers.ts";
 
 const PLATFORM_NAMES: Record<MessagingPlatform, string> = { discord: "Discord", slack: "Slack" };
 
@@ -87,13 +88,4 @@ function CardText({ text }: { text: string }) {
   const html = useMemo(() => renderMarkdown(text, undefined, siteIcons), [text, siteIcons]);
   if (!text.trim()) return null;
   return <MarkdownBody className="feed-card-body" html={html} />;
-}
-
-/** The time of day for a card from today, and the date as well for an older one. */
-function cardTime(timestamp: number): string {
-  const date = new Date(timestamp);
-  const today = new Date().toDateString() === date.toDateString();
-  return today
-    ? date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
-    : date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }

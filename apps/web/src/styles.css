@@ -4218,10 +4218,6 @@ button.activity-head:hover {
   min-width: 0;
 }
 
-.account-menu-list {
-  width: 100%;
-}
-
 .sidebar-update-button {
   width: 34px;
   height: 34px;
@@ -4349,7 +4345,6 @@ button.link {
   overflow-y: auto;
 }
 
-.settings-heading,
 .integrations-intro h3,
 .secrets-head h3,
 .secrets-intro h3 {
@@ -4369,16 +4364,6 @@ button.link {
 
 .drawer-title-text {
   min-width: 0;
-}
-
-.drawer-sub {
-  margin: 2px 0 0;
-  font-size: 12.5px;
-  line-height: 1.3;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .drawer-form {
@@ -6556,11 +6541,6 @@ dl.access-rows dd {
   overflow: hidden;
 }
 
-.agent-modal-pane > .settings-heading {
-  margin: 0;
-  padding: 18px 20px 0;
-}
-
 .artifacts-pane {
   display: flex;
   flex-direction: column;
@@ -7130,37 +7110,6 @@ dl.access-rows dd {
   font-size: 14px;
 }
 
-.integration-agents,
-.integration-agents-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.integration-agent-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  padding: 8px 11px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--bg);
-  font-size: 13.5px;
-}
-
-.integration-agent-name {
-  font-weight: 550;
-  color: var(--text);
-}
-
-.integration-agent-toggles {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
 .integration-check {
   display: inline-flex;
   align-items: center;
@@ -7443,10 +7392,6 @@ dl.access-rows dd {
     height: 100%;
   }
 
-  .agent-modal-pane > .settings-heading {
-    padding: 14px 16px 0;
-  }
-
   .artifact-filter {
     width: 130px;
   }
@@ -7660,13 +7605,6 @@ dl.access-rows dd {
   color: var(--text);
 }
 
-.account-signout-row {
-  display: flex;
-  justify-content: flex-start;
-  padding-top: 8px;
-  border-top: 1px solid var(--line);
-}
-
 .push-device-box {
   padding: 14px 16px;
   border: 1px solid var(--line);
@@ -7683,12 +7621,6 @@ dl.access-rows dd {
   flex-wrap: wrap;
 }
 
-.push-toggle-list {
-  display: grid;
-  gap: 10px;
-  margin-bottom: 18px;
-}
-
 .push-toggle-row {
   display: flex;
   align-items: flex-start;
@@ -7702,19 +7634,6 @@ dl.access-rows dd {
 .push-toggle-row input[type="checkbox"] {
   margin-top: 3px;
   flex-shrink: 0;
-}
-
-.push-devices-section {
-  display: grid;
-  gap: 10px;
-}
-
-.push-devices-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
 }
 
 .updates-header {
@@ -9192,17 +9111,6 @@ button.delegation-agent-chip:focus-visible {
   .mobile-account-menu .menu-item {
     min-height: 44px;
     font-size: 15px;
-  }
-
-  .mobile-account-name {
-    margin-bottom: 4px;
-    padding: 6px 10px 8px;
-    border-bottom: 1px solid var(--line);
-    overflow: hidden;
-    color: var(--muted);
-    font-size: 13px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .mobile-account-version {

@@ -2,6 +2,7 @@ import type { ComputerLab } from "@skishes/protocol";
 import { useEffect, useState } from "react";
 import { api } from "../store.ts";
 import { Switch } from "./Switch.tsx";
+import { errorMessage } from "../errors.ts";
 
 export function ComputersLabSettings() {
   const [lab, setLab] = useState<ComputerLab | null>(null);
@@ -23,7 +24,7 @@ export function ComputersLabSettings() {
     try {
       setLab(await action());
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+      setError(errorMessage(failure));
     } finally {
       setBusy(false);
     }

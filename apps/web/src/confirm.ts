@@ -15,6 +15,11 @@ interface Pending extends ConfirmRequest {
 let pending: Pending | null = null;
 const listeners = new Set<() => void>();
 
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
 function show(next: Pending | null): void {
   pending = next;
   for (const listener of listeners) listener();
@@ -35,11 +40,5 @@ export function answerConfirm(confirmed: boolean): void {
 }
 
 export function useConfirmRequest(): ConfirmRequest | null {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => pending,
-  );
+  return useSyncExternalStore(subscribe, () => pending);
 }

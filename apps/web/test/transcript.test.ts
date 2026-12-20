@@ -30,6 +30,16 @@ describe("mergeNewest", () => {
     expect(mergeNewest(loaded, page)).toEqual(page);
   });
 
+  test("messages that arrived after the request stay behind a page that lacks them", () => {
+    const loaded = { messages: range(1, 102), hasEarlier: false };
+    const page = { messages: range(51, 100), hasEarlier: true };
+    expect(ids(mergeNewest(loaded, page, range(1, 100)).messages)).toEqual(ids(range(1, 102)));
+    // A message that was already loaded, and that the host no longer has, still goes.
+    expect(ids(mergeNewest(loaded, page, range(1, 102)).messages)).toEqual(ids(range(1, 100)));
+    // The first load of a conversation had nothing before it.
+    expect(ids(mergeNewest({ messages: range(101, 101), hasEarlier: false }, page, []).messages)).toEqual(ids(range(51, 101)));
+  });
+
   test("an empty page, such as a cleared feed, empties the conversation", () => {
     const loaded = { messages: range(1, 100), hasEarlier: true };
     expect(mergeNewest(loaded, { messages: [], hasEarlier: false })).toEqual({ messages: [], hasEarlier: false });

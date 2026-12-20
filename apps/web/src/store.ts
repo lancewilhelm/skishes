@@ -75,6 +75,7 @@ import {
 import { type AvatarGesture, gestureDurationMs } from "./avatar/engine.ts";
 import { gesturesFromEvent, phaseFromEvent, recordPhase, type ThreadSignal } from "./avatar/mood.ts";
 import { confirmAction } from "./confirm.ts";
+import { errorMessage } from "./errors.ts";
 import { listenShared } from "./events.ts";
 import { mergeNewest, withoutThreadNotices } from "./transcript.ts";
 import { hasOwnRow, newestFirst } from "./sidebar.ts";
@@ -368,13 +369,40 @@ const listeners = new Set<() => void>();
 function set(patch: Partial<State> | ((current: State) => Partial<State>)): void {
   const prevThread = visibleConversation(state);
   const prevAuthed = Boolean(state.auth?.authenticated);
-  const next = typeof patch === "function" ? patch(state) : patch;
-  state = { ...state, ...next };
+  // Every change starts from the pieces that came before it, so none is lost or added twice.
+  const current = withStreamedText(state);
+  state = { ...current, ...(typeof patch === "function" ? patch(current) : patch) };
   for (const listener of listeners) listener();
   syncAvatarAccent();
   if (visibleConversation(state) !== prevThread || Boolean(state.auth?.authenticated) !== prevAuthed) {
     syncPushPresence();
   }
+}
+
+/** The pieces of streaming answers that the state does not hold yet, by message. */
+const streamedText = new Map<string, { threadId: string; text: string }>();
+let streamTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Collects the pieces of an answer for about one frame. Each change to an answer renders all of
+ * its Markdown again, so rendering once per frame costs less than once per piece.
+ */
+function queueStreamedText(threadId: string, messageId: string, text: string): void {
+  const queued = streamedText.get(messageId);
+  streamedText.set(messageId, { threadId, text: (queued?.text ?? "") + text });
+  streamTimer ??= setTimeout(() => set({}), 16);
+}
+
+function withStreamedText(current: State): State {
+  if (streamTimer !== null) clearTimeout(streamTimer);
+  streamTimer = null;
+  if (streamedText.size === 0) return current;
+  let { messages } = current;
+  for (const [messageId, { threadId, text }] of streamedText) {
+    messages = patchedMessages(messages, threadId, messageId, (message) => ({ ...message, text: message.text + text }));
+  }
+  streamedText.clear();
+  return { ...current, messages };
 }
 
 const NO_HARNESSES: HarnessInfo[] = [];
@@ -477,14 +505,14 @@ export function getState(): State {
   return state;
 }
 
+// React subscribes again whenever this function changes, so it stays the same for every render.
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
 export function useStore<T>(select: (state: State) => T): T {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => select(state),
-  );
+  return useSyncExternalStore(subscribe, () => select(state));
 }
 
 /** The walkthrough's last step survives a reload in this tab, such as after a Google sign-in. */
@@ -516,7 +544,7 @@ function report(error: unknown): void {
     void handleUnauthorized();
     return;
   }
-  set({ error: error instanceof Error ? error.message : String(error) });
+  set({ error: errorMessage(error) });
 }
 
 /** Runs an action and reports its error. Returns whether it worked. */
@@ -680,6 +708,19 @@ function startLoad(kind: string): () => boolean {
   return () => newestLoad.get(kind) === token;
 }
 
+/** Loads something and stores it, unless a newer load of the same kind has started since. */
+async function loadNewest<T>(
+  kind: string,
+  load: () => Promise<T>,
+  store: (value: T, current: State) => Partial<State>,
+): Promise<void> {
+  const newest = startLoad(kind);
+  await attempt(async () => {
+    const value = await load();
+    if (newest()) set((current) => store(value, current));
+  });
+}
+
 async function loadThreads(): Promise<void> {
   const newest = startLoad("threads");
   const threads = await api.listThreads();
@@ -693,11 +734,18 @@ async function loadThreads(): Promise<void> {
   });
 }
 
-/** Stores a loaded thread's newest messages, proposals, and requests. */
-function storeDetail(current: State, detail: ThreadDetail): Partial<State> {
+/**
+ * Stores a loaded thread's newest messages, proposals, and requests. `before` holds the messages
+ * from when the load started, so that a message which arrived since then stays.
+ */
+function storeDetail(current: State, detail: ThreadDetail, before?: State["messages"]): Partial<State> {
   const id = detail.thread.id;
   const loaded = current.messages[id];
-  const merged = mergeNewest(loaded && { messages: loaded, hasEarlier: current.earlier[id] ?? false }, detail);
+  const merged = mergeNewest(
+    loaded && { messages: loaded, hasEarlier: current.earlier[id] ?? false },
+    detail,
+    before && (before[id] ?? []),
+  );
   return {
     messages: { ...current.messages, [id]: merged.messages },
     earlier: { ...current.earlier, [id]: merged.hasEarlier },
@@ -749,10 +797,11 @@ function sortRequests(list: PendingRequest[]): PendingRequest[] {
 /** Loads a thread's messages, proposals, and requests. */
 export async function loadThread(id: string): Promise<void> {
   const newest = startLoad(`thread:${id}`);
+  const before = state.messages;
   await attempt(async () => {
     const detail = await api.getThread(id);
     if (!newest()) return;
-    set((current) => storeDetail(current, detail));
+    set((current) => storeDetail(current, detail, before));
     // A thread link does not name its agent, and a link to a feed opens the feed.
     const { view } = state;
     if (view.page.kind !== "thread" || view.page.threadId !== id) return;
@@ -788,20 +837,6 @@ export async function preloadProposals(id: string): Promise<void> {
 }
 
 const preloadingProposals = new Set<string>();
-
-/**
- * Loads a thread's newest messages without opening it, such as the contacted agent's thread in
- * an agent chat. Live events keep it current after that. A failure leaves it unloaded.
- */
-export async function preloadThread(id: string): Promise<void> {
-  if (state.messages[id]) return;
-  try {
-    const detail = await api.getThread(id);
-    set((current) => (current.messages[id] ? {} : storeDetail(current, detail)));
-  } catch {
-    // The agent chat still shows the answer, only without its steps.
-  }
-}
 
 /**
  * Loads the page of a thread's messages before the oldest one that is loaded, one page at a
@@ -888,27 +923,24 @@ export async function loadAllApps(): Promise<void> {
 /** Loads an agent's feed. The host creates the feed the first time that it is asked for. */
 async function loadFeed(agentId: string): Promise<void> {
   const newest = startLoad(`feed:${agentId}`);
+  const before = state.messages;
   await attempt(async () => {
     const detail = await api.getFeed(agentId);
     if (!newest()) return;
     set((current) => ({
-      ...storeDetail(current, detail),
+      ...storeDetail(current, detail, before),
       feeds: { ...current.feeds, [agentId]: detail.thread.id },
       threads: upsertThread(current.threads, detail.thread),
     }));
   });
 }
 
-export async function loadSecrets(): Promise<void> {
-  await attempt(async () => set({ secrets: await api.listSecrets() }));
+export function loadSecrets(): Promise<void> {
+  return loadNewest("secrets", () => api.listSecrets(), (secrets) => ({ secrets }));
 }
 
-export async function loadIntegrations(): Promise<void> {
-  const newest = startLoad("integrations");
-  await attempt(async () => {
-    const integrations = await api.getIntegrations();
-    if (newest()) set({ integrations });
-  });
+export function loadIntegrations(): Promise<void> {
+  return loadNewest("integrations", () => api.getIntegrations(), (integrations) => ({ integrations }));
 }
 
 export async function loadMcpSettings(): Promise<void> {
@@ -1045,20 +1077,12 @@ export function saveSecret(input: SetSecretRequest): Promise<boolean> {
   });
 }
 
-export async function loadSkills(): Promise<void> {
-  const newest = startLoad("skills");
-  await attempt(async () => {
-    const skills = await api.listSkills();
-    if (newest()) set({ skills });
-  });
+export function loadSkills(): Promise<void> {
+  return loadNewest("skills", () => api.listSkills(), (skills) => ({ skills }));
 }
 
-export async function loadEmoji(): Promise<void> {
-  const newest = startLoad("emoji");
-  await attempt(async () => {
-    const emoji = await api.listEmoji();
-    if (newest()) set({ emoji });
-  });
+export function loadEmoji(): Promise<void> {
+  return loadNewest("emoji", () => api.listEmoji(), (emoji) => ({ emoji }));
 }
 
 /** Adds a custom emoji. It throws when the host refuses it, so that the form can say why. */
@@ -1194,27 +1218,27 @@ export async function loadHarnesses(): Promise<void> {
 export async function loadModels(harness: string, options: { force?: boolean } = {}): Promise<void> {
   const current = state.models[harness];
   if (!options.force && current && current.status !== "error") return;
+  const newest = startLoad(`models:${harness}`);
   // A list that is being refreshed stays on screen until the new one arrives.
   if (current?.status !== "ready") set((s) => ({ models: { ...s.models, [harness]: { status: "loading" } } }));
   try {
     const list = await api.listModels(harness);
-    set((s) => ({ models: { ...s.models, [harness]: { status: "ready", list } } }));
+    if (newest()) set((s) => ({ models: { ...s.models, [harness]: { status: "ready", list } } }));
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    set((s) => ({ models: { ...s.models, [harness]: { status: "error", error: message } } }));
+    if (newest()) set((s) => ({ models: { ...s.models, [harness]: { status: "error", error: errorMessage(error) } } }));
   }
 }
 
 /** Reads a provider's plan usage. The host keeps a read for a minute unless `fresh` is set. */
 export async function loadUsage(harness: string, options: { fresh?: boolean } = {}): Promise<void> {
+  const newest = startLoad(`usage:${harness}`);
   // A reading that is being refreshed stays on screen until the new one arrives.
   if (state.usage[harness]?.status !== "ready") set((s) => ({ usage: { ...s.usage, [harness]: { status: "loading" } } }));
   try {
     const usage = await api.usage(harness, options);
-    set((s) => ({ usage: { ...s.usage, [harness]: { status: "ready", usage } } }));
+    if (newest()) set((s) => ({ usage: { ...s.usage, [harness]: { status: "ready", usage } } }));
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    set((s) => ({ usage: { ...s.usage, [harness]: { status: "error", error: message } } }));
+    if (newest()) set((s) => ({ usage: { ...s.usage, [harness]: { status: "error", error: errorMessage(error) } } }));
   }
 }
 
@@ -1347,7 +1371,9 @@ export async function updatePreferences(patch: UpdatePreferencesRequest): Promis
     const saved = await api.updatePreferences(patch);
     applyServerPreferences(saved);
   } catch (error) {
-    applyServerPreferences(previous);
+    // Only these choices go back, because others may have changed in the meantime.
+    const restored = Object.fromEntries(Object.keys(patch).map((key) => [key, previous[key as keyof UserPreferences]]));
+    applyServerPreferences({ ...state.preferences, ...restored });
     report(error);
   }
 }
@@ -1379,7 +1405,7 @@ export async function uploadAgentAvatar(agentId: string, image: Blob): Promise<s
     await loadAgents();
     return null;
   } catch (error) {
-    return error instanceof Error ? error.message : "Skishes could not save the picture.";
+    return errorMessage(error, "Skishes could not save the picture.");
   }
 }
 
@@ -1405,7 +1431,7 @@ export async function createFirstAgent(input: AgentInput): Promise<string | null
     await loadAgents();
     return null;
   } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return errorMessage(error);
   }
 }
 
@@ -1439,11 +1465,12 @@ export async function clearAgentFeed(agentId: string): Promise<void> {
   if (state.connection !== "open" && state.feeds[agentId]) await loadFeed(agentId);
 }
 
-export async function loadAgentConnections(agentId: string): Promise<void> {
-  await attempt(async () => {
-    const list = await api.listConnections(agentId);
-    set((current) => ({ botConnections: { ...current.botConnections, [agentId]: list } }));
-  });
+export function loadAgentConnections(agentId: string): Promise<void> {
+  return loadNewest(
+    `connections:${agentId}`,
+    () => api.listConnections(agentId),
+    (value, current) => ({ botConnections: { ...current.botConnections, [agentId]: value } }),
+  );
 }
 
 /** Runs one change to an agent's bots, then reloads them. Returns false if it failed. */
@@ -1473,11 +1500,12 @@ export function removeConnection(connection: ConnectionSummary): Promise<boolean
   return changeConnection(connection.agentId, () => api.deleteConnection(connection.id));
 }
 
-export async function loadAgentTasks(agentId: string): Promise<void> {
-  await attempt(async () => {
-    const list = await api.listScheduledTasks(agentId);
-    set((current) => ({ tasks: { ...current.tasks, [agentId]: list } }));
-  });
+export function loadAgentTasks(agentId: string): Promise<void> {
+  return loadNewest(
+    `tasks:${agentId}`,
+    () => api.listScheduledTasks(agentId),
+    (value, current) => ({ tasks: { ...current.tasks, [agentId]: value } }),
+  );
 }
 
 export function saveScheduledTask(
@@ -1516,11 +1544,12 @@ export function runScheduledTaskNow(task: ScheduledTask): Promise<ThreadSummary 
   });
 }
 
-export async function loadAgentMemory(agentId: string): Promise<void> {
-  await attempt(async () => {
-    const snapshot = await api.getAgentMemory(agentId);
-    set((current) => ({ memories: { ...current.memories, [agentId]: snapshot } }));
-  });
+export function loadAgentMemory(agentId: string): Promise<void> {
+  return loadNewest(
+    `memory:${agentId}`,
+    () => api.getAgentMemory(agentId),
+    (value, current) => ({ memories: { ...current.memories, [agentId]: value } }),
+  );
 }
 
 export function addMemory(agentId: string, block: MemoryBlock, text: string): Promise<boolean> {
@@ -1584,11 +1613,8 @@ export function saveProfileLimit(profileLimit: number): Promise<boolean> {
   });
 }
 
-export async function loadProfileMemory(): Promise<void> {
-  await attempt(async () => {
-    const profileMemory = await api.getProfileMemory();
-    set({ profileMemory });
-  });
+export function loadProfileMemory(): Promise<void> {
+  return loadNewest("profile-memory", () => api.getProfileMemory(), (profileMemory) => ({ profileMemory }));
 }
 
 /** Adds an About you entry for all of the person's agents, from Settings. */
@@ -1643,11 +1669,12 @@ export function saveAgentVoice(agentId: string, voice: LocalSpeechVoice): Promis
   });
 }
 
-export async function loadAgentArtifacts(agentId: string): Promise<void> {
-  await attempt(async () => {
-    const data = await api.getAgentArtifacts(agentId);
-    set((current) => ({ artifacts: { ...current.artifacts, [agentId]: data } }));
-  });
+export function loadAgentArtifacts(agentId: string): Promise<void> {
+  return loadNewest(
+    `artifacts:${agentId}`,
+    () => api.getAgentArtifacts(agentId),
+    (value, current) => ({ artifacts: { ...current.artifacts, [agentId]: value } }),
+  );
 }
 
 /** An app's saved versions, newest first, or null if they could not load. */
@@ -1705,7 +1732,7 @@ export async function saveAppSource(agentId: string, slug: string, html: string,
       report(error);
       return "Sign in again to save.";
     }
-    return error instanceof Error ? error.message : String(error);
+    return errorMessage(error);
   }
 }
 
@@ -1930,13 +1957,16 @@ async function changeThread(
   change: UpdateThreadRequest,
   optimistic: (thread: ThreadSummary) => Partial<ThreadSummary>,
 ): Promise<void> {
-  const previous = state.threads;
-  set({ threads: previous.map((thread) => (thread.id === id ? { ...thread, ...optimistic(thread) } : thread)) });
+  const previous = state.threads.find((thread) => thread.id === id);
+  const replace = (change: (thread: ThreadSummary) => ThreadSummary) =>
+    set((current) => ({ threads: current.threads.map((thread) => (thread.id === id ? change(thread) : thread)) }));
+  replace((thread) => ({ ...thread, ...optimistic(thread) }));
   try {
     const updated = await api.updateThread(id, change);
     set((current) => ({ threads: upsertThread(current.threads, updated) }));
   } catch (error) {
-    set({ threads: previous });
+    // Only this thread goes back, because others may have changed in the meantime.
+    if (previous) replace(() => previous);
     report(error);
   }
 }
@@ -1990,14 +2020,21 @@ export function dismissError(): void {
 
 /** Changes one loaded message. A message that is not loaded stays unloaded. */
 function patchMessage(threadId: string, messageId: string, update: (message: Message) => Message): void {
-  set((current) => {
-    const list = current.messages[threadId];
-    const index = list ? list.findIndex((message) => message.id === messageId) : -1;
-    if (!list || index < 0) return { messages: current.messages };
-    const next = [...list];
-    next[index] = update(list[index]!);
-    return { messages: { ...current.messages, [threadId]: next } };
-  });
+  set((current) => ({ messages: patchedMessages(current.messages, threadId, messageId, update) }));
+}
+
+function patchedMessages(
+  messages: State["messages"],
+  threadId: string,
+  messageId: string,
+  update: (message: Message) => Message,
+): State["messages"] {
+  const list = messages[threadId];
+  const index = list ? list.findIndex((message) => message.id === messageId) : -1;
+  if (!list || index < 0) return messages;
+  const next = [...list];
+  next[index] = update(list[index]!);
+  return { ...messages, [threadId]: next };
 }
 
 let profileReload: ReturnType<typeof setTimeout> | null = null;
@@ -2089,7 +2126,7 @@ function apply(event: StreamEvent): void {
       });
       return;
     case "message.delta":
-      patchMessage(event.threadId, event.messageId, (message) => ({ ...message, text: message.text + event.text }));
+      queueStreamedText(event.threadId, event.messageId, event.text);
       return;
     case "message.text":
       patchMessage(event.threadId, event.messageId, (message) => ({ ...message, text: event.text }));
@@ -2275,7 +2312,7 @@ export async function loadAuthStatus(): Promise<AuthStatus | null> {
   } catch (error) {
     set({
       connection: "offline",
-      bootError: error instanceof Error ? error.message : "Could not reach Skishes.",
+      bootError: errorMessage(error, "Could not reach Skishes."),
     });
     return null;
   }
@@ -2296,7 +2333,7 @@ export async function loginWithPassword(username: string, password: string): Pro
     location.replace(location.pathname.startsWith("/t/") ? location.pathname : "/");
     return null;
   } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return errorMessage(error);
   }
 }
 
@@ -2311,7 +2348,7 @@ export async function acceptInviteAndSignIn(
     location.replace("/");
     return null;
   } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return errorMessage(error);
   }
 }
 
@@ -2348,12 +2385,8 @@ export async function updateMyAccount(input: UpdateAccountRequest): Promise<{ ok
     startEventStream();
     return { ok: true };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    return { ok: false, error: errorMessage(error) };
   }
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -2362,8 +2395,10 @@ function sleep(ms: number): Promise<void> {
 
 /** Loads host-wide state. A failure keeps the last state, because the banner is not essential. */
 export async function loadHostState(): Promise<void> {
+  const newest = startLoad("host-state");
   try {
-    set({ hostState: await api.hostState() });
+    const hostState = await api.hostState();
+    if (newest()) set({ hostState });
   } catch {
     // The next reconnect loads it again.
   }
@@ -2473,12 +2508,8 @@ export async function installAvailableUpdate(): Promise<void> {
   location.reload();
 }
 
-export async function loadPeople(): Promise<void> {
-  const newest = startLoad("people");
-  await attempt(async () => {
-    const people = await api.listPeople();
-    if (newest()) set({ people });
-  });
+export function loadPeople(): Promise<void> {
+  return loadNewest("people", () => api.listPeople(), (people) => ({ people }));
 }
 
 export function createHouseholdPerson(input: CreatePersonRequest): Promise<CreatePersonResponse | null> {
@@ -2504,7 +2535,7 @@ export async function setPasswordForPerson(personId: string, password: string): 
     await loadPeople();
     return null;
   } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return errorMessage(error);
   }
 }
 
@@ -2516,9 +2547,10 @@ export function removeHouseholdPerson(personId: string): Promise<boolean> {
 }
 
 export function loadPushStatus(): Promise<PushStatus | null> {
+  const newest = startLoad("push-status");
   return attemptOrNull(async () => {
     const push = await api.pushStatus();
-    set({ push });
+    if (newest()) set({ push });
     return push;
   });
 }

@@ -52,6 +52,11 @@ export function useMessageSearch(query: string): MessageSearch {
 let searchOpen = false;
 const listeners = new Set<() => void>();
 
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
 function setSearchOpen(open: boolean): void {
   if (searchOpen === open) return;
   searchOpen = open;
@@ -68,11 +73,5 @@ export function closeSearch(): void {
 }
 
 export function useSearchOpen(): boolean {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => searchOpen,
-  );
+  return useSyncExternalStore(subscribe, () => searchOpen);
 }

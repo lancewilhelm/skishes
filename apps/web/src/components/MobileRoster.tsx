@@ -14,7 +14,7 @@ import {
   runningLabel,
 } from "../mobile.ts";
 import { useMessageSearch } from "../message-search.ts";
-import { hostMessageResults, loadedMessageResults, localSearchResults, matchParts, resultAuthor, type TextPart } from "../search.ts";
+import { hostMessageResults, loadedMessageResults, localSearchResults, matchParts, resultAuthor } from "../search.ts";
 import { activeTimeLabel, formatThreadAge, isAgentRow, membersOf, rowId, rowName, sidebarModel, threadDot, threadTimeLabel } from "../sidebar.ts";
 import {
   loadAllApps,
@@ -40,6 +40,7 @@ import { NewChatMenu } from "./NewChatMenu.tsx";
 import { FoldThreads } from "./FoldThreads.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
 import { GroupMark, ThreadMark } from "./ThreadMark.tsx";
+import { Highlight } from "./Highlight.tsx";
 
 const ROSTER: HomeSurface = { kind: "roster" };
 const APPS: HomeSurface = { kind: "apps" };
@@ -485,16 +486,6 @@ function ResultRow({
         <span className="result-meta">{meta}</span>
       </span>
     </button>
-  );
-}
-
-function Highlight({ parts }: { parts: TextPart[] }) {
-  return (
-    <>
-      {parts.map((part, index) =>
-        part.match ? <mark key={index}>{part.text}</mark> : <Fragment key={index}>{part.text}</Fragment>,
-      )}
-    </>
   );
 }
 

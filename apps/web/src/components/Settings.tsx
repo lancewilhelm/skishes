@@ -16,7 +16,7 @@ import {
   type ThemePreference,
   type VoiceInterruption,
 } from "@skishes/protocol";
-import { useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { newAgentChoice, providerChoices } from "../providers.ts";
 import {
   api,
@@ -68,6 +68,9 @@ import { confirmAction } from "../confirm.ts";
 import { APP_TOP_PADDING_MAX, readAppTopPadding, writeAppTopPadding } from "../theme.ts";
 import { PALETTE_LABELS, PALETTES } from "../brand.ts";
 import { SkishIcon } from "./SkishIcon.tsx";
+import { errorMessage } from "../errors.ts";
+import { copyText } from "../clipboard.ts";
+import { Field } from "./Field.tsx";
 
 const UsagePane = lazyView(() => import("./UsagePane.tsx").then((module) => module.UsagePane));
 
@@ -237,16 +240,6 @@ export function Settings({ view }: { view: SettingsView }) {
   );
 }
 
-/** A labeled input in the settings forms. */
-function SecretField({ label, ...input }: { label: string } & InputHTMLAttributes<HTMLInputElement>) {
-  return (
-    <label className="secret-field">
-      <span className="secret-field-label">{label}</span>
-      <input {...input} />
-    </label>
-  );
-}
-
 // Providers
 
 function ProvidersPane() {
@@ -347,7 +340,7 @@ function PasteCodeForm({ harness, login, onRestart, onCancel }: {
       await loadHarnesses();
       onCancel();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Skishes could not finish the sign-in.");
+      setError(errorMessage(failure, "Skishes could not finish the sign-in."));
     } finally {
       setBusy(false);
     }
@@ -412,7 +405,7 @@ function ModelProviderFields({ harness }: { harness: HarnessInfo }) {
       await loadHarnesses();
       close();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Skishes could not save the provider.");
+      setError(errorMessage(failure, "Skishes could not save the provider."));
     } finally {
       setBusy(false);
     }
@@ -425,7 +418,7 @@ function ModelProviderFields({ harness }: { harness: HarnessInfo }) {
       await loadHarnesses();
       close();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Skishes could not remove the provider settings.");
+      setError(errorMessage(failure, "Skishes could not remove the provider settings."));
     } finally {
       setBusy(false);
     }
@@ -536,11 +529,11 @@ function GooglePane() {
   const copyRedirect = async () => {
     if (!google?.redirectUri) return;
     try {
-      await navigator.clipboard.writeText(google.redirectUri);
+      if (!(await copyText(google.redirectUri))) return;
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
-      // Clipboard may be unavailable on non-HTTPS origins.
+      // The browser refused, and the text stays on screen to select.
     }
   };
 
@@ -690,7 +683,7 @@ function GooglePane() {
 
         {showCredForm ? (
           <form className="secret-add-form" onSubmit={(event) => void submitCreds(event)}>
-            <SecretField
+            <Field
               label="Google OAuth Client ID"
               type="text"
               value={clientId}
@@ -700,7 +693,7 @@ function GooglePane() {
               disabled={busy}
               onChange={(event) => setClientId(event.target.value)}
             />
-            <SecretField
+            <Field
               label="Google OAuth Client Secret"
               type="password"
               value={clientSecret}
@@ -829,7 +822,7 @@ function SecretsPane() {
 
       {adding && (
         <form className="secret-add-form" onSubmit={(event) => void submit(event)}>
-          <SecretField
+          <Field
             label="Key"
             type="text"
             value={key}
@@ -840,7 +833,7 @@ function SecretsPane() {
             disabled={busy}
             onChange={(event) => setKey(event.target.value)}
           />
-          <SecretField
+          <Field
             label="Label (optional)"
             type="text"
             value={label}
@@ -849,7 +842,7 @@ function SecretsPane() {
             disabled={busy}
             onChange={(event) => setLabel(event.target.value)}
           />
-          <SecretField
+          <Field
             label="Secret value"
             type="password"
             value={value}
@@ -1035,7 +1028,7 @@ function useSpeechSetup() {
         setError("");
         setSetup(status);
       } catch (cause) {
-        if (!disposed) setError(cause instanceof Error ? cause.message : "Could not check speech setup.");
+        if (!disposed) setError(errorMessage(cause, "Could not check speech setup."));
       }
     };
     void check();
@@ -1075,7 +1068,7 @@ function LocalSpeechSetup() {
     try {
       setSetup(await request());
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not change speech setup.");
+      setError(errorMessage(cause, "Could not change speech setup."));
     } finally {
       setBusy(false);
     }
@@ -1486,7 +1479,7 @@ function PersonPasswordForm({
   return (
     <form className="person-password-form" onSubmit={(e) => void submit(e)}>
       <div className="person-password-fields">
-        <SecretField
+        <Field
           label={`New password for ${personName}`}
           type="password"
           autoComplete="new-password"
@@ -1498,7 +1491,7 @@ function PersonPasswordForm({
           required
           onChange={(e) => setPassword(e.target.value)}
         />
-        <SecretField
+        <Field
           label="Confirm new password"
           type="password"
           autoComplete="new-password"
@@ -1553,11 +1546,11 @@ function PeoplePane() {
 
   const copyLink = async (url: string) => {
     try {
-      await navigator.clipboard.writeText(url);
+      if (!(await copyText(url))) return;
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
-      // Clipboard may be unavailable on non-HTTPS origins.
+      // The browser refused, and the text stays on screen to select.
     }
   };
 
@@ -1674,7 +1667,7 @@ function PeoplePane() {
       {ownerHasPassword && (
         <form className="secret-add-form" onSubmit={(e) => void handleAdd(e)}>
           <div className="secret-add-row">
-            <SecretField
+            <Field
               label="Display name"
               type="text"
               value={name}
@@ -1684,7 +1677,7 @@ function PeoplePane() {
               onChange={(e) => setName(e.target.value)}
               required
             />
-            <SecretField
+            <Field
               label="Username"
               type="text"
               value={username}

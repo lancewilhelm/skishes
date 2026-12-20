@@ -1,13 +1,14 @@
-import { type CSSProperties, Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { useNow } from "../hooks.ts";
 import { closeSearch, openSearch, useMessageSearch, useSearchOpen } from "../message-search.ts";
 import { appTileHue } from "../mobile.ts";
-import { hostMessageResults, loadedMessageResults, localSearchResults, matchParts, resultAuthor, type TextPart } from "../search.ts";
+import { hostMessageResults, loadedMessageResults, localSearchResults, matchParts, resultAuthor } from "../search.ts";
 import { GroupMark } from "./ThreadMark.tsx";
 import { formatThreadAge, membersOf, sidebarModel, threadTimeLabel } from "../sidebar.ts";
 import { loadAllApps, openAgent, openMessage, openThread, useStore } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon } from "./Icon.tsx";
+import { Highlight } from "./Highlight.tsx";
 
 /** Whether a key press is ⌘K on a Mac or Ctrl+K elsewhere. */
 function isSearchShortcut(event: globalThis.KeyboardEvent): boolean {
@@ -241,15 +242,5 @@ function PageIcon({ slug }: { slug: string }) {
     <span className="page-search-icon" style={style} aria-hidden="true">
       <Icon name="app" size={13} />
     </span>
-  );
-}
-
-function Highlight({ parts }: { parts: TextPart[] }) {
-  return (
-    <>
-      {parts.map((part, index) =>
-        part.match ? <mark key={index}>{part.text}</mark> : <Fragment key={index}>{part.text}</Fragment>,
-      )}
-    </>
   );
 }

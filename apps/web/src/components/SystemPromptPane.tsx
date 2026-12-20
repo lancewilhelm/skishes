@@ -1,6 +1,7 @@
 import { SYSTEM_PROMPT_SECTION_LENGTH, type SystemPromptSection } from "@skishes/protocol";
 import { useEffect, useState } from "react";
 import { api, useStore } from "../store.ts";
+import { errorMessage } from "../errors.ts";
 
 /**
  * Settings → System prompt (the host owner only). Shows each section of Skishes' built-in
@@ -21,7 +22,7 @@ export function SystemPromptPane() {
   };
 
   useEffect(() => {
-    api.getSystemPrompt().then((settings) => show(settings.sections), (err: unknown) => setError(message(err)));
+    api.getSystemPrompt().then((settings) => show(settings.sections), (err: unknown) => setError(errorMessage(err)));
   }, []);
 
   const changed = (sections ?? []).filter((section) => drafts[section.id] !== section.text);
@@ -41,7 +42,7 @@ export function SystemPromptPane() {
       setSaved(true);
       setPreviewVersion((version) => version + 1);
     } catch (err) {
-      setError(message(err));
+      setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -161,7 +162,7 @@ function SystemPromptPreview({ version }: { version: number }) {
     setError(null);
     api.previewSystemPrompt(selected.id).then(
       (preview) => current && setText(preview.text),
-      (err: unknown) => current && setError(message(err)),
+      (err: unknown) => current && setError(errorMessage(err)),
     );
     return () => {
       current = false;
@@ -195,8 +196,4 @@ function SystemPromptPreview({ version }: { version: number }) {
       )}
     </details>
   );
-}
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

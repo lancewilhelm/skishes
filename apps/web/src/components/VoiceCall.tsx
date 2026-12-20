@@ -9,6 +9,7 @@ import { useVoiceTranscript, VoiceTranscriptDialog } from "./VoiceTranscript.tsx
 import { Icon, type IconName } from "./Icon.tsx";
 import { useStore } from "../store.ts";
 import { HeaderCallSlot } from "./HeaderCallSlot.ts";
+import { errorMessage } from "../errors.ts";
 
 type Display = { kind: "idle" } | { kind: "call"; status: CallStatus } | { kind: "error"; message: string };
 
@@ -63,7 +64,7 @@ export function VoiceCall({ threadId, agent, messages, running, onReviewRequest,
     }
     const onError = (error: unknown) => {
       close();
-      const message = error instanceof Error ? error.message : "The call could not start.";
+      const message = errorMessage(error, "The call could not start.");
       setDisplay({ kind: "error", message });
     };
     try {
