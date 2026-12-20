@@ -1750,7 +1750,7 @@ export function deleteAgentWorkspaceFile(agentId: string, path: string): Promise
   return attempt(() => api.deleteWorkspaceFile(agentId, path));
 }
 
-/** Starts a provider sign-in and opens its page. A device-code sign-in returns the code to show. */
+/** Starts a provider sign-in and opens its page. The result says whether there is a code to show or to paste. */
 export function signIn(harness: string): Promise<LoginStart | null> {
   return attemptOrNull(async () => {
     const start = await api.startLogin(harness);

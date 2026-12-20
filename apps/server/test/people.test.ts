@@ -362,6 +362,7 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
     // Non-owner cannot manage household members or shared provider logins.
     await expect(alexBrowser.client.listPeople()).rejects.toMatchObject({ status: 403 });
     await expect(alexBrowser.client.startLogin("codex")).rejects.toMatchObject({ status: 403 });
+    await expect(alexBrowser.client.finishLogin("codex", "code")).rejects.toMatchObject({ status: 403 });
 
     // Live SSE isolation: Alex's SSE stream does NOT receive Owner's thread events.
     const alexEvents: StreamEvent[] = [];

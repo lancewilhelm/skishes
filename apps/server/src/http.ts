@@ -1205,10 +1205,32 @@ export function startHttp(options: HttpOptions): Server<undefined> {
           throw new AuthError(403, "Only the host owner can manage shared AI provider logins.");
         }
         const harness = options.harnesses.get(req.params.id!);
-        if (!harness?.startLogin) {
-          throw new ChatError(400, "This provider uses this computer's sign-in, not one that Skishes keeps.");
+        if (!harness?.startLogin) throw new ChatError(400, "Skishes cannot start a sign-in for this provider.");
+        try {
+          return json(await harness.startLogin());
+        } catch (error) {
+          throw new ChatError(502, error instanceof Error ? error.message : String(error));
         }
-        return json(await harness.startLogin());
+      }),
+    },
+    "/api/harnesses/:id/login/code": {
+      POST: api(async (req, server, ctx) => {
+        if (ctx.person.role !== "owner") {
+          throw new AuthError(403, "Only the host owner can manage shared AI provider logins.");
+        }
+        const harness = options.harnesses.get(req.params.id!);
+        if (!harness?.finishLogin) throw new ChatError(400, "This provider's sign-in does not take a code.");
+        const { code } = await readJson(req);
+        const pasted = typeof code === "string" ? code.trim() : "";
+        // The code goes to a program as one line of input.
+        if (!/^[\x21-\x7e]{1,4096}$/.test(pasted)) throw new ChatError(400, "Paste the whole code from the sign-in page.");
+        server.timeout(req, 60);
+        try {
+          await harness.finishLogin(pasted);
+        } catch (error) {
+          throw new ChatError(502, error instanceof Error ? error.message : String(error));
+        }
+        return new Response(null, { status: 204 });
       }),
     },
     "/api/harnesses/:id/configuration": {

@@ -7,7 +7,11 @@ that Skishes sends context, runs its tools, and saves the answer.
 
 - For ChatGPT, sign in with `$V login chatgpt` once in the verification home.
 - For Claude Subscription, use Claude Code 2.1.337 or newer and sign in with
-  `claude auth login` on the machine that runs Skishes.
+  `claude auth login` on the machine that runs Skishes, or with **Sign in** in Settings →
+  Providers. To check that button without the real sign-in, put a `claude` script first on the
+  `PATH` that runs `apps/server/test/fixtures/fake-claude-subscription.ts signed-out <file>`. Its
+  code is `good#code`. The sign-in page opens in a new tab, which `$V browser` follows, so first
+  replace `window.open` with `$V browser eval`.
 - Run `$V up --real <run-id>` and `$V doctor`. Check that the specific provider you plan
   to use is ready in Settings → Providers or with `$V cli status`.
 

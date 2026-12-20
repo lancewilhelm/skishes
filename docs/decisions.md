@@ -3,6 +3,21 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-19. The host owner can sign in to Claude from Settings
+
+**Settings → Providers has a Sign in button for Claude Subscription, and the card mentions the
+version of Claude Code only when it is too old.** Claude Code's sign-in on the live host expired.
+The card said "Requires Claude Code 2.1.337 or newer" above the real reason, so the expired sign-in
+looked like a needed update, and the only way to fix it was a terminal on the host.
+
+- **Claude Code still does the sign-in.** Skishes runs `claude auth login`, shows its link, and passes
+  the pasted code to it. Claude Code gets the tokens and keeps them, and Skishes never reads them.
+- **The person pastes a code.** Claude's page cannot send the person back to Skishes, because the host
+  is often another computer.
+- **The card cannot say for certain that a sign-in expired.** `claude auth status` gives the same answer
+  for an expired sign-in and for none, so the text names both.
+- **Only the host owner can sign in**, as with ChatGPT, because everyone on the host shares the plan.
+
 ## 2026-12-19. Threads can be pinned under their agent in the sidebar
 
 **A pin button in a thread's header keeps that thread under its agent's row in the sidebar and in

@@ -741,6 +741,11 @@ export class SkishesClient {
     return this.request("POST", `/api/harnesses/${encodeURIComponent(harness)}/login`);
   }
 
+  /** Finishes a sign-in that `startLogin` returned with `pasteCode`. */
+  finishLogin(harness: string, code: string): Promise<void> {
+    return this.request("POST", `/api/harnesses/${encodeURIComponent(harness)}/login/code`, { code });
+  }
+
   listThreads(): Promise<ThreadSummary[]> {
     return this.request("GET", "/api/threads");
   }

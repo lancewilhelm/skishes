@@ -153,7 +153,7 @@ a fresh conversation. You can still open earlier scheduled runs from the **Threa
 | `harness` | Provider | Set it up |
 |---|---|---|
 | `chatgpt` | ChatGPT | **Settings → Providers** or `skishes login chatgpt` |
-| `claude-subscription` | Claude Subscription | `claude auth login` on the host |
+| `claude-subscription` | Claude Subscription | **Settings → Providers** or `claude auth login` on the host |
 | `openai`, `anthropic`, `openrouter` | OpenAI API, Anthropic API, OpenRouter | **Settings → Providers** |
 | `local` | OpenAI-compatible local model | **Settings → Providers** |
 
@@ -163,9 +163,11 @@ scheduled run, an approval card expires at the sooner of 30 minutes or the task'
 scheduled time, and the run's report says what did not happen (see
 [Approvals in a scheduled run](automations.md#approvals-in-a-scheduled-run)).
 
-**Claude Subscription** requires Claude Code 2.1.337 or newer on the Skishes host. Run
-`claude auth login` as the user who runs Skishes, then check **Settings → Providers**.
-Pick **Claude Subscription** once it shows **Ready**. Claude Code uses your plan, and
+**Claude Subscription** requires Claude Code 2.1.337 or newer on the Skishes host. In
+**Settings → Providers**, press **Sign in**, sign in on the page that opens, and paste the code
+that it shows. You can also run `claude auth login` on the host as the user who runs Skishes.
+Claude Code keeps the sign-in, which can expire. The provider then shows **Not signed in**, and
+you sign in again the same way. Pick **Claude Subscription** once it shows **Ready**. Claude Code uses your plan, and
 Skishes runs the tools and keeps the conversation history. Any extra usage that you enable
 is billed according to your Claude plan.
 

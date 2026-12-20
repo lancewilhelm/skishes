@@ -159,6 +159,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
   readonly label: string;
   readonly acceptsSeedHistory = true;
   readonly startLogin?: () => Promise<LoginStart>;
+  readonly finishLogin?: (code: string) => Promise<void>;
 
   private models: { list: ModelInfo[]; catalog: CatalogModel[]; at: number } | null = null;
   private usageRead: { at: number; read: Promise<ProviderUsage | null> } | null = null;
@@ -183,6 +184,14 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       done.then(() => options.onStatusChange?.(), () => {});
       return { url, code };
     };
+    const subscription = options.subscription;
+    if (subscription) {
+      this.startLogin = () => subscription.startLogin();
+      this.finishLogin = async (code) => {
+        await subscription.finishLogin(code);
+        options.onStatusChange?.();
+      };
+    }
   }
 
   async status(): Promise<HarnessInfo> {
@@ -238,7 +247,9 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     this.options.history.deleteLoopItems(sessionId);
   }
 
-  async close(): Promise<void> {}
+  async close(): Promise<void> {
+    this.options.subscription?.cancelLogin();
+  }
 
   async runTurn(request: TurnRequest): Promise<TurnOutcome> {
     try {

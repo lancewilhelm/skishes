@@ -1,15 +1,34 @@
 import assert from "node:assert/strict";
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 
 const args = process.argv.slice(2);
 assert.equal(process.env.ANTHROPIC_API_KEY, undefined);
 assert.equal(process.env.ANTHROPIC_BASE_URL, undefined);
 if (args.includes("--version")) {
-  console.log("2.1.337 (Claude Code)");
+  console.log(args.includes("old-version") ? "2.1.300 (Claude Code)" : "2.1.337 (Claude Code)");
   process.exit(0);
 }
+// "signed-out <file>" starts without a sign-in, and a successful sign-in creates the file.
+const signInFile = args.includes("signed-out") ? args[args.indexOf("signed-out") + 1] : undefined;
+if (args.includes("login")) {
+  assert(signInFile);
+  // Claude Code would open a browser on the host without this.
+  assert.equal(process.env.BROWSER, "true");
+  console.log("Opening browser to sign in…");
+  console.log("If the browser didn't open, visit:\nhttps://claude.example/oauth/authorize?fixture=1");
+  process.stdout.write("Paste code here if prompted > ");
+  for await (const line of console) {
+    if (line !== "good#code") {
+      console.error("Couldn't log in: That code wasn't accepted.");
+      process.exit(1);
+    }
+    writeFileSync(signInFile, "");
+    process.exit(0);
+  }
+  process.exit(1);
+}
 if (args.includes("auth")) {
-  console.log(JSON.stringify({ loggedIn: true, authMethod: args.includes("api-key") ? "api-key" : "claude.ai", apiProvider: "firstParty" }));
+  console.log(JSON.stringify({ loggedIn: signInFile === undefined || existsSync(signInFile), authMethod: args.includes("api-key") ? "api-key" : "claude.ai", apiProvider: "firstParty" }));
   process.exit(0);
 }
 

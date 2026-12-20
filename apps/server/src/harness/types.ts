@@ -123,8 +123,10 @@ export interface HarnessAdapter {
   complete?(request: { model: string | null; instructions: string; input: string; signal: AbortSignal }): Promise<string>;
   /** How much of a subscription plan's allowance is used. Absent, or null, for providers that bill by the token. */
   usage?(options?: { fresh?: boolean }): Promise<ProviderUsage | null>;
-  /** Starts a sign-in that Skishes keeps for this provider. Absent when the provider uses an API key or this computer's sign-in. */
+  /** Starts a sign-in that Skishes or the provider's own program keeps. Absent when the provider has none, such as one with an API key. */
   startLogin?(): Promise<LoginStart>;
+  /** Finishes a sign-in whose page gives the person a code to paste. Throws when the code is not accepted. */
+  finishLogin?(code: string): Promise<void>;
   /** Whether this adapter accepts normalized LoopItem[] history via TurnRequest.seedHistory. */
   readonly acceptsSeedHistory?: boolean;
   /** Reports whether a saved session still exists in this adapter before a turn runs. */

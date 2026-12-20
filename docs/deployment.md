@@ -289,7 +289,8 @@ touches.
 4. Run `~/.local/bin/skishes service install` as the account that will run Skishes. To reach
    it through Tailscale, set `SKISHES_PUBLIC_URL` when you run the install command.
 5. Run `~/.local/bin/skishes login chatgpt` to sign in to ChatGPT. Follow the sign-in instructions in your browser. For Claude Subscription,
-   install Claude Code 2.1.337 or newer and run `claude auth login` as the service account.
+   install Claude Code 2.1.337 or newer, then sign in under **Settings → Providers** or run
+   `claude auth login` as the service account.
 6. Run `~/.local/bin/skishes doctor` to check the running service, owner password,
    configured URL, provider sign-in, and script sandbox. Open Skishes and try a chat
    with the provider you signed in to.
