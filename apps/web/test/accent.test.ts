@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { AVATAR_GLOWS, AVATAR_SOLIDS, type AvatarColor } from "@skishes/protocol";
-import { accentScope, avatarAccent, contrast, mentionColors, PALETTE_ACCENTS, solidAccent } from "../src/accent.ts";
+import { ACTIVITY_BACKGROUNDS, accentScope, activityColors, avatarAccent, contrast, mentionColors, PALETTE_ACCENTS, solidAccent } from "../src/accent.ts";
 
 const bot = (color: AvatarColor) => ({ kind: "bot" as const, shape: "block" as const, color });
 
@@ -55,6 +55,22 @@ describe("avatar accent", () => {
       }
     }
     expect(mentionColors({ kind: "image", version: 1 })).toBeNull();
+  });
+
+  test("the mark of a working agent is readable in every accent, and the cursor stands out in the message box", async () => {
+    const css = await Bun.file(new URL("../src/styles.css", import.meta.url)).text();
+    const values = (name: string) => [...css.matchAll(new RegExp(`--${name}: (#[0-9a-f]{6});`, "g"))].map((match) => match[1]!);
+    const isLight = (color: string) => contrast(color, "#000000") > contrast(color, "#ffffff");
+    const rows = [...values("sidebar"), ...values("bg"), ...values("surface"), ...Object.values(ACTIVITY_BACKGROUNDS)];
+    const steps = [0, 51, 102, 153, 204, 255].map((value) => value.toString(16).padStart(2, "0"));
+    const solids = steps.flatMap((r) => steps.flatMap((g) => steps.map((b) => solidAccent(`#${r}${g}${b}`))));
+    const palettes = Object.keys(PALETTE_ACCENTS).map((palette) => ({ palette: palette as keyof typeof PALETTE_ACCENTS }));
+    for (const accent of [...solids, ...palettes]) {
+      const text = activityColors(accent);
+      for (const row of rows) expect(contrast(isLight(row) ? text.light : text.dark, row)).toBeGreaterThanOrEqual(4.5);
+      const plain = "palette" in accent ? PALETTE_ACCENTS[accent.palette] : accent;
+      for (const box of values("surface")) expect(contrast(isLight(box) ? plain.light : plain.dark, box)).toBeGreaterThanOrEqual(3);
+    }
   });
 
   test("a color that is already readable keeps its value", () => {

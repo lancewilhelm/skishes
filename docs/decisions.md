@@ -3,6 +3,21 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-19. The cursor and the marks of a working agent take the accent
+
+**The cursor in the message box uses the accent, and so do the marks of a working agent: the time on
+its rows, its line on the phone's roster, the live step summary, and a scheduled task's Running….**
+The marks did not match: gray in the sidebar, blue on the phone's roster, and the blue of
+links on a scheduled task.
+
+- **The marks use their own tone of the accent.** The accent is made to hold white text. As small
+  text on the sidebar's selected row it falls to 3.3:1, so it keeps its hue and gets deeper or
+  brighter until it reaches 4.5:1, like an agent's name in a message.
+- **The cursor uses the plain accent.** It is not text, so it needs 3:1, and every accent has more
+  than that on the message box.
+- **Color is not the only sign.** The time is also bolder, and screen readers hear "Working for".
+- **The selected row stays gray.** An accent there would compete with the marks of a working agent.
+
 ## 2026-12-19. The host owner can sign in to Claude from Settings
 
 **Settings → Providers has a Sign in button for Claude Subscription, and the card mentions the

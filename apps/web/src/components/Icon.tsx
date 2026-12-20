@@ -175,6 +175,16 @@ export function StatusDotMark({ dot }: { dot: StatusDot }) {
   return <span className={`status-dot ${dot}`} role="img" title={DOT_LABELS[dot]} aria-label={DOT_LABELS[dot]} />;
 }
 
+/** A row's time: how long its thread has been working, in the accent color, or how long ago it last changed. */
+export function RowTime({ working, className = "thread-time", children }: { working: boolean; className?: string; children: string }) {
+  return (
+    <span className={`${className}${working ? " working" : ""}`} title={working ? "Working for" : "Last activity"}>
+      {working && <span className="visually-hidden">Working for </span>}
+      {children}
+    </span>
+  );
+}
+
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   const Glyph = icons[name];
   return <Glyph size={size} strokeWidth={1.8} aria-hidden="true" />;

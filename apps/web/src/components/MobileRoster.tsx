@@ -33,7 +33,7 @@ import { personInitial } from "../person.ts";
 import { YouHeaderActions } from "./YouHeaderActions.tsx";
 import { AgentActions } from "./AgentActions.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
-import { Icon, StatusDotMark } from "./Icon.tsx";
+import { Icon, RowTime, StatusDotMark } from "./Icon.tsx";
 import { type AppReturn, MobileAgentSurface } from "./MobileAgent.tsx";
 import { PageThumbnail } from "./PageThumbnail.tsx";
 import { NewChatMenu } from "./NewChatMenu.tsx";
@@ -275,7 +275,7 @@ function RosterItem({
           <span className="roster-line">
             <span className="roster-name">{rowName(row)}</span>
             {timed && (
-              <span className={`roster-time${running ? " working" : ""}`}>{activeTimeLabel(timed, now)}</span>
+              <RowTime className="roster-time" working={running !== null}>{activeTimeLabel(timed, now)}</RowTime>
             )}
           </span>
           <span className="roster-line">
@@ -318,7 +318,7 @@ function RosterThread({ thread, now }: { thread: ThreadSummary; now: number }) {
         <ThreadMark thread={thread} size={14} />
         <span className="roster-text">{thread.title}</span>
         <StatusDotMark dot={threadDot(thread)} />
-        <span className={`roster-time${thread.status === "running" ? " working" : ""}`}>{threadTimeLabel(thread, now)}</span>
+        <RowTime className="roster-time" working={thread.status === "running"}>{threadTimeLabel(thread, now)}</RowTime>
       </button>
       <ThreadActions thread={thread} open={menuOpen} onOpenChange={setMenuOpen} />
     </div>

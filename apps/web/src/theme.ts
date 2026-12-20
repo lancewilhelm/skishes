@@ -11,7 +11,7 @@ import {
   type UpdatePreferencesRequest,
   type UserPreferences,
 } from "@skishes/protocol";
-import type { AvatarAccent } from "./accent.ts";
+import { activityColors, type AvatarAccent } from "./accent.ts";
 import { applyFavicon, parsePalette, type Palette } from "./brand.ts";
 import { PHONE_LAYOUT } from "./hooks.ts";
 import { readStorage, writeStorage } from "./storage.ts";
@@ -173,15 +173,19 @@ export function readCachedAvatarAccent(): AvatarAccent | null {
 
 /**
  * Points the accent at a palette (styles.css reads `data-palette`), or at a solid avatar
- * color, which goes on the root element's style and so wins over every palette rule.
+ * color, which goes on the root element's style and so wins over every palette rule. The tone
+ * for text that marks a working agent follows it.
  */
 function renderAccent(): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
+  const theme: Theme = root.dataset.theme === "dark" ? "dark" : "light";
   const accent = currentAccent;
-  root.dataset.palette = accent && "palette" in accent ? accent.palette : (currentPalette ?? readCachedPreferences().palette);
-  if (accent && "light" in accent) root.style.setProperty("--accent", root.dataset.theme === "dark" ? accent.dark : accent.light);
+  const palette = accent && "palette" in accent ? accent.palette : (currentPalette ?? readCachedPreferences().palette);
+  root.dataset.palette = palette;
+  if (accent && "light" in accent) root.style.setProperty("--accent", accent[theme]);
   else root.style.removeProperty("--accent");
+  root.style.setProperty("--activity", activityColors(accent ?? { palette })[theme]);
 }
 
 export function applyPreferences(preferences: AppliedPreferences): void {
