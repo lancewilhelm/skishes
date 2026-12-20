@@ -6,7 +6,7 @@ import { captureConsole, HostLog } from "./host-log.ts";
 import { HostLock, HostLockedError } from "./host-lock.ts";
 import { ask, auth, chat, CliError, login, memory, status, threads } from "./cli/commands.ts";
 import { BUILD, versionText } from "./build.ts";
-import { isLoopbackHost, resolveHost, resolvePaths, resolvePort } from "./config.ts";
+import { resolveHost, resolvePaths, resolvePort } from "./config.ts";
 import { doctor } from "./doctor.ts";
 import { runToolCli } from "./mcp/tool-cli.ts";
 import { update } from "./cli/update.ts";
@@ -53,8 +53,8 @@ Environment:
   SKISHES_HOME           Data folder (default ~/.skishes)
   SKISHES_HOST           Listen address (default 127.0.0.1; non-loopback requires a password)
   SKISHES_PORT           Port for the host (default 4280)
-  SKISHES_PUBLIC_URL     External HTTPS address (for example https://mac.tail123.ts.net)
-  SKISHES_ALLOWED_HOSTS  Extra comma-separated Host hostnames accepted behind a proxy
+  SKISHES_PUBLIC_URL     External HTTPS address (for example https://mac.tail123.ts.net; requires a password)
+  SKISHES_ALLOWED_HOSTS  Extra comma-separated Host hostnames accepted behind a proxy (requires a password)
   SKISHES_URL            Address that CLI commands use to reach the host
   SKISHES_HARNESS        Run every thread on one provider, for example "fake" for offline work
   SKISHES_ALLOW_UNSANDBOXED_SCRIPTS
@@ -125,12 +125,6 @@ async function serve(): Promise<number> {
   process.stdout.write(`Skishes is running at ${app.url}\n`);
   if (app.publicUrl) {
     process.stdout.write(`Public URL: ${app.publicUrl}\n`);
-  }
-  const hasRemoteHosts = app.allowedHosts.some((host) => !isLoopbackHost(host));
-  if (hasRemoteHosts && !app.auth.isAuthRequired()) {
-    process.stdout.write(
-      `Remote requests are blocked until you set a password in the You page at ${app.url}\n`,
-    );
   }
 
   return new Promise<number>(() => {});

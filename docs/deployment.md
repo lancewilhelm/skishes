@@ -287,7 +287,9 @@ touches.
 3. On the Linux host, install `bubblewrap` for sandboxed commands and
    [scheduled scripts](automations.md#safety-limits-for-script-runs).
 4. Run `~/.local/bin/skishes service install` as the account that will run Skishes. To reach
-   it through Tailscale, set `SKISHES_PUBLIC_URL` when you run the install command.
+   it through Tailscale, set a password first. Run `ssh -L 4280:127.0.0.1:4280 user@host` on your
+   own computer, open `http://127.0.0.1:4280`, and set the password in the **You** page. Then run
+   the install command again with `SKISHES_PUBLIC_URL` set.
 5. Run `~/.local/bin/skishes login chatgpt` to sign in to ChatGPT. Follow the sign-in instructions in your browser. For Claude Subscription,
    install Claude Code 2.1.337 or newer, then sign in under **Settings → Providers** or run
    `claude auth login` as the service account.
@@ -755,12 +757,19 @@ By default, Skishes listens only on `127.0.0.1` and accepts only local connectio
 access requires a password on the host owner's account and an allowed external hostname:
 
 1. **Set a password locally first.** Open `http://127.0.0.1:4280` on the host machine and
-   set a password in the **You** page. Skishes refuses to bind a non-loopback
-   `SKISHES_HOST` until a password is set, and it rejects remote or proxied requests until a
-   password exists.
+   set a password in the **You** page. Until then, Skishes does not start with a non-loopback
+   `SKISHES_HOST`, a `SKISHES_PUBLIC_URL`, or `SKISHES_ALLOWED_HOSTS`, and `skishes service install`
+   refuses those settings. Without a password, Skishes signs in every request that looks local, and
+   a proxy that removes the forwarding headers makes a remote visitor look local.
 2. **Serve Skishes over HTTPS on a private network.** The recommended setup is
    [Tailscale](https://tailscale.com) with `tailscale serve`, which gives your devices a
    private HTTPS address without opening any router ports.
+
+After five wrong passwords for a username within 15 minutes, Skishes refuses that username for a
+second, and the wait doubles with each further wrong password, up to a minute. It works the same for
+a username that does not exist, so the answer does not show which ones do. People who are signed in
+do not notice it. Someone who keeps guessing can delay a sign-in, so sign in from a device that
+is still signed in, or stop Skishes from the outside network, if that happens.
 
 Before someone signs in, the host answers only a health check, the sign-in routes, and
 invite links. The health check at `/api/health` returns the Skishes version and nothing about
@@ -769,8 +778,8 @@ only the host owner sees which account a provider uses.
 
 ### Tailscale Serve (recommended)
 
-Keep Skishes listening on `127.0.0.1`, pass your Tailscale HTTPS address in
-`SKISHES_PUBLIC_URL`, and let `tailscale serve` terminate HTTPS:
+After you set a password, keep Skishes listening on `127.0.0.1`, pass your Tailscale HTTPS address
+in `SKISHES_PUBLIC_URL`, and let `tailscale serve` terminate HTTPS:
 
 ```sh
 # 1. Start Skishes on loopback with your Tailscale HTTPS origin.

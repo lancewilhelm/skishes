@@ -1,8 +1,9 @@
+import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { CliError } from "./cli/commands.ts";
-import { resolvePaths } from "./config.ts";
+import { isLoopbackHost, PASSWORD_FIRST, resolveAllowedHosts, resolveHost, resolvePaths } from "./config.ts";
 import { adoptLegacyEnv, LEGACY, renameLegacyBinary, withLegacyScriptEnv } from "./legacy.ts";
 
 /** Settings that `skishes serve` reads, copied into the service when they are set. */
@@ -521,11 +522,34 @@ function percent(value: string): string {
   return value.replaceAll("%", "%%");
 }
 
+/**
+ * Whether the host would refuse to start, because these settings allow remote access and nobody
+ * has set a password. The service manager would otherwise restart it again and again. When the
+ * database cannot be read, the host itself decides.
+ */
+function lacksPassword(env: Record<string, string | undefined>): boolean {
+  if (isLoopbackHost(resolveHost(env)) && resolveAllowedHosts(env).every(isLoopbackHost)) return false;
+  const { home, db } = resolvePaths(env);
+  const path = [db, join(home, LEGACY.db)].find((file) => existsSync(file));
+  if (!path) return true;
+  try {
+    const database = new Database(path, { readwrite: true, create: false });
+    try {
+      return !database.query("SELECT 1 FROM people WHERE password_hash IS NOT NULL").get();
+    } finally {
+      database.close();
+    }
+  } catch {
+    return false;
+  }
+}
+
 export async function service(args: string[], options = serviceOptions()): Promise<number> {
   const [action = "status"] = args;
   let output: string;
   switch (action) {
     case "install": {
+      if (lacksPassword(options.env)) throw new CliError(`Skishes does not start with remote access and no password. ${PASSWORD_FIRST}`);
       // A compiled binary that is still named staf becomes skishes first.
       const binary = options.program.length === 1 ? renameLegacyBinary(options.program[0]!) : null;
       if (binary) options = { ...options, program: [binary.path] };

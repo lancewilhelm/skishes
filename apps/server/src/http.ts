@@ -151,6 +151,10 @@ const VOICE_CALL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 const WIDGET_CSP =
   "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
   "img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'";
+/** The policy of a page that may not leave its frame. `default-src` covers `frame-src`, and `base-uri` allows `SEALED_BASE`. */
+const SEALED_CSP = WIDGET_CSP.replace("base-uri 'none'", "base-uri about:");
+/** Keeps `#part` links inside a sealed page. Otherwise they would point at the page around it. */
+const SEALED_BASE = '<base href="about:srcdoc">';
 /**
  * Skishes' colors as `--skishes-*` variables, plus defaults that let a page sit on the reply
  * without a frame of its own. `:where` gives the rules no specificity, so the page's own
@@ -734,7 +738,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/agents/:id/apps/:slug": {
       GET: api((req, _server, ctx) => {
         const slug = req.params.slug!;
-        return widgetResponse(found(options.apps.page(ownAgent(req.params.id!, ctx), slug)), `${slug}.html`, appBridgeScript(req));
+        const agent = ownAgent(req.params.id!, ctx);
+        return pageResponse(found(options.apps.page(agent, slug)), `${slug}.html`, agent, appBridgeScript(req));
       }),
       PATCH: api(async (req, _server, ctx) => {
         const body = await readJson(req);
@@ -783,10 +788,11 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/agents/:id/apps/:slug/versions/:version": {
       GET: api((req, _server, ctx) => {
         const { slug, version } = appVersionParams(req.params);
-        const html = options.apps.versionPage(ownAgent(req.params.id!, ctx), slug, version);
+        const agent = ownAgent(req.params.id!, ctx);
+        const html = options.apps.versionPage(agent, slug, version);
         return new URL(req.url).searchParams.has("preview")
           ? pagePreviewResponse(found(html))
-          : widgetResponse(found(html), `${slug}-${version}.html`, appBridgeScript(req));
+          : pageResponse(found(html), `${slug}-${version}.html`, agent, appBridgeScript(req));
       }),
     },
     "/api/agents/:id/apps/:slug/versions/:version/restore": {
@@ -885,7 +891,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const url = new URL(req.url);
         return inWorkspace(() => {
           const file = resolveWorkspaceFile(agent.workspace, url.searchParams.get("path") ?? "");
-          return fileResponse(url, file, openedFile(req, openRealFile(file.fullPath)));
+          return fileResponse(url, file, agent, openedFile(req, openRealFile(file.fullPath)));
         });
       }),
       DELETE: noContentApi((req, ctx) => {
@@ -1409,8 +1415,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     },
     "/api/attachments/:id": {
       GET: api((req, _server, ctx) => {
-        const { attachment, fullPath } = chat.getAttachmentFile(req.params.id!, ctx.person.id);
-        return fileResponse(new URL(req.url), attachment, new Response(Bun.file(fullPath)));
+        const { attachment, fullPath, agentId } = chat.getAttachmentFile(req.params.id!, ctx.person.id);
+        return fileResponse(new URL(req.url), attachment, options.agents.get(agentId, ctx.person.id), new Response(Bun.file(fullPath)));
       }),
     },
     "/api/attachments/:id/keep-as-app": {
@@ -1572,11 +1578,12 @@ export function startHttp(options: HttpOptions): Server<undefined> {
 async function fileResponse(
   url: URL,
   file: { name: string; mimeType: string },
+  agent: Agent | null,
   content: Response,
 ): Promise<Response> {
   const forceDownload = url.searchParams.get("download") === "1";
   if (!forceDownload && file.mimeType === "text/html") {
-    return widgetResponse(await content.text(), file.name);
+    return pageResponse(await content.text(), file.name, agent);
   }
   const inline = !forceDownload && isInlineMime(file.mimeType);
   const headers: Record<string, string> = {
@@ -1632,23 +1639,42 @@ function readRange(header: string | null, size: number): { start: number; end: n
 }
 
 /**
- * Serves HTML as a sandboxed widget page, in an opaque origin with no network. An app's page
+ * Serves an agent's HTML as a sandboxed page, in an opaque origin with no network. An app's page
  * also gets its `bridge` script right after its doctype, before its own scripts, so that they
  * can use `window.skishes` at once. No referrer leaves the page, so the address of the page,
  * with its bridge token, never reaches the next page that the frame shows.
+ *
+ * A page can still move its own frame to another address, with data in that address. When the
+ * agent's commands have no internet access, the page goes inside a frame that cannot be moved.
  */
-function widgetResponse(html: string, name: string, bridge = ""): Response {
-  const page = bridge ? html.replace(LEADING_DOCTYPE, (doctype) => doctype + bridge) : html;
-  return new Response(page + WIDGET_THEME_STYLE + WIDGET_SCRIPT, {
+function pageResponse(html: string, name: string, agent: Agent | null, bridge = ""): Response {
+  const sealed = !agent?.access.network;
+  const start = (sealed ? SEALED_BASE : "") + bridge;
+  const page = (start ? html.replace(LEADING_DOCTYPE, (doctype) => doctype + start) : html) + WIDGET_THEME_STYLE + WIDGET_SCRIPT;
+  return new Response(sealed ? sealedPage(page, name) : page, {
     headers: {
       "referrer-policy": "no-referrer",
       "content-type": "text/html; charset=utf-8",
       "content-disposition": contentDisposition(name, true),
       "x-content-type-options": "nosniff",
       "cache-control": PRIVATE_FILE_CACHE,
-      "content-security-policy": WIDGET_CSP,
+      "content-security-policy": sealed ? SEALED_CSP : WIDGET_CSP,
     },
   });
+}
+
+/**
+ * Puts a page in a frame inside another page. The outer page's policy has no `frame-src`, so
+ * `default-src 'none'` stops the frame from going anywhere, and the page inside takes the same
+ * policy. The outer script passes the page's reports and its bridge up to the web app.
+ */
+function sealedPage(page: string, name: string): string {
+  return (
+    `<!doctype html><title>${Bun.escapeHTML(name)}</title>${WIDGET_THEME_STYLE}` +
+    "<style>html,body{height:100%;margin:0;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0}</style>" +
+    "<script>addEventListener(\"message\",(event)=>{if(event.source===frames[0]&&parent!==window)parent.postMessage(event.data,\"*\",[...event.ports]);});</script>" +
+    `<iframe sandbox="allow-scripts allow-forms" title="${Bun.escapeHTML(name)}" srcdoc="${Bun.escapeHTML(page)}"></iframe>`
+  );
 }
 
 /** Only the saved HTML and inline styles are needed to draw a passive thumbnail. */
