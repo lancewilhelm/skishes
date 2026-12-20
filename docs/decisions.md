@@ -3,6 +3,26 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-19. The feed records finished steps, and the status row shows the running one
+
+**While an answer runs, the line above it names the last finished action and counts the finished
+steps, such as "Edited sidebar.ts · 5 steps". Only the status row above the message box names the
+running step and shows the time.** Before, both places showed the same step and the same time,
+often a few lines apart.
+
+- **Each place has one job.** The status row says what the agent does now, beside its avatar. The
+  feed keeps the record, so that the person can check what the agent did.
+- **The line names an action, not a thought.** A model thinks between most steps, and every
+  finished thought has the title "Thought it through", which would keep replacing the name of the
+  last action. The line uses that title only when nothing else has finished.
+- **The line opens to every step, with the running one at the end**, because its full command or
+  text may be too long for the status row. Each step that took a second or more shows its time.
+- **A live voice call keeps the running step in the line**, because it has no status row. This is
+  now the only place where the live step summary, and its accent color, appears.
+- Two other designs were tried as mockups. A list of steps that opened from the status row left
+  the feed with no record until the answer ended. A feed that listed each step as it ran, above a
+  vaguer status such as "At the terminal…", moved the conversation with every step.
+
 ## 2026-12-19. The cursor and the marks of a working agent take the accent
 
 **The cursor in the message box uses the accent, and so do the marks of a working agent: the time on
