@@ -466,10 +466,17 @@ through the host's proxy, with the person's local-network grants.
     desktop layout.
 - **Time on threads:** each sidebar row shows a compact time. A running thread shows how
   long it has been working (such as "3m"), and an idle thread shows how long ago it last
-  changed (such as "2h"). In a conversation, the step summary and the status row show the
-  elapsed time of the answer. The marks of a working agent take the accent: the time on its
-  rows, its line on the roster, the live step summary, and a scheduled task's **Running…**. The
-  time is also bolder, and screen readers hear "Working for", so color is never the only sign.
+  changed (such as "2h"). In a conversation, the status row shows the elapsed time of the
+  answer while it runs, and the step summary shows it once the answer ends. The marks of a
+  working agent take the accent: the time on its rows, its line on the roster, the live step
+  summary of a voice call, and a scheduled task's **Running…**. The time is also bolder, and
+  screen readers hear "Working for", so color is never the only sign.
+- **Steps in a conversation:** while an answer runs, the status row names the running step, and
+  the line above the answer names the last finished action and how many steps have finished,
+  such as "Edited sidebar.ts · 5 steps". The line appears when the first step finishes. Once the
+  answer ends, the line sums up the steps, such as "Took 6 steps · 26s". It opens to show every
+  step, with the time of each one that took a second or more. A live voice call has no status
+  row, so its transcript names the running step in the line instead.
 - **Turn stats:** Skishes records foundational stats for each answer in `skishes.db`: duration,
   time to first token, time to first activity, step count, session action (`new`,
   `resumed`, `handoff`, or `recovered`), model-call turns, reasoning effort, fast mode,

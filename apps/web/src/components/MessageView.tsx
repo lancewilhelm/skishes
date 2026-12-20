@@ -38,6 +38,7 @@ const NO_AGENTS: AgentSummary[] = [];
 
 export const MessageView = memo(function MessageView({
   message,
+  statusRow = false,
   scheduledTrigger,
   agentChat = false,
   reacted = false,
@@ -45,6 +46,8 @@ export const MessageView = memo(function MessageView({
   requests,
 }: {
   message: Message;
+  /** Whether the row above the message box shows what this answer is doing. */
+  statusRow?: boolean;
   scheduledTrigger?: boolean;
   /**
    * Whether the thread is a conversation between agents. Each agent's messages then show its
@@ -75,7 +78,7 @@ export const MessageView = memo(function MessageView({
     // In a shared conversation, an answer with nothing to say is an agent that chose to stay quiet.
     return agentChat && message.fromAgentId && !message.activities.length && !reacted ? <QuietAnswer agentId={message.fromAgentId} /> : null;
   }
-  return <AssistantMessage message={message} proposals={proposals} requests={requests} speaker={agentChat} />;
+  return <AssistantMessage message={message} statusRow={statusRow} proposals={proposals} requests={requests} speaker={agentChat} />;
 });
 
 /**
@@ -329,11 +332,13 @@ function ThreadBrief({ message, agentId }: { message: Message; agentId: string }
 
 function AssistantMessage({
   message,
+  statusRow,
   proposals,
   requests,
   speaker = false,
 }: {
   message: Message;
+  statusRow: boolean;
   proposals?: MemoryEntry[];
   requests?: PendingRequest[];
   /** Shows the agent's avatar and name above the answer. */
@@ -403,6 +408,7 @@ function AssistantMessage({
             key={segment.activities[0]!.id}
             activities={segment.activities}
             streaming={streaming && last}
+            statusRow={statusRow}
             startedAt={from}
             completedAt={after?.kind === "answers" ? after.request.createdAt : message.completedAt}
             elapsedMs={last && elapsedMs !== undefined ? Math.max(0, elapsedMs - (from - message.createdAt)) : undefined}

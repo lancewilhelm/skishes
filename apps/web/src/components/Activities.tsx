@@ -1,31 +1,35 @@
-import { summarizeSteps, type Activity } from "@skishes/protocol";
+import type { Activity } from "@skishes/protocol";
 import { useState } from "react";
-import { withEllipsis } from "../avatar/mood.ts";
 import { formatElapsedVerbose } from "../sidebar.ts";
+import { stepsLine } from "../steps.ts";
 import { activityIcon, Icon } from "./Icon.tsx";
 
-/** One summary line for the steps behind an answer. It opens to show each step. */
+/**
+ * One summary line for the steps behind an answer. It opens to show each step. `statusRow` means
+ * that the row above the message box shows the running step and the time of the answer.
+ */
 export function Activities({
   activities,
   streaming,
+  statusRow = false,
   startedAt,
   completedAt,
   elapsedMs,
 }: {
   activities: Activity[];
   streaming: boolean;
+  statusRow?: boolean;
   startedAt?: number;
   completedAt?: number;
   elapsedMs?: number;
 }) {
   const [open, setOpen] = useState(false);
-  if (activities.length === 0) return null;
+  const line = stepsLine(activities, { streaming, statusRow });
+  if (!line) return null;
 
-  const running = activities.findLast((activity) => activity.status === "running");
-  const label = streaming && running ? withEllipsis(running.title) : summarizeSteps(activities);
-  const lead = running ?? activities[activities.length - 1]!;
+  const { lead, label, finished, live } = line;
   const durationMs = streaming
-    ? elapsedMs
+    ? statusRow ? undefined : elapsedMs
     : startedAt !== undefined && completedAt !== undefined
       ? Math.max(0, completedAt - startedAt)
       : undefined;
@@ -35,12 +39,14 @@ export function Activities({
     <div className={`activities${open ? " open" : ""}`}>
       <button
         type="button"
-        className={`activities-toggle${streaming && running ? " live" : ""}`}
+        className={`activities-toggle${live ? " live" : ""}`}
         onClick={() => setOpen(!open)}
         aria-expanded={open}
       >
         <Icon name={activityIcon[lead.kind]} size={15} />
         <span>{label}</span>
+        {finished !== undefined && lead.status === "failed" && <span className="activity-failed">failed</span>}
+        {finished !== undefined && <span className="activities-time">· {finished === 1 ? "1 step" : `${finished} steps`}</span>}
         {timeLabel && <span className="activities-time">· {timeLabel}</span>}
         <span className="chevron">
           <Icon name="chevron" size={14} />
@@ -59,11 +65,13 @@ export function Activities({
 
 function ActivityRow({ activity }: { activity: Activity }) {
   const [open, setOpen] = useState(false);
+  const durationMs = activity.completedAt === undefined ? 0 : activity.completedAt - activity.startedAt;
   const title = (
     <>
       <Icon name={activityIcon[activity.kind]} size={14} />
       <span className="activity-title">{activity.title}</span>
       {activity.status === "failed" && <span className="activity-failed">failed</span>}
+      {durationMs >= 1000 && <span className="activity-time">{formatElapsedVerbose(durationMs)}</span>}
     </>
   );
   return (

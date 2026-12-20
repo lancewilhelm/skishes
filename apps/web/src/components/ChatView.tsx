@@ -349,6 +349,7 @@ export function Conversation({
                 {switches.has(message.id) && <Switch point={switches.get(message.id)!} />}
                 <MessageView
                   message={message}
+                  statusRow={showStatus && message === latestAnswer}
                   scheduledTrigger={thread?.source === "schedule" && index === 0 && !earlier}
                   agentChat={thread?.memberIds !== undefined || thread?.source === "agent"}
                   reacted={shared && !message.text && messages.findLast((sent, at) => at < index && sent.role === "user")?.reactions?.some((reaction) => reaction.agentId === (message.fromAgentId ?? thread?.agentId))}
