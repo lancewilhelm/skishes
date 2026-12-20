@@ -1,4 +1,4 @@
-import type { AgentSummary, AppSummary, ThreadSummary } from "@skishes/protocol";
+import { type AgentSummary, type AppSummary, SETTINGS_SECTIONS, type SettingsSection, type ThreadSummary } from "@skishes/protocol";
 import { type ChatRow, hasOwnRow, isAgentRow, isListedThread, rowId, workingAgentId } from "./sidebar.ts";
 import { viewFromPath } from "./view.ts";
 
@@ -39,10 +39,43 @@ export function visibleConversationId(
 
 type AppOrigin = "apps" | "search";
 
-/** Navigation metadata stored on a browser history entry opened from a phone root surface. */
+/**
+ * Where a phone is inside Settings. Settings has no address, so each step there adds a history
+ * entry at the address of the page below it, and the browser's back gesture undoes one step.
+ */
+export interface SettingsEntry {
+  /** The open section, or null for the list of sections. */
+  section: SettingsSection | null;
+  /** What going back shows: the section that linked here, or null for the list. */
+  from: SettingsSection | null;
+  /** How many entries Settings has added on top of the page below, including this one. */
+  depth: number;
+}
+
+/** Navigation metadata that a phone stores on a browser history entry. */
 interface MobileHistoryState {
   skishesFromRoot?: boolean;
   skishesAppOrigin?: AppOrigin;
+  skishesSettings?: SettingsEntry;
+}
+
+/** The section that a saved entry names, null for the list, or undefined when it names neither. */
+function savedSection(value: unknown): SettingsSection | null | undefined {
+  if (value === null) return null;
+  return typeof value === "string" && Object.hasOwn(SETTINGS_SECTIONS, value) ? (value as SettingsSection) : undefined;
+}
+
+function readSettingsEntry(value: unknown): SettingsEntry | null {
+  if (!value || typeof value !== "object") return null;
+  const { section, from, depth } = value as Record<string, unknown>;
+  const savedOpen = savedSection(section);
+  if (savedOpen === undefined || !Number.isInteger(depth) || (depth as number) < 1) return null;
+  return { section: savedOpen, from: savedSection(from) ?? null, depth: depth as number };
+}
+
+/** The entry for opening `section` (null for the list) from what Settings shows now, if it is open. */
+export function nextSettingsEntry(current: SettingsEntry | null, section: SettingsSection | null): SettingsEntry {
+  return { section, from: current?.section ?? null, depth: (current?.depth ?? 0) + 1 };
 }
 
 /** Reads Skishes' mobile navigation metadata from `history.state`, ignoring unrelated fields. */
@@ -54,6 +87,8 @@ export function readMobileHistoryState(value: unknown): MobileHistoryState {
   if (record.skishesAppOrigin === "apps" || record.skishesAppOrigin === "search") {
     result.skishesAppOrigin = record.skishesAppOrigin;
   }
+  const settings = readSettingsEntry(record.skishesSettings);
+  if (settings) result.skishesSettings = settings;
   return result;
 }
 

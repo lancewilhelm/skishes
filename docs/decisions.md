@@ -3,6 +3,22 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-20. On a phone, Settings is a list that opens into pages
+
+**Settings on a phone opens on a list of every section, and each section is a page with a way back**
+(`PhoneSettings.tsx`). Before, the sections were one row of tabs that scrolled sideways. The row was
+about four screens wide, hid the search box and the group names, and did not show which section was
+open.
+
+- **Two other designs lost.** A sheet that opened from the title had no search and hid that the
+  title was a button. Four group tabs at the bottom, with sections that opened in place, did not
+  suit long sections such as System prompt.
+- **Each step has a history entry**, at the address of the page below. The back gesture now goes from
+  a section to the list, and a reload keeps the section open. Closing Settings removes its entries.
+- **The state beside a name comes only from data that the app already has.** MCP servers and Secrets
+  show none, because opening the list would then start requests.
+- **Desktop keeps its window.**
+
 ## 2026-12-20. Avatars off the screen stop drawing
 
 **A bot avatar that is scrolled out of view keeps its last pose until it comes back**

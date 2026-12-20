@@ -646,6 +646,8 @@ menu button in the top-left corner to reach the same sidebar.
   model. Skishes then asks that model for a title after each thread's first answer. A title
   that you edit stays.
 - **Open Settings or sign out** from your name at the bottom of the sidebar.
+  On a phone, use the gear at the top of the list of Skishes. Settings opens on a list of its
+  sections. Choose one to open it, and go back to return to the list.
 
 In a thread, the pill under the message box shows the model or provider, and the
 reasoning level and fast mode when they are set, such as "Opus 5.5 · High · Fast". Its
