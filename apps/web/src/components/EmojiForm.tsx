@@ -2,6 +2,7 @@ import { EMOJI_DESCRIPTION_MAX, EMOJI_IMAGE_MAX_BYTES, emojiNameFromFile, isEmoj
 import { type FormEvent, useEffect, useMemo, useState } from "react";
 import { addEmoji, useStore } from "../store.ts";
 import { Icon } from "./Icon.tsx";
+import { errorMessage } from "../errors.ts";
 
 /**
  * Adds a custom emoji: a picture, a name, and what it means. With `several`, the person can
@@ -70,7 +71,7 @@ export function EmojiForm({
         onAdded(cleanName);
       }
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Skishes could not add this emoji.");
+      setError(errorMessage(failure, "Skishes could not add this emoji."));
     } finally {
       setBusy(false);
     }

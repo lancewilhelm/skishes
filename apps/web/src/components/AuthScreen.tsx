@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { acceptInviteAndSignIn, api, dismissInviteToken, loginWithPassword } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { SkishIcon } from "./SkishIcon.tsx";
+import { errorMessage } from "../errors.ts";
 
 export function AuthScreen({ inviteToken }: { inviteToken?: string | null }) {
   if (inviteToken) {
@@ -125,7 +126,7 @@ function InviteSetupScreen({ token }: { token: string }) {
       })
       .catch((err: unknown) => {
         if (!active) return;
-        setLoadError(err instanceof Error ? err.message : "That invite link is not valid.");
+        setLoadError(errorMessage(err, "That invite link is not valid."));
       });
     return () => {
       active = false;

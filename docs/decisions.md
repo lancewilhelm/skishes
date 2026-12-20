@@ -3,6 +3,22 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-20. A streaming answer renders once per frame
+
+**The web app collects the pieces of a streaming answer for 16 ms and then renders them together**
+(`queueStreamedText` in `apps/web/src/store.ts`). Each change to an answer renders all of its
+Markdown again, which takes about 2.4 ms for 10 KB and 10 ms for 40 KB in desktop Chrome. Before,
+every piece caused a render. One ChatGPT answer of about 7,000 characters arrived in 1,309 pieces
+and now renders 336 times. A similar answer before the change arrived in 1,435 pieces and rendered
+1,447 times.
+
+- **No piece is lost or added twice.** Every change to the store adds the waiting pieces first, so a
+  finished message, a step, or a fresh copy of the thread always comes after them.
+- **It uses a timer instead of an animation frame**, because a hidden tab gets no animation frames.
+- **A message that arrives while its thread loads now stays.** The host can make its copy of the
+  thread before the message and deliver it after, and the older copy used to remove the message
+  until the next load.
+
 ## 2026-12-20. Skishes opens a checked path without following links
 
 **After Skishes checks that a file is inside an agent's folders, it opens the file by its real path

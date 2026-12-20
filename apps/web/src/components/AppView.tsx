@@ -20,6 +20,7 @@ import {
 } from "../store.ts";
 import { Conversation } from "./ChatView.tsx";
 import { Icon, type IconName } from "./Icon.tsx";
+import { errorMessage } from "../errors.ts";
 
 /** The page's Chat, Source, and History buttons, in the desktop and the phone header. */
 export function AppPanelButtons({ iconSize, titles = false }: { iconSize: number; titles?: boolean }) {
@@ -248,7 +249,7 @@ async function answerRecordsCall(call: RecordsCall | string, agentId: string, sl
         return { ok: true, result: null };
     }
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : "Skishes could not reach the page's data." };
+    return { ok: false, error: errorMessage(error, "Skishes could not reach the page's data.") };
   }
 }
 

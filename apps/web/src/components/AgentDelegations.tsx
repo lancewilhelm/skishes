@@ -4,6 +4,7 @@ import { mentionStyle } from "../accent.ts";
 import { openThread, useStore } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { AgentLink } from "./AgentLink.tsx";
+import { cardTime } from "../time-dividers.ts";
 
 interface Participant {
   id: string;
@@ -135,7 +136,7 @@ export function ReceivedAgentMessage({
         <AgentChip agent={caller} running={running} threadId={card.threadId} />
         {running && <span className="delegation-sep">…</span>}
         {!running && card.quiet && <span className="delegation-sep"> · no reply needed</span>}
-        {!running && <span className="delegation-sep"> · {formatNoticeTime(card.startedAt || message.createdAt)}</span>}
+        {!running && <span className="delegation-sep"> · {cardTime(card.startedAt || message.createdAt)}</span>}
       </p>
     </div>
   );
@@ -167,12 +168,4 @@ function AgentChip({ agent, running, threadId, opens }: { agent: Participant; ru
       {content}
     </button>
   );
-}
-
-function formatNoticeTime(timestamp: number): string {
-  const date = new Date(timestamp);
-  const today = new Date().toDateString() === date.toDateString();
-  return today
-    ? date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
-    : date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }

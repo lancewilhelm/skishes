@@ -24,6 +24,13 @@ import {
 import { Icon } from "./Icon.tsx";
 import { ModelPickerFooter, ModelPickerPanel, type ModelPickerValue, modelSummary } from "./ModelPicker.tsx";
 import { confirmAction } from "../confirm.ts";
+import { Segments } from "./Segments.tsx";
+
+const SCHEDULE_TYPES: { id: TaskSchedule["type"]; label: string }[] = [
+  { id: "daily", label: "Daily / Weekly" },
+  { id: "interval", label: "Every N…" },
+  { id: "once", label: "One time" },
+];
 
 const WEEKDAYS: Array<{ id: number; short: string; full: string }> = [
   { id: 0, short: "S", full: "Sunday" },
@@ -430,26 +437,13 @@ function TaskForm({
 
         <div className="field">
           <span>Schedule</span>
-          <div className="segments schedule-type-tabs" role="radiogroup" aria-label="Schedule type">
-            {(
-              [
-                { id: "daily", label: "Daily / Weekly" },
-                { id: "interval", label: "Every N…" },
-                { id: "once", label: "One time" },
-              ] as const
-            ).map((option) => (
-              <button
-                key={option.id}
-                type="button"
-                role="radio"
-                aria-checked={scheduleType === option.id}
-                className={scheduleType === option.id ? "selected" : ""}
-                onClick={() => setScheduleType(option.id)}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
+          <Segments
+            className="schedule-type-tabs"
+            label="Schedule type"
+            options={SCHEDULE_TYPES}
+            value={scheduleType}
+            onChange={setScheduleType}
+          />
 
           {scheduleType === "daily" && (
             <div className="schedule-daily">

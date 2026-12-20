@@ -14,6 +14,9 @@ import {
   useStore,
 } from "../store.ts";
 import { Switch } from "./Switch.tsx";
+import { Segments } from "./Segments.tsx";
+
+const SERVER_MODES = [{ id: "url", label: "URL" }, { id: "command", label: "Command" }] as const;
 
 /** Settings → MCP servers: the person's own MCP connections. The host-wide switches are in `McpHostSettings`. */
 export function McpConnectionSettings({ isOwner }: { isOwner: boolean }) {
@@ -292,21 +295,13 @@ function McpConnectionForm({ localAllowed, commandsAllowed, busy, setBusy, setEr
   return (
     <form className="secret-add-form" onSubmit={(event) => void submit(event)}>
       {commandsAllowed && (
-        <div className="segments" role="radiogroup" aria-label="How Skishes reaches the server">
-          {([{ id: "url", label: "URL" }, { id: "command", label: "Command" }] as const).map((option) => (
-            <button
-              key={option.id}
-              type="button"
-              role="radio"
-              aria-checked={mode === option.id}
-              className={mode === option.id ? "selected" : ""}
-              disabled={busy}
-              onClick={() => setMode(option.id)}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
+        <Segments
+          label="How Skishes reaches the server"
+          options={SERVER_MODES}
+          value={mode}
+          disabled={busy}
+          onChange={setMode}
+        />
       )}
       <label className="secret-field">
         <span className="secret-field-label">Server name</span>

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type InputHTMLAttributes } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   loadIntegrations,
   loadMcpSettings,
@@ -25,6 +25,8 @@ import { AboutYouPane } from "./AboutYouPane.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon } from "./Icon.tsx";
 import { Switch } from "./Switch.tsx";
+import { errorMessage } from "../errors.ts";
+import { Field } from "./Field.tsx";
 
 /**
  * The You page: who the person is and what is theirs. The left column holds their account,
@@ -81,15 +83,6 @@ export function YouPage() {
         </div>
       </div>
     </div>
-  );
-}
-
-function Field({ label, ...input }: { label: string } & InputHTMLAttributes<HTMLInputElement>) {
-  return (
-    <label className="secret-field">
-      <span className="secret-field-label">{label}</span>
-      <input {...input} />
-    </label>
   );
 }
 
@@ -390,7 +383,7 @@ function NotificationsCard() {
         setFeedback("Notifications are on for this device.");
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not turn on push notifications.");
+      setError(errorMessage(err, "Could not turn on push notifications."));
     }
   });
 
@@ -404,7 +397,7 @@ function NotificationsCard() {
       setCurrentEndpoint(null);
       setFeedback("Notifications are off for this device.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not turn off push notifications.");
+      setError(errorMessage(err, "Could not turn off push notifications."));
     }
   });
 

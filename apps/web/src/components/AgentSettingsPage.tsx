@@ -34,6 +34,7 @@ import { MemoryPane } from "./MemoryPane.tsx";
 import { ModelPickerField, type ModelPickerValue } from "./ModelPicker.tsx";
 import { ScheduledTasksPane } from "./ScheduledTasksPane.tsx";
 import { ToolsPane } from "./ToolsPane.tsx";
+import { errorMessage } from "../errors.ts";
 
 /**
  * An agent's settings page. Setup is on the left: model, instructions, tools, connections,
@@ -465,7 +466,7 @@ function DangerZone({ agent, threadCount }: { agent: AgentSummary; threadCount: 
       await clearAgentFeed(agent.id);
       setMessage({ kind: "ok", text: "Feed cleared." });
     } catch (error) {
-      setMessage({ kind: "error", text: error instanceof Error ? error.message : "Skishes could not clear the feed." });
+      setMessage({ kind: "error", text: errorMessage(error, "Skishes could not clear the feed.") });
     } finally {
       setBusy(false);
     }

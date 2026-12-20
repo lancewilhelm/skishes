@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useDismiss } from "../hooks.ts";
 import { Icon } from "./Icon.tsx";
+import { errorMessage } from "../errors.ts";
 
 export function RowActionsMenu({
   name,
@@ -111,7 +112,7 @@ export function RenameDialog({
         } catch (error) {
           setSubmission({
             kind: "error",
-            message: error instanceof Error ? error.message : `Skishes could not rename the ${kind}.`,
+            message: errorMessage(error, `Skishes could not rename the ${kind}.`),
           });
         }
       }}>

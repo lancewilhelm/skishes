@@ -10,6 +10,7 @@ import {
 import { useEffect, useState, type FormEvent } from "react";
 import { api, loadHarnesses, loadModels, updatePreferences, useHarnesses, useStore } from "../store.ts";
 import { Switch } from "./Switch.tsx";
+import { errorMessage } from "../errors.ts";
 
 /**
  * Settings → Defaults. Everyone chooses what their messages do during an answer. Only the
@@ -78,7 +79,7 @@ function FeedCompaction() {
   };
 
   useEffect(() => {
-    api.getCompactionSettings().then(show, (err: unknown) => setError(message(err)));
+    api.getCompactionSettings().then(show, (err: unknown) => setError(errorMessage(err)));
   }, []);
 
   async function save(patch: CompactionSettingsPatch) {
@@ -89,7 +90,7 @@ function FeedCompaction() {
       show(await api.updateCompactionSettings(patch));
       setSaved(true);
     } catch (err) {
-      setError(message(err));
+      setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -191,7 +192,7 @@ function ThreadTitles() {
   const models = useStore((s) => (settings?.harness ? s.models[settings.harness] : undefined));
 
   useEffect(() => {
-    api.getTitleSettings().then(setSettings, (err: unknown) => setError(message(err)));
+    api.getTitleSettings().then(setSettings, (err: unknown) => setError(errorMessage(err)));
     if (!loaded) void loadHarnesses();
   }, [loaded]);
 
@@ -205,7 +206,7 @@ function ThreadTitles() {
     try {
       setSettings(await api.updateTitleSettings(patch));
     } catch (err) {
-      setError(message(err));
+      setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -268,8 +269,4 @@ function ThreadTitles() {
       )}
     </section>
   );
-}
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

@@ -1,7 +1,10 @@
 import type { HostLogEntry, HostLogQuery } from "@skishes/protocol";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../store.ts";
 import { Icon } from "./Icon.tsx";
+import { errorMessage } from "../errors.ts";
+import { copyText } from "../clipboard.ts";
+import { Segments } from "./Segments.tsx";
 
 type Filter = NonNullable<HostLogQuery["filter"]>;
 
@@ -19,15 +22,19 @@ export function LogsPane() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Only the newest request fills the pane, so a slow answer for the other filter cannot replace it.
+  const request = useRef(0);
   const load = useCallback(async (next: Filter) => {
+    const current = ++request.current;
     setLoading(true);
     setError(null);
     try {
-      setEntries(await api.getHostLog({ filter: next }));
+      const log = await api.getHostLog({ filter: next });
+      if (current === request.current) setEntries(log);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (current === request.current) setError(errorMessage(err));
     } finally {
-      setLoading(false);
+      if (current === request.current) setLoading(false);
     }
   }, []);
 
@@ -51,20 +58,7 @@ export function LogsPane() {
         </button>
       </div>
 
-      <div className="segments logs-filter" role="radiogroup" aria-label="Show">
-        {FILTERS.map((option) => (
-          <button
-            key={option.id}
-            type="button"
-            role="radio"
-            aria-checked={filter === option.id}
-            className={filter === option.id ? "selected" : ""}
-            onClick={() => setFilter(option.id)}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
+      <Segments className="logs-filter" label="Show" options={FILTERS} value={filter} onChange={setFilter} />
 
       {error && (
         <p className="secret-error" role="alert">
@@ -92,8 +86,9 @@ function LogEntry({ entry }: { entry: HostLogEntry }) {
   const context = Object.entries(entry.context ?? {});
 
   const copy = () => {
-    navigator.clipboard.writeText(entryText(entry)).then(
-      () => {
+    copyText(entryText(entry)).then(
+      (done) => {
+        if (!done) return;
         setCopied(true);
         setTimeout(() => setCopied(false), 1500);
       },

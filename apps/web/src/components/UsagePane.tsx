@@ -7,9 +7,11 @@ import {
   type UsageReport,
   type UsageTotals,
 } from "@skishes/protocol";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { api, closeSettings, openAgent, openAgentSettings, openSettings } from "../store.ts";
 import { Icon } from "./Icon.tsx";
+import { errorMessage } from "../errors.ts";
+import { Segments } from "./Segments.tsx";
 
 type Grouping = "model" | "person" | "agent" | "task";
 
@@ -40,15 +42,19 @@ export function UsagePane() {
   const [loading, setLoading] = useState(false);
   const [measuring, setMeasuring] = useState(false);
 
+  // Only the newest request fills the pane, so a slow answer for another period cannot replace it.
+  const request = useRef(0);
   const load = useCallback(async (next: UsagePeriod) => {
+    const current = ++request.current;
     setLoading(true);
     setError(null);
     try {
-      setReport(await api.getUsage(next));
+      const usage = await api.getUsage(next);
+      if (current === request.current) setReport(usage);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (current === request.current) setError(errorMessage(err));
     } finally {
-      setLoading(false);
+      if (current === request.current) setLoading(false);
     }
   }, []);
 
@@ -58,7 +64,7 @@ export function UsagePane() {
     try {
       setStorage(await api.getStorageUsage({ fresh }));
     } catch (err) {
-      setStorageError(err instanceof Error ? err.message : String(err));
+      setStorageError(errorMessage(err));
     } finally {
       setMeasuring(false);
     }
@@ -84,6 +90,7 @@ export function UsagePane() {
       </div>
 
       <Segments
+        className="usage-segments"
         label="Period"
         options={Object.entries(USAGE_PERIODS).map(([id, { label }]) => ({ id: id as UsagePeriod, label }))}
         value={period}
@@ -102,30 +109,6 @@ export function UsagePane() {
       )}
 
       <Storage storage={storage} error={storageError} measuring={measuring} onMeasure={() => void measure(true)} />
-    </div>
-  );
-}
-
-function Segments<T extends string>({ label, options, value, onChange }: {
-  label: string;
-  options: { id: T; label: string }[];
-  value: T;
-  onChange: (value: T) => void;
-}) {
-  return (
-    <div className="segments usage-segments" role="radiogroup" aria-label={label}>
-      {options.map((option) => (
-        <button
-          key={option.id}
-          type="button"
-          role="radio"
-          aria-checked={value === option.id}
-          className={value === option.id ? "selected" : ""}
-          onClick={() => onChange(option.id)}
-        >
-          {option.label}
-        </button>
-      ))}
     </div>
   );
 }
@@ -179,7 +162,7 @@ function ModelUse({ report }: { report: UsageReport }) {
         <strong>{tokens(totals.outputTokens)}</strong> output
         {totals.failedTurns > 0 && <> · <span className="usage-failed">{count(totals.failedTurns)} failed</span></>}
       </p>
-      <Segments label="Group by" options={GROUPINGS} value={grouping} onChange={setGrouping} />
+      <Segments className="usage-segments" label="Group by" options={GROUPINGS} value={grouping} onChange={setGrouping} />
       {rows.length === 0 ? (
         <p className="field-note">No answers in this period.</p>
       ) : (

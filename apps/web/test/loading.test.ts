@@ -13,7 +13,7 @@ interface Outcome {
 }
 
 /** Runs the store in its own process against a scripted host. See fixtures/store-in-browser.ts. */
-async function run(scenario: "startup" | "stale" | "mcp-signout"): Promise<Outcome> {
+async function run(scenario: "startup" | "stale" | "arrived" | "streaming" | "mcp-signout"): Promise<Outcome> {
   const proc = Bun.spawn([process.execPath, join(import.meta.dir, "fixtures", "store-in-browser.ts"), scenario], {
     cwd: join(import.meta.dir, ".."),
     stdout: "pipe",
@@ -54,6 +54,16 @@ describe("loading the web app's state", () => {
     for (const load of STARTUP_LOADS) expect([load, outcome.requests[load]]).toEqual([load, 2]);
     expect(outcome.threads).toEqual(["Newer title"]);
     expect(outcome.messages).toEqual(["newer text"]);
+  });
+
+  test("a message that arrives while the thread loads stays when the older response comes in", async () => {
+    const outcome = await run("arrived");
+    expect(outcome.messages).toEqual(["older text", "The answer."]);
+  });
+
+  test("an answer that streams in pieces holds each piece once when the thread loads in the middle", async () => {
+    const outcome = await run("streaming");
+    expect(outcome.messages).toEqual(["newer text", "One two three four"]);
   });
 
   test("an account change discards MCP settings and grants from the old session", async () => {
