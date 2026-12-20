@@ -102,7 +102,7 @@ export type RosterRow<Row extends ChatRow = ChatRow> = Row & { running: ThreadSu
 export function agentRunningThread(threads: ThreadSummary[], agentId: string): ThreadSummary | null {
   let newest: ThreadSummary | null = null;
   for (const thread of threads) {
-    if (workingAgentId(thread) !== agentId || thread.status !== "running" || hasOwnRow(thread)) continue;
+    if (workingAgentId(thread) !== agentId || thread.status !== "running" || hasOwnRow(thread) || thread.temporary) continue;
     if (!newest || thread.updatedAt > newest.updatedAt) newest = thread;
   }
   return newest;

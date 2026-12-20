@@ -24,7 +24,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { BUILD } from "./build.ts";
 import { HostLock, HostLockedError } from "./host-lock.ts";
 import { RESTORED_FILE, writeRestoredMarker } from "./restored.ts";
-import { SCHEMA_VERSION } from "./store.ts";
+import { dropTemporaryThreads, SCHEMA_VERSION } from "./store.ts";
 import { closeQuietly, readTar, TarError, TarWriter } from "./tar.ts";
 
 /**
@@ -166,7 +166,9 @@ export function createBackup(options: CreateBackupOptions): CreatedBackup {
   const snapshot = join(dirname(out), `.${basename(out)}.db-${randomBytes(4).toString("hex")}`);
   let fd: number | null = null;
   try {
-    const schemaVersion = snapshotDatabase(join(home, "skishes.db"), snapshot);
+    const { schemaVersion, temporaryThreadIds } = snapshotDatabase(join(home, "skishes.db"), snapshot);
+    // A temporary chat's files go with it, like its rows in the copy.
+    const leftOut = new Set(temporaryThreadIds.map((id) => `attachments/${id}`));
     fd = openSync(partial, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
     const archive = new Bun.CryptoHasher("sha256");
     let bytes = 0;
@@ -189,7 +191,7 @@ export function createBackup(options: CreateBackupOptions): CreatedBackup {
       if (stat.isSymbolicLink()) {
         skipped.push({ path: relativePath, reason: "symbolic link" });
       } else if (stat.isDirectory()) {
-        if (excludedAgentFolder(relativePath, includes)) return;
+        if (excludedAgentFolder(relativePath, includes) || leftOut.has(relativePath)) return;
         tar.dir(relativePath, stat.mode & 0o777, stat.mtimeMs);
         entries.push({ path: relativePath, type: "dir", mode: stat.mode & 0o777 });
         for (const name of readdirSync(absolute).sort()) walk(`${relativePath}/${name}`);
@@ -233,8 +235,11 @@ export function createBackup(options: CreateBackupOptions): CreatedBackup {
   }
 }
 
-/** Writes one consistent, self-contained copy of the database, and returns its schema version. */
-function snapshotDatabase(source: string, target: string): number {
+/**
+ * Writes one consistent, self-contained copy of the database without its temporary chats, and
+ * returns its schema version and the IDs of the temporary chats that it left out.
+ */
+function snapshotDatabase(source: string, target: string): { schemaVersion: number; temporaryThreadIds: string[] } {
   // The lock means no host has this database open. Opening it for writing lets SQLite replay a
   // write-ahead log that a crash left behind, and VACUUM INTO folds it into one file.
   const db = new Database(source);
@@ -247,8 +252,9 @@ function snapshotDatabase(source: string, target: string): number {
   const copy = new Database(target);
   try {
     copy.run("PRAGMA journal_mode = DELETE");
+    const temporaryThreadIds = dropTemporaryThreads(copy);
     checkIntegrity(copy, "The database");
-    return (copy.query("PRAGMA user_version").get() as { user_version: number }).user_version;
+    return { schemaVersion: (copy.query("PRAGMA user_version").get() as { user_version: number }).user_version, temporaryThreadIds };
   } finally {
     copy.close();
   }

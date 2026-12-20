@@ -142,6 +142,24 @@ during scheduled runs, inter-agent turns, and Discord or Slack conversations.
 If `agent.json` has a problem, Skishes refuses to start a conversation with that agent and
 says what is wrong.
 
+### Temporary chats
+
+To talk with a Skish without keeping the conversation, open a new thread and turn on
+**Temporary** under the message box before you send the first message. The chat shows
+**Temporary chat · deleted when you leave** beside its message box.
+
+- **What it knows.** The Skish reads its memory as usual, so it still knows you. It saves
+  nothing new to memory, and it cannot schedule tasks, message your other Skishes, or start
+  threads or groups from a temporary chat. Ask in a normal chat for those.
+- **When it goes.** Skishes deletes the chat, its attachments, and Skishes' copies of those
+  attachments in the Skish's workspace when you open anything else, start a new chat, or close
+  or reload the page. If a page closes without telling Skishes, the host deletes the chat after
+  24 hours without activity, or at its next start.
+- **Where it shows.** Nowhere else: not in the sidebar, the Threads tab, search, or the feed.
+  It gets no title from the title model, and backups never hold it.
+- **What stays.** Files that the Skish writes in its workspace during the chat stay there. Your
+  model provider may still keep its own log of the requests.
+
 ### Clear an agent's feed
 
 Open the agent's settings and choose **Profile → Clear feed**. Confirm **Clear feed** to

@@ -53,25 +53,7 @@ export function ChatView() {
   const emptyFeed = isFeed && empty;
   const isPhone = usePhoneLayout();
 
-  if (page === "new-thread") {
-    return (
-      <main className="chat empty">
-        <div className="column hero">
-          <h1>{name}</h1>
-          <Composer
-            agentId={agentId}
-            running={false}
-            autoFocus
-            placeholder={`Start a new thread with ${name}`}
-            onSend={(text, files) => void sendMessage(text, files)}
-            onStop={() => {}}
-            accessory={isPhone ? <ChatPill direction="down" /> : undefined}
-          />
-          <ComposerMeta direction="down" threadId={null} modelPicker={!isPhone} />
-        </div>
-      </main>
-    );
-  }
+  if (page === "new-thread") return <NewThread key={agentId} agentId={agentId} name={name} isPhone={isPhone} />;
 
   return (
     <main className={emptyFeed ? "chat empty" : "chat"}>
@@ -86,6 +68,55 @@ export function ChatView() {
         emptyFeedName={emptyFeed ? name : undefined}
       />
     </main>
+  );
+}
+
+/** The composer for a new thread, with the switch that makes it a temporary chat. */
+function NewThread({ agentId, name, isPhone }: { agentId: string; name: string; isPhone: boolean }) {
+  const [temporary, setTemporary] = useState(false);
+  return (
+    <main className="chat empty">
+      <div className="column hero">
+        <h1>{name}</h1>
+        <Composer
+          agentId={agentId}
+          running={false}
+          autoFocus
+          placeholder={temporary ? (isPhone ? "Start a temporary chat" : `Start a temporary chat with ${name}`) : `Start a new thread with ${name}`}
+          onSend={(text, files) => void sendMessage(text, files, false, { temporary })}
+          onStop={() => {}}
+          accessory={isPhone ? <ChatPill direction="down" /> : undefined}
+        />
+        <ComposerMeta direction="down" threadId={null} modelPicker={!isPhone}>
+          <button
+            type="button"
+            className="chat-pill temporary-toggle"
+            aria-pressed={temporary}
+            title="A temporary chat is deleted when you leave it, and nothing from it is saved to memory"
+            onClick={() => setTemporary((on) => !on)}
+          >
+            <Icon name={temporary ? "check" : "clock"} size={14} />
+            <span>Temporary</span>
+          </button>
+        </ComposerMeta>
+        {temporary && (
+          <p className="temporary-hint">
+            {name} still knows you from memory, but saves nothing new. This chat is deleted when you leave it, and it
+            never shows in your threads or search.
+          </p>
+        )}
+      </div>
+    </main>
+  );
+}
+
+/** Says in a temporary chat that it is deleted when the person leaves. */
+function TemporaryMarker() {
+  return (
+    <span className="temporary-marker" title="Nothing from this chat is saved to memory">
+      <Icon name="clock" size={14} />
+      <span>Temporary chat · deleted when you leave</span>
+    </span>
   );
 }
 
@@ -418,7 +449,9 @@ export function Conversation({
           />
           {/* Each agent answers on its own model, so a shared conversation has no model or context to show. */}
           {!shared && (
-            <ComposerMeta direction={emptyFeed ? "down" : "up"} threadId={emptyFeed ? null : threadId} modelPicker={modelPicker && !isPhone} />
+            <ComposerMeta direction={emptyFeed ? "down" : "up"} threadId={emptyFeed ? null : threadId} modelPicker={modelPicker && !isPhone}>
+              {thread?.temporary && <TemporaryMarker />}
+            </ComposerMeta>
           )}
           {group && !isPhone && <div className="composer-meta">{canWorkItOut && workToggle}</div>}
         </div>

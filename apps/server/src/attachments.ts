@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   openSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -111,14 +112,18 @@ export function deleteThreadAttachmentFiles(attachmentsDir: string, threadId: st
 }
 
 /** Prepare the whole upload in the host-owned agent directory. Publish it with one
- * rename directly into the workspace, without opening any agent-controlled child path. */
+ * rename directly into the workspace, without opening any agent-controlled child path.
+ * With `tag`, such as a temporary chat's ID, the copies' names start with it, so that
+ * `deleteDeliveredAttachments` can find them later. */
 export function deliverAttachments(
   attachmentsDir: string,
   items: ReadonlyArray<{ storagePath: string; name: string }>,
   workspace: string,
+  tag?: string,
 ): string[] {
   if (!items.length) return [];
-  const batch = `attachments-${crypto.randomUUID()}`;
+  const prefix = tag ? `${tag}-` : "";
+  const batch = `attachments-${prefix}${crypto.randomUUID()}`;
   const stage = mkdtempSync(join(dirname(workspace), ".upload-"));
   try {
     const filenames = items.map((item, index) => {
@@ -132,7 +137,7 @@ export function deliverAttachments(
       return filenames.map(name => join(batch, name));
     } catch (error) {
       if (!(error instanceof Error && "code" in error && error.code === "EXDEV")) throw error;
-      return copyAcrossMount(stage, filenames, workspace);
+      return copyAcrossMount(stage, filenames, workspace, prefix);
     }
   } finally {
     rmSync(stage, { recursive: true, force: true });
@@ -141,12 +146,12 @@ export function deliverAttachments(
 
 /** A separately mounted workspace cannot receive a directory by rename. Create each
  * file directly under its trusted root and write only through the new descriptor. */
-function copyAcrossMount(stage: string, filenames: string[], workspace: string): string[] {
+function copyAcrossMount(stage: string, filenames: string[], workspace: string, prefix: string): string[] {
   const created: string[] = [];
   try {
     for (const filename of filenames) {
       const bytes = readFileSync(join(stage, filename));
-      const name = `upload-${crypto.randomUUID()}-${filename}`;
+      const name = `upload-${prefix}${crypto.randomUUID()}-${filename}`;
       const fd = openSync(
         join(workspace, name),
         constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
@@ -163,6 +168,24 @@ function copyAcrossMount(stage: string, filenames: string[], workspace: string):
   } catch (error) {
     for (const name of created) rmSync(join(workspace, name), { force: true });
     throw error;
+  }
+}
+
+/**
+ * Removes the copies that `deliverAttachments` put in a workspace with `tag`, if they are still
+ * there. A link in their place is removed, not followed.
+ */
+export function deleteDeliveredAttachments(workspace: string, tag: string): void {
+  let names: string[];
+  try {
+    names = readdirSync(workspace);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    if (name.startsWith(`attachments-${tag}-`) || name.startsWith(`upload-${tag}-`)) {
+      rmSync(join(workspace, name), { recursive: true, force: true });
+    }
   }
 }
 

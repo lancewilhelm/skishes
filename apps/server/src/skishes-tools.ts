@@ -1322,8 +1322,10 @@ export class SkishesTools {
     const imageGenReady = this.isImageGenerationAvailable();
     const mcp = this.deps.mcpConnections;
     const mcpAvailable = mcp?.available(scope);
+    const temporary = this.inTemporaryChat(scope);
     const tools: ToolDefinition[] = SKISHES_TOOLS.filter(({ name }) => {
       if (!isMcpToolEnabled(name, agent.tools)) return false;
+      if (temporary && TEMPORARY_CHAT_BLOCKED_TOOLS.has(name)) return false;
       if (name === "image_generate" && !imageGenReady) return false;
       if ((name === "mcp_connect" || name === "mcp_add_server" || name === "mcp_grant_tools") && !mcpAvailable) return false;
       if ((name === "start_group" || name === "suggest_group") && this.deps.chat.groupProblem(scope, name === "suggest_group")) return false;
@@ -1383,6 +1385,9 @@ export class SkishesTools {
       if (!name) return { kind: "unknown-tool", message: `Unknown tool: ${requestedName}` };
 
       this.requireToolAccess(run, name);
+      if (TEMPORARY_CHAT_BLOCKED_TOOLS.has(name) && this.inTemporaryChat(run)) {
+        throw new ToolInputError(`The tool "${name}" would keep something after this temporary chat ends, so Skishes turned it off here.`);
+      }
       if (isScriptRun(run) && SCRIPT_BLOCKED_TOOLS.has(name)) {
         throw new ToolInputError(
           `The tool "${name}" requires an active conversation thread and cannot be called from a background script. Print output from your script so Skishes wakes the agent in a thread instead.`,
@@ -1502,6 +1507,11 @@ export class SkishesTools {
     } catch (error) {
       return { kind: "error", message: error instanceof Error ? error.message : String(error) };
     }
+  }
+
+  /** Whether the turn runs in a temporary chat, which keeps nothing after the person leaves it. */
+  private inTemporaryChat(scope: Partial<Pick<RunContext, "threadId">>): boolean {
+    return scope.threadId !== undefined && this.deps.store.getThread(scope.threadId)?.temporary === true;
   }
 
   private requireToolAccess(run: RunContext, name: ToolName): void {
@@ -2127,7 +2137,7 @@ export class SkishesTools {
     const limit = optionalIntRange(args.limit, "limit", 1, READ_THREAD_MAX, READ_THREAD_DEFAULT);
     const thread = this.deps.store.getThread(threadId);
     const mine = thread !== null && (thread.agentId === run.agentId || thread.memberIds?.includes(run.agentId) === true);
-    if (!thread || thread.personId !== run.personId || !mine || thread.reportDraft) {
+    if (!thread || thread.personId !== run.personId || !mine || thread.reportDraft || (thread.temporary && thread.id !== run.threadId)) {
       throw new ToolInputError("That thread does not exist for this agent.");
     }
     const page = this.deps.store.pageMessages(threadId, { limit, ...(cursor ? { beforeId: cursor } : {}) });
@@ -3046,7 +3056,7 @@ export class SkishesTools {
     const limit = optionalIntRange(args.limit, "limit", 1, READ_THREAD_MAX, READ_THREAD_DEFAULT);
 
     const thread = this.deps.store.getThread(threadId);
-    if (!thread || thread.personId !== run.personId || thread.reportDraft) {
+    if (!thread || thread.personId !== run.personId || thread.reportDraft || (thread.temporary && thread.id !== run.threadId)) {
       throw new ToolInputError("That thread does not exist.");
     }
     const page = this.deps.store.pageMessages(threadId, { limit, ...(cursor ? { beforeId: cursor } : {}) });
@@ -3678,6 +3688,21 @@ const RENAMED_TOOLS: Readonly<Record<string, string>> = {
   fleet_create_task: "fleet_save_task",
   fleet_update_task: "fleet_save_task",
 };
+
+/**
+ * The tools that would keep something from a temporary chat after the person leaves it: memory,
+ * scheduled tasks, and conversations with other agents or new threads and groups. Skishes hides
+ * them there and refuses a call to one.
+ */
+const TEMPORARY_CHAT_BLOCKED_TOOLS: ReadonlySet<string> = new Set([
+  "memory",
+  "save_scheduled_task",
+  "fleet_save_task",
+  "message_agent",
+  "start_thread",
+  "start_group",
+  "suggest_group",
+]);
 
 const SCRIPT_BLOCKED_TOOLS = new Set([
   "skill_manage",
