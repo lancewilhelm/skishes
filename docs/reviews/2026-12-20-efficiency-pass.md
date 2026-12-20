@@ -3,7 +3,8 @@
 This pass looked for repeated code, unused code, slow paths, and security flaws in the server, the
 web app, and the protocol package. It started at `d67e16f` and ended at `3587bd8`. Flaws with a fix
 that keeps the behavior are fixed and merged. Choices that change what people see, or what Skishes
-allows, are listed under [Decisions to make](#decisions-to-make), and nothing was built for them.
+allows, are listed under [Decisions to make](#decisions-to-make). The host owner approved all seven later that
+day.
 
 ## What changed
 
@@ -79,7 +80,13 @@ response fixes rest on the shared guard and its existing tests, not on a test fo
 
 ## Decisions to make
 
-The order is by how much each one matters.
+The order is by how much each one matters. All seven are now built, as recommended:
+
+| Choices | Pull request |
+|---|---|
+| 1 to 4 | [#119](https://github.com/lancewilhelm/skishes/pull/119) |
+| 5 and 6 | [#120](https://github.com/lancewilhelm/skishes/pull/120), with one model picker everywhere |
+| 7 | Measured first, then built. See the entry in [decisions.md](../decisions.md) |
 
 1. **Should Skishes refuse to run without a password behind a proxy?** Without a password, Skishes
    signs in any request that looks local. A proxy that removes the forwarding headers and sends a

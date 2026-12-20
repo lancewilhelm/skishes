@@ -3,6 +3,18 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-20. Avatars off the screen stop drawing
+
+**A bot avatar that is scrolled out of view keeps its last pose until it comes back**
+(`watchScreen` in `apps/web/src/avatar/engine.ts`). A conversation between agents shows an avatar on
+every message, and each one drew on every frame, wherever it was.
+
+- **The cost was real.** With 10 avatars in view and 100 scrolled away, desktop Chrome spent 39% of
+  the main thread's time on them. It now spends 10%, the same as for the 10 in view alone (median of
+  six runs of two seconds on an Apple laptop).
+- **An animation that plays once can end late.** Happy eyes that started out of view show for up to
+  two seconds when the avatar comes back. A hidden browser tab already worked this way.
+
 ## 2026-12-20. The accent follows the open Skish by default
 
 **Match the Skish's avatar** is now on unless the person turns it off in **Settings →
