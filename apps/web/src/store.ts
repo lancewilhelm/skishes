@@ -133,8 +133,6 @@ interface State {
    * conversation clears it once the message shows, and any other navigation clears it too.
    */
   messageTarget: { threadId: string; messageId: string } | null;
-  /** Whether the message box should take the cursor, after search opened its conversation. */
-  composerFocus: boolean;
   /** Pending memory proposals for each thread that has been opened. */
   proposals: Record<string, MemoryEntry[]>;
   /** Interactive approvals and secret requests for each thread that has been opened. */
@@ -314,7 +312,6 @@ function emptySession() {
     earlier: {},
     loadingEarlier: {},
     messageTarget: null,
-    composerFocus: false,
     proposals: {},
     pendingRequests: {},
     followUps: {},
@@ -572,7 +569,6 @@ function showView(view: View, options: NavigateOptions = {}): void {
     appSource: false,
     error: null,
     messageTarget: null,
-    composerFocus: false,
   });
   syncPushPresence();
 }
@@ -647,16 +643,6 @@ export function openMessage(
 /** Forgets the message to scroll to, once it shows or turns out to be gone. */
 export function clearMessageTarget(): void {
   if (state.messageTarget) set({ messageTarget: null });
-}
-
-/** Puts the cursor in the message box of the conversation that just opened. */
-export function requestComposerFocus(): void {
-  set({ composerFocus: true });
-}
-
-/** Forgets the request, once the message box has the cursor. */
-export function clearComposerFocus(): void {
-  if (state.composerFocus) set({ composerFocus: false });
 }
 
 /** Opens an empty page that starts a new thread with an agent, the current one by default. */
@@ -1857,7 +1843,6 @@ export async function createGroup(input: CreateGroupRequest): Promise<void> {
     const thread = await api.createGroup(input);
     set((current) => ({ threads: upsertThread(current.threads, thread), agentPanel: null }));
     openGroup(thread, { historyState: { skishesFromRoot: true } });
-    requestComposerFocus();
   });
 }
 

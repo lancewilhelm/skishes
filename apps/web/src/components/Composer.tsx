@@ -25,7 +25,7 @@ import {
 import { celebrateThanks } from "../celebrate.ts";
 import { usePhoneLayout } from "../hooks.ts";
 import { advance, buildAnswers, canAdvance, type DockState, goTo, initialDock, toggleOption } from "../question-dock.ts";
-import { answerQuestions, clearComposerFocus, getState, openSettings, setComposing, useStore } from "../store.ts";
+import { answerQuestions, getState, openSettings, setComposing, useStore } from "../store.ts";
 import { MentionMark } from "./MentionMark.tsx";
 import { formatFileSize } from "./Attachments.tsx";
 import { ComposerEditor } from "./ComposerEditor.tsx";
@@ -185,20 +185,12 @@ export function Composer({ agentId, members, running, autoFocus, placeholder = "
   }, [typing, agentId]);
   useEffect(() => () => setComposing(null), []);
 
+  // The same box stays mounted from one conversation to the next. Each navigation makes a new
+  // view, so this also runs when the person opens the conversation that already shows.
+  const view = useStore((s) => s.view);
   useEffect(() => {
-    if (autoFocus && typeof window !== "undefined" && window.matchMedia("(pointer: fine)").matches) {
-      editorRef.current?.focus();
-    }
-  }, [autoFocus]);
-
-  // The same box stays mounted from one conversation to the next, so autoFocus alone does not
-  // cover a conversation that search opens.
-  const focusRequested = useStore((s) => s.composerFocus);
-  useEffect(() => {
-    if (!focusRequested) return;
-    if (!touchKeyboard()) editorRef.current?.focus();
-    clearComposerFocus();
-  }, [focusRequested]);
+    if (autoFocus && !touchKeyboard()) editorRef.current?.focus();
+  }, [autoFocus, view]);
 
   const addFiles = (incoming: FileList | File[]) => {
     const list = Array.from(incoming).filter((file) => file.size > 0);

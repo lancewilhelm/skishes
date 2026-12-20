@@ -418,6 +418,9 @@ through the host's proxy, with the person's local-network grants.
   keeps the width from before the drag. The edge also takes the arrow keys, and a double
   click restores the default width. The browser saves the width and the collapsed state.
   Phones have no sidebar. They use the roster, described in the next item.
+- **Ready to type.** With a mouse or trackpad, opening a feed, a thread, or a group puts the
+  cursor in the message box, from anywhere in the app, even when that conversation already
+  shows. On a touch screen it does not, because the keyboard would cover the conversation.
 - **Search.** The sidebar's search icon, or ⌘K (Ctrl+K), opens a search window over the
   page, and ⌘K or Escape closes it. It finds agents by name and latest message, pages by name
   and address, and thread titles in the tab. Every word must match, in any order, and a word can
@@ -430,8 +433,7 @@ through the host's proxy, with the person's local-network grants.
   stems, so the host also tries that word with up to three letters taken off its end. Cards,
   unfinished answers, and draft reports are left out. Until the host answers, the window
   shows the matching messages that the tab has loaded. The arrow keys move through the
-  results, and Enter or a click opens one. On a desktop, opening a Skish, a thread, or a message
-  puts the cursor in the message box. A message opens its thread, or the agent's feed,
+  results, and Enter or a click opens one. A message opens its thread, or the agent's feed,
   scrolled to the message, which lights up for a moment. When the message is older than the
   loaded pages, the web app asks for `GET /api/threads/:id/messages?before=…&through=<message>`,
   which returns every message back to that one, plus 10 before it, in one page.

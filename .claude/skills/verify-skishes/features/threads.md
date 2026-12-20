@@ -12,6 +12,8 @@ moves back to open, or deletes the thread. The CLI lists the same threads.
 - `threads-open` opens a thread from the sidebar and shows its messages, its title, and a way
   back to the agent.
 - `threads-rename` changes a thread's title in the `Rename thread` dialog, which the CLI then lists.
+- `threads-focus` puts the cursor in the message box when a feed or a thread opens, also when it
+  is the one that already shows. A touch phone leaves the keyboard closed.
 - `threads-settle` settles a thread, which leaves the sidebar and moves to the Threads tab's
   Settled group, and `Move back to open` reverses it.
 - `threads-pin` keeps a thread under its agent's row in the sidebar and the phone's roster, from the

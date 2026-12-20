@@ -5,7 +5,7 @@ import { appTileHue } from "../mobile.ts";
 import { hostMessageResults, loadedMessageResults, localSearchResults, matchParts, resultAuthor, type TextPart } from "../search.ts";
 import { GroupMark } from "./ThreadMark.tsx";
 import { formatThreadAge, membersOf, sidebarModel, threadTimeLabel } from "../sidebar.ts";
-import { loadAllApps, openAgent, openMessage, openThread, requestComposerFocus, useStore } from "../store.ts";
+import { loadAllApps, openAgent, openMessage, openThread, useStore } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon } from "./Icon.tsx";
 
@@ -45,8 +45,6 @@ interface Item {
   title: ReactNode;
   meta: ReactNode;
   quote?: boolean;
-  /** Whether the result opens a conversation, where the person can start typing at once. */
-  conversation?: boolean;
   open: () => void;
 }
 
@@ -89,7 +87,6 @@ function SearchWindow() {
         lead: <AgentAvatar agent={row.agent} size={28} />,
         title: <Highlight parts={matchParts(row.agent.name, needle)} />,
         meta: <Highlight parts={matchParts(row.preview, needle)} />,
-        conversation: true,
         open: () => openAgent(row.agent.id),
       }),
     ),
@@ -112,7 +109,6 @@ function SearchWindow() {
         lead: thread.source === "group" ? <GroupMark members={membersOf(thread, agents)} size={24} /> : agent && <AgentAvatar agent={agent} size={22} />,
         title: <Highlight parts={matchParts(thread.title, needle)} />,
         meta: thread.source === "group" ? `Group · ${state}` : agent ? `${agent.name} · ${state}` : state,
-        conversation: true,
         open: () => openThread(thread.id),
       };
     }),
@@ -125,7 +121,6 @@ function SearchWindow() {
         title: <Highlight parts={result.snippet} />,
         meta: `${author} · ${result.where} · ${formatThreadAge(result.createdAt, now)}`,
         quote: true,
-        conversation: true,
         open: () => openMessage(result),
       };
     }),
@@ -136,7 +131,6 @@ function SearchWindow() {
     if (!item) return;
     closeSearch();
     item.open();
-    if (item.conversation) requestComposerFocus();
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
