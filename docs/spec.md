@@ -135,7 +135,7 @@ scripts, so the split does not change offline behavior.
 ├─ attachments/<thread-id>/ files attached to messages
 ├─ bin/skishes                 the `skishes` command on PATH during scheduled script runs
 ├─ updates/                 a downloaded update while it installs
-├─ backups/before-<version>/ the database as it was before each update
+├─ backups/before-<version>/ the database as it was before each update; the newest 5 stay by default
 ├─ auth/                    ChatGPT sign-in and API provider settings
 ├─ logs/                    the host log (host.jsonl) and the service's output (skishes.log)
 ├─ runs/                    marker files that tie each running command to its processes
@@ -777,6 +777,20 @@ from `releases/latest/download/`.
   `updates/`, checks size and SHA-256, backs up `skishes.db` to `backups/before-<version>/`,
   checks the new binary's `version --json`, keeps the old binary as `skishes.previous`,
   renames the new one into place, and exits so that the service manager starts it.
+- **Backups from before updates.** After an update, the new build waits until it has run for
+  a minute, then keeps the newest `backups/before-*` folders (5 by default) and deletes the
+  rest, once per update. A build that fails to start never prunes, so a failed update keeps
+  every backup. "Newest" is the order of the updates, which is the modification time of each
+  `skishes.db` copy, with the version (compared by its parts) as a tie-break. Version order
+  alone is wrong, because a switch from Dev to Stable installs an older version. The backup
+  named for the running build always stays, because `update rollback` names it. Pruning
+  deletes only `before-*` folders that hold a `skishes.db` copy and nothing that the updater
+  did not write. It renames each folder to `.deleting-before-*` before it deletes it, so a
+  rerun after a crash finishes the job. A folder that cannot be deleted is logged and left.
+  **Settings → Updates** shows the number and total size of these backups, the number to keep
+  (from 1 to 50 in the menu, or **Keep every backup**, which is 0), and **Delete old backups**.
+  `skishes backup prune --keep <n> [--dry-run]` does the same on the folder directly, whether
+  or not the host runs.
 - **Running build.** **Settings → Updates** shows the running version with a link to its
   GitHub release for a stable build, or to its commit for a dev build, because each new dev
   build replaces the dev release. The link opens in the owner's browser, so the host makes

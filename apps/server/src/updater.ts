@@ -6,7 +6,9 @@ import { basename, dirname, join } from "node:path";
 import type {
   AvailableUpdate,
   BuildInfo,
+  PruneBackupsResult,
   ReleaseChannel,
+  UpdateBackups,
   UpdateProgress,
   UpdateSettings,
   UpdateSettingsPatch,
@@ -14,6 +16,7 @@ import type {
 } from "@skishes/protocol";
 import { compareVersions, parseManifest, type ReleaseManifest, verifySignature } from "./release.ts";
 import type { Store } from "./store.ts";
+import { backupFolderName, pruneUpdateBackups, summarizePrune, summarizeUpdateBackups } from "./update-backups.ts";
 
 /** Where releases live. Hosts read the manifests through GitHub's download links, which need no token. */
 const DEFAULT_RELEASE_BASE = "https://github.com/lancewilhelm/skishes/releases";
@@ -22,6 +25,10 @@ const MINUTE = 60_000;
 const DEFAULT_INTERVALS = { stable: 60 * MINUTE, dev: 15 * MINUTE, retry: 5 * MINUTE };
 const REQUEST_TIMEOUT_MS = 30_000;
 const DOWNLOAD_TIMEOUT_MS = 10 * MINUTE;
+/** How long a new build must run before Skishes counts its update as good and deletes old backups. */
+const PRUNE_DELAY_MS = MINUTE;
+/** The host setting that names the update whose old backups were already pruned. */
+const PRUNED_AFTER = "update-backups-pruned-after";
 
 /** A refusal that the owner can act on. The message says what to do. */
 export class UpdateError extends Error {
@@ -59,6 +66,10 @@ export interface UpdaterOptions {
   intervals?: { stable: number; dev: number; retry: number };
   /** Called after each check finishes and after the settings change, so the owner's tabs can refresh. */
   onChange?: () => void;
+  /** How long after start a build that an update installed waits before it deletes old backups. */
+  pruneDelayMs?: number;
+  /** Writes to the host log. */
+  log?: (level: "info" | "warn", message: string) => void;
 }
 
 interface CachedManifest {
@@ -80,6 +91,8 @@ export class Updater {
   private available: AvailableUpdate | null = null;
   private progress: UpdateProgress | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private pruneTimer: ReturnType<typeof setTimeout> | null = null;
+  private pruning: Promise<PruneBackupsResult> | null = null;
   private failures = 0;
   private started = false;
 
@@ -162,16 +175,93 @@ export class Updater {
     return this.status();
   }
 
-  /** Starts automatic checks, if the owner turned them on. Nothing is fetched otherwise. */
+  /**
+   * Starts automatic checks, if the owner turned them on. Nothing is fetched otherwise. When this
+   * build was just installed by an update, it also deletes old backups once it has run for a minute.
+   */
   start(): void {
     this.started = true;
     this.plan(this.options.firstCheckDelayMs ?? 10_000);
+    if (this.pruneTimer) clearTimeout(this.pruneTimer);
+    this.pruneTimer = setTimeout(() => {
+      this.pruneTimer = null;
+      void this.pruneAfterUpdate();
+    }, this.options.pruneDelayMs ?? PRUNE_DELAY_MS);
+    this.pruneTimer.unref?.();
   }
 
   stop(): void {
     this.started = false;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    if (this.pruneTimer) clearTimeout(this.pruneTimer);
+    this.pruneTimer = null;
+  }
+
+  /** The backups that the updater made before each update. */
+  backups(): Promise<UpdateBackups> {
+    return summarizeUpdateBackups(this.options.home);
+  }
+
+  /**
+   * Deletes all but the newest `keep` backups (the saved setting when left out). The backup made
+   * before this build was installed always stays, because a rollback names it. Refuses while an
+   * update installs, because that writes a new backup. Two requests at once share one prune.
+   */
+  pruneBackups(keep?: number): Promise<PruneBackupsResult> {
+    if (this.applying) throw new UpdateError("An update is installing. Delete old backups after it finishes.");
+    const count = keep ?? this.settings().keepBackups;
+    if (!Number.isInteger(count) || count < 1) {
+      throw new UpdateError("Choose how many backups to keep, at least 1. The setting keeps every backup now.", 400);
+    }
+    this.pruning ??= pruneUpdateBackups(this.options.home, {
+      keep: count,
+      protect: [backupFolderName(this.options.build.version)],
+    })
+      .then((result) => ({
+        removed: result.removed,
+        failed: result.failed,
+        freedBytes: result.freedBytes,
+        backups: summarizePrune(result),
+      }))
+      .finally(() => {
+        this.pruning = null;
+      });
+    return this.pruning;
+  }
+
+  /**
+   * Deletes old backups once after an update, when the build that the update installed has started
+   * and run for a while. A build that fails to start never gets here, so its backups stay.
+   */
+  async pruneAfterUpdate(): Promise<PruneBackupsResult | null> {
+    const applied = this.options.store.getLastAppliedUpdate();
+    if (!applied || applied.to !== this.options.build.version) return null;
+    const marker = `${applied.to}@${applied.at}`;
+    if (this.options.store.hostSetting(PRUNED_AFTER) === JSON.stringify(marker)) return null;
+    const keep = this.settings().keepBackups;
+    let result: PruneBackupsResult | null = null;
+    if (keep > 0) {
+      try {
+        result = await this.pruneBackups(keep);
+      } catch (error) {
+        // An install started first. The next update prunes instead.
+        this.options.log?.("warn", `Skishes did not delete old update backups: ${errorText(error)}`);
+        return null;
+      }
+      if (result.removed.length > 0) {
+        this.options.log?.(
+          "info",
+          `Skishes deleted ${result.removed.length} old update ${result.removed.length === 1 ? "backup" : "backups"} ` +
+            `and kept the newest ${keep}.`,
+        );
+      }
+      for (const { name, error } of result.failed) {
+        this.options.log?.("warn", `Skishes could not delete the update backup ${name}: ${error}`);
+      }
+    }
+    this.options.store.saveHostSetting(PRUNED_AFTER, marker);
+    return result;
   }
 
   private plan(delayMs: number): void {
@@ -342,7 +432,7 @@ export class Updater {
       }
 
       this.progress = { phase: "backing-up", version, error: null };
-      const backups = join(this.options.home, "backups", `before-${manifest.version}`);
+      const backups = join(this.options.home, "backups", backupFolderName(manifest.version));
       mkdirSync(backups, { recursive: true, mode: 0o700 });
       const partial = join(backups, "skishes.db.partial");
       rmSync(partial, { force: true });
@@ -459,7 +549,7 @@ export function rollback(input: {
     const onDisk = (db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
     db.close();
     if (onDisk > target.schemaVersion) {
-      const backup = input.build ? join(input.home, "backups", `before-${input.build.version}`) : join(input.home, "backups");
+      const backup = input.build ? join(input.home, "backups", backupFolderName(input.build.version)) : join(input.home, "backups");
       throw new UpdateError(
         `${target.version} reads database schema ${target.schemaVersion}, but the database is at schema ${onDisk}. ` +
           `To go back, stop Skishes, replace ${dbPath} with the copy in ${backup}, delete skishes.db-wal and skishes.db-shm, ` +

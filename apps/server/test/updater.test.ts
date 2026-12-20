@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { generateKeyPairSync } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type BuildInfo, SkishesClient } from "@skishes/protocol";
@@ -200,7 +200,7 @@ describe("checking for updates", () => {
   test("SKISHES_DISABLE_UPDATES turns the updater off even when checks are on", async () => {
     const { server, updater, store } = host({ disabled: true, firstCheckDelayMs: 5 });
     devRelease(server);
-    store.saveUpdateSettings({ channel: "dev", autoCheck: true });
+    store.saveUpdateSettings({ channel: "dev", autoCheck: true, keepBackups: 5 });
     updater.start();
     await Bun.sleep(60);
     expect(server.requests).toHaveLength(0);
@@ -379,6 +379,116 @@ describe("rolling back", () => {
   });
 });
 
+describe("deleting old backups after an update", () => {
+  /** Writes backups/before-<version>/skishes.db, made `hoursAgo` hours ago. */
+  function oldBackup(home: string, version: string, hoursAgo: number): void {
+    const folder = join(home, "backups", `before-${version}`);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "skishes.db"), "old copy");
+    const at = (Date.now() - hoursAgo * 3_600_000) / 1000;
+    utimesSync(join(folder, "skishes.db"), at, at);
+  }
+
+  function seedOld(home: string, count: number): void {
+    for (let n = 1; n <= count; n++) oldBackup(home, n === 1 ? "0.1.0-dev.1" : `0.1.0-dev.${n}+${String(n).padStart(7, "0")}`, 1_000 - n);
+  }
+
+  const newBuild: BuildInfo = { version: "0.2.0-dev.2+bbbbbbb", channel: "dev", commit: B, schemaVersion: SCHEMA_VERSION };
+
+  test("the new build keeps the newest 5 once it has run, and the update's own backup is one of them", async () => {
+    const { server, updater, home, store, execPath } = host();
+    seedOld(home, 10);
+    devRelease(server);
+    await updater.apply();
+    // The old build never prunes: the update that it recorded installed another version.
+    expect(await updater.pruneAfterUpdate()).toBeNull();
+    expect(readdirSync(join(home, "backups"))).toHaveLength(11);
+
+    // The service manager starts the new build on the same data folder.
+    const logs: string[] = [];
+    const started = new Updater({
+      store,
+      home,
+      build: newBuild,
+      publicKey: signingKey.publicKey,
+      baseUrl: server.url,
+      target: TARGET,
+      execPath,
+      service: "systemd",
+      disabled: false,
+      restart: () => {},
+      pruneDelayMs: 40,
+      log: (level, message) => logs.push(`${level}: ${message}`),
+    });
+    open.push({ store, updater: started, server: new FakeReleaseServer() });
+    started.start();
+    await Bun.sleep(10);
+    expect(readdirSync(join(home, "backups"))).toHaveLength(11);
+    await waitFor(() => readdirSync(join(home, "backups")).length === 5);
+    expect(readdirSync(join(home, "backups")).sort()).toEqual(
+      [
+        "before-0.2.0-dev.2+bbbbbbb",
+        "before-0.1.0-dev.10+0000010",
+        "before-0.1.0-dev.9+0000009",
+        "before-0.1.0-dev.8+0000008",
+        "before-0.1.0-dev.7+0000007",
+      ].sort(),
+    );
+    await waitFor(() => logs.length > 0);
+    expect(logs).toEqual(["info: Skishes deleted 6 old update backups and kept the newest 5."]);
+
+    // It prunes once per update, not at every start.
+    seedOld(home, 3);
+    expect(await started.pruneAfterUpdate()).toBeNull();
+    expect(readdirSync(join(home, "backups"))).toHaveLength(8);
+  });
+
+  test("keeps the backup of the update that just happened even when its time is older than the rest", async () => {
+    const { home, store } = host();
+    seedOld(home, 8);
+    oldBackup(home, newBuild.version, 5_000);
+    store.recordAppliedUpdate(store.getUpdateSettings("dev"), current.version, newBuild.version);
+    const { updater } = host({ store, home, build: newBuild });
+    const result = await updater.pruneAfterUpdate();
+    expect(result?.removed).toHaveLength(3);
+    expect(readdirSync(join(home, "backups"))).toContain(`before-${newBuild.version}`);
+    expect(result?.backups.count).toBe(6);
+  });
+
+  test("keeps every backup when the owner chose to keep all, and follows a saved number otherwise", async () => {
+    const { home, store, updater } = host({ build: newBuild });
+    seedOld(home, 12);
+    store.recordAppliedUpdate(store.getUpdateSettings("dev"), current.version, newBuild.version);
+    updater.saveSettings({ keepBackups: 0 });
+    expect(await updater.pruneAfterUpdate()).toBeNull();
+    expect(readdirSync(join(home, "backups"))).toHaveLength(12);
+
+    store.recordAppliedUpdate(store.getUpdateSettings("dev"), current.version, newBuild.version, Date.now() + 1);
+    updater.saveSettings({ keepBackups: 3 });
+    expect((await updater.pruneAfterUpdate())?.removed).toHaveLength(9);
+    expect(readdirSync(join(home, "backups"))).toHaveLength(3);
+  });
+
+  test("a host that did not just install an update leaves its backups alone", async () => {
+    const { home, updater } = host();
+    seedOld(home, 9);
+    expect(await updater.pruneAfterUpdate()).toBeNull();
+    expect(readdirSync(join(home, "backups"))).toHaveLength(9);
+  });
+
+  test("the owner can delete old backups by hand, and the running build's backup stays", async () => {
+    const { home, updater } = host();
+    seedOld(home, 7);
+    oldBackup(home, current.version, 5_000);
+    expect(await updater.backups()).toMatchObject({ count: 8, bytes: 64 });
+    const result = await updater.pruneBackups(2);
+    expect(result.removed).toHaveLength(5);
+    expect(result.backups).toMatchObject({ count: 3, bytes: 24 });
+    expect(readdirSync(join(home, "backups"))).toContain(`before-${current.version}`);
+    expect(() => updater.pruneBackups(0)).toThrow(UpdateError);
+  });
+});
+
 describe("the Updates API", () => {
   test("only the host owner can see and change updates, and nothing is fetched until a check", async () => {
     const server = new FakeReleaseServer();
@@ -414,6 +524,23 @@ describe("the Updates API", () => {
       expect((await local.checkForUpdates()).available?.version).toBe("0.2.0-dev.2+bbbbbbb");
       await expect(local.updateUpdateSettings({ channel: "nightly" as "dev" })).rejects.toMatchObject({ status: 400 });
 
+      expect(first.settings.keepBackups).toBe(5);
+      for (let n = 1; n <= 7; n++) {
+        mkdirSync(join(home, "backups", `before-0.1.${n}`), { recursive: true });
+        writeFileSync(join(home, "backups", `before-0.1.${n}`, "skishes.db"), "copy");
+      }
+      expect(await local.getUpdateBackups()).toMatchObject({ count: 7, bytes: 28 });
+      expect((await local.updateUpdateSettings({ keepBackups: 0 })).settings.keepBackups).toBe(0);
+      await expect(local.updateUpdateSettings({ keepBackups: -1 })).rejects.toMatchObject({ status: 400 });
+      await expect(local.updateUpdateSettings({ keepBackups: 2.5 })).rejects.toMatchObject({ status: 400 });
+      // With "keep all" saved, the button needs a number.
+      await expect(local.pruneUpdateBackups()).rejects.toMatchObject({ status: 400 });
+      await expect(local.pruneUpdateBackups({ keep: 0 })).rejects.toMatchObject({ status: 400 });
+      await local.updateUpdateSettings({ keepBackups: 3 });
+      const pruned = await local.pruneUpdateBackups();
+      expect(pruned).toMatchObject({ failed: [], freedBytes: 16, backups: { count: 3, bytes: 12 } });
+      expect(pruned.removed).toHaveLength(4);
+
       await local.updateAccount({ newPassword: "owner-password" });
       local.setToken((await local.login({ username: "owner", password: "owner-password", mode: "cli" })).token!);
       await local.createPerson({ name: "Member", username: "member", password: "member-password" });
@@ -423,6 +550,8 @@ describe("the Updates API", () => {
       await expect(member.getUpdates()).rejects.toMatchObject({ status: 403 });
       await expect(member.checkForUpdates()).rejects.toMatchObject({ status: 403 });
       await expect(member.applyUpdate()).rejects.toMatchObject({ status: 403 });
+      await expect(member.getUpdateBackups()).rejects.toMatchObject({ status: 403 });
+      await expect(member.pruneUpdateBackups({ keep: 1 })).rejects.toMatchObject({ status: 403 });
     } finally {
       await app.stop();
       server.stop();

@@ -2,18 +2,24 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { SkishesApiError } from "@skishes/protocol";
 import { BackupError, createBackup, defaultBackupName, describeManifest, formatBytes, restoreBackup, verifyBackup } from "../backup.ts";
+import { BUILD } from "../build.ts";
 import { resolvePaths } from "../config.ts";
 import { HostLock, HostLockedError } from "../host-lock.ts";
 import { clearRestoredMarker, readRestoredMarker } from "../restored.ts";
+import { backupFolderName, MAX_KEEP_BACKUPS, pruneUpdateBackups } from "../update-backups.ts";
 import { CliError, connect } from "./commands.ts";
 
 const USAGE = `Usage:
   skishes backup create [--out <file>] [--include-credentials] [--include-agent-homes]
   skishes backup verify <file>
   skishes backup restore <file> [--home <empty folder>]
-  skishes backup activate`;
+  skishes backup activate
+  skishes backup prune --keep <number> [--dry-run]`;
 
-/** `skishes backup`: offline backups, checks, restores into an inactive copy, and activation. */
+/**
+ * `skishes backup`: offline backups, checks, restores into an inactive copy, activation, and
+ * pruning of the database copies that updates leave in backups/.
+ */
 export async function backup(args: string[]): Promise<number> {
   const { values, positionals } = parseArgs({
     args,
@@ -23,6 +29,8 @@ export async function backup(args: string[]): Promise<number> {
       home: { type: "string" },
       "include-credentials": { type: "boolean", default: false },
       "include-agent-homes": { type: "boolean", default: false },
+      keep: { type: "string" },
+      "dry-run": { type: "boolean", default: false },
     },
   });
   const [action, ...rest] = positionals;
@@ -40,6 +48,9 @@ export async function backup(args: string[]): Promise<number> {
       case "activate":
         if (rest.length > 0) throw new CliError(USAGE);
         return await activate();
+      case "prune":
+        if (rest.length > 0 || values.keep === undefined) throw new CliError(USAGE);
+        return await prune(values.keep, values["dry-run"]);
       default:
         throw new CliError(USAGE);
     }
@@ -131,4 +142,34 @@ async function activate(): Promise<number> {
   }
   process.stdout.write(`Activated ${home}. Its scheduled tasks, bots, and notifications start when Skishes starts.\n`);
   return 0;
+}
+
+/**
+ * Deletes all but the newest update backups in backups/. It works on the folder directly, so it
+ * runs whether or not the host does. The backup made before this build was installed always stays.
+ */
+async function prune(keepText: string, dryRun: boolean): Promise<number> {
+  const keep = Number(keepText);
+  if (!/^\d+$/.test(keepText) || keep < 1 || keep > MAX_KEEP_BACKUPS) {
+    throw new CliError(`--keep must be a whole number from 1 to ${MAX_KEEP_BACKUPS}.`);
+  }
+  const home = resolvePaths().home;
+  const result = await pruneUpdateBackups(home, { keep, protect: [backupFolderName(BUILD.version)], dryRun });
+  const lines: string[] = [];
+  const verb = dryRun ? "Would delete" : "Deleted";
+  for (const { name, bytes } of result.removed) lines.push(`${verb} backups/${name} (${formatBytes(bytes)})`);
+  for (const { name, error } of result.failed) lines.push(`Could not delete backups/${name}: ${error}`);
+  const count = result.removed.length;
+  const kept = result.kept.length;
+  if (count === 0) {
+    lines.push(`Nothing to delete. ${home}/backups has ${kept} update ${kept === 1 ? "backup" : "backups"}.`);
+  } else {
+    lines.push(
+      `${verb} ${count} update ${count === 1 ? "backup" : "backups"} and ${dryRun ? "free" : "freed"} ` +
+        `${formatBytes(result.freedBytes)}. ${kept} ${kept === 1 ? "backup stays" : "backups stay"}.`,
+    );
+  }
+  if (dryRun && count > 0) lines.push("This was a dry run. Run it again without --dry-run to delete them.");
+  process.stdout.write(`${lines.join("\n")}\n`);
+  return result.failed.length > 0 ? 1 : 0;
 }

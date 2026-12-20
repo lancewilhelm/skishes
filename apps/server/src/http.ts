@@ -88,6 +88,7 @@ import type { Scheduler } from "./scheduler.ts";
 import { SecretError, type SecretStore } from "./secrets.ts";
 import type { SpeechWorker } from "./speech-setup.ts";
 import type { Store } from "./store.ts";
+import { MAX_KEEP_BACKUPS } from "./update-backups.ts";
 import { UpdateError, type Updater } from "./updater.ts";
 import type { HostLog } from "./host-log.ts";
 import type { UsageService } from "./usage.ts";
@@ -444,6 +445,15 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     },
     "/api/updates/check": {
       POST: ownerApi(async () => json(await options.updater.check())),
+    },
+    "/api/updates/backups": {
+      GET: ownerApi(async () => json(await options.updater.backups())),
+    },
+    "/api/updates/backups/prune": {
+      POST: ownerApi(async (req) => {
+        const body = await readJson(req);
+        return json(await options.updater.pruneBackups(body.keep === undefined ? undefined : readBackupCount(body.keep, 1, "keep")));
+      }),
     },
     "/api/updates/apply": {
       // The install continues after this answer. The web app and the CLI read its progress.
@@ -2185,7 +2195,16 @@ function readUpdateSettings(body: Record<string, unknown>): UpdateSettingsPatch 
     if (typeof body.autoCheck !== "boolean") throw new UpdateError("autoCheck must be true or false.", 400);
     patch.autoCheck = body.autoCheck;
   }
+  if (body.keepBackups !== undefined) patch.keepBackups = readBackupCount(body.keepBackups, 0, "keepBackups");
   return patch;
+}
+
+/** A whole number of backups to keep, from `min` to MAX_KEEP_BACKUPS. */
+function readBackupCount(value: unknown, min: number, key: string): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > MAX_KEEP_BACKUPS) {
+    throw new UpdateError(`${key} must be a whole number from ${min} to ${MAX_KEEP_BACKUPS}.`, 400);
+  }
+  return value;
 }
 
 async function readJson(req: Request): Promise<Record<string, unknown>> {

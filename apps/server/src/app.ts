@@ -412,6 +412,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     restart: () => setTimeout(() => process.kill(process.pid, "SIGTERM"), 500),
     // Only the host owner (the default person) sees updates.
     onChange: () => bus.publish({ type: "updates.changed" }, DEFAULT_PERSON_ID),
+    log: (level, message) => log.record(level, "updates", message),
     ...options.updates,
   });
   // Push and bots start before the scheduler, so that they deliver the notices of missed runs.
