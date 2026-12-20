@@ -3,6 +3,49 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-20. Named OpenAI-compatible endpoints replace the single Local model
+
+**The host owner can add any number of named OpenAI-compatible Chat Completions endpoints under
+Settings → Providers, and each one is its own provider.** Before, Skishes had one "Local model"
+slot, so a household with llama-swap on a workstation and a hosted service such as Groq could use
+only one of them. OpenAI, Anthropic, and OpenRouter stay as they were. Only the Chat Completions
+format is supported, because every server that the owner named speaks it.
+
+- **The existing setting migrates in place.** The `local` record in `auth/providers.json` is the
+  first endpoint, named "Local model" until the owner renames it. It keeps the harness ID `local`,
+  so agents, conversations, and saved sessions that use it keep working, and nothing rewrites the
+  file. A new endpoint gets a random ID such as `endpoint-3f9a1c0b2e` that never changes, so a
+  rename does not move anything.
+- **The harness registry stays one shared map.** Skishes already passed the same `harnesses` map
+  to chat, the scheduler, the HTTP routes, the usage stats, and the Skishes tools, and none of them
+  copies it. `ModelEndpoints` (`apps/server/src/model-endpoints.ts`) adds and deletes entries in
+  that map, so every reader sees an added or removed endpoint at once without a restart. An
+  adapter reads its label each time, so a rename shows everywhere.
+- **Removing an endpoint moves its assignments instead of blocking.** Agents, scheduled tasks, and
+  conversations that used it move to the default provider (ChatGPT when Skishes has it) with its
+  default model. This reuses `moveRetiredAssignments`, which now takes a fallback, so removal and
+  provider retirement behave the same way. Blocking the removal would leave the owner to edit each
+  agent first, and keeping a dead harness around would leave agents failing on every message. The
+  web app names the affected Skishes in the confirmation. A running turn finishes, and the
+  conversation starts a new session on its next message. A title setting that named the endpoint
+  is cleared. At startup, an assignment to an endpoint that no longer exists moves the same way,
+  which also covers agents on a "Local model" that was never set up. If `auth/providers.json`
+  cannot be read, Skishes starts with no endpoints and moves nothing.
+- **Tool support is one switch for each endpoint.** A switch for each model would need a list of
+  models in settings and a second control in every picker, and servers report tool support in no
+  standard way. One switch covers the common case of one server with one family of models. The
+  owner can add the same server twice under two names, with the switch on for one of them.
+- **A turn waits as long as the server needs before the first byte.** llama-swap loads a model on
+  the first request, which can take 30 to 120 seconds. The turn's request has no time limit of its
+  own, and Bun's fetch sets none either: a test request that waited 330 seconds for headers
+  succeeded on Bun 1.4.5. So no change was needed. The model list keeps its 10-second limit, and
+  a title request keeps its 30-second limit, so a cold load can cost a thread its generated title.
+- **Usage stats label each endpoint by name** and count it under the `local` billing kind, which
+  the Usage pane now shows as "Endpoint", because Skishes does not know an endpoint's price.
+  Answers from a removed endpoint show as "Removed endpoint".
+- **No new network traffic.** Skishes contacts an endpoint only at the address that the owner gave,
+  and only to open the model list or run a turn.
+
 ## 2026-12-20. On a phone, Settings is a list that opens into pages
 
 **Settings on a phone opens on a list of every section, and each section is a page with a way back**

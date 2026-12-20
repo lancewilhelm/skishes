@@ -42,6 +42,7 @@ import type {
   ModelInfo,
   ProviderUsage,
   ModelProviderConfiguration,
+  RemovedModelEndpoint,
   PendingFollowUp,
   PendingRequest,
   PendingRequestDecisionInput,
@@ -140,6 +141,16 @@ export class SkishesClient {
 
   clearModelProvider(id: string): Promise<void> {
     return this.request("DELETE", `/api/harnesses/${encodeURIComponent(id)}/configuration`);
+  }
+
+  /** Adds an OpenAI-compatible endpoint, which becomes its own provider. Returns its new ID. */
+  addModelEndpoint(input: ConfigureModelProvider): Promise<{ id: string; configuration: ModelProviderConfiguration }> {
+    return this.request("POST", "/api/model-endpoints", input);
+  }
+
+  /** Removes an endpoint and moves the agents, tasks, and conversations that used it. */
+  removeModelEndpoint(id: string): Promise<RemovedModelEndpoint> {
+    return this.request("DELETE", `/api/model-endpoints/${encodeURIComponent(id)}`);
   }
 
   authStatus(): Promise<AuthStatus> {

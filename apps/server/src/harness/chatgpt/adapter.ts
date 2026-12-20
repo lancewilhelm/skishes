@@ -156,7 +156,6 @@ interface CatalogModel {
 
 export class ChatGptLoopAdapter implements HarnessAdapter {
   readonly id: string;
-  readonly label: string;
   readonly acceptsSeedHistory = true;
   readonly startLogin?: () => Promise<LoginStart>;
   readonly finishLogin?: (code: string) => Promise<void>;
@@ -177,7 +176,6 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     this.sleep = options.sleep ?? sleepAbortable;
     const provider = options.provider ?? options.subscription;
     this.id = provider?.id ?? "chatgpt";
-    this.label = provider?.label ?? "ChatGPT";
     const auth = options.auth;
     if (auth) this.startLogin = async () => {
       const { url, code, done } = await auth.startLogin();
@@ -192,6 +190,11 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         options.onStatusChange?.();
       };
     }
+  }
+
+  /** Read each time, because an endpoint's name can change while Skishes runs. */
+  get label(): string {
+    return (this.options.provider ?? this.options.subscription)?.label ?? "ChatGPT";
   }
 
   async status(): Promise<HarnessInfo> {
@@ -324,7 +327,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       }, access, undefined, this.options.runScopes);
       const target = await this.target(request.model, request.signal);
       const { modelInfo, apiModel } = target;
-      const allowTools = apiModel?.tools ?? (this.options.provider?.id === "local" ? target.configuration?.tools === true : true);
+      const allowTools = apiModel?.tools ?? (this.options.provider?.endpoint ? target.configuration?.tools === true : true);
       const images = apiModel?.images === false || modelInfo?.input_modalities?.includes("image") === false ? undefined : request.images;
       let contextTokens: number | undefined;
       let contextCueShown = false;

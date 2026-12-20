@@ -5254,6 +5254,34 @@ dl.access-rows dd {
   margin-top: 12px;
 }
 
+.endpoints-heading {
+  margin-top: 10px;
+}
+
+.endpoints-heading h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.endpoints-heading .field-note {
+  margin: 4px 0 0;
+}
+
+.providers-pane > .provider-actions {
+  margin: 0;
+}
+
+.providers-pane > .provider-actions .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.providers-pane .provider .fields .connection-switch {
+  margin-top: 2px;
+}
+
 /* Appearance */
 
 .appearance-pane,

@@ -27,7 +27,7 @@ different folder, for example on a server's data disk.
 | `backups/before-<version>/skishes.db` | A copy of the database made just before updating to that version | Skishes |
 | `bin/skishes` | Executable shim placed on `PATH` during scheduled workspace script runs | Skishes |
 | `auth/chatgpt.json` | The ChatGPT sign-in of Skishes' own agent loop (mode `0600`) | Skishes |
-| `auth/providers.json` | API keys and settings for Skishes' model providers (mode `0600`) | Skishes |
+| `auth/providers.json` | API keys and settings for Skishes' model providers and OpenAI-compatible endpoints (mode `0600`) | Skishes |
 | `people/<person-id>/command-access.json` | Optional LAN grants for commands in Skishes' own loop | You |
 | `trash/agents/` and `trash/people/` | Folders of deleted agents and removed household members. Delete them by hand when you no longer need them. | Skishes |
 
