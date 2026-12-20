@@ -8,7 +8,9 @@ import {
   type TitleSettingsPatch,
 } from "@skishes/protocol";
 import { useEffect, useState, type FormEvent } from "react";
-import { api, loadHarnesses, loadModels, updatePreferences, useHarnesses, useStore } from "../store.ts";
+import { newAgentChoice } from "../providers.ts";
+import { api, loadHarnesses, updatePreferences, useHarnesses, useStore } from "../store.ts";
+import { ModelPickerField } from "./ModelPicker.tsx";
 import { Switch } from "./Switch.tsx";
 import { errorMessage } from "../errors.ts";
 
@@ -189,18 +191,14 @@ function ThreadTitles() {
   const harnesses = useHarnesses();
   const loaded = useStore((s) => s.harnesses !== null);
   const writers = harnesses.filter((harness) => harness.writesTitles && (harness.ready || harness.id === settings?.harness));
-  const models = useStore((s) => (settings?.harness ? s.models[settings.harness] : undefined));
 
   useEffect(() => {
     api.getTitleSettings().then(setSettings, (err: unknown) => setError(errorMessage(err)));
     if (!loaded) void loadHarnesses();
   }, [loaded]);
 
-  useEffect(() => {
-    if (settings?.harness) void loadModels(settings.harness);
-  }, [settings?.harness]);
-
   async function save(patch: TitleSettingsPatch) {
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -227,44 +225,27 @@ function ThreadTitles() {
       )}
       {settings && (
         <div className="title-settings-fields">
-          <label className="field">
-            <span>Title model provider</span>
-            <select
-              value={settings.harness ?? ""}
-              disabled={busy}
-              onChange={(event) => void save({ harness: event.target.value || null, model: null })}
-            >
-              <option value="">Off: use the first message</option>
-              {writers.map((harness) => (
-                <option key={harness.id} value={harness.id}>
-                  {harness.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Switch
+            label="Write titles with a model"
+            on={settings.harness !== null}
+            disabled={busy || (settings.harness === null && writers.length === 0)}
+            onChange={(on) => void save({ harness: on ? newAgentChoice(writers, null).harness : null, model: null })}
+          >
+            <strong>Write titles with a model</strong>
+            {writers.length === 0 && <span className="field-note">No provider that can write titles is ready. Set one up in Settings → Providers.</span>}
+          </Switch>
           {settings.harness && (
-            <label className="field">
+            <div className="field">
               <span>Title model</span>
-              <select
-                value={settings.model ?? ""}
-                disabled={busy || models?.status !== "ready"}
-                onChange={(event) => void save({ model: event.target.value || null })}
-              >
-                <option value="">Provider's default</option>
-                {models?.status === "ready" &&
-                  models.list.map((model) => (
-                    <option key={model.id} value={model.id}>
-                      {model.name}
-                    </option>
-                  ))}
-                {settings.model && models?.status === "ready" && !models.list.some((model) => model.id === settings.model) && (
-                  <option value={settings.model}>{settings.model}</option>
-                )}
-              </select>
-            </label>
+              <ModelPickerField
+                value={{ harness: settings.harness, model: settings.model, effort: null, fast: false }}
+                providers={writers}
+                modelOnly
+                onChange={({ harness, model }) => void save({ ...(harness === undefined ? {} : { harness }), ...(model === undefined ? {} : { model }) })}
+                note="Pick a small, fast model. A title is a few words."
+              />
+            </div>
           )}
-          {settings.harness && models?.status === "error" && <p className="field-note">{models.error}</p>}
-          {settings.harness && <p className="field-note">Pick a small, fast model. A title is a few words.</p>}
         </div>
       )}
     </section>

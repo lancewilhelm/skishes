@@ -1,5 +1,6 @@
 import type { HarnessInfo, ModelInfo } from "@skishes/protocol";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useDismiss } from "../hooks.ts";
 import { providerChoices } from "../providers.ts";
 import {
   effortName,
@@ -21,25 +22,166 @@ export interface ModelPickerValue {
   fast: boolean;
 }
 
+/** The menu never grows past this height, or shrinks below the other one to fit beside its button. */
+const MENU_HEIGHT = { min: 220, max: 560 };
+
 /**
- * Shared two-column provider, model, reasoning, and fast-mode picker body.
- * Used in both the composer pill menu and the agent settings panel.
+ * The button that shows a model choice, and the menu that changes it. Every place that picks a
+ * model uses it. The chat shows it as a pill, with its own label, and forms show it as a field.
  */
-export function ModelPickerPanel({
+export function ModelPicker({
+  value,
+  onChange,
+  pill,
+  direction,
+  providers,
+  modelOnly = false,
+  switching = false,
+  disabled = false,
+  title,
+}: {
+  value: ModelPickerValue;
+  onChange: (change: Partial<ModelPickerValue>) => void;
+  /** The label of the pill in the chat. Without it, the button is a form field. */
+  pill?: string;
+  /** Where the menu opens. Without it, the menu opens down, or up when there is more room there. */
+  direction?: "up" | "down";
+  /** The providers to choose from. All of them by default. */
+  providers?: HarnessInfo[];
+  /** Leaves out the reasoning level and fast mode, for a choice that has none. */
+  modelOnly?: boolean;
+  /** True inside an existing thread to explain how switching providers hands off history. */
+  switching?: boolean;
+  disabled?: boolean;
+  title?: string;
+}) {
+  const all = useHarnesses();
+  const harnesses = providers ?? all;
+  const models = useStore((s) => s.models);
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState<{ direction: "up" | "down"; height: number } | null>(null);
+  const close = () => setOpen(false);
+  useDismiss(open, root, close);
+
+  useEffect(() => {
+    // The button names the default model too, so it needs the list before the menu opens.
+    void loadModels(value.harness);
+  }, [value.harness, open]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const measure = () => {
+      const button = root.current?.getBoundingClientRect();
+      if (!button) return;
+      // The scroll area around the button cuts the menu off. Its own menu in the chat has nothing around it.
+      const area = direction ? null : scrollArea(root.current!)?.getBoundingClientRect();
+      const above = button.top - Math.max(0, area?.top ?? 0) - 16;
+      const below = Math.min(window.innerHeight, area?.bottom ?? window.innerHeight) - button.bottom - 16;
+      const side = direction ?? (below >= MENU_HEIGHT.max || below >= above ? "down" : "up");
+      setPlace({ direction: side, height: Math.min(MENU_HEIGHT.max, Math.max(MENU_HEIGHT.min, side === "up" ? above : below)) });
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [open, direction]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onFocus = (event: FocusEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    // Escape closes only the menu, not the dialog or panel that the form is in.
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+    };
+    document.addEventListener("focusin", onFocus);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("focusin", onFocus);
+      document.removeEventListener("keydown", onKey, true);
+    };
+  }, [open]);
+
+  return (
+    <div className={pill === undefined ? "agent-model-picker" : "pill-root"} ref={root}>
+      <button
+        type="button"
+        className={`${pill === undefined ? "model-trigger" : "chat-pill"}${open ? " open" : ""}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={disabled}
+        title={title}
+        onClick={() => setOpen((was) => !was)}
+      >
+        <span className={pill === undefined ? "model-trigger-label" : undefined}>{pill ?? modelSummary(harnesses, models, value)}</span>
+        {pill === undefined ? (
+          <span className="model-trigger-chevron" aria-hidden="true">
+            <Icon name="down" size={15} />
+          </span>
+        ) : (
+          <Icon name="down" size={14} />
+        )}
+      </button>
+      {open && (
+        <div
+          className={`menu wide ${place?.direction ?? direction ?? "down"}${pill === undefined ? " agent-model-menu" : ""}`}
+          role="menu"
+          style={place ? { maxHeight: place.height } : undefined}
+        >
+          <ModelChoices
+            value={value}
+            harnesses={harnesses}
+            models={models}
+            modelOnly={modelOnly}
+            switching={switching}
+            onChange={onChange}
+          />
+          <ModelPickerFooter close={close} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The closest area around an element that scrolls or hides what does not fit. */
+function scrollArea(element: HTMLElement): HTMLElement | null {
+  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+    if (getComputedStyle(parent).overflowY !== "visible") return parent;
+  }
+  return null;
+}
+
+/** The picker as a form field, with the provider's error or a `note` under it. */
+export function ModelPickerField({ note, ...picker }: Parameters<typeof ModelPicker>[0] & { note?: ReactNode }) {
+  const list = useStore((s) => s.models[picker.value.harness]);
+  return (
+    <>
+      <ModelPicker {...picker} />
+      {list?.status === "error" && <p className="field-note error model-note">{list.error}</p>}
+      {note && <p className="field-note model-note">{note}</p>}
+    </>
+  );
+}
+
+/** The menu's two columns: the provider and model, then the reasoning level, fast mode, and plan usage. */
+function ModelChoices({
   value,
   harnesses,
   models,
-  switching = false,
+  modelOnly,
+  switching,
   onChange,
-  footer,
 }: {
   value: ModelPickerValue;
   harnesses: HarnessInfo[];
   models: Record<string, ModelList>;
-  /** True inside an existing thread to explain how switching providers hands off history. */
-  switching?: boolean;
+  modelOnly: boolean;
+  switching: boolean;
   onChange: (change: Partial<ModelPickerValue>) => void;
-  footer?: ReactNode;
 }) {
   const harness = harnesses.find((h) => h.id === value.harness) ?? null;
   const choices = providerChoices(harnesses, value.harness);
@@ -58,165 +200,66 @@ export function ModelPickerPanel({
   };
 
   return (
-    <>
-      <div className="menu-columns">
-        <div className="menu-column">
+    <div className="menu-columns">
+      <div className="menu-column">
+        <section>
+          <h3>Provider</h3>
+          {choices.length === 0 && <p className="menu-status">Loading providers…</p>}
+          {choices.map((h) => {
+            return (
+              <MenuItem
+                key={h.id}
+                selected={h.id === value.harness}
+                disabled={!h.ready}
+                hint={h.ready ? undefined : (h.detail ?? "Not ready")}
+                onClick={() => {
+                  if (h.id !== value.harness) {
+                    onChange({ harness: h.id, model: null, effort: null, fast: false });
+                  }
+                }}
+              >
+                {h.label}
+                {!h.ready && <span className="muted"> · Not ready</span>}
+              </MenuItem>
+            );
+          })}
+        </section>
+        <section className="models">
+          <h3>Model</h3>
+          <MenuItem selected={value.model === null} onClick={() => pickModel(null)}>
+            Default{defaultModel ? <span className="muted"> · {defaultModel.name}</span> : null}
+          </MenuItem>
+          {list?.status === "loading" && <p className="menu-status">Loading models…</p>}
+          {list?.status === "error" && <p className="menu-status error">{list.error}</p>}
+          {list?.status === "ready" &&
+            list.list.map((m) => (
+              <MenuItem key={m.id} selected={m.id === value.model} onClick={() => pickModel(m.id)}>
+                {m.name}
+              </MenuItem>
+            ))}
+        </section>
+      </div>
+      <div className="menu-column side">
+        {!modelOnly && info?.efforts && (
           <section>
-            <h3>Provider</h3>
-            {choices.map((h) => {
-              return (
-                <MenuItem
-                  key={h.id}
-                  selected={h.id === value.harness}
-                  disabled={!h.ready}
-                  hint={h.ready ? undefined : (h.detail ?? "Not ready")}
-                  onClick={() => {
-                    if (h.id !== value.harness) {
-                      onChange({ harness: h.id, model: null, effort: null, fast: false });
-                    }
-                  }}
-                >
-                  {h.label}
-                  {!h.ready && <span className="muted"> · Not ready</span>}
-                </MenuItem>
-              );
-            })}
+            <h3>Reasoning</h3>
+            <EffortPicker info={info} value={value.effort} onChange={(next) => onChange({ effort: next })} />
           </section>
-          <section className="models">
-            <h3>Model</h3>
-            <MenuItem selected={value.model === null} onClick={() => pickModel(null)}>
-              Default{defaultModel ? <span className="muted"> · {defaultModel.name}</span> : null}
-            </MenuItem>
-            {list?.status === "loading" && <p className="menu-status">Loading models…</p>}
-            {list?.status === "error" && <p className="menu-status error">{list.error}</p>}
-            {list?.status === "ready" &&
-              list.list.map((m) => (
-                <MenuItem key={m.id} selected={m.id === value.model} onClick={() => pickModel(m.id)}>
-                  {m.name}
-                </MenuItem>
-              ))}
-          </section>
-        </div>
-        <div className="menu-column side">
-          {info?.efforts && (
-            <section>
-              <h3>Reasoning</h3>
-              <EffortPicker info={info} value={value.effort} onChange={(next) => onChange({ effort: next })} />
-            </section>
-          )}
-          {info?.fast && (
-            <section>
-              <FastSwitch info={info} value={value.fast} onChange={(next) => onChange({ fast: next })} />
-            </section>
-          )}
-          {harness?.ready && USAGE_PROVIDERS.has(harness.id) && <PlanUsage harness={harness.id} />}
-          <ProviderNote harness={harness} switching={switching} />
-        </div>
-      </div>
-      {footer}
-    </>
-  );
-}
-
-/**
- * A button that shows a model choice and opens the picker below it. The agent form and
- * Settings → Defaults use it. `note` shows under the button while the picker is closed.
- */
-export function ModelPickerField({
-  value,
-  onChange,
-  note,
-}: {
-  value: ModelPickerValue;
-  onChange: (change: Partial<ModelPickerValue>) => void;
-  note?: ReactNode;
-}) {
-  const harnesses = useHarnesses();
-  const models = useStore((s) => s.models);
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const [room, setRoom] = useState<number | null>(null);
-
-  useEffect(() => {
-    void loadModels(value.harness);
-  }, [value.harness]);
-
-  useLayoutEffect(() => {
-    if (!open) return;
-    const measure = () => {
-      const box = root.current?.getBoundingClientRect();
-      if (!box) return;
-      setRoom(Math.max(220, window.innerHeight - box.bottom - 80));
-    };
-    measure();
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    void loadModels(value.harness);
-    const outside = (event: Event) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        setOpen(false);
-      }
-    };
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("focusin", outside);
-    document.addEventListener("keydown", onKey, true);
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("focusin", outside);
-      document.removeEventListener("keydown", onKey, true);
-    };
-  }, [open, value.harness]);
-
-  const list = models[value.harness];
-
-  return (
-    <>
-      <div className="agent-model-picker" ref={root}>
-        <button
-          type="button"
-          className={`model-trigger${open ? " open" : ""}`}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          onClick={() => setOpen((was) => !was)}
-        >
-          <span className="model-trigger-label">{modelSummary(harnesses, models, value)}</span>
-          <span className="model-trigger-chevron" aria-hidden="true">
-            <Icon name="down" size={15} />
-          </span>
-        </button>
-        {open && (
-          <div
-            className="menu wide down agent-model-menu"
-            role="menu"
-            style={room ? { maxHeight: Math.min(460, room) } : undefined}
-          >
-            <ModelPickerPanel
-              value={value}
-              harnesses={harnesses}
-              models={models}
-              onChange={onChange}
-              footer={<ModelPickerFooter close={() => setOpen(false)} />}
-            />
-          </div>
         )}
+        {!modelOnly && info?.fast && (
+          <section>
+            <FastSwitch info={info} value={value.fast} onChange={(next) => onChange({ fast: next })} />
+          </section>
+        )}
+        {harness?.ready && USAGE_PROVIDERS.has(harness.id) && <PlanUsage harness={harness.id} />}
+        <ProviderNote harness={harness} switching={switching} />
       </div>
-      {!open && list?.status === "error" && <p className="field-note error model-note">{list.error}</p>}
-      {!open && note && <p className="field-note model-note">{note}</p>}
-    </>
+    </div>
   );
 }
 
 /** The provider, the model or its default, and the level and Fast when they are set. */
-export function modelSummary(harnesses: HarnessInfo[], models: Record<string, ModelList>, value: ModelPickerValue): string {
+function modelSummary(harnesses: HarnessInfo[], models: Record<string, ModelList>, value: ModelPickerValue): string {
   const list = models[value.harness];
   const defaultModel = list?.status === "ready" ? list.list.find((m) => m.isDefault) : undefined;
   return [
@@ -229,7 +272,7 @@ export function modelSummary(harnesses: HarnessInfo[], models: Record<string, Mo
     .join(" · ");
 }
 
-export function ModelPickerFooter({ close }: { close: () => void }) {
+function ModelPickerFooter({ close }: { close: () => void }) {
   return (
     <div className="menu-footer-row">
       <button
@@ -251,7 +294,7 @@ export function ModelPickerFooter({ close }: { close: () => void }) {
 }
 
 /** A row of levels. "Default" names the model's own level when the harness reports it. */
-export function EffortPicker({
+function EffortPicker({
   info,
   value,
   onChange,
@@ -291,7 +334,7 @@ export function EffortPicker({
 }
 
 /** The fast mode switch, with what it costs. */
-export function FastSwitch({
+function FastSwitch({
   info,
   value,
   onChange,
