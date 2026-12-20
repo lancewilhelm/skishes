@@ -4,6 +4,7 @@ import { formatElapsedVerbose } from "../sidebar.ts";
 import { api } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { MessageView } from "./MessageView.tsx";
+import { cardTime } from "../time-dividers.ts";
 
 export function useVoiceTranscript(threadId: string, callId: string, messages: readonly Message[], open: boolean) {
   const [stored, setStored] = useState<Message[] | null>(null);
@@ -41,10 +42,7 @@ export function VoiceTranscriptCard({ threadId, callId, messages, agentName, onC
   if (!first || !last) return null;
   const spoken = transcript.turns.find((message) => message.role === "user")?.text ?? "";
   const elapsed = (last.completedAt ?? last.createdAt) - first.createdAt;
-  const date = new Date(first.createdAt);
-  const time = new Date().toDateString() === date.toDateString()
-    ? date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
-    : date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const time = cardTime(first.createdAt);
   const details = elapsed >= 1000 ? `${time} · ${formatElapsedVerbose(elapsed)}` : time;
 
   return (

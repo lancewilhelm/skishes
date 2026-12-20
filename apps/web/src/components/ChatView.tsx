@@ -19,7 +19,8 @@ import {
   useThreadProposals,
 } from "../store.ts";
 import { sameMessageIds, type SwitchPoint, switchPoints } from "../switches.ts";
-import { timeDividerLabel, timeDividers } from "../time-dividers.ts";
+import { formatDayTime } from "../dates.ts";
+import { timeDividers } from "../time-dividers.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { ChatPill } from "./ChatPill.tsx";
 import { WatchComputer } from "./AgentComputer.tsx";
@@ -572,7 +573,7 @@ function useTimeDividers(messages: Message[]): Set<string> {
 function TimeDivider({ at }: { at: number }) {
   return (
     <div className="time-divider" role="separator">
-      <time dateTime={new Date(at).toISOString()}>{timeDividerLabel(at)}</time>
+      <time dateTime={new Date(at).toISOString()}>{formatDayTime(at)}</time>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import type { BuildInfo, ReleaseChannel, UpdatePhase, UpdateStatus } from "@skishes/protocol";
 import type { ConfirmRequest } from "./confirm.ts";
+import { formatDayTime, formatTime } from "./dates.ts";
 
 export type UpdateInstallStep = Exclude<UpdatePhase, "failed"> | "reconnecting";
 
@@ -24,9 +25,8 @@ const INSTALL_STEP_LABELS: Record<Exclude<UpdatePhase, "failed">, string> = {
   restarting: "Restarting Skishes",
 };
 
-const defaultFormatDate = (ts: number): string => new Date(ts).toLocaleString();
-const defaultFormatTime = (ts: number): string =>
-  new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const defaultFormatDate = (ts: number): string => formatDayTime(ts, { inSentence: true });
+const defaultFormatTime = (ts: number): string => formatTime(ts);
 
 export function channelLabel(channel: ReleaseChannel): string {
   return channel === "dev" ? "Dev" : "Stable";
@@ -53,9 +53,9 @@ export function formatLastUpdated(
   if (status.lastApplied) {
     const when = formatDate(status.lastApplied.at);
     if (status.lastApplied.to === status.build.version) {
-      return `Updated to ${status.lastApplied.to} from ${status.lastApplied.from} on ${when}.`;
+      return `Updated to ${status.lastApplied.to} from ${status.lastApplied.from} ${when}.`;
     }
-    return `Last updated to ${status.lastApplied.to} on ${when}.`;
+    return `Last updated to ${status.lastApplied.to} ${when}.`;
   }
   if (!status.disabled) return "Not updated yet.";
   return null;
