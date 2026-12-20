@@ -19,8 +19,9 @@ import { ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
 
 /**
- * The agent's Threads tab, with a search box: the person's open conversations, then scheduled
- * runs grouped by task, then messages from other agents, then settled threads.
+ * The agent's Threads tab, with a search box: the pinned threads, then the person's other open
+ * conversations, then scheduled runs grouped by task, then messages from other agents, then
+ * settled threads.
  */
 export function ThreadsView() {
   const agentId = useStore((s) => s.view.agentId);
@@ -70,6 +71,7 @@ export function ThreadsView() {
             <p className="threads-empty">No threads match “{query.trim()}”.</p>
           ) : (
             <>
+              <ThreadGroup label="Pinned" threads={shown.pinned} now={now} />
               <ThreadGroup label="Open" threads={shown.open} now={now} />
               {shown.scheduled.length > 0 && (
                 <section className="threads-group" aria-labelledby="threads-scheduled">

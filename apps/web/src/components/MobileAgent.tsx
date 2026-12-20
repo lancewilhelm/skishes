@@ -262,7 +262,10 @@ function AgentSheet({
   onNavigate: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const openThreads = useStore((s) => threadGroups(s.threads, agent.id).open.length);
+  const openThreads = useStore((s) => {
+    const { pinned, open } = threadGroups(s.threads, agent.id);
+    return pinned.length + open.length;
+  });
   const appCount = useStore((s) => s.apps[agent.id]?.length ?? null);
   const model = useStore((s) => modelName(s.models, agent.harness, agent.model)) ?? agent.model;
   const toolsOn = Object.values(agent.tools).filter(Boolean).length;

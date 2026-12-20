@@ -270,9 +270,11 @@ export function sidebarModel(
 }
 
 interface ThreadGroups {
-  /** The person's open conversations. */
+  /** The threads that the person pinned, in the order that they were pinned, as in the sidebar. */
+  pinned: ThreadSummary[];
+  /** The person's open conversations that are not pinned. */
   open: ThreadSummary[];
-  /** Scheduled runs that are not conversations, one group per task. */
+  /** Scheduled runs that are neither conversations nor pinned, one group per task. */
   scheduled: CollapsedGroup[];
   /** The conversations that the agent shares with other agents, newest first. */
   withAgents: ThreadSummary[];
@@ -289,9 +291,9 @@ export interface CollapsedGroup {
 
 /**
  * The Threads tab: every thread for the agent except its feed, newest first. Open threads are
- * split into the person's conversations, scheduled runs grouped by task, and the agent's
- * conversations with other agents. A query keeps the threads whose title, or whose other
- * agent's name, contains it, ignoring case. `taskNames` maps task IDs to their current names.
+ * split into the pinned ones, the person's other conversations, scheduled runs grouped by task,
+ * and the agent's conversations with other agents. A query keeps the threads whose title, or
+ * whose other agent's name, contains it, ignoring case. `taskNames` maps task IDs to their current names.
  * A run of a task that is not there takes its name from its title, "<Task> · <Date>".
  * `agentNames` maps agent IDs to their current names.
  */
@@ -303,7 +305,7 @@ export function threadGroups(
   agentNames: ReadonlyMap<string, string> = new Map(),
 ): ThreadGroups {
   const needle = query.trim().toLocaleLowerCase();
-  const groups: ThreadGroups = { open: [], scheduled: [], withAgents: [], settled: [] };
+  const groups: ThreadGroups = { pinned: [], open: [], scheduled: [], withAgents: [], settled: [] };
   const byKey = new Map<string, CollapsedGroup>();
   const addTo = (list: CollapsedGroup[], key: string, name: string, thread: ThreadSummary) => {
     let group = byKey.get(key);
@@ -319,6 +321,7 @@ export function threadGroups(
     if (!isAgentThread(thread, agentId)) continue;
     if (needle && !matches(thread, needle, agentNames, agentId)) continue;
     if (thread.settledAt !== null) groups.settled.push(thread);
+    else if (thread.pinnedAt !== undefined) groups.pinned.push(thread);
     // An old thread from another agent, which Skishes deletes at its next start, waits here.
     else if (thread.source === "agent" || thread.source === "group") groups.withAgents.push(thread);
     else if (isConversation(thread)) groups.open.push(thread);
@@ -328,6 +331,7 @@ export function threadGroups(
       addTo(groups.scheduled, `task:${thread.taskId ?? titleName}`, name, thread);
     }
   }
+  groups.pinned = pinnedThreads(groups.pinned);
   return groups;
 }
 
@@ -357,7 +361,7 @@ export function otherAgentIds(thread: Pick<ThreadSummary, "source" | "fromAgentI
 /** How many threads the groups hold. */
 export function threadGroupsCount(groups: ThreadGroups): number {
   const collapsed = groups.scheduled.reduce((sum, group) => sum + group.threads.length, 0);
-  return groups.open.length + groups.withAgents.length + collapsed + groups.settled.length;
+  return groups.pinned.length + groups.open.length + groups.withAgents.length + collapsed + groups.settled.length;
 }
 
 /** The task name in a run's title, "<Task> · <Date>". */
