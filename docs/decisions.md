@@ -77,6 +77,8 @@ and only for the current agent.
   it also unpins it, and pinning a settled thread opens it again.
 - **The order is the order of pinning.** The rows do not move when a thread gets a message, so the
   person can learn where each one is.
+- **The Threads tab has a Pinned section above Open**, in the same order as the sidebar. A pinned
+  thread moves there from its usual section, so that the tab lists each thread once.
 - **Each browser keeps which agents are folded**, like the sidebar's width.
 - **Groups and conversations between two agents have no pin,** because they get their own rows.
 

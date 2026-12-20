@@ -18,7 +18,8 @@ moves back to open, or deletes the thread. The CLI lists the same threads.
   Settled group, and `Move back to open` reverses it.
 - `threads-pin` keeps a thread under its agent's row in the sidebar and the phone's roster, from the
   `Pin thread` button in its header or its ⋯ menu. `Hide <agent>'s threads` folds them, and the
-  folded row shows the count. Settling a thread unpins it.
+  folded row shows the count. Settling a thread unpins it. The Threads tab lists pinned threads
+  under `Pinned · n`, above `Open · n`, and not again in another section.
 - `threads-tab` lists the agent's threads under `Open · n` and `Settled · n`, with where each one
   started, and its search box filters them by title.
 - `threads-tab-new` starts a new thread from the header's `New thread` button or the Threads
@@ -78,7 +79,8 @@ Preconditions:
   **Show open threads in the sidebar** first to see only pinned threads, in
   `group: Skish's pinned threads`. Click `Hide Skish's threads`: the group leaves, the button
   becomes `Show Skish's threads`, and a reload keeps it folded. `/api/threads` shows `pinnedAt`
-  on the thread. Click `Unpin thread` to undo it.
+  on the thread. The Threads tab shows `heading: Pinned · 1` above `Open · n`. Click `Unpin thread`
+  to undo it, and the thread goes back under `Open · n`.
 - **Threads tab.** Run `$V browser click --role button --name "All threads · 2"`. The address is
   `/a/default/threads`, and `tab: Threads` is selected. Take a snapshot. It has
   `searchbox: Search Skishes' threads`, `heading: Open · 1` with the `thread drop` row, and

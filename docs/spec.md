@@ -1476,8 +1476,10 @@ Inbox and the two sidebar modes.
   [Interface](#interface)). On desktop, click the avatar or name to open the agent's
   **Profile**. With a mouse, the cursor changes to a pointer when you hover over either one.
 - **Threads tab.** The Threads tab lists every thread for the agent, with where each one
-  started, in four sections:
-  - **Open**: the person's conversations. A scheduled run or a message from another agent
+  started, in five sections. A section with no threads does not show:
+  - **Pinned**: the threads that the person pinned, in the same order as in the sidebar. A
+    pinned thread, or a pinned scheduled run, shows only here.
+  - **Open**: the person's other conversations. A scheduled run or a message from another agent
     joins them once the person writes in it (Skishes records the first time as `repliedAt` on
     the thread) or while it waits for the person.
   - **Scheduled runs**: the other runs, with one collapsed row per task. The row shows the

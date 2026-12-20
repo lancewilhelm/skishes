@@ -280,6 +280,22 @@ describe("Threads tab", () => {
     expect(threadGroupsCount(groups)).toBe(4);
   });
 
+  test("lists pinned threads apart from the others, in the order that they were pinned", () => {
+    const list = [
+      ...threads,
+      makeThread({ id: "pinned second", title: "Plumber notes", pinnedAt: 20, updatedAt: 90 }),
+      makeThread({ id: "pinned first", pinnedAt: 10, updatedAt: 5 }),
+      makeThread({ id: "pinned run", title: "Morning brief · Dec 10", source: "schedule", taskId: "t1", pinnedAt: 30 }),
+      makeThread({ id: "pinned elsewhere", agentId: "travel", pinnedAt: 1 }),
+    ];
+    const groups = threadGroups(list, "skishes");
+    expect(ids(groups.pinned)).toEqual(["pinned first", "pinned second", "pinned run"]);
+    expect(ids(groups.open)).toEqual(["plumber"]);
+    expect(runIds(groups)).toEqual([["Morning brief", ["brief"]]]);
+    expect(threadGroupsCount(groups)).toBe(7);
+    expect(ids(threadGroups(list, "skishes", "plumber").pinned)).toEqual(["pinned second"]);
+  });
+
   test("groups scheduled runs by task, with the task's current name when it is known", () => {
     const runs = [
       makeThread({ id: "mail 1", title: "Important email · Dec 9", source: "schedule", taskId: "mail", updatedAt: 10 }),
@@ -343,7 +359,7 @@ describe("Threads tab", () => {
     expect(groups.settled).toEqual([]);
     expect(ids(threadGroups(threads, "skishes", "i").settled)).toEqual(["printer", "gmail"]);
     expect(runIds(threadGroups(threads, "skishes", "brief"))).toEqual([["Morning brief", ["brief"]]]);
-    expect(threadGroups(threads, "skishes", "feed")).toEqual({ open: [], scheduled: [], withAgents: [], settled: [] });
+    expect(threadGroups(threads, "skishes", "feed")).toEqual({ pinned: [], open: [], scheduled: [], withAgents: [], settled: [] });
   });
 
   test("says where each thread started", () => {

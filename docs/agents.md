@@ -579,8 +579,8 @@ menu button in the top-left corner to reach the same sidebar.
   message stays in the feed. The host owner can change when Skishes compacts the feed in
   **Settings → Defaults**.
 - **See the agent's threads.** The agent's **Threads** tab
-  lists every thread with where each one started: your open conversations, then
-  **Scheduled runs** grouped by task, then **Other Skishes**, then **Settled**. **Other
+  lists every thread with where each one started: your pinned threads, then your other open
+  conversations, then **Scheduled runs** grouped by task, then **Other Skishes**, then **Settled**. **Other
   Skishes** has one row for each group that the agent is in, and one for each agent that this
   agent talks with. The scheduled groups
   start collapsed, and a search opens the ones that match. In **Settings →
@@ -627,7 +627,8 @@ menu button in the top-left corner to reach the same sidebar.
   the agent's feed.
 - **Pin a thread** that you keep going back to with the pin button at the top of the thread, or
   with **Pin thread** in its ⋯ menu. It then stays under its agent in the sidebar, or in the
-  list of Skishes on a phone, so one press opens it. The arrow on the agent's row folds the
+  list of Skishes on a phone, so one press opens it. It also moves to **Pinned**, at the top of
+  the agent's **Threads** tab. The arrow on the agent's row folds the
   threads away and shows how many are pinned. Press the pin again when you no longer need the
   thread there. Settling a thread also unpins it.
 - **Rename, settle, or delete a thread** from its ⋯ button, which shows when you point at
