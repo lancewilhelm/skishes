@@ -157,8 +157,6 @@ async function readToolText(response: Response): Promise<string> {
   const decoder = new TextDecoder();
   let bytes = 0;
   let json = "";
-  // Preserve CRLF framing when the two bytes arrive in separate chunks.
-  let trailingCr = false;
   try {
     for (;;) {
       const { value, done } = await reader.read();
@@ -169,14 +167,7 @@ async function readToolText(response: Response): Promise<string> {
         json += decoder.decode(value, { stream: true });
         continue;
       }
-      let chunk = value;
-      if (trailingCr) {
-        chunk = new Uint8Array(value.byteLength + 1);
-        chunk[0] = 13;
-        chunk.set(value, 1);
-      }
-      trailingCr = chunk.at(-1) === 13;
-      for (const data of parser.push(trailingCr ? chunk.subarray(0, -1) : chunk)) {
+      for (const data of parser.push(value)) {
         const result = toolText(data);
         if (result !== undefined) return result;
       }

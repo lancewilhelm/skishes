@@ -1,4 +1,4 @@
-import type { TokenUsage } from "@skishes/protocol";
+import { SseParser, type TokenUsage } from "@skishes/protocol";
 
 /** Model-facing history. ChatGPT stores its Responses items here without translation. */
 export type LoopItem = Record<string, unknown> & { type?: string };
@@ -51,4 +51,14 @@ export interface ModelCallbacks {
 export interface ModelCodec {
   encode(input: ModelRequest, settings?: ModelSettings): Record<string, unknown>;
   read(response: Response, callbacks: ModelCallbacks): Promise<ModelRound>;
+}
+
+/** The JSON events of a server-sent event stream. */
+export async function* readEvents<T>(body: NonNullable<Response["body"]>): AsyncGenerator<T> {
+  const parser = new SseParser();
+  for await (const chunk of body) {
+    for (const data of parser.push(chunk)) {
+      if (data.trim() !== "[DONE]") yield JSON.parse(data) as T;
+    }
+  }
 }

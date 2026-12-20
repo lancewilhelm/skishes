@@ -143,15 +143,8 @@ async function read(response: Response, callbacks: Parameters<ModelCodec["read"]
   let usage: TokenUsage | undefined;
   let done = false;
   let finishReason: string | undefined;
-  // SseParser normalizes CRLF within each chunk; retain a trailing CR across chunks.
-  let trailingCr = false;
   for await (const chunk of response.body) {
-    const bytes: Uint8Array = new Uint8Array(chunk.length + (trailingCr ? 1 : 0));
-    if (trailingCr) bytes[0] = 13;
-    bytes.set(chunk, trailingCr ? 1 : 0);
-    trailingCr = bytes.at(-1) === 13;
-    const normalized = trailingCr ? bytes.subarray(0, bytes.length - 1) : bytes;
-    for (const data of parser.push(normalized)) {
+    for (const data of parser.push(chunk)) {
       if (data === "[DONE]") { done = true; break; }
       let decoded: unknown;
       try { decoded = JSON.parse(data); } catch { throw new Error("The model returned invalid stream data."); }
