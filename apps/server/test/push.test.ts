@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, verify } from "node:crypto";
 import { SkishesClient } from "@skishes/protocol";
 import { type AppOptions } from "../src/app.ts";
+import { browserClient } from "./fixtures/browser-client.ts";
 import { seedDefaultAgent, testHosts } from "./fixtures/test-app.ts";
 import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
@@ -143,10 +144,16 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
     const sent: CapturedPush[] = [];
     let nextStatus = 201;
 
-    const { app, home, client } = startPushApp({
+    // Remote access needs a password, so the owner sets one first.
+    const local = startPushApp();
+    await local.client.updateAccount({ newPassword: "owner-strong-password" });
+    await local.app.stop();
+    const { app, home, url } = startPushApp({
       publicUrl: "https://mac-mini.tail12345.ts.net",
       pushFetch: capturePushes(sent, () => nextStatus),
-    });
+    }, local.home);
+    const client = browserClient(url).client;
+    await client.login({ username: "owner", password: "owner-strong-password" });
 
     const initial = await client.pushStatus();
     expect(initial.vapidPublicKey.length).toBeGreaterThan(60);
@@ -193,7 +200,9 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
     await app.stop();
     apps.pop();
 
-    const restartedStatus = await startPushApp({}, home).client.pushStatus();
+    const restarted = browserClient(startPushApp({}, home).url).client;
+    await restarted.login({ username: "owner", password: "owner-strong-password" });
+    const restartedStatus = await restarted.pushStatus();
     expect(restartedStatus.vapidPublicKey).toBe(savedVapidKey);
   });
 

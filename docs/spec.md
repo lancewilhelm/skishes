@@ -696,7 +696,9 @@ its current state, including progress from a turn that is still running.
   host owner chooses which home-network services people can grant. Grants survive
   edits within the approved destination and operation.
 - The host listens on loopback by default. Remote access requires a password and
-  an allowed host. See the [deployment guide](deployment.md) for private HTTPS access.
+  an allowed host, and the host does not start when remote access is configured without a
+  password. After five wrong passwords for a username, each further try waits longer, up to a
+  minute. See the [deployment guide](deployment.md) for private HTTPS access.
 - **Process cleanup.** When a command or a scheduled script finishes, times out, or is
   stopped, Skishes stops every process that belongs to that run, including ones that
   left its process group or session. It stops a process only with evidence that the
@@ -737,7 +739,8 @@ its current state, including progress from a turn that is still running.
   work that nobody saw.
 - **Skill installs.** The host contacts GitHub, skills.sh, ClawHub, or an address that a
   person gave only when that person searches for a skill or reviews one to install, and
-  then sends only `skishes` as its user agent. See [Skills](#skills).
+  then sends only `skishes` as its user agent. A public address may not redirect to a private
+  network. See [Skills](#skills).
 - **Updates.** The host contacts GitHub only after the host owner turns on update checks
   or presses Check now, and then sends only `skishes/<version> (<channel>)` as its user
   agent. Each release manifest is signed with Ed25519, and a download must match the
@@ -1642,9 +1645,14 @@ download it appear just under the widget's bottom-right corner when the person p
 the widget, and they always show on touch screens. They sit outside the page so that they
 never cover its own controls. The usual chat spacing starts below the buttons.
 
-- A page can still navigate its own frame to another address. The agent already has
-  network access through its tools, so this gives a misled agent no new way to send data
-  out.
+- A page can still navigate its own frame to another address. An agent with **Internet for
+  commands** on already has network access through its tools, so this gives a misled agent no
+  new way to send data out.
+- When **Internet for commands** is off, Skishes puts the page in a frame inside another page, and
+  the outer page's policy stops that frame from going to any address. Links to parts of the same
+  page still work. A link to a website shows the browser's "blocked" page. This does not stop every
+  channel: browsers have no policy for WebRTC, and Chrome opens a connection to the other host,
+  without sending a request, before it blocks the page.
 
 The first check is a filterable table that an agent makes in a thread. Filter the rows,
 reload the thread, and check that the table still works. Then check that the page cannot

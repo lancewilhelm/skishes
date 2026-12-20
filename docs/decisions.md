@@ -3,6 +3,29 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-20. Four limits from the security review
+
+The owner approved these after the [efficiency and security pass](reviews/2026-12-20-efficiency-pass.md).
+
+- **Skishes does not start with remote access and no password.** Before, it started and refused
+  remote requests, but it knew them only by their host name and forwarding headers. A proxy that
+  hides both made every visitor look local, and a local visitor is the owner until there is a
+  password. `skishes service install` checks this too, because the service manager would restart a
+  host that refuses to start again and again.
+- **Wrong passwords slow down the next try** (`apps/server/src/password-gate.ts`). After five for one
+  username, each further one adds a wait of 1 second, then 2, up to 60. The wait belongs to the
+  username and not to the address, because behind a proxy every visitor has the same address. The
+  cost is that someone who keeps guessing can delay that person's sign-in. A username without an
+  account gets the same work and the same answers, and at most four checks run at once, because
+  each takes about 64 MB.
+- **A page of an agent without internet access cannot leave its frame.** The page goes inside an
+  `srcdoc` frame, and the page around it has a policy that allows no frame address. We did not use
+  one policy for the whole web app, because it would also stop the pages of agents that do have
+  internet access. WebRTC and the bare connection that Chrome opens before it blocks a page remain,
+  because no policy in the browser stops them.
+- **A public site cannot redirect a skill install to a private network.** The person can still paste
+  a private address, so a skill registry at home works.
+
 ## 2026-12-20. A streaming answer renders once per frame
 
 **The web app collects the pieces of a streaming answer for 16 ms and then renders them together**

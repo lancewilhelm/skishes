@@ -69,6 +69,23 @@ describe("Slice 6a: remote access configuration helpers", () => {
 });
 
 describe("Slice 6a: remote access hardening and proxy support", () => {
+  test("refuses remote hostnames until the host owner sets a password", async () => {
+    const home = tempHome();
+    for (const remote of [{ publicUrl: "https://mac-mini.tail12345.ts.net" }, { allowedHosts: ["mac-mini.tail12345.ts.net"] }]) {
+      expect(() => startReachApp({ home, ...remote })).toThrow(
+        "Refusing to accept requests for mac-mini.tail12345.ts.net without a password",
+      );
+    }
+    // A loopback name is not remote access.
+    const localApp = startReachApp({ home, allowedHosts: ["127.0.0.2"] });
+    await setPassword(localApp);
+    await localApp.stop();
+    apps.pop();
+
+    const remoteApp = startReachApp({ home, publicUrl: "https://mac-mini.tail12345.ts.net" });
+    expect(remoteApp.publicUrl).toBe("https://mac-mini.tail12345.ts.net");
+  });
+
   test("refuses to bind a non-loopback address until the host owner sets a password", async () => {
     const home = tempHome();
     expect(() =>
@@ -95,39 +112,27 @@ describe("Slice 6a: remote access hardening and proxy support", () => {
     expect(remoteApp.publicUrl).toBe("https://mac-mini.tail12345.ts.net");
   });
 
-  test("blocks remote and proxied requests before a password is set, then allows HTTPS proxy auth after setup", async () => {
-    const app = startReachApp({
-      publicUrl: "https://mac-mini.tail12345.ts.net",
-    });
+  test("blocks proxied requests before a password is set, then allows HTTPS proxy auth after setup", async () => {
+    const home = tempHome();
+    const localApp = startReachApp({ home });
 
     // Local loopback works so the owner can set a password.
-    const localStatus = await fetch(`${app.url.origin}/api/auth/status`);
+    const localStatus = await fetch(`${localApp.url.origin}/api/auth/status`);
     expect(localStatus.status).toBe(200);
 
-    // Remote Tailscale Serve request before password setup is rejected with 403.
-    const remoteBeforePw = await fetch(`${app.url.origin}/api/auth/status`, {
-      headers: {
-        host: "mac-mini.tail12345.ts.net",
-        "x-forwarded-proto": "https",
-        "x-forwarded-for": "100.64.0.12",
-      },
-    });
-    expect(remoteBeforePw.status).toBe(403);
-    expect(((await remoteBeforePw.json()) as { error: string }).error).toContain("Set a password");
-
-    // Even a proxied request keeping Host: 127.0.0.1 is rejected before password setup.
-    const proxiedLoopbackBeforePw = await fetch(`${app.url.origin}/api/auth/status`, {
-      headers: {
-        "x-forwarded-proto": "https",
-        "x-forwarded-host": "mac-mini.tail12345.ts.net",
-        "x-forwarded-for": "100.64.0.12",
-      },
+    // A proxied request that keeps Host: 127.0.0.1 is rejected before password setup.
+    const proxiedLoopbackBeforePw = await fetch(`${localApp.url.origin}/api/auth/status`, {
+      headers: { "x-forwarded-proto": "https", "x-forwarded-for": "100.64.0.12" },
     });
     expect(proxiedLoopbackBeforePw.status).toBe(403);
+    expect(((await proxiedLoopbackBeforePw.json()) as { error: string }).error).toContain("Set a password");
 
-    // Owner sets password locally.
-    const setPw = await setPassword(app);
+    // Owner sets a password locally, and then turns on remote access.
+    const setPw = await setPassword(localApp);
     expect(setPw.status).toBe(200);
+    await localApp.stop();
+    apps.pop();
+    const app = startReachApp({ home, publicUrl: "https://mac-mini.tail12345.ts.net" });
 
     // Now remote requests reach the sign-in flow and require authentication.
     const remoteAuthStatus = await fetch(`${app.url.origin}/api/auth/status`, {
@@ -206,13 +211,14 @@ describe("Slice 6a: remote access hardening and proxy support", () => {
   });
 
   test("rejects unlisted Host, unlisted X-Forwarded-Host, and cross-site Origin headers", async () => {
-    const app = startReachApp({
-      publicUrl: "https://mac-mini.tail12345.ts.net",
-    });
-
-    // Enable password so requests pass the password guard and test host/origin checks.
-    const setPw = await setPassword(app);
+    // Remote access needs a password, so requests pass the password guard and test host/origin checks.
+    const home = tempHome();
+    const localApp = startReachApp({ home });
+    const setPw = await setPassword(localApp);
     const cookiePair = (setPw.headers.get("set-cookie") ?? "").split(";")[0]!;
+    await localApp.stop();
+    apps.pop();
+    const app = startReachApp({ home, publicUrl: "https://mac-mini.tail12345.ts.net" });
 
     const badHost = await fetch(`${app.url.origin}/api/auth/status`, {
       headers: { host: "evil.example.com" },

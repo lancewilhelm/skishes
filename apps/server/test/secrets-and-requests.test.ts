@@ -261,21 +261,10 @@ describe("Private secret requests and native approvals", () => {
   });
 
   test("allowedHosts permits an explicitly configured reverse-proxy Host header once a password is set while rejecting unknown hosts", async () => {
-    const harness = new GateHarness();
-    const { url } = start({ harnesses: [harness], allowedHosts: ["my-mac.tailnet.ts.net"] });
-
-    // Remote requests are blocked until the host owner sets a password.
-    const beforePassword = await fetch(`${url}/api/health`, {
-      headers: { host: "my-mac.tailnet.ts.net:4280" },
-    });
-    expect(beforePassword.status).toBe(403);
-
-    const setPassword = await fetch(`${url}/api/auth/me`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json", "x-skishes-client": "test" },
-      body: JSON.stringify({ newPassword: "owner-test-password" }),
-    });
-    expect(setPassword.status).toBe(200);
+    const local = start({ harnesses: [new GateHarness()] });
+    await local.client.updateAccount({ newPassword: "owner-test-password" });
+    await local.app.stop();
+    const { url } = start({ harnesses: [new GateHarness()], allowedHosts: ["my-mac.tailnet.ts.net"] }, local.home);
 
     const allowed = await fetch(`${url}/api/health`, {
       headers: { host: "my-mac.tailnet.ts.net:4280" },

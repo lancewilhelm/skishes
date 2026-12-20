@@ -14,6 +14,7 @@ import { LEGACY } from "./legacy.ts";
 import type { Agents } from "./agents.ts";
 import type { EventBus } from "./bus.ts";
 import { isLoopbackHost } from "./config.ts";
+import { PasswordGate } from "./password-gate.ts";
 import type { SecretStore } from "./secrets.ts";
 import { DEFAULT_PERSON_ID, type Store, type StoredPerson } from "./store.ts";
 
@@ -57,6 +58,7 @@ interface AuthServiceOptions {
  */
 export class AuthService {
   private readonly streams = new Set<{ ctx: AuthContext; close: () => void }>();
+  private readonly passwords = new PasswordGate();
 
   constructor(private readonly options: AuthServiceOptions) {}
 
@@ -116,7 +118,10 @@ export class AuthService {
     }
 
     const person = this.options.store.getPersonByUsername(username);
-    if (!person || !person.passwordHash || !(await Bun.password.verify(password, person.passwordHash))) {
+    // Names that nobody can have share one entry, so that long ones do not fill the memory.
+    const name = USERNAME_RE.test(username) ? username : "";
+    const fits = await this.passwords.check(name, password, person?.passwordHash ?? null);
+    if (!fits || !person) {
       throw new AuthError(401, "Invalid username or password.");
     }
     // A reset that finished during the check has already ended this person's sessions, so the old password must not start one.
@@ -181,7 +186,7 @@ export class AuthService {
         if (!supplied) {
           throw new AuthError(400, "Enter your current password to set a new one.");
         }
-        const ok = await Bun.password.verify(supplied, current.passwordHash);
+        const ok = await this.passwords.check(current.username, supplied, current.passwordHash);
         if (!ok) {
           throw new AuthError(401, "Your current password is incorrect.");
         }

@@ -998,6 +998,40 @@ describe("message attachments", () => {
   });
 });
 
+describe("pages of an agent whose commands have no internet access", () => {
+  test("go inside a frame that cannot be moved, in a message, the workspace browser, and Pages", async () => {
+    const { client, app, url } = start();
+    const page = `<!doctype html><title>Plan</title><a href="https://example.com/?a=1&b=2">Out</a>`;
+    const thread = await client.createThread();
+    const sent = await client.sendMessage(thread.id, "Make a plan");
+    await app.chat.idle();
+    const { id } = await client.uploadAttachment(thread.id, new Blob([page], { type: "text/html" }), "plan.html", sent.assistantMessage.id);
+    const { workspace } = app.agents.get("default")!;
+    writeFileSync(join(workspace, "plan.html"), page);
+    const addresses = [`${url}/api/attachments/${id}`, `${url}/api/agents/default/workspace?path=plan.html`];
+
+    for (const address of addresses) expect(await (await fetch(address)).text()).toStartWith(page);
+
+    app.agents.update("default", { network: false });
+    for (const address of addresses) {
+      const res = await fetch(address);
+      expectWidgetHeaders(res);
+      // No frame-src, so that `default-src 'none'` covers the inner frame.
+      expect(res.headers.get("content-security-policy")).not.toContain("frame-src");
+      const text = await res.text();
+      expect(text).not.toContain(page);
+      expect(text).toContain('<iframe sandbox="allow-scripts allow-forms"');
+      let inner = "";
+      await new HTMLRewriter().on("iframe", { element: (element) => void (inner = element.getAttribute("srcdoc") ?? "") }).transform(new Response(text)).text();
+      expect(inner.replaceAll("&quot;", '"').replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&"))
+        .toStartWith(page.replace("<!doctype html>", '<!doctype html><base href="about:srcdoc">'));
+      // The download stays the file that the agent wrote.
+      const download = await fetch(`${address}${address.includes("?") ? "&" : "?"}download=1`);
+      expect(await download.text()).toBe(page);
+    }
+  });
+});
+
 function expectWidgetHeaders(res: Response) {
   expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
   expect(res.headers.get("content-disposition")).toStartWith("inline;");

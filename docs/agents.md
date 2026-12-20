@@ -470,6 +470,8 @@ uninstalls its voice model, the agent speaks in another voice until you choose a
 In the agent's **Profile**, open **Access** to change **Internet for commands**. Sign in to
 Skishes to use the switch. Changes apply when you save the profile and start the next answer.
 New agents have networking on by default. Web search works with command networking off.
+With it off, the agent's pages and HTML files also cannot open another website, so a link to one
+shows the browser's "blocked" page.
 
 For Skishes' own agent loop, sandboxed commands use the proxy for HTTP and HTTPS. The
 proxy allows public destinations. A host owner can [grant access to a specific
@@ -768,7 +770,8 @@ ClawHub, or paste a link:
 - a site that lists skills at `/.well-known/skills/`, or any https link to a `SKILL.md`
 
 When a link holds several skills, pick one. Skishes downloads the skill, scans it, and shows
-you its files, the scan, and its `SKILL.md` before it saves anything. Read it, then press
+you its files, the scan, and its `SKILL.md` before it saves anything. Skishes refuses a public link
+that redirects to your home network. To install from a server at home, paste its https address. Read it, then press
 **Install**. The scan looks for known risky patterns, such as a command that sends your
 keys to another computer or text that tells the agent to hide something from you. If it
 finds one, the button says **Install anyway**. A clean scan does not prove that a skill

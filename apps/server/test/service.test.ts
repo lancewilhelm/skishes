@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CliError } from "../src/cli/commands.ts";
@@ -7,6 +7,7 @@ import {
   installedServiceEnvironment,
   installService,
   restartService,
+  service,
   serviceOptions,
   serviceState,
   serviceStatus,
@@ -15,6 +16,7 @@ import {
   uninstallService,
   type ServiceOptions,
 } from "../src/service.ts";
+import { Store } from "../src/store.ts";
 
 const unexpected = (args: string[]) => {
   throw new Error(`unexpected call: ${args.join(" ")}`);
@@ -445,5 +447,30 @@ WantedBy=default.target
     expect(options.systemctl(["--user", "show", "skishes.service"]).code).toBe(3);
     expect(readFileSync(join(root, "calls"), "utf8")).toBe("--user show skishes.service\n");
     expect(serviceOptions({ XDG_CONFIG_HOME: "/cfg" }, "linux").serviceDir).toBe("/cfg/systemd/user");
+  });
+});
+
+describe("installing a service with remote access", () => {
+  test("stops before it installs anything when the host has no password, because the host would not start", async () => {
+    const { root, options, unit } = setupLinux();
+    await expect(service(["install"], options)).rejects.toThrow("remote access and no password");
+
+    const home = join(root, "home");
+    mkdirSync(home, { recursive: true });
+    const store = new Store(join(home, "skishes.db"));
+    await expect(service(["install"], options)).rejects.toThrow("remote access and no password");
+    expect(existsSync(unit)).toBe(false);
+
+    store.updatePerson("default", { passwordHash: "a hash" });
+    store.close();
+    expect(await service(["install"], options)).toBe(0);
+    expect(existsSync(unit)).toBe(true);
+  });
+
+  test("needs no password for a host that only this computer can reach", async () => {
+    const { options, unit } = setupLinux();
+    const { SKISHES_PUBLIC_URL: _remote, ...env } = options.env;
+    expect(await service(["install"], { ...options, env })).toBe(0);
+    expect(existsSync(unit)).toBe(true);
   });
 });

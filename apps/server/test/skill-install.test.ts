@@ -215,6 +215,29 @@ describe("Skill sources", () => {
     await expect(sources.resolve("https://example.org/hidden")).rejects.toThrow("only from https://");
   });
 
+  test("refuses a redirect from a public address to a private network, and allows the others", async () => {
+    const serve = (from: string, to: string) => {
+      const asked: string[] = [];
+      const fetch: SkillFetch = async (url) => {
+        asked.push(url);
+        return url === from ? new Response(null, { status: 302, headers: { location: to } }) : new Response(skillText("tidy"));
+      };
+      return { asked, sources: new SkillSources({ fetch }) };
+    };
+    const open = "https://1.1.1.1/SKILL.md";
+    for (const inside of ["https://192.168.1.10/SKILL.md", "https://127.0.0.1:8443/SKILL.md", "https://100.64.0.12/SKILL.md", "https://169.254.169.254/SKILL.md", "https://[fd00::1]/SKILL.md"]) {
+      const { asked, sources } = serve(open, inside);
+      await expect(sources.resolve(open)).rejects.toThrow("is on a private network");
+      expect(asked).toEqual([open]);
+    }
+    const home = "https://192.168.1.10/SKILL.md";
+    for (const [from, to] of [[open, "https://8.8.8.8/SKILL.md"], [home, "https://192.168.1.11/SKILL.md"], [home, open], [open, "/other/SKILL.md"]] as const) {
+      expect((await serve(from, to).sources.resolve(from)).kind).toBe("skill");
+    }
+    // The person may still name a private address.
+    expect((await serve("", "").sources.resolve(home)).kind).toBe("skill");
+  });
+
   test("searches both registries and reports one that does not answer", async () => {
     const sources = new SkillSources({ fetch: fakeInternet().fetch });
     expect(await sources.search("meal")).toEqual({

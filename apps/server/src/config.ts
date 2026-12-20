@@ -122,6 +122,10 @@ export function resolveAllowedHosts(env: Record<string, string | undefined> = pr
   return [...hosts];
 }
 
+/** What to do when remote access is configured before the host owner has a password. */
+export const PASSWORD_FIRST =
+  "Start Skishes without SKISHES_HOST, SKISHES_PUBLIC_URL, and SKISHES_ALLOWED_HOSTS, open it on this computer, and set a password in the You page. Then set them again.";
+
 /** The address that CLI commands use to reach the running host. */
 export function resolveServerUrl(env: Record<string, string | undefined> = process.env): string {
   return env.SKISHES_URL ?? `http://${DEFAULT_HOST}:${resolvePort(env)}`;

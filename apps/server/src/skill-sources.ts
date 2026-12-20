@@ -1,4 +1,5 @@
 import type { SkillChoice, SkillSearchResponse, SkillSearchResult, SkillSource } from "@skishes/protocol";
+import { isPublicHost } from "./command-proxy.ts";
 import { SKILL_FILE, SKILL_FILE_COUNT, SKILL_TOTAL_BYTES, SkillError, type SkillUpload } from "./skills.ts";
 import { readZip } from "./zip.ts";
 
@@ -319,7 +320,11 @@ export class SkillSources {
     return { kind: "skill", skill: { files: [{ path: SKILL_FILE, bytes }], source: { kind: "url", ref: url, url } } };
   }
 
-  /** Sends one GET request and follows redirects that stay on https. */
+  /**
+   * Sends one GET request and follows redirects that stay on https. A public site may not redirect
+   * to a private network. The person can still give a private address themselves, such as a skill
+   * registry at home.
+   */
   private async request(url: string, headers: Record<string, string> = {}): Promise<Response> {
     let current = url;
     for (let hop = 0; hop < 5; hop++) {
@@ -332,12 +337,26 @@ export class SkillSources {
       }
       const location = res.headers.get("location");
       if (res.status >= 300 && res.status < 400 && location) {
-        current = new URL(location, current).href;
+        const next = new URL(location, current);
+        if (next.host !== new URL(current).host && next.protocol === "https:") await this.checkRedirect(new URL(current), next);
+        current = next.href;
         continue;
       }
       return res;
     }
     throw new SkillError(`${new URL(url).host} redirected too many times.`, 502);
+  }
+
+  private async checkRedirect(from: URL, to: URL): Promise<void> {
+    let allowed: boolean;
+    try {
+      allowed = (await isPublicHost(to)) || !(await isPublicHost(from));
+    } catch (error) {
+      throw new SkillError(`Skishes could not reach ${to.host}: ${message(error)}`, 502);
+    }
+    if (!allowed) {
+      throw new SkillError(`${from.host} redirects to ${to.host}, which is on a private network. To install from there, paste that address yourself.`);
+    }
   }
 
   /** Downloads a file of at most `maxBytes`. */

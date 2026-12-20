@@ -19,6 +19,7 @@ import { ChatService } from "./chat.ts";
 import {
   isLoopbackHost,
   normalizeHostEntry,
+  PASSWORD_FIRST,
   type Paths,
   resolveAllowedHosts,
   resolvePublicUrl,
@@ -363,11 +364,18 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     },
   });
 
-  if (!isLoopbackHost(options.hostname) && !auth.isAuthRequired()) {
-    store.close();
-    throw new Error(
-      `Refusing to listen on ${options.hostname} without a password. Start Skishes locally on 127.0.0.1 first, set a password in the You page, and then restart with SKISHES_HOST=${options.hostname}.`,
-    );
+  // Without a password, Skishes signs in every request that looks local. A proxy can make a remote
+  // visitor look local, so the password comes before any setting for remote access.
+  if (!auth.isAuthRequired()) {
+    const refused = !isLoopbackHost(options.hostname)
+      ? `Refusing to listen on ${options.hostname} without a password.`
+      : allowedHosts.some((host) => !isLoopbackHost(host))
+        ? `Refusing to accept requests for ${allowedHosts.filter((host) => !isLoopbackHost(host)).join(", ")} without a password.`
+        : null;
+    if (refused) {
+      store.close();
+      throw new Error(`${refused} ${PASSWORD_FIRST}`);
+    }
   }
 
   const skishesTools = new SkishesTools({

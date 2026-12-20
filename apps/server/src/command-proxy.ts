@@ -80,6 +80,17 @@ export function resolvePublicAddress(url: URL): Promise<string> {
   return dialAddress(url, Number(url.port || 443), []);
 }
 
+/** Whether a host is on the public internet. Throws when it has no address. */
+export async function isPublicHost(url: URL): Promise<boolean> {
+  try {
+    await resolvePublicAddress(url);
+    return true;
+  } catch (error) {
+    if (error instanceof DestinationDenied) return false;
+    throw error;
+  }
+}
+
 function forwardedHeaders(headers: IncomingHttpHeaders): IncomingHttpHeaders {
   const stripped = new Set([
     "connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "proxy-connection",
