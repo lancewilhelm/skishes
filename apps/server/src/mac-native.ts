@@ -16,6 +16,8 @@ export interface MacNative {
   openat(dirfd: number, name: string, flags: number): number;
   renameat(fromDirfd: number, from: string, toDirfd: number, to: string): number;
   mkdirat(dirfd: number, name: string, mode: number): number;
+  /** Removes a file, not a folder. */
+  unlinkat(dirfd: number, name: string): number;
   /** The error number of the last failed call. */
   errno(): number;
 }
@@ -38,6 +40,7 @@ function load(): MacNative {
     openat: { args: [FFIType.i32, FFIType.ptr, FFIType.i32], returns: FFIType.i32 },
     renameat: { args: [FFIType.i32, FFIType.ptr, FFIType.i32, FFIType.ptr], returns: FFIType.i32 },
     mkdirat: { args: [FFIType.i32, FFIType.ptr, FFIType.u16], returns: FFIType.i32 },
+    unlinkat: { args: [FFIType.i32, FFIType.ptr, FFIType.i32], returns: FFIType.i32 },
     __error: { args: [], returns: FFIType.ptr },
   });
   const sandboxCheck = loadSandboxCheck();
@@ -73,6 +76,7 @@ function load(): MacNative {
     openat: (dirfd, name, flags) => call(() => symbols.openat(dirfd, text(name), flags)),
     renameat: (fromDirfd, from, toDirfd, to) => call(() => symbols.renameat(fromDirfd, text(from), toDirfd, text(to))),
     mkdirat: (dirfd, name, mode) => call(() => symbols.mkdirat(dirfd, text(name), mode)),
+    unlinkat: (dirfd, name) => call(() => symbols.unlinkat(dirfd, text(name), 0)),
     errno: () => read.i32(symbols.__error()!, 0),
   };
 }

@@ -1,6 +1,7 @@
-import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { ApprovalFile } from "@skishes/protocol";
+import { readRealFile } from "../pinned-fs.ts";
 import { McpClientError } from "./client.ts";
 
 // An agent can write an MCP server in its workspace and ask the person to install it. Skishes
@@ -49,7 +50,7 @@ export function readServerFolder(workspace: string, raw: unknown): { folder: str
       }
       if (!entry.isFile()) continue;
       if (files.length >= MAX_SERVER_FILES) throw new McpClientError(`A server can have up to ${MAX_SERVER_FILES} files.`, 400);
-      const bytes = new Uint8Array(readFileSync(full));
+      const bytes = new Uint8Array(readRealFile(full));
       total += bytes.byteLength;
       if (total > MAX_SERVER_BYTES) {
         throw new McpClientError(`A server can hold up to ${MAX_SERVER_BYTES / 1024} KB, so that the person can read it. ` +

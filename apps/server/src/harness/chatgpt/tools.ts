@@ -1,7 +1,8 @@
-import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import type { Activity } from "@skishes/protocol";
 import { DEFAULT_MAX_SPILL_BYTES, type AgentShell } from "../../agent-shell.ts";
+import { readRealFile, writeRealFile } from "../../pinned-fs.ts";
 import { describeSkishesTool, firstLine, hostOf, namedTitle, titlesFor, truncate, type NamedTitles } from "../activities.ts";
 
 // The tools of Skishes' agent loop. The names and arguments follow Hermes Agent's core tools,
@@ -209,7 +210,7 @@ function readFile(args: Record<string, unknown>, context: ToolContext): string {
       })
       .join("\n");
   }
-  const bytes = readFileSync(path);
+  const bytes = readRealFile(path);
   if (bytes.includes(0)) return `${args.path} is a binary file of ${bytes.length} bytes. Use the terminal to inspect it.`;
   const lines = bytes.toString("utf8").split("\n");
   if (lines.at(-1) === "") lines.pop();
@@ -233,8 +234,7 @@ function readFile(args: Record<string, unknown>, context: ToolContext): string {
 function writeFile(args: Record<string, unknown>, context: ToolContext): string {
   const path = resolvePath(context, requireString(args, "path"));
   const content = requireString(args, "content");
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, content);
+  writeRealFile(path, content);
   return `Wrote ${Buffer.byteLength(content)} bytes to ${show(context, path)}.`;
 }
 
@@ -245,13 +245,13 @@ function patch(args: Record<string, unknown>, context: ToolContext): string {
   if (!oldText) throw new ToolError("old_string is empty. Use write_file to create a file.");
   if (oldText === newText) throw new ToolError("old_string and new_string are the same.");
   statOrThrow(path, args.path);
-  const text = readFileSync(path, "utf8");
+  const text = readRealFile(path).toString("utf8");
   const count = text.split(oldText).length - 1;
   if (count === 0) throw new ToolError(`old_string is not in ${show(context, path)}. Read the file and copy the text exactly.`);
   if (count > 1 && args.replace_all !== true) {
     throw new ToolError(`old_string appears ${count} times in ${show(context, path)}. Add nearby lines to make it unique, or set replace_all.`);
   }
-  writeFileSync(path, text.replaceAll(oldText, () => newText));
+  writeRealFile(path, text.replaceAll(oldText, () => newText));
   return `Replaced ${count === 1 ? "1 occurrence" : `${count} occurrences`} in ${show(context, path)}.`;
 }
 
@@ -290,7 +290,7 @@ function searchFiles(args: Record<string, unknown>, context: ToolContext): strin
       }
       continue;
     }
-    const bytes = readFileSync(file);
+    const bytes = readRealFile(file);
     if (bytes.includes(0)) continue;
     const lines = bytes.toString("utf8").split("\n");
     for (let index = 0; index < lines.length; index++) {

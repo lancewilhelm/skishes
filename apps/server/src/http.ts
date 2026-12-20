@@ -49,6 +49,8 @@ import {
   type UpdateThreadRequest,
 } from "@skishes/protocol";
 import { requestHeader } from "./legacy.ts";
+import { closeSync, createReadStream, fstatSync, readSync } from "node:fs";
+import { Readable } from "node:stream";
 import type { HTMLBundle, Server } from "bun";
 import {
   type Agent,
@@ -77,6 +79,7 @@ import { McpAuthError, type McpServer } from "./mcp/server.ts";
 import type { MemoryBackend } from "./memory.ts";
 import type { ConnectionService } from "./messaging/connections.ts";
 import { isModelProviderId, ModelProviderInputError, type ModelProviderSettings } from "./model-provider-settings.ts";
+import { openRealFile } from "./pinned-fs.ts";
 import type { GoogleAccount } from "./plugins/google.ts";
 import type { PushService } from "./push.ts";
 import { pwaRoutes } from "./pwa.ts";
@@ -880,7 +883,10 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       GET: api((req, _server, ctx) => {
         const agent = ownAgent(req.params.id!, ctx);
         const url = new URL(req.url);
-        return fileResponse(url, inWorkspace(() => resolveWorkspaceFile(agent.workspace, url.searchParams.get("path") ?? "")));
+        return inWorkspace(() => {
+          const file = resolveWorkspaceFile(agent.workspace, url.searchParams.get("path") ?? "");
+          return fileResponse(url, file, openedFile(req, openRealFile(file.fullPath)));
+        });
       }),
       DELETE: noContentApi((req, ctx) => {
         const agent = ownAgent(req.params.id!, ctx);
@@ -1404,7 +1410,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/attachments/:id": {
       GET: api((req, _server, ctx) => {
         const { attachment, fullPath } = chat.getAttachmentFile(req.params.id!, ctx.person.id);
-        return fileResponse(new URL(req.url), { fullPath, name: attachment.name, mimeType: attachment.mimeType });
+        return fileResponse(new URL(req.url), attachment, new Response(Bun.file(fullPath)));
       }),
     },
     "/api/attachments/:id/keep-as-app": {
@@ -1565,11 +1571,12 @@ export function startHttp(options: HttpOptions): Server<undefined> {
 /** Serves a private file: HTML as a sandboxed widget, safe types inline, everything else (and `?download=1`) as a download. */
 async function fileResponse(
   url: URL,
-  file: { fullPath: string; name: string; mimeType: string },
+  file: { name: string; mimeType: string },
+  content: Response,
 ): Promise<Response> {
   const forceDownload = url.searchParams.get("download") === "1";
   if (!forceDownload && file.mimeType === "text/html") {
-    return widgetResponse(await Bun.file(file.fullPath).text(), file.name);
+    return widgetResponse(await content.text(), file.name);
   }
   const inline = !forceDownload && isInlineMime(file.mimeType);
   const headers: Record<string, string> = {
@@ -1581,7 +1588,47 @@ async function fileResponse(
   if (inline && file.mimeType !== "application/pdf") {
     headers["content-security-policy"] = "default-src 'none'";
   }
-  return new Response(Bun.file(file.fullPath), { headers });
+  for (const [name, value] of Object.entries(headers)) content.headers.set(name, value);
+  return content;
+}
+
+/** The largest part of a file that Skishes reads into memory to send it. It streams a larger one, without a Content-Length. */
+const BUFFERED_FILE_BYTES = 16 * 1024 * 1024;
+
+/**
+ * Answers with an open file, or with the one byte range that the request asks for, and closes it.
+ * `Bun.file` does the same for a path, but it opens the path again and never closes a descriptor.
+ */
+function openedFile(req: Request, fd: number): Response {
+  let streaming = false;
+  try {
+    const { size } = fstatSync(fd);
+    const range = readRange(req.headers.get("range"), size);
+    if (range === "unsatisfiable") return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}` } });
+    const { start, end } = range ?? { start: 0, end: size };
+    const init = range ? { status: 206, headers: { "content-range": `bytes ${start}-${end - 1}/${size}` } } : {};
+    if (end - start > BUFFERED_FILE_BYTES) {
+      streaming = true;
+      return new Response(Readable.toWeb(createReadStream("", { fd, start, end: end - 1, autoClose: true })) as ReadableStream, init);
+    }
+    const bytes = Buffer.allocUnsafe(end - start);
+    let length = 0;
+    for (let read = -1; read !== 0 && length < bytes.length; length += read) read = readSync(fd, bytes, length, bytes.length - length, start + length);
+    return new Response(bytes.subarray(0, length), init);
+  } finally {
+    if (!streaming) closeSync(fd);
+  }
+}
+
+/** The single byte range in a Range header, with `end` exclusive. Null, for the whole file, when there is none or Skishes does not support it. */
+function readRange(header: string | null, size: number): { start: number; end: number } | "unsatisfiable" | null {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header ?? "");
+  if (!match || (!match[1] && !match[2])) return null;
+  const last = match[2] ? Number(match[2]) : size - 1;
+  if (!match[1]) return last === 0 || size === 0 ? "unsatisfiable" : { start: Math.max(0, size - last), end: size };
+  const start = Number(match[1]);
+  if (match[2] && last < start) return null;
+  return start >= size ? "unsatisfiable" : { start, end: Math.min(last + 1, size) };
 }
 
 /**
@@ -1630,7 +1677,7 @@ function inWorkspace<T>(run: () => T): T {
   } catch (error) {
     if (error instanceof WorkspacePathError) throw new ChatError(error.status, error.message);
     const code = (error as { code?: unknown } | null)?.code;
-    if (code === "ENOENT" || code === "ENOTDIR") throw new ChatError(404, "That file or folder does not exist in the workspace.");
+    if (code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP") throw new ChatError(404, "That file or folder does not exist in the workspace.");
     throw error;
   }
 }

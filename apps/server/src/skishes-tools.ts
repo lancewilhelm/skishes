@@ -1,5 +1,5 @@
 import type { ComputerService } from "./computers/service.ts";
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import {
   accessRows,
@@ -79,6 +79,7 @@ import {
 } from "./plugins/calendar.ts";
 import { UNTRUSTED_EMAIL_NOTICE, type Gmail } from "./plugins/gmail.ts";
 import type { GoogleAccount } from "./plugins/google.ts";
+import { readRealFile, writeRealFile } from "./pinned-fs.ts";
 import { scheduledTaskOf, type ApprovalDecision, type PendingRequestService } from "./requests.ts";
 import { changedTaskFields, isPreauthorizedOneTime, preauthorizationForUpdate, type TaskFields } from "./schedule-approval.ts";
 import type { Scheduler } from "./scheduler.ts";
@@ -1822,7 +1823,7 @@ export class SkishesTools {
       throw new ToolInputError("Attachments must be 25 MB or smaller.");
     }
 
-    const bytes = new Uint8Array(readFileSync(targetReal));
+    const bytes = new Uint8Array(readRealFile(targetReal));
     const attachment = this.deps.chat.attachToMessage(
       run.threadId,
       run.messageId,
@@ -1916,19 +1917,12 @@ export class SkishesTools {
     const fullPath =
       plannedOutput ??
       resolveWorkspaceOutputPath(workspaceReal, defaultGeneratedImagePath(prompt, generated.ext));
-    mkdirSync(dirname(fullPath), { recursive: true });
-    // Re-check after creating directories in case a concurrent change introduced a symlink.
-    const parentReal = realpathSync(dirname(fullPath));
-    if (parentReal !== workspaceReal && !parentReal.startsWith(workspaceReal + sep)) {
-      throw new ToolInputError("output_path must stay inside your workspace.");
+    try {
+      writeRealFile(fullPath, generated.bytes);
+    } catch (error) {
+      // Something else took the file's place, or a folder above it became a link, during the generation.
+      throw new ToolInputError(`The image could not be saved to output_path: ${error instanceof Error ? error.message : String(error)}`);
     }
-    if (existsSync(fullPath)) {
-      const existing = lstatSync(fullPath);
-      if (existing.isSymbolicLink() || existing.isDirectory()) {
-        throw new ToolInputError("output_path cannot overwrite a directory or symbolic link.");
-      }
-    }
-    writeFileSync(fullPath, generated.bytes);
 
     const relPath = relative(workspaceReal, fullPath).split(sep).join("/");
     const fileName = basename(fullPath);
@@ -4408,7 +4402,7 @@ function resolveInputImageSource(source: string, readRoots: readonly string[], h
   if (!stat.isFile()) {
     throw new ToolInputError(`The source image "${source}" is not a regular file.`);
   }
-  return encodeInputImageDataUrl(new Uint8Array(readFileSync(real)), `The source image "${source}"`);
+  return encodeInputImageDataUrl(new Uint8Array(readRealFile(real)), `The source image "${source}"`);
 }
 
 /** Resolves a target path inside `workspaceReal`, rejecting traversal, symlinks escaping it, and directories. */
