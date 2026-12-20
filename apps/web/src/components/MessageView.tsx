@@ -33,6 +33,7 @@ import { MessageActions } from "./MessageActions.tsx";
 import { PageReplyCard } from "./PageReplyCard.tsx";
 import { PendingRequestCard } from "./PendingRequestCard.tsx";
 import { openThread, useStore } from "../store.ts";
+import { formatTime } from "../dates.ts";
 
 const NO_AGENTS: AgentSummary[] = [];
 
@@ -90,7 +91,7 @@ function Speaker({ message, agentId }: { message: Message; agentId?: string }) {
   const live = useStore((s) => s.agents.find((agent) => agent.id === id));
   if (!id) return null;
   const agent = live ?? { id, name: "Another Skish", avatar: seededAvatar(id) };
-  const time = new Date(message.createdAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const time = formatTime(message.createdAt);
   return (
     <div className="message-speaker">
       <AgentAvatar agent={agent} size={24} state={message.status === "streaming" ? "thinking" : "idle"} />
@@ -259,14 +260,7 @@ function parseScheduledInput(text: string): { prompt: string; scriptOutput: stri
 function ScheduledTriggerMessage({ message }: { message: Message }) {
   const [open, setOpen] = useState(false);
   const { prompt, scriptOutput } = useMemo(() => parseScheduledInput(message.text), [message.text]);
-  const timeLabel = useMemo(
-    () =>
-      new Date(message.createdAt).toLocaleTimeString(undefined, {
-        hour: "numeric",
-        minute: "2-digit",
-      }),
-    [message.createdAt],
-  );
+  const timeLabel = formatTime(message.createdAt);
 
   return (
     <div className="message scheduled-trigger" data-message-id={message.id}>

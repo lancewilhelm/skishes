@@ -15,6 +15,7 @@ import { Icon } from "./Icon.tsx";
 import { ScanResult } from "./ScanResult.tsx";
 import { SkillPermissionDefault } from "./SkillPermissionChoice.tsx";
 import { errorMessage } from "../errors.ts";
+import { formatDate } from "../dates.ts";
 
 const NEW_SKILL = `---
 name: my-skill
@@ -436,7 +437,7 @@ function SkillRow({
             {skill.files.length === 0 ? "SKILL.md only" : `${skill.files.length + 1} files`}
           </span>
           <span>·</span>
-          <span>Updated {new Date(skill.updatedAt).toLocaleDateString()}</span>
+          <span>Updated {formatDate(skill.updatedAt)}</span>
           {flags.map((flag) => (
             <span key={flag}>· {flag}</span>
           ))}

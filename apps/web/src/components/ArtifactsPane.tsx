@@ -2,7 +2,8 @@ import type { AgentArtifact, AgentSummary } from "@skishes/protocol";
 import { useEffect, useState } from "react";
 import { closeAgentPanel, loadAgentArtifacts, openThread, useAgentArtifacts } from "../store.ts";
 import { FileCard } from "./Attachments.tsx";
-import { formatDate, WorkspaceBrowser } from "./WorkspaceBrowser.tsx";
+import { WorkspaceBrowser } from "./WorkspaceBrowser.tsx";
+import { formatDayTime } from "../dates.ts";
 
 export function ArtifactsPane({ agent }: { agent: AgentSummary }) {
   const data = useAgentArtifacts(agent.id);
@@ -118,7 +119,7 @@ function DeliveredArtifactCard({
       file={item}
       meta={
         <>
-          {formatDate(item.createdAt)} ·{" "}
+          {formatDayTime(item.createdAt)} ·{" "}
           <button type="button" className="link artifact-thread-link" onClick={() => onOpenThread(item.threadId)}>
             {item.threadTitle}
           </button>

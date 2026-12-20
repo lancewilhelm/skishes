@@ -41,14 +41,22 @@ import { errorMessage } from "../errors.ts";
  * voice, and access. What the agent keeps is on the right: memory, scheduled tasks, and
  * artifacts, each summed up with a link to its own page. Changes save as the person makes them.
  */
-export function AgentSettingsPage({ agentId, section }: { agentId: string; section: AgentSettingsSection | null }) {
+export function AgentSettingsPage({
+  agentId,
+  section,
+  taskId,
+}: {
+  agentId: string;
+  section: AgentSettingsSection | null;
+  taskId?: string;
+}) {
   const agent = useStore((s) => s.agents.find((item) => item.id === agentId) ?? null);
   if (!agent) return null;
   if (section) {
     return (
       <div className="profile-page profile-subpage">
         {section === "memory" && <MemoryPane key={agent.id} agent={agent} />}
-        {section === "tasks" && <ScheduledTasksPane key={agent.id} agent={agent} />}
+        {section === "tasks" && <ScheduledTasksPane key={agent.id} agent={agent} taskId={taskId} />}
         {section === "artifacts" && <ArtifactsPane key={agent.id} agent={agent} />}
       </div>
     );

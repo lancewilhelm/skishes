@@ -6,7 +6,8 @@ export type Page =
   | { kind: "new-thread" }
   | { kind: "apps" }
   | { kind: "app"; slug: string }
-  | { kind: "settings"; section: AgentSettingsSection | null }
+  /** `task` is the scheduled task that the form under Scheduled tasks edits, or "new" for a new one. */
+  | { kind: "settings"; section: AgentSettingsSection | null; task?: string }
   | { kind: "you" };
 
 /** The parts of an agent's settings page that open as a page of their own. */
@@ -18,6 +19,12 @@ export const AGENT_SETTINGS_TITLES: Record<AgentSettingsSection, string> = {
   tasks: "Scheduled tasks",
   artifacts: "Artifacts",
 };
+
+/** The title of an agent's settings page, of one of its parts, or of the form for a scheduled task. */
+export function agentSettingsTitle(page: Extract<Page, { kind: "settings" }>, settingsTitle: string): string {
+  if (page.task) return page.task === "new" ? "New scheduled task" : "Edit scheduled task";
+  return page.section ? AGENT_SETTINGS_TITLES[page.section] : settingsTitle;
+}
 
 const AGENT_SETTINGS_SECTIONS = Object.keys(AGENT_SETTINGS_TITLES) as AgentSettingsSection[];
 
@@ -58,6 +65,9 @@ export function pathForView(view: View): string {
     case "app":
       return `${agent}/pages/${encodeURIComponent(view.page.slug)}`;
     case "settings":
+      if (view.page.section === "tasks" && view.page.task) {
+        return `${agent}/settings/tasks/${encodeURIComponent(view.page.task)}`;
+      }
       return view.page.section ? `${agent}/settings/${view.page.section}` : `${agent}/settings`;
     case "thread":
       return `/t/${encodeURIComponent(view.page.threadId)}`;
@@ -73,10 +83,14 @@ export function viewFromPath(path: string, fallbackAgentId: string): View {
   const thread = /^\/t\/([^/]+)$/.exec(path);
   if (thread) return { agentId: fallbackAgentId, page: { kind: "thread", threadId: decodeURIComponent(thread[1]!) } };
   if (path === "/you") return { agentId: fallbackAgentId, page: { kind: "you" } };
-  const settings = /^\/a\/([^/]+)\/settings(?:\/([a-z]+))?$/.exec(path);
+  const settings = /^\/a\/([^/]+)\/settings(?:\/([a-z]+)(?:\/([^/]+))?)?$/.exec(path);
   if (settings) {
+    const agentId = decodeURIComponent(settings[1]!);
+    if (settings[2] === "tasks" && settings[3]) {
+      return { agentId, page: { kind: "settings", section: "tasks", task: decodeURIComponent(settings[3]) } };
+    }
     const section = AGENT_SETTINGS_SECTIONS.find((item) => item === settings[2]) ?? null;
-    return { agentId: decodeURIComponent(settings[1]!), page: { kind: "settings", section } };
+    return { agentId, page: { kind: "settings", section } };
   }
   const agent = /^\/a\/([^/]+)(?:\/(threads|new|pages|apps)|\/(?:pages|apps)\/([^/]+))?$/.exec(path);
   if (!agent) return feedView(fallbackAgentId);

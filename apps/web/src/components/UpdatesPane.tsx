@@ -23,6 +23,7 @@ import {
 } from "../updates.ts";
 import { Switch } from "./Switch.tsx";
 import { Icon } from "./Icon.tsx";
+import { formatDayTime } from "../dates.ts";
 
 const CHANNELS: { id: ReleaseChannel; label: string; hint: string }[] = [
   { id: "stable", label: "Stable", hint: "Releases that the owner publishes on purpose." },
@@ -47,7 +48,7 @@ export function UpdatesPane() {
         <div className="updates-header">
           <h3>Updates</h3>
         </div>
-        {error ? <p className="secret-error">{error}</p> : <p className="field-note">Loading…</p>}
+        {error ? <p className="field-note error">{error}</p> : <p className="field-note">Loading…</p>}
       </div>
     );
   }
@@ -89,7 +90,7 @@ export function UpdatesPane() {
       </div>
 
       {error && (
-        <p className="secret-error" role="alert">
+        <p className="field-note error" role="alert">
           {error}
         </p>
       )}
@@ -148,7 +149,7 @@ export function UpdatesPane() {
                     {available.older ? `${available.version} is older than this build` : `${available.version} is available`}
                   </strong>
                   <div className="field-note">
-                    {channelLabel(available.channel)} build from {new Date(available.publishedAt).toLocaleString()}.{" "}
+                    {channelLabel(available.channel)} build, published {formatDayTime(Date.parse(available.publishedAt), { inSentence: true })}.{" "}
                     <a href={available.releaseUrl} target="_blank" rel="noopener noreferrer" className="link">
                       Release notes
                     </a>

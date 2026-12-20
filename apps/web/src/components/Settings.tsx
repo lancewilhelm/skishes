@@ -74,6 +74,7 @@ import { errorMessage } from "../errors.ts";
 import { copyText } from "../clipboard.ts";
 import { Field } from "./Field.tsx";
 import { PhoneSettings } from "./PhoneSettings.tsx";
+import { formatDate } from "../dates.ts";
 
 const UsagePane = lazyView(() => import("./UsagePane.tsx").then((module) => module.UsagePane));
 
@@ -919,7 +920,7 @@ function SecretsPane() {
                   <span>·</span>
                   <span>{SECRET_SOURCE_LABEL[item.source]}</span>
                   <span>·</span>
-                  <span>Updated {new Date(item.updatedAt).toLocaleDateString()}</span>
+                  <span>Updated {formatDate(item.updatedAt)}</span>
                 </div>
               </div>
               <button

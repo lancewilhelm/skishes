@@ -88,7 +88,7 @@ describe("formatLastUpdated", () => {
       lastApplied: { from: "0.2.0-dev.1+be627f3", to: "0.2.0-dev.2+9f01a2b", at: 1000 },
     });
     expect(formatLastUpdated(status, fmtDate)).toBe(
-      "Updated to 0.2.0-dev.2+9f01a2b from 0.2.0-dev.1+be627f3 on DATE(1000).",
+      "Updated to 0.2.0-dev.2+9f01a2b from 0.2.0-dev.1+be627f3 DATE(1000).",
     );
   });
 
@@ -97,7 +97,7 @@ describe("formatLastUpdated", () => {
       build: makeBuild({ version: "0.2.0-dev.3+1111111" }),
       lastApplied: { from: "0.2.0-dev.1+be627f3", to: "0.2.0-dev.2+9f01a2b", at: 2000 },
     });
-    expect(formatLastUpdated(status, fmtDate)).toBe("Last updated to 0.2.0-dev.2+9f01a2b on DATE(2000).");
+    expect(formatLastUpdated(status, fmtDate)).toBe("Last updated to 0.2.0-dev.2+9f01a2b DATE(2000).");
   });
 
   test("reports never updated for an enabled host without lastApplied", () => {

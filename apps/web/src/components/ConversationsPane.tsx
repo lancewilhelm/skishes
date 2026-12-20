@@ -115,7 +115,7 @@ function FeedCompaction() {
       </p>
 
       {error && (
-        <p className="secret-error" role="alert">
+        <p className="field-note error" role="alert">
           {error}
         </p>
       )}
@@ -219,7 +219,7 @@ function ThreadTitles() {
         Scheduled runs keep their task names, and a title that you edit stays.
       </p>
       {error && (
-        <p className="secret-error" role="alert">
+        <p className="field-note error" role="alert">
           {error}
         </p>
       )}
