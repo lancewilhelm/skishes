@@ -8,7 +8,7 @@ import {
   type UsageTotals,
 } from "@skishes/protocol";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { api, closeSettings, openAgent, openAgentSettings, openSettings } from "../store.ts";
+import { api, openAgent, openAgentSettings, openSettings } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { errorMessage } from "../errors.ts";
 import { Segments } from "./Segments.tsx";
@@ -255,10 +255,7 @@ function TopConversations({ report }: { report: UsageReport }) {
                         <button
                           type="button"
                           className="link"
-                          onClick={() => {
-                            closeSettings();
-                            openAgent(row.agentId, row.kind === "feed" ? { kind: "feed" } : { kind: "thread", threadId: row.threadId });
-                          }}
+                          onClick={() => openAgent(row.agentId, row.kind === "feed" ? { kind: "feed" } : { kind: "thread", threadId: row.threadId })}
                         >
                           {row.kind === "feed" ? `${row.agentName}'s feed` : row.title || "Untitled"}
                         </button>

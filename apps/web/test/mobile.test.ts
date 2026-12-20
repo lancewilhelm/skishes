@@ -5,6 +5,7 @@ import {
   allAppsList,
   appTileHue,
   initialMobileSurface,
+  nextSettingsEntry,
   readMobileHistoryState,
   rosterAttentionCount,
   rosterRows,
@@ -341,5 +342,27 @@ describe("mobile push presence and history state", () => {
       skishesAppOrigin: "search",
     });
     expect(readMobileHistoryState({ skishesAppOrigin: "other" })).toEqual({});
+  });
+});
+
+describe("Settings steps in the browser history", () => {
+  test("a section opened from the list goes back to the list, and a link between sections goes back to the first", () => {
+    const list = nextSettingsEntry(null, null);
+    const mcp = nextSettingsEntry(list, "mcp");
+    const access = nextSettingsEntry(mcp, "access");
+    expect(list).toEqual({ section: null, from: null, depth: 1 });
+    expect(mcp).toEqual({ section: "mcp", from: null, depth: 2 });
+    expect(access).toEqual({ section: "access", from: "mcp", depth: 3 });
+  });
+
+  test("an entry keeps what it says about the page below Settings", () => {
+    const skishesSettings = nextSettingsEntry(null, "usage");
+    expect(readMobileHistoryState({ skishesFromRoot: true, skishesSettings })).toEqual({ skishesFromRoot: true, skishesSettings });
+  });
+
+  test("ignores an entry that names no section, such as one from a newer version", () => {
+    for (const skishesSettings of [null, "usage", { section: "gone", depth: 1 }, { section: "toString", depth: 1 }, { section: "usage", depth: 0 }, { depth: 1 }]) {
+      expect(readMobileHistoryState({ skishesSettings })).toEqual({});
+    }
   });
 });

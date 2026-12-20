@@ -596,6 +596,12 @@ through the host's proxy, with the person's local-network grants.
   - **Host** (the owner only): Providers, People, Access, System prompt, Host features (Skish
     computers and local speech), Updates, Usage, and Logs.
   A member opens Settings on Appearance, and the owner opens it on Providers.
+  On a phone, Settings opens on a list of these groups instead, with the search box and the
+  **Your profile** row above them. A section opens as a page of its own with a way back. Some rows
+  show a few words on their state, such as "2 ready" for Providers, from what the app has already
+  loaded. An amber dot marks Providers when none is ready, and Updates when one is ready to install.
+  Each step adds an entry to the browser's history, so the back gesture returns to the list, and
+  then to the page below Settings. A link to a section still opens that section directly.
 - **Settings → System prompt** (the owner only) lists the sections of Skishes' built-in
   guidance in prompt order, each with when Skishes adds it (always, or when a tool is on). The
   owner can change any section, empty it to leave it out, or press **Use default**. Changes

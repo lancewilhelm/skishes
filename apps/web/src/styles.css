@@ -5982,24 +5982,6 @@ dl.access-rows dd {
     flex-direction: column;
   }
 
-  .settings-nav {
-    flex-direction: row;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    gap: 6px;
-    width: auto;
-    padding: 8px 14px;
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .settings-nav button {
-    width: auto;
-    flex-shrink: 0;
-    white-space: nowrap;
-  }
-
   .drawer-scroll,
   .providers-pane,
   .appearance-pane,
@@ -11210,34 +11192,256 @@ button.profile-row-warn:hover {
   font-size: 24px;
 }
 
-/* On a phone, the sections scroll in one row above the pane, without group labels or search. */
+/* Settings on a phone: a list of sections, and each section as a page on top of it */
+
+.phone-settings {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  outline: none;
+}
+
+.phone-settings-page {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.phone-settings-page.slide {
+  animation: phone-settings-in 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes phone-settings-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+.phone-settings-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: calc(env(safe-area-inset-top) + var(--top-extra) + 6px) 8px 4px;
+}
+
+.phone-settings-page.section > .phone-settings-head {
+  border-bottom: 1px solid var(--line);
+}
+
+.phone-settings-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.phone-settings-head > :last-child {
+  justify-self: end;
+}
+
+.phone-settings-back {
+  justify-self: start;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  height: 44px;
+  padding: 0 10px 0 5px;
+  border-radius: 22px;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.phone-settings-back svg {
+  flex: none;
+}
+
+.phone-settings-back span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phone-settings-back:active {
+  background: var(--active);
+  color: var(--text);
+}
+
+.phone-settings-search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-shrink: 0;
+  height: 46px;
+  margin: 4px 14px 8px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.phone-settings-search:focus-within {
+  border-color: var(--accent);
+}
+
+.phone-settings-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  padding: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px; /* iOS zooms in on a smaller field. */
+}
+
+.phone-settings-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 14px max(24px, env(safe-area-inset-bottom));
+  scrollbar-width: none;
+}
+
+.phone-settings-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.phone-settings-page .settings-pane {
+  overscroll-behavior: contain;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.phone-settings-card {
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+}
+
+.phone-settings-person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 8px 12px 8px 14px;
+  text-align: left;
+}
+
+.phone-settings-person > svg {
+  flex: none;
+  color: var(--faint);
+}
+
+.phone-settings-label {
+  padding: 18px 4px 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.phone-settings-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 50px;
+  padding: 0 12px 0 14px;
+  font-size: 16px;
+  text-align: left;
+}
+
+/* The card clips what is outside it, so the focus ring sits inside. */
+.phone-settings-card:focus-visible,
+.phone-settings-row:focus-visible {
+  outline-offset: -2px;
+}
+
+.phone-settings-row + .phone-settings-row {
+  border-top: 1px solid var(--line);
+}
+
+.phone-settings-row:active,
+.phone-settings-person:active {
+  background: var(--hover);
+}
+
+.phone-settings-row > svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.phone-settings-row > svg:last-child {
+  color: var(--faint);
+}
+
+/* The row of the section that the person just left lights up for a moment. */
+.phone-settings-row.visited {
+  animation: phone-settings-visited 0.8s ease-out;
+}
+
+@keyframes phone-settings-visited {
+  from {
+    background: var(--active);
+  }
+}
+
+.phone-settings-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.phone-settings-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: -4px;
+  color: var(--muted);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.phone-settings-empty {
+  margin: 22px 6px;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .phone-settings-page.slide,
+  .phone-settings-row.visited {
+    animation: none;
+  }
+}
+
 @media (max-width: 760px) {
-  .modal.settings-modal {
-    width: 100%;
-    height: 100%;
+  /* The pane's padding is narrower on a phone, and the bar reaches its edges. */
+  .system-prompt-actions {
+    margin: 0 -16px -16px;
+    padding-inline: 16px;
   }
 
-  .settings-nav.grouped {
-    width: auto;
-    overflow-y: hidden;
-    padding: 8px 14px;
+  /* A phone has no room for the values beside their labels and the switch. */
+  .host-access-row dl.access-rows {
+    display: block;
   }
 
-  .settings-nav.grouped .settings-search,
-  .settings-nav-label {
-    display: none;
+  .host-access-row dl.access-rows > div {
+    display: block;
   }
 
-  .settings-nav-group {
-    display: contents;
-  }
-
-  .settings-nav.grouped .settings-profile-row {
-    margin-top: 0;
-    padding: 4px 10px 4px 4px;
-  }
-
-  .settings-profile-hint {
-    display: none;
+  .host-access-row dl.access-rows > div + div {
+    margin-top: 8px;
   }
 }

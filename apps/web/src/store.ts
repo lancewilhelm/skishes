@@ -81,7 +81,13 @@ import { mergeNewest, withoutThreadNotices } from "./transcript.ts";
 import { hasOwnRow, newestFirst } from "./sidebar.ts";
 import { readStorage, writeStorage } from "./storage.ts";
 import { isPhoneViewport, subscribeToPhoneLayout } from "./hooks.ts";
-import { initialMobileSurface, visibleConversationId } from "./mobile.ts";
+import {
+  initialMobileSurface,
+  nextSettingsEntry,
+  readMobileHistoryState,
+  type SettingsEntry,
+  visibleConversationId,
+} from "./mobile.ts";
 import { type UpdateInstallState, updateConfirmRequest } from "./updates.ts";
 import { type AgentSettingsSection, conversationId, feedView, pathForView, type View, viewFromPath } from "./view.ts";
 import { useSyncExternalStore } from "react";
@@ -216,8 +222,11 @@ type UsageState =
   | { status: "error"; error: string };
 export type ModelList = { status: "loading" } | { status: "ready"; list: ModelInfo[] } | { status: "error"; error: string };
 
-/** A section of the Settings window. Account, Notifications, and About you are on the You page. */
-export type SettingsView = { section: SettingsSection };
+/**
+ * What Settings shows. With no section, a phone lists the sections, and a wider screen opens the
+ * person's first one. Account, Notifications, and About you are on the You page.
+ */
+export type SettingsView = { section: SettingsSection | null };
 
 const REOPEN_SETTINGS_KEY = "skishes.reopenSettings";
 const ONBOARDING_KEY = "skishes.onboarding";
@@ -241,7 +250,28 @@ function takeSettingsAddress(): SettingsView | null {
   const place = placeFromPath(location.pathname);
   if (place?.kind !== "settings") return null;
   history.replaceState(null, "", "/");
-  return { section: place.section ?? "appearance" };
+  return { section: place.section };
+}
+
+/** The Settings step that the browser's current history entry holds. Only a phone adds them. */
+function settingsEntry(): SettingsEntry | null {
+  return readMobileHistoryState(history.state).skishesSettings ?? null;
+}
+
+/** Saves a Settings step on a history entry, and keeps what the entry says about the page below. */
+function writeSettingsEntry(entry: SettingsEntry, method: "pushState" | "replaceState"): void {
+  history[method]({ ...readMobileHistoryState(history.state), skishesSettings: entry }, "");
+}
+
+/** Whether Settings is open when the page loads: from its address, after an update, or after a reload on a phone. */
+function takeInitialSettings(): SettingsView | null {
+  const entry = settingsEntry();
+  const settings = takeSettingsAddress() ?? takeReopenedSettings() ?? (entry && { section: entry.section });
+  if (settings && isPhoneViewport()) {
+    if (entry) writeSettingsEntry({ ...entry, section: settings.section }, "replaceState");
+    else writeSettingsEntry(nextSettingsEntry(null, settings.section), "pushState");
+  }
+  return settings;
 }
 
 /** The New Skish or New group window. An agent's own settings are a page: see `openAgentSettings`. */
@@ -295,7 +325,7 @@ function inviteFromSearch(search: string): string | null {
 
 const initialPreferences = readCachedPreferences();
 const initialView = viewFromPath(location.pathname, readSavedAgent());
-const initialSettings = takeSettingsAddress() ?? takeReopenedSettings();
+const initialSettings = takeInitialSettings();
 
 /** The state of a session before anything loads, which signing out returns to. */
 function emptySession() {
@@ -587,6 +617,8 @@ function showView(view: View, options: NavigateOptions = {}): void {
     const entryState = options.historyState ?? null;
     if (options.replace) history.replaceState(entryState, "", path);
     else history.pushState(entryState, "", path);
+  } else if (!options.keepPath) {
+    leaveSettingsEntries();
   }
   if (view.agentId !== state.view.agentId) rememberAgent(view.agentId);
   set({
@@ -689,7 +721,19 @@ function leaveThread(id: string): void {
 // The browser has already moved to the path, so it stays. A phone shows the roster at the
 // root, which needs the root to keep its own address.
 window.addEventListener("popstate", () => {
-  navigate(viewFromPath(location.pathname, state.view.agentId), { keepPath: true });
+  const view = viewFromPath(location.pathname, state.view.agentId);
+  const entry = settingsEntry();
+  const settings = entry && { section: entry.section };
+  const wasInSettings = state.settings !== null || leavingSettings;
+  leavingSettings = false;
+  // A step inside Settings, or out of it, leaves the page below as it is.
+  if ((settings || wasInSettings) && pathForView(view) === pathForView(state.view)) {
+    set({ settings });
+    syncPushPresence();
+    return;
+  }
+  navigate(view, { keepPath: true });
+  if (settings) set({ settings });
 });
 
 // Loading
@@ -1300,10 +1344,23 @@ export async function choose(change: Partial<Choice>): Promise<void> {
   set({ draft: same ? {} : draft });
 }
 
-export function openSettings(view?: SettingsView): void {
-  const isOwner = state.auth?.person?.role !== "member";
-  const resolved: SettingsView = view ?? { section: isOwner ? "providers" : "appearance" };
-  set({ settings: resolved, agentPanel: null });
+/** Opens Settings on a section, or on the list of sections (see `SettingsView`). */
+export function openSettings(view: SettingsView = { section: null }): void {
+  const alreadyThere = state.settings?.section === view.section;
+  if (isPhoneViewport() && !alreadyThere) writeSettingsEntry(nextSettingsEntry(settingsEntry(), view.section), "pushState");
+  set({ settings: view, agentPanel: null });
+}
+
+/** The Back button of a section on a phone: the section that linked here, or the list. */
+export function backInSettings(): void {
+  const entry = settingsEntry();
+  if (entry && entry.depth > 1) {
+    history.back();
+    return;
+  }
+  // A link opened this section directly, so the list takes its place.
+  writeSettingsEntry({ section: null, from: null, depth: 1 }, entry ? "replaceState" : "pushState");
+  set({ settings: { section: null } });
 }
 
 /** Opens the You page: the person's account, notifications, About you, and what they have. */
@@ -1318,7 +1375,7 @@ export function openAgentSettings(agentId: string, section: AgentSettingsSection
 
 /** Opens a place that a link names. A link to an agent that is gone says so and stays here. */
 export function openPlace(place: Place): void {
-  if (place.kind === "settings") return openSettings(place.section ? { section: place.section } : undefined);
+  if (place.kind === "settings") return openSettings({ section: place.section });
   const { agentId, page } = place.view;
   if (page.kind === "thread") return openThread(page.threadId);
   if (page.kind === "you") return openYou();
@@ -1327,7 +1384,20 @@ export function openPlace(place: Place): void {
 }
 
 export function closeSettings(): void {
+  if (!state.settings) return;
   set({ settings: null });
+  leaveSettingsEntries();
+}
+
+/** True between closing Settings and the browser's report that it has gone back. */
+let leavingSettings = false;
+
+/** Takes the browser back to the page below Settings, so that Back does not open Settings again. */
+function leaveSettingsEntries(): void {
+  const entry = settingsEntry();
+  if (!entry || leavingSettings) return;
+  leavingSettings = true;
+  history.go(-entry.depth);
 }
 
 export function openAgentPanel(view: AgentPanelView): void {

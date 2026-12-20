@@ -8,6 +8,7 @@ import {
   type HarnessInfo,
   type LoginStart,
   type SecretSummary,
+  type SettingsSection,
   type SpeechDevice,
   type SpeechEngine,
   type SpeechEngineSetup,
@@ -17,6 +18,7 @@ import {
   type VoiceInterruption,
 } from "@skishes/protocol";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { usePhoneLayout } from "../hooks.ts";
 import { newAgentChoice, providerChoices } from "../providers.ts";
 import {
   api,
@@ -71,23 +73,28 @@ import { SkishIcon } from "./SkishIcon.tsx";
 import { errorMessage } from "../errors.ts";
 import { copyText } from "../clipboard.ts";
 import { Field } from "./Field.tsx";
+import { PhoneSettings } from "./PhoneSettings.tsx";
 
 const UsagePane = lazyView(() => import("./UsagePane.tsx").then((module) => module.UsagePane));
 
-type SectionId = SettingsView["section"];
-
 interface SectionItem {
-  id: SectionId;
+  id: SettingsSection;
   icon: IconName;
   /** Other words that find this section in the search box. */
   keywords: string;
+}
+
+export interface SectionGroup {
+  label: string;
+  owner?: boolean;
+  items: SectionItem[];
 }
 
 /**
  * The nav, in groups. A member sees the first three groups. The host owner also sees Host.
  * Account, Notifications, and About you are on the You page, which the row above the groups opens.
  */
-const GROUPS: Array<{ label: string; owner?: boolean; items: SectionItem[] }> = [
+const GROUPS: SectionGroup[] = [
   {
     label: "App",
     items: [
@@ -128,15 +135,19 @@ const GROUPS: Array<{ label: string; owner?: boolean; items: SectionItem[] }> = 
   },
 ];
 
-const OWNER_SECTIONS = new Set<SectionId>(GROUPS.filter((group) => group.owner).flatMap((group) => group.items.map((item) => item.id)));
+const OWNER_SECTIONS = new Set<SettingsSection>(GROUPS.filter((group) => group.owner).flatMap((group) => group.items.map((item) => item.id)));
 
-/** The global settings window, with its sections in four groups and a search box above them. */
+/**
+ * The global settings, with the sections in four groups and a search box above them. A wide
+ * screen shows them in a window beside the open section. A phone shows `PhoneSettings`.
+ */
 export function Settings({ view }: { view: SettingsView }) {
   const dialog = useRef<HTMLDivElement>(null);
   const auth = useAuth();
   const person = auth?.person ?? null;
   const isOwner = person?.role !== "member";
   const localVoice = useStore((s) => s.preferences.localVoice);
+  const isPhone = usePhoneLayout();
   const [query, setQuery] = useState("");
 
   useEffect(() => {
@@ -148,7 +159,8 @@ export function Settings({ view }: { view: SettingsView }) {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  const activeSection: SectionId = !isOwner && OWNER_SECTIONS.has(view.section) ? "appearance" : view.section;
+  const wanted = view.section ?? (isOwner ? "providers" : "appearance");
+  const activeSection: SettingsSection = !isOwner && OWNER_SECTIONS.has(wanted) ? "appearance" : wanted;
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const groups = GROUPS.filter((group) => isOwner || !group.owner)
     .map((group) => ({
@@ -160,6 +172,42 @@ export function Settings({ view }: { view: SettingsView }) {
       }),
     }))
     .filter((group) => group.items.length > 0);
+
+  const pane = (
+    <>
+      {activeSection === "appearance" && <AppearancePane />}
+      {activeSection === "voice" && localVoice && <VoicePane isOwner={isOwner} />}
+      {activeSection === "defaults" && <DefaultsPane isOwner={isOwner} />}
+      {activeSection === "skills" && <SkillsPane />}
+      {activeSection === "emoji" && <EmojiPane />}
+      {activeSection === "labs" && <LabsPane />}
+      {activeSection === "google" && <GooglePane />}
+      {activeSection === "mcp" && <div className="integrations-pane"><McpConnectionSettings isOwner={isOwner} /></div>}
+      {activeSection === "secrets" && <SecretsPane />}
+      {activeSection === "providers" && isOwner && <ProvidersPane />}
+      {activeSection === "people" && isOwner && <PeoplePane />}
+      {activeSection === "access" && isOwner && <AccessPane />}
+      {activeSection === "systemPrompt" && isOwner && <SystemPromptPane />}
+      {activeSection === "hostFeatures" && isOwner && <HostFeaturesPane />}
+      {activeSection === "updates" && isOwner && <UpdatesPane />}
+      {activeSection === "usage" && isOwner && <Deferred><UsagePane /></Deferred>}
+      {activeSection === "logs" && isOwner && <LogsPane />}
+    </>
+  );
+
+  if (isPhone) {
+    return (
+      <PhoneSettings
+        dialog={dialog}
+        section={view.section === null ? null : activeSection}
+        groups={groups}
+        query={query}
+        onQuery={setQuery}
+      >
+        {pane}
+      </PhoneSettings>
+    );
+  }
 
   return (
     <div className="modal-scrim" onPointerDown={(event) => event.target === event.currentTarget && closeSettings()}>
@@ -215,25 +263,7 @@ export function Settings({ view }: { view: SettingsView }) {
             ))}
             {groups.length === 0 && <p className="field-note settings-search-empty">No settings match.</p>}
           </nav>
-          <div className="settings-pane">
-            {activeSection === "appearance" && <AppearancePane />}
-            {activeSection === "voice" && localVoice && <VoicePane isOwner={isOwner} />}
-            {activeSection === "defaults" && <DefaultsPane isOwner={isOwner} />}
-            {activeSection === "skills" && <SkillsPane />}
-            {activeSection === "emoji" && <EmojiPane />}
-            {activeSection === "labs" && <LabsPane />}
-            {activeSection === "google" && <GooglePane />}
-            {activeSection === "mcp" && <div className="integrations-pane"><McpConnectionSettings isOwner={isOwner} /></div>}
-            {activeSection === "secrets" && <SecretsPane />}
-            {activeSection === "providers" && isOwner && <ProvidersPane />}
-            {activeSection === "people" && isOwner && <PeoplePane />}
-            {activeSection === "access" && isOwner && <AccessPane />}
-            {activeSection === "systemPrompt" && isOwner && <SystemPromptPane />}
-            {activeSection === "hostFeatures" && isOwner && <HostFeaturesPane />}
-            {activeSection === "updates" && isOwner && <UpdatesPane />}
-            {activeSection === "usage" && isOwner && <Deferred><UsagePane /></Deferred>}
-            {activeSection === "logs" && isOwner && <LogsPane />}
-          </div>
+          <div className="settings-pane">{pane}</div>
         </div>
       </div>
     </div>
