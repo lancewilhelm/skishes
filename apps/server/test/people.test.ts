@@ -208,6 +208,26 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
     expect((await owner.authStatus()).authenticated).toBe(true);
   });
 
+  test("a password that the owner replaces during a sign-in or a password change does not win", async () => {
+    const { url, app } = startApp();
+    const owner = browserClient(url).client;
+    await owner.updateAccount({ newPassword: "owner-password" });
+    const alex = (await owner.createPerson({ name: "Alex", username: "alex", password: "alex-password-0" })).person;
+    const sam = (await owner.createPerson({ name: "Sam", username: "sam", password: "sam-password-0" })).person;
+    const hash = await Bun.password.hash("new-password-1");
+
+    // Both calls stop at the password check, so the new password is in place before they go on.
+    const signIn = app.auth.login({ username: "alex", password: "alex-password-0" });
+    app.store.replacePersonPassword(alex.id, hash);
+    await expect(signIn).rejects.toMatchObject({ status: 401 });
+
+    const change = app.auth.updateAccount(sam.id, { currentPassword: "sam-password-0", newPassword: "sam-password-2" }, true);
+    app.store.replacePersonPassword(sam.id, hash);
+    await expect(change).rejects.toMatchObject({ status: 409 });
+
+    for (const username of ["alex", "sam"]) await new SkishesClient(url).login({ username, password: "new-password-1" });
+  });
+
   test("replacing a shared browser cookie closes the prior stream and rejects its reconnect", async () => {
     const { url } = startApp();
     const client = browserClient(url).client;

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { fstatSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { WORKSPACE_LIST_LIMIT, WORKSPACE_SEARCH_DEPTH, type WorkspaceEntry } from "@skishes/protocol";
 import { FakeHarness } from "../src/harness/fake.ts";
@@ -158,6 +158,65 @@ describe("workspace file browser", () => {
     await expect(client.deleteWorkspaceFile("default", "secret-link.txt")).rejects.toMatchObject({ status: 400 });
     await expect(client.deleteWorkspaceFile("default", "outside-dir/secret.txt")).rejects.toMatchObject({ status: 400 });
     expect(await Bun.file(join(outside, "secret.txt")).text()).toBe("secret");
+  });
+
+  test("a file answers one byte range, and a large one streams", async () => {
+    const { workspace, url } = start();
+    write(workspace, "letters.txt", "abcdefghij");
+    const read = async (range?: string, path = "letters.txt") => {
+      const res = await fetch(`${url}/api/agents/default/workspace?path=${path}`, range ? { headers: { range } } : {});
+      return { status: res.status, range: res.headers.get("content-range"), length: res.headers.get("content-length"), bytes: await res.bytes() };
+    };
+    const text = async (range?: string) => {
+      const { status, range: answered, length, bytes } = await read(range);
+      return [status, answered, length, new TextDecoder().decode(bytes)];
+    };
+    expect(await text()).toEqual([200, null, "10", "abcdefghij"]);
+    expect(await text("bytes=2-4")).toEqual([206, "bytes 2-4/10", "3", "cde"]);
+    expect(await text("bytes=7-")).toEqual([206, "bytes 7-9/10", "3", "hij"]);
+    expect(await text("bytes=-2")).toEqual([206, "bytes 8-9/10", "2", "ij"]);
+    expect(await text("bytes=5-99")).toEqual([206, "bytes 5-9/10", "5", "fghij"]);
+    expect(await text("bytes=10-")).toEqual([416, "bytes */10", "0", ""]);
+    // Skishes answers with the whole file when it does not support the range.
+    for (const range of ["bytes=4-2", "bytes=0-1,4-5", "items=0-1", "bytes=-"]) expect(await text(range)).toEqual([200, null, "10", "abcdefghij"]);
+
+    const large = Buffer.alloc(17 * 1024 * 1024, "0123456789");
+    writeFileSync(join(workspace, "large.bin"), large);
+    expect(Buffer.compare((await read(undefined, "large.bin")).bytes, large)).toBe(0);
+    const most = await read("bytes=3-", "large.bin");
+    expect([most.status, most.range]).toEqual([206, `bytes 3-${large.length - 1}/${large.length}`]);
+    expect(Buffer.compare(most.bytes, large.subarray(3))).toBe(0);
+    write(workspace, "empty.txt", "");
+    expect(await read(undefined, "empty.txt")).toMatchObject({ status: 200, length: "0" });
+  });
+
+  test("a response closes the file that it read", async () => {
+    const { workspace, url } = start();
+    const size = 17 * 1024 * 1024 + 13;
+    writeFileSync(join(workspace, "large.bin"), Buffer.alloc(size));
+    write(workspace, "page.html", "<p>Hello</p>");
+    const open = () =>
+      readdirSync("/dev/fd").filter((fd) => {
+        try {
+          const stat = fstatSync(Number(fd));
+          return stat.isFile() && (stat.size === size || stat.size === 12);
+        } catch {
+          return false;
+        }
+      }).length;
+    const before = open();
+    const file = `${url}/api/agents/default/workspace?path=large.bin`;
+    for (let i = 0; i < 5; i++) {
+      await (await fetch(file)).bytes();
+      await (await fetch(file, { headers: { range: "bytes=0-4" } })).bytes();
+      await (await fetch(file, { method: "HEAD" })).bytes();
+      await (await fetch(`${url}/api/agents/default/workspace?path=page.html`)).bytes();
+      const stopped = new AbortController();
+      await fetch(file, { signal: stopped.signal });
+      stopped.abort();
+    }
+    for (let i = 0; i < 100 && open() > before; i++) await Bun.sleep(20);
+    expect(open()).toBe(before);
   });
 
   test("only the agent's own person can browse, search, or read its workspace", async () => {

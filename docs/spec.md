@@ -628,7 +628,8 @@ through the host's proxy, with the person's local-network grants.
     **Download** button instead. Every file has **Download** and **Delete**.
   - The server checks each path twice. As text, it refuses absolute paths and any `..`
     segment. On disk, it resolves symbolic links and refuses a target outside the
-    workspace. A link that points outside is never listed, and a search never enters a
+    workspace. It then opens the resolved path without following any link, so a link that
+    appears after the check leads nowhere. A link that points outside is never listed, and a search never enters a
     linked folder. The routes use the agent's own access rule, so only the agent's person
     can browse, search, or read the workspace. File responses send
     `Cache-Control: private, no-store`.
@@ -1317,7 +1318,8 @@ Skishes runs every agent through its own loop. See [decisions.md](decisions.md).
      `npm install`) stay in its home folder or workspace between turns.
    - The file tools run in Skishes' process, within the workspace, the home folder (`~/`),
      the turn's temporary folder, and the granted folders. They resolve symbolic links first,
-     so a link cannot lead outside. On Linux, the commands see the turn's temporary folder as
+     so a link cannot lead outside. They then open that real path without following any link, so a
+     folder that a running command swaps for a link in between cannot lead outside either. On Linux, the commands see the turn's temporary folder as
      `/tmp`, so the file tools read a `/tmp/...` path in that folder too. A path inside the
      workspace, the home folder, or a granted folder is the exception, because bubblewrap
      mounts those at their host paths on top of `/tmp`. A folder granted at `/tmp/vault`

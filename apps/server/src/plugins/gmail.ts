@@ -409,27 +409,36 @@ function decodeBase64Url(data: string): string {
   return Buffer.from(normalized, "base64").toString("utf8");
 }
 
-function stripHtml(html: string): string {
+/**
+ * The text of an HTML mail. Anyone can send one, so each step takes time in proportion to the
+ * length: the tag patterns run only up to the last text that can end a match, because after it
+ * each "<" would search the whole rest of the mail for an end that is not there.
+ */
+export function stripHtml(html: string): string {
+  const upTo = (text: string, end: RegExp, replace: (text: string) => string) => {
+    let last = 0;
+    for (const match of text.matchAll(end)) last = match.index + match[0].length;
+    return replace(text.slice(0, last)) + text.slice(last);
+  };
+  let text = upTo(html, /<\/style>/gi, (part) => part.replace(/<style[\s\S]*?<\/style>/gi, " "));
+  text = upTo(text, /<\/script>/gi, (part) => part.replace(/<script[\s\S]*?<\/script>/gi, " "));
+  text = upTo(text, />/g, (part) =>
+    part.replace(/<(br|\/p|\/div|\/li|\/tr|\/h[1-6])\b[^>]*>/gi, "\n").replace(/<[^>]+>/g, " "));
   return decodeHtmlEntities(
-    html
-      .replace(/<style[\s\S]*?<\/style>/gi, " ")
-      .replace(/<script[\s\S]*?<\/script>/gi, " ")
-      .replace(/<(br|\/p|\/div|\/li|\/tr|\/h[1-6])\b[^>]*>/gi, "\n")
-      .replace(/<[^>]+>/g, " ")
-      .replace(/[ \t]+\n/g, "\n")
+    text
+      .replace(/(?<![ \t])[ \t]+\n/g, "\n")
       .replace(/\n{3,}/g, "\n\n")
       .replace(/[ \t]{2,}/g, " ")
       .trim(),
   );
 }
 
+const HTML_ENTITIES: Record<string, string> = { nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"' };
+
+/** Decodes each entity once, so that mail about HTML, such as "&amp;lt;", keeps its "&lt;". */
 function decodeHtmlEntities(text: string): string {
-  return text
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
-    .replace(/&#(\d+);/g, (_m, code) => String.fromCharCode(Number(code)));
+  return text.replace(/&(?:(nbsp|amp|lt|gt|quot)|#(\d+));/gi, (entity, name: string | undefined, code: string | undefined) => {
+    if (name) return HTML_ENTITIES[name.toLowerCase()]!;
+    return Number(code) <= 0x10ffff ? String.fromCodePoint(Number(code)) : entity;
+  });
 }

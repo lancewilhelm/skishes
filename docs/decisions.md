@@ -3,6 +3,25 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-20. Skishes opens a checked path without following links
+
+**After Skishes checks that a file is inside an agent's folders, it opens the file by its real path
+and refuses a symbolic link in any part of it** (`openReal` in `apps/server/src/pinned-fs.ts`).
+Before, it checked the path and then opened it by name. A command that the agent was running could
+swap a folder for a link between the two steps, and Skishes, which is outside the sandbox, then read
+or wrote a file outside the agent's folders. In a test on macOS that swapped a folder in a loop, 16%
+of reads returned the outside file. No read or write left the workspace after the change, on macOS
+or Linux.
+
+- **This covers** the agent's file tools, `attach_file`, image sources and generated images, the
+  files of an MCP server that an agent wrote, and the workspace browser's open, download, and delete.
+- **Links inside the folders still work**, because Skishes resolves them before the check.
+- **A file larger than 16 MB streams without a `Content-Length`** when the workspace browser opens or
+  downloads it, so the browser may not show how much is left. Bun never closes a file that Skishes
+  opened for a response, so Skishes sends these files itself.
+- **Listing a folder still goes by name.** The same trick could show the names of the files in an
+  outside folder, but not their contents. macOS has no simple call in Bun to list an open folder.
+
 ## 2026-12-20. The color of the cursor is a setting
 
 **Settings → Appearance → Color the cursor in the message box turns the accent on the cursor on or

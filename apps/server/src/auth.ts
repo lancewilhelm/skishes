@@ -119,6 +119,10 @@ export class AuthService {
     if (!person || !person.passwordHash || !(await Bun.password.verify(password, person.passwordHash))) {
       throw new AuthError(401, "Invalid username or password.");
     }
+    // A reset that finished during the check has already ended this person's sessions, so the old password must not start one.
+    if (this.options.store.getPerson(person.id)?.passwordHash !== person.passwordHash) {
+      throw new AuthError(401, "Invalid username or password.");
+    }
 
     const token = this.issueSession(person.id, mode, input.label ?? null);
     return { person: this.toSummary(person), token, mode };
@@ -185,6 +189,10 @@ export class AuthService {
         newlyProtected = true;
       }
       nextHash = await Bun.password.hash(input.newPassword);
+      // The password that this change was checked against may have been replaced meanwhile.
+      if (this.options.store.getPerson(current.id)?.passwordHash !== current.passwordHash) {
+        throw new AuthError(409, "Your password changed while Skishes saved this. Sign in again and retry.");
+      }
     }
 
     const updated = this.options.store.updatePerson(current.id, {

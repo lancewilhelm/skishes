@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readdirSync, realpathSync, rmSync, statSync, type Dirent } from "node:fs";
+import { existsSync, lstatSync, readdirSync, realpathSync, statSync, type Dirent } from "node:fs";
 import { basename, join, sep } from "node:path";
 import {
   WORKSPACE_LIST_LIMIT,
@@ -10,6 +10,7 @@ import {
   type WorkspaceSearchResult,
 } from "@skishes/protocol";
 import { normalizeMimeType, sanitizeFilename } from "./attachments.ts";
+import { deleteRealFile } from "./pinned-fs.ts";
 
 // The web app's workspace browser reads an agent's workspace through these functions.
 // Every path comes from a request, so each one is checked twice: as text (no "..", not
@@ -237,5 +238,5 @@ export function removeWorkspaceFile(workspaceDir: string, rawPath: string): void
     throw missing();
   }
   if (lstat.isSymbolicLink() || !lstat.isFile()) throw invalid("Only regular files inside the workspace can be deleted.");
-  rmSync(resolveInside(root, rel), { force: true });
+  deleteRealFile(resolveInside(root, rel));
 }
