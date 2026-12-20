@@ -327,9 +327,7 @@ export class ChatService {
       app: choice.app ?? null,
       reportDraft: choice.reportDraft,
     });
-    const summary = publicThread(thread);
-    if (!thread.reportDraft) this.bus.publish({ type: "thread.upserted", thread: summary }, personId);
-    return summary;
+    return this.publishThread(thread);
   }
 
   /** The title, agent, harness, and model choices of a new thread, from the agent's settings. */
@@ -360,7 +358,7 @@ export class ChatService {
     const existing = this.store.findFeed(personId, agentId);
     if (existing) return existing;
     const { thread, created } = this.store.createFeed(this.newThreadSettings(agentId, { title: FEED_TITLE }, personId));
-    if (created) this.bus.publish({ type: "thread.upserted", thread: publicThread(thread) }, personId);
+    if (created) this.publishThread(thread);
     return thread;
   }
 
@@ -778,7 +776,7 @@ export class ChatService {
       fast: agent.fast,
       ...(harness !== feed.harness ? { sessionId: null } : {}),
     })!;
-    this.bus.publish({ type: "thread.upserted", thread: publicThread(updated) }, feed.personId);
+    this.publishThread(updated);
   }
 
   resetSessionsForHarness(harness: string): void {
@@ -1258,9 +1256,7 @@ export class ChatService {
       const thread = this.store.getThread(threadId);
       if (!title || !thread || thread.titleEdited || thread.title !== current || title === current) return;
       const updated = this.store.updateThread(threadId, { title });
-      if (updated && !updated.reportDraft) {
-        this.bus.publish({ type: "thread.upserted", thread: publicThread(updated) }, updated.personId);
-      }
+      if (updated) this.publishThread(updated);
     } catch (error) {
       if (!this.closing.signal.aborted) console.error(`Skishes could not write a title for thread ${threadId}:`, error);
     }
@@ -1359,7 +1355,7 @@ export class ChatService {
     if (existing) return existing;
     const settings = this.newThreadSettings(target.id, { title: `${callerAgentName} and ${target.name}` }, personId);
     const { thread, created } = this.store.createAgentPair({ ...settings, peerAgentId: callerAgentId });
-    if (created) this.bus.publish({ type: "thread.upserted", thread: publicThread(thread) }, personId);
+    if (created) this.publishThread(thread);
     return thread;
   }
 
@@ -1514,7 +1510,7 @@ export class ChatService {
     }
 
     const messageId = sent.assistantMessage.id;
-    const finalMessage = this.store.listMessages(threadId).find((m) => m.id === messageId);
+    const finalMessage = this.store.getMessage(messageId);
     const completedAt = finalMessage?.completedAt ?? Date.now();
     const complete = (reply: string | null, quiet: boolean, extra: { postedMessageId?: string; postError?: string } = {}) => {
       finalizeFeedCard({ status: "done", reply, quiet, postedMessageId: extra.postedMessageId, completedAt });
@@ -2171,7 +2167,6 @@ export class ChatService {
     return { userMessage, assistantMessage };
   }
 
-  /** The skills in the person's library that are turned on for an agent. */
   /**
    * Skishes' guidance with the host owner's changes, the agent's own instructions, its memory,
    * and its skills: the part of the system prompt that every turn of this agent shares.
