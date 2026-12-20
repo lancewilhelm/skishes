@@ -2002,22 +2002,6 @@ textarea:focus-visible {
   margin: 0 0 6px;
 }
 
-.menu-footer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  margin-top: 2px;
-  padding: 8px 10px;
-  border-top: 1px solid var(--line);
-  font-size: 13px;
-  color: var(--muted);
-}
-
-.menu-footer:hover {
-  color: var(--text);
-}
-
 /* On wide screens the menu has two columns: what answers on the left, how on the right. */
 .menu.wide {
   width: min(560px, calc(100vw - 28px));
@@ -4597,7 +4581,7 @@ button.link {
   font-size: 11.5px;
   padding: 2px 6px;
   border-radius: 6px;
-  background: var(--pill);
+  background: var(--hover);
 }
 
 .task-prompt-preview {
@@ -8831,7 +8815,7 @@ button.delegation-agent-chip:focus-visible {
   padding: 1rem;
   color: var(--text);
   background: var(--surface, Canvas);
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: .9rem;
 }
 

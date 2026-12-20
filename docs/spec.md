@@ -455,7 +455,8 @@ through the host's proxy, with the person's local-network grants.
     Skishes** instead. An app's header has a way back, its name, and **Chat**,
     **Source**, and **History**. An app opened from All apps or Search goes back there.
   - **The message box** floats over the conversation, with `+` to attach a file. In a
-    thread, the model picker sits beside **Send**. The feed has no model picker.
+    thread, the model picker sits beside **Send**. The feed has no model picker. Every other place
+    that picks a model uses the same menu.
     Messages fade under the header and the message box. As on the desktop, the
     person's messages sit in bubbles and the agent's answers sit on the canvas with no
     background. Wide tables and code scroll sideways inside the answer.
@@ -1458,8 +1459,8 @@ Inbox and the two sidebar modes.
 - **Thread titles.** A new thread is named after the start of its first message, up to 60
   characters. A conversation between two agents is named after both, such as "Skish and
   Nora Quinn", and a thread list under one of them shows only the other's name. A title
-  model does not rename it. In **Settings → Defaults → Thread titles**, the host owner can pick a
-  title model: a provider that can make a one-off request (`writesTitles` on the provider's
+  model does not rename it. In **Settings → Defaults → Thread titles**, the host owner can turn on
+  **Write titles with a model** and pick the model in the usual model picker: a provider that can make a one-off request (`writesTitles` on the provider's
   status) and one of its models. After a thread's first answer, Skishes sends that model the
   first message and the start of the answer (up to 2,000 characters each), and uses the
   answer's first line as the title. Skishes keeps the first-message title when no model is set,

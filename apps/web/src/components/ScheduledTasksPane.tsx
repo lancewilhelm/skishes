@@ -6,23 +6,20 @@ import {
   type ScheduledRun,
   type TaskSchedule,
 } from "@skishes/protocol";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   api,
   closeAgentPanel,
   loadAgentTasks,
-  loadModels,
   openThread,
   removeScheduledTask,
   runScheduledTaskNow,
   saveScheduledTask,
   toggleScheduledTask,
   useAgentTasks,
-  useHarnesses,
-  useStore,
 } from "../store.ts";
 import { Icon } from "./Icon.tsx";
-import { ModelPickerFooter, ModelPickerPanel, type ModelPickerValue, modelSummary } from "./ModelPicker.tsx";
+import { ModelPickerField, type ModelPickerValue } from "./ModelPicker.tsx";
 import { confirmAction } from "../confirm.ts";
 import { Segments } from "./Segments.tsx";
 
@@ -267,9 +264,6 @@ function TaskForm({
   task: ScheduledTask | null;
   onClose: () => void;
 }) {
-  const harnesses = useHarnesses();
-  const models = useStore((s) => s.models);
-
   const [name, setName] = useState(task?.name ?? "");
   const [script, setScript] = useState(task?.script ?? "");
   const [prompt, setPrompt] = useState(task?.prompt ?? "");
@@ -296,54 +290,13 @@ function TaskForm({
   const [useAgentDefault, setUseAgentDefault] = useState(
     task ? task.harness === null && task.model === null && task.effort === null && !task.fast : true,
   );
-  const [harness, setHarness] = useState(
-    task?.harness ?? agent.harness,
-  );
-  const [model, setModel] = useState<string | null>(task?.model ?? null);
-  const [effort, setEffort] = useState<string | null>(task?.effort ?? null);
-  const [fast, setFast] = useState(task?.fast ?? false);
+  const [choice, setChoice] = useState<ModelPickerValue>({
+    harness: task?.harness ?? agent.harness,
+    model: task?.model ?? null,
+    effort: task?.effort ?? null,
+    fast: task?.fast ?? false,
+  });
   const [busy, setBusy] = useState(false);
-
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const pickerRoot = useRef<HTMLDivElement>(null);
-  const [room, setRoom] = useState<number | null>(null);
-
-  useEffect(() => {
-    if (!useAgentDefault) void loadModels(harness);
-  }, [useAgentDefault, harness]);
-
-  useLayoutEffect(() => {
-    if (!pickerOpen) return;
-    const measure = () => {
-      const box = pickerRoot.current?.getBoundingClientRect();
-      if (!box) return;
-      setRoom(Math.max(220, box.top - 128));
-    };
-    measure();
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, [pickerOpen]);
-
-  useEffect(() => {
-    if (!pickerOpen) return;
-    void loadModels(harness);
-    const onDown = (event: PointerEvent) => {
-      if (!pickerRoot.current?.contains(event.target as Node)) setPickerOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        setPickerOpen(false);
-      }
-    };
-    document.addEventListener("pointerdown", onDown);
-    document.addEventListener("keydown", onKey, true);
-    return () => {
-      document.removeEventListener("pointerdown", onDown);
-      document.removeEventListener("keydown", onKey, true);
-    };
-  }, [pickerOpen, harness]);
 
   const toggleDay = (day: number) => {
     setWeekdays((current) =>
@@ -369,13 +322,6 @@ function TaskForm({
     return { type: "once", runAt: ms };
   };
 
-  const applyChoice = (change: Partial<ModelPickerValue>) => {
-    if (change.harness !== undefined) setHarness(change.harness);
-    if (change.model !== undefined) setModel(change.model);
-    if (change.effort !== undefined) setEffort(change.effort);
-    if (change.fast !== undefined) setFast(change.fast);
-  };
-
   const hasPrompt = prompt.trim().length > 0;
   const hasScript = script.trim().length > 0;
   const isScriptOnly = hasScript && !hasPrompt;
@@ -392,17 +338,12 @@ function TaskForm({
       enabled: task?.enabled ?? true,
       notifyFailures,
       reporting: reportWhenNeeded ? "when-needed" : "always",
-      harness: isScriptOnly || useAgentDefault ? null : harness,
-      model: isScriptOnly || useAgentDefault ? null : model,
-      effort: isScriptOnly || useAgentDefault ? null : effort,
-      fast: isScriptOnly || useAgentDefault ? false : fast,
+      ...(isScriptOnly || useAgentDefault ? { harness: null, model: null, effort: null, fast: false } : choice),
     };
     const result = await saveScheduledTask(agent.id, task?.id ?? null, input);
     setBusy(false);
     if (result) onClose();
   };
-
-  const pickerSummary = modelSummary(harnesses, models, { harness, model, effort, fast });
 
   const canSubmit = !busy && name.trim().length > 0 && (hasPrompt || hasScript) && buildSchedule() !== null;
 
@@ -570,45 +511,12 @@ function TaskForm({
             <input
               type="checkbox"
               checked={useAgentDefault}
-              onChange={(e) => {
-                setUseAgentDefault(e.target.checked);
-                if (e.target.checked) setPickerOpen(false);
-              }}
+              onChange={(e) => setUseAgentDefault(e.target.checked)}
             />
             <span>Use {agent.name}'s default ({agent.harnessLabel})</span>
           </label>
           {!useAgentDefault && (
-            <div className="agent-model-picker" ref={pickerRoot}>
-              <button
-                type="button"
-                className={`model-trigger${pickerOpen ? " open" : ""}`}
-                aria-haspopup="menu"
-                aria-expanded={pickerOpen}
-                onClick={() => setPickerOpen((open) => !open)}
-              >
-                <span className="model-trigger-label">
-                  <span>{pickerSummary}</span>
-                </span>
-                <span className="model-trigger-chevron" aria-hidden="true">
-                  <Icon name="down" size={15} />
-                </span>
-              </button>
-              {pickerOpen && (
-                <div
-                  className="menu wide up agent-model-menu"
-                  role="menu"
-                  style={room ? { maxHeight: Math.min(440, room) } : undefined}
-                >
-                  <ModelPickerPanel
-                    value={{ harness, model, effort, fast }}
-                    harnesses={harnesses}
-                    models={models}
-                    onChange={applyChoice}
-                    footer={<ModelPickerFooter close={() => setPickerOpen(false)} />}
-                  />
-                </div>
-              )}
-            </div>
+            <ModelPickerField value={choice} onChange={(change) => setChoice((current) => ({ ...current, ...change }))} />
           )}
           <p className="field-note model-note">
             Scheduled tasks run on ChatGPT or Claude. Fast mode stays off unless you turn it on here.

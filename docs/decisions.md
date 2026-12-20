@@ -3,6 +3,18 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-20. One model picker everywhere
+
+**Every place that picks a model uses the same button and menu** (`ModelPicker.tsx`): the chat, an
+agent's settings, the New Skish window, a scheduled task, **Settings → Defaults**, and thread titles.
+Before, scheduled tasks had their own copy of the menu, and thread titles had two plain lists.
+
+- **The chat shows it as a pill, and forms show it as a field.** Only the button differs.
+- **Thread titles have a switch beside the picker**, because the menu has no row for "no model". The
+  menu lists only the providers that can write titles, and it leaves out the reasoning level and
+  fast mode, which a title request does not use.
+- **The menu opens toward the side with more room**, up or down, so a dialog does not cut it off.
+
 ## 2026-12-20. Four limits from the security review
 
 The owner approved these after the [efficiency and security pass](reviews/2026-12-20-efficiency-pass.md).

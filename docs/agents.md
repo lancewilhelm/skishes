@@ -171,7 +171,9 @@ you sign in again the same way. Pick **Claude Subscription** once it shows **Rea
 Skishes runs the tools and keeps the conversation history. Any extra usage that you enable
 is billed according to your Claude plan.
 
-The model picker shows ready providers and the one that the conversation already uses.
+The model picker is the same menu in the chat, an agent's settings, the New Skish window,
+scheduled tasks, and **Settings → Defaults**. It shows ready providers and the one that is
+already chosen.
 If you upgraded from a release with Codex, Claude Code, or Antigravity, see
 [Upgrading from the old runtimes](deployment.md#upgrading-from-the-old-runtimes).
 
@@ -639,9 +641,10 @@ menu button in the top-left corner to reach the same sidebar.
   **Threads** tab, puts it back. To rename, enter a title and choose **Save**. The
   conversation stays in the same place in the list.
 - **Get better thread titles.** A thread is named after the start of its first message. To
-  get short titles instead, such as "Weekly grocery list", the host owner picks a small,
-  fast model under **Settings → Defaults → Thread titles**. Skishes then asks that model for
-  a title after each thread's first answer. A title that you edit stays.
+  get short titles instead, such as "Weekly grocery list", the host owner turns on **Write
+  titles with a model** under **Settings → Defaults → Thread titles** and picks a small, fast
+  model. Skishes then asks that model for a title after each thread's first answer. A title
+  that you edit stays.
 - **Open Settings or sign out** from your name at the bottom of the sidebar.
 
 In a thread, the pill under the message box shows the model or provider, and the
