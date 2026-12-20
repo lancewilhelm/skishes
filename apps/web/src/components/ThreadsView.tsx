@@ -14,7 +14,7 @@ import { loadAgentTasks, openThread, sendMessage, startThread, useAgentTasks, us
 import { ChatPill } from "./ChatPill.tsx";
 import { ComposerMeta } from "./ComposerMeta.tsx";
 import { Composer } from "./Composer.tsx";
-import { Icon, StatusDotMark } from "./Icon.tsx";
+import { Icon, RowTime, StatusDotMark } from "./Icon.tsx";
 import { ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
 
@@ -152,7 +152,7 @@ function CollapsibleThreads({ group, now, expanded }: { group: CollapsedGroup; n
           </span>
         </span>
         <StatusDotMark dot={dot} />
-        {newest && <span className="thread-time">{threadTimeLabel(newest, now)}</span>}
+        {newest && <RowTime working={newest.status === "running"}>{threadTimeLabel(newest, now)}</RowTime>}
       </summary>
       <div className="threads-collapsible-rows">
         {threads.map((thread) => (
@@ -171,7 +171,6 @@ function ThreadsRow({ thread, now }: { thread: ThreadSummary; now: number }) {
   const groupLine = others.length ? `Group with ${others.map((agent) => agent.name).join(", ")}` : "Group";
   const [menuOpen, setMenuOpen] = useState(false);
   const longPress = useLongPress(() => setMenuOpen(true));
-  const isRunning = thread.status === "running";
   return (
     <div className={`thread-row threads-row${menuOpen ? " menu-open" : ""}`}>
       <button type="button" className="thread-link" onClick={() => openThread(thread.id)} {...longPress}>
@@ -185,7 +184,7 @@ function ThreadsRow({ thread, now }: { thread: ThreadSummary; now: number }) {
           </span>
         </span>
         <StatusDotMark dot={threadDot(thread)} />
-        <span className={`thread-time${isRunning ? " working" : ""}`}>{threadTimeLabel(thread, now)}</span>
+        <RowTime working={thread.status === "running"}>{threadTimeLabel(thread, now)}</RowTime>
       </button>
       <ThreadActions thread={thread} open={menuOpen} onOpenChange={setMenuOpen} />
     </div>

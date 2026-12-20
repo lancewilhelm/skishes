@@ -569,9 +569,12 @@ textarea:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+/* The marks of a working agent take --activity, the accent in a tone that is readable as
+   small text on every row (see activityColors in accent.ts). The weight and the hidden words
+   "Working for" say the same without color. */
 .thread-time.working {
-  color: var(--muted);
-  font-weight: 500;
+  color: var(--activity);
+  font-weight: 600;
 }
 
 /* The ⋯ button shows on hover and keyboard focus. On touch screens it always shows, and a long press also opens its menu. */
@@ -3432,6 +3435,7 @@ a.message-link:focus-visible {
   outline: none;
   background: none;
   color: var(--text);
+  caret-color: var(--accent);
   font: inherit;
   line-height: 1.5;
   max-height: 40vh;
@@ -3959,7 +3963,7 @@ a.message-link:focus-visible {
 }
 
 .activities-toggle.live > span:nth-child(2) {
-  background: linear-gradient(90deg, var(--muted) 0%, var(--text) 50%, var(--muted) 100%);
+  background: linear-gradient(90deg, var(--activity) 0%, var(--text) 50%, var(--activity) 100%);
   background-size: 200% 100%;
   -webkit-background-clip: text;
   background-clip: text;
@@ -4613,7 +4617,7 @@ button.link {
 }
 
 .task-status.live {
-  color: var(--link);
+  color: var(--activity);
   font-weight: 550;
 }
 
@@ -9315,7 +9319,8 @@ button.delegation-agent-chip:focus-visible {
   }
 
   .roster-time.working {
-    color: var(--m-blue);
+    color: var(--activity);
+    font-weight: 600;
   }
 
   .roster-text {
@@ -9337,7 +9342,7 @@ button.delegation-agent-chip:focus-visible {
     display: flex;
     align-items: center;
     gap: 6px;
-    color: var(--m-blue);
+    color: var(--activity);
     font-size: 14.5px;
     font-weight: 550;
   }

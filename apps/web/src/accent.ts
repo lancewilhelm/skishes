@@ -46,7 +46,7 @@ export function solidAccent(hex: string): { light: string; dark: string } {
 }
 
 /**
- * The accent of each palette, as in styles.css, for a name that sits in running text. A test
+ * The accent of each palette, as in styles.css, for the tones that are used as text. A test
  * keeps the two lists equal.
  */
 export const PALETTE_ACCENTS: Record<Palette, { light: string; dark: string }> = {
@@ -72,9 +72,24 @@ export const MENTION_BACKGROUNDS = { light: "#e5e5ea", dark: "#262629" } as cons
  */
 export function mentionColors(avatar: AgentAvatar | undefined): { light: string; dark: string } | null {
   const accent = avatarAccent(avatar);
-  if (!accent) return null;
+  return accent && textTones(accent, MENTION_BACKGROUNDS);
+}
+
+/** The backgrounds that a working agent's time is hardest to read on: the sidebar's selected row. */
+export const ACTIVITY_BACKGROUNDS = { light: "#ddddda", dark: "#2a2a2a" } as const;
+
+/**
+ * The accent as small text that marks a working agent, `--activity` in styles.css. The plain
+ * accent holds white text, but it is too faint as text on the gray of the sidebar.
+ */
+export function activityColors(accent: AvatarAccent): { light: string; dark: string } {
+  return textTones(accent, ACTIVITY_BACKGROUNDS);
+}
+
+/** An accent's tones, deepened or brightened only as far as text on these backgrounds needs. */
+function textTones(accent: AvatarAccent, backgrounds: { light: string; dark: string }): { light: string; dark: string } {
   const { light, dark } = "palette" in accent ? PALETTE_ACCENTS[accent.palette] : accent;
-  return { light: readableOn(light, MENTION_BACKGROUNDS.light, -1), dark: readableOn(dark, MENTION_BACKGROUNDS.dark, 1) };
+  return { light: readableOn(light, backgrounds.light, -1), dark: readableOn(dark, backgrounds.dark, 1) };
 }
 
 /** Gives one element the color of an agent's name. Without one, it keeps the color of links. */

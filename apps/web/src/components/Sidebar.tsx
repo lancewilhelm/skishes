@@ -40,7 +40,7 @@ import {
 } from "../store.ts";
 import { sidebarUpdateControl } from "../updates.ts";
 import { openSearch } from "../message-search.ts";
-import { Icon, StatusDotMark } from "./Icon.tsx";
+import { Icon, RowTime, StatusDotMark } from "./Icon.tsx";
 import { GroupMark, ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
 import { FoldThreads } from "./FoldThreads.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
@@ -402,9 +402,7 @@ function ChatRowItem({
               <span className="agent-row-name">{name}</span>
               <StatusDotMark dot={row.dot} />
               {latest && (
-                <span className={`thread-time${latest.status === "running" ? " working" : ""}`}>
-                  {activeTimeLabel(latest, now)}
-                </span>
+                <RowTime working={latest.status === "running"}>{activeTimeLabel(latest, now)}</RowTime>
               )}
             </span>
             <span className="agent-row-preview">{row.preview}</span>
@@ -435,7 +433,6 @@ function ThreadRow({
   const title = useThreadTitle(thread);
   const [menuOpen, setMenuOpen] = useState(false);
   const longPress = useLongPress(() => setMenuOpen(true));
-  const isRunning = thread.status === "running";
   return (
     <div className={`thread-row${active ? " active" : ""}${menuOpen ? " menu-open" : ""}`}>
       <button
@@ -450,9 +447,7 @@ function ThreadRow({
         </span>
         <span className="thread-title">{title}</span>
         <StatusDotMark dot={threadDot(thread)} />
-        <span className={`thread-time${isRunning ? " working" : ""}`} title={isRunning ? "Working for" : "Last activity"}>
-          {threadTimeLabel(thread, now)}
-        </span>
+        <RowTime working={thread.status === "running"}>{threadTimeLabel(thread, now)}</RowTime>
       </button>
       <ThreadActions thread={thread} open={menuOpen} onOpenChange={setMenuOpen} />
     </div>

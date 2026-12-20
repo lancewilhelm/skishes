@@ -467,7 +467,9 @@ through the host's proxy, with the person's local-network grants.
 - **Time on threads:** each sidebar row shows a compact time. A running thread shows how
   long it has been working (such as "3m"), and an idle thread shows how long ago it last
   changed (such as "2h"). In a conversation, the step summary and the status row show the
-  elapsed time of the answer.
+  elapsed time of the answer. The marks of a working agent take the accent: the time on its
+  rows, its line on the roster, the live step summary, and a scheduled task's **Running…**. The
+  time is also bolder, and screen readers hear "Working for", so color is never the only sign.
 - **Turn stats:** Skishes records foundational stats for each answer in `skishes.db`: duration,
   time to first token, time to first activity, step count, session action (`new`,
   `resumed`, `handoff`, or `recovered`), model-call turns, reasoning effort, fast mode,
@@ -633,8 +635,10 @@ through the host's proxy, with the person's local-network grants.
   the browser tab, on the sign-in and welcome screens, and in the picker itself. It also
   sets the accent of the interface (primary buttons, selected tabs and options, and
   switches), with a deeper accent in light mode and a brighter one in dark mode, each at a
-  contrast of at least 4.5:1 with its text. Each palette is also an avatar glow of the same
-  name. Links and status colors keep their own colors. **Match the Skish's avatar**, a switch
+  contrast of at least 4.5:1 with its text. It also colors the cursor in the message box, and,
+  in a tone that keeps 4.5:1 as small text on every row, the marks of a working agent. Each
+  palette is also an avatar glow of the same
+  name. Links and the other status colors keep their own colors. **Match the Skish's avatar**, a switch
   below the palettes, makes the accent follow the open agent's avatar instead. A glow uses
   its palette's accent, ink uses Mono's, a custom glow uses its top-left color, and a solid
   or custom color keeps its hue but is
