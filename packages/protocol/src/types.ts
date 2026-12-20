@@ -1185,7 +1185,7 @@ export interface UserPreferences {
   /**
    * Whether the accent follows the color of the open agent's avatar. The palette still colors
    * the app icon, and it sets the accent when no agent is open or the avatar is a picture.
-   * Off by default.
+   * On by default.
    */
   avatarAccent: boolean;
   /** Whether the cursor in the message box takes the accent, not the color of the text. On by default. */

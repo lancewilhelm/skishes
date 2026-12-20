@@ -650,7 +650,7 @@ through the host's proxy, with the person's local-network grants.
   in a tone that keeps 4.5:1 as small text on every row, the marks of a working agent. Each
   palette is also an avatar glow of the same
   name. Links and the other status colors keep their own colors. **Match the Skish's avatar**, a switch
-  below the palettes, makes the accent follow the open agent's avatar instead. A glow uses
+  below the palettes that is on by default, makes the accent follow the open agent's avatar instead. A glow uses
   its palette's accent, ink uses Mono's, a custom glow uses its top-left color, and a solid
   or custom color keeps its hue but is
   made deeper for light mode and brighter for dark mode until it reaches the same 4.5:1

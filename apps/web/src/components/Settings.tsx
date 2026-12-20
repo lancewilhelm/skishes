@@ -1307,7 +1307,10 @@ function AppearancePane() {
         ))}
       </div>
       <p className="field-note palette-note">
-        Colors the app icon, buttons, and other highlights. Avatars can use the same colors as glows.
+        {avatarAccent
+          ? "Colors the app icon. Buttons and other highlights match the open Skish, unless you turn that off below."
+          : "Colors the app icon, buttons, and other highlights."}{" "}
+        Avatars can use the same colors as glows.
       </p>
       <Switch
         label="Match the Skish's avatar"

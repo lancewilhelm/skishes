@@ -3,6 +3,17 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-20. The accent follows the open Skish by default
+
+**Match the Skish's avatar** is now on unless the person turns it off in **Settings →
+Appearance**. This changes the default from the [2026-12-11 entry](#2026-12-11-let-the-accent-follow-the-open-agents-avatar), and the rest of it stands.
+
+- **Every existing person gets the new default once** (schema version 50). Skishes saves all the
+  preferences of a person together, so a saved "off" does not say whether the person chose it. A
+  person who turns it off after the update keeps it off.
+- **The palette still colors the app icon**, and the accent where no avatar sets it. The note under
+  the palettes now says which of the two applies.
+
 ## 2026-12-20. One model picker everywhere
 
 **Every place that picks a model uses the same button and menu** (`ModelPicker.tsx`): the chat, an

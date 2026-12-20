@@ -21,7 +21,7 @@ type Theme = "light" | "dark";
 const THEME_KEY = "skishes.theme";
 const FONT_KEY = "skishes.font";
 const PALETTE_KEY = "skishes.palette";
-/** Set to "1" while the accent follows the open agent's avatar. */
+/** Set to "0" while the accent does not follow the open agent's avatar. */
 const AVATAR_ACCENT_KEY = "skishes.avatarAccent";
 /** Set to "0" while the cursor in the message box keeps the color of the text. */
 const ACCENT_CURSOR_KEY = "skishes.accentCursor";
@@ -59,7 +59,7 @@ export function readCachedPreferences(): CachedPreferences {
     return {
       theme: parseThemePreference(localStorage.getItem(THEME_KEY)),
       palette: parsePalette(localStorage.getItem(PALETTE_KEY)),
-      avatarAccent: localStorage.getItem(AVATAR_ACCENT_KEY) === "1",
+      avatarAccent: localStorage.getItem(AVATAR_ACCENT_KEY) !== "0",
       accentCursor: localStorage.getItem(ACCENT_CURSOR_KEY) !== "0",
       font: readFontPreference(localStorage.getItem(FONT_KEY), localStorage.getItem(LEGACY_FONT_KEY)),
       synced: localStorage.getItem(SYNCED_KEY) === "1",
@@ -78,8 +78,8 @@ export function writeCachedPreferences(preferences: AppliedPreferences): void {
     else localStorage.setItem(THEME_KEY, preferences.theme);
     if (preferences.palette === DEFAULT_PREFERENCES.palette) localStorage.removeItem(PALETTE_KEY);
     else localStorage.setItem(PALETTE_KEY, preferences.palette);
-    if (preferences.avatarAccent) localStorage.setItem(AVATAR_ACCENT_KEY, "1");
-    else localStorage.removeItem(AVATAR_ACCENT_KEY);
+    if (preferences.avatarAccent) localStorage.removeItem(AVATAR_ACCENT_KEY);
+    else localStorage.setItem(AVATAR_ACCENT_KEY, "0");
     if (preferences.accentCursor) localStorage.removeItem(ACCENT_CURSOR_KEY);
     else localStorage.setItem(ACCENT_CURSOR_KEY, "0");
     if (preferences.font === DEFAULT_PREFERENCES.font) localStorage.removeItem(FONT_KEY);
@@ -168,7 +168,7 @@ export function applyAvatarAccent(accent: AvatarAccent | null): void {
 /** The cached avatar accent, while the setting is on. index.html reads the same keys. */
 export function readCachedAvatarAccent(): AvatarAccent | null {
   try {
-    if (localStorage.getItem(AVATAR_ACCENT_KEY) !== "1") return null;
+    if (localStorage.getItem(AVATAR_ACCENT_KEY) === "0") return null;
     const value = JSON.parse(localStorage.getItem(ACCENT_KEY) ?? "null") as unknown;
     if (typeof value !== "object" || value === null) return null;
     const v = value as Record<string, unknown>;
