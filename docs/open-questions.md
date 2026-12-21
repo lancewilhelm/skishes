@@ -6,33 +6,6 @@ question says why it matters, what we know, and what would settle it.
 When a question is settled, add a dated entry to [decisions.md](decisions.md), update
 [spec.md](spec.md) if the design changed, and delete the question from this file.
 
-## How should locked Skishes work?
-
-**Why it matters.** [Locked Skishes](spec.md#locked-skishes) are planned. The answers below change
-the data shape and the slices, so they need to be settled before slice 1. The spec uses the
-recommended answer for each one.
-
-1. **Where does the data live?** Recommended: in an encrypted vault file for each locked Skish,
-   so that a copy of `skishes.db` or a backup holds none of it. The cost is that nothing runs while
-   it is locked: no scheduled tasks, bots, or messages from other Skishes. A check in the host
-   with the data left in `skishes.db` would keep those working, but anything that copies the
-   database could read it. A second host on an encrypted volume works today without code.
-2. **What if the person forgets?** Recommended: a recovery key, shown once. Losing both the
-   passcode and the recovery key loses the vault's data. A reset with the account password would
-   mean that the host can open the vault without the passcode.
-3. **How strong is the passcode?** Recommended: at least 12 characters or four words, because
-   someone who copies a vault can guess a short PIN offline.
-4. **Does a locked Skish get a workspace?** Recommended: not at first. Shell commands and file
-   tools need plain files on disk.
-5. **One passcode or one per Skish?** Recommended: one passcode per person.
-6. **How sealed is it?** Recommended: sealed both ways. Other Skishes cannot see it, and it cannot
-   message them, join groups, or save to About you.
-7. **Can people see that it exists?** Recommended: its name and avatar show with a lock icon.
-8. **When does it lock again?** Recommended: after 5 minutes without activity, after the page is
-   hidden for 1 minute, at sign-out, and at **Lock**.
-
-**What would settle it.** The person's answers, recorded in [decisions.md](decisions.md).
-
 ## Should the composer and Markdown load after the first screen?
 
 After the split on 2026-12-15, the first load was about 275 KiB gzipped, against a 200 KB target. On

@@ -2679,9 +2679,8 @@ Prompts, resources as browsable files, sampling, and roots are out of scope for 
 instructions are kept in an encrypted vault file, and they open only after the person types the
 passcode. It is for private conversations that the person does not want anyone to read: not
 someone holding their unlocked phone, not their other Skishes, and not something that copies the
-data folder. The choices marked **(proposed)** wait on the
-[open question](open-questions.md#how-should-locked-skishes-work). This section uses the
-recommended answers.
+data folder. See the
+[2026-12-20 decision](decisions.md#2026-12-20-locked-skishes-keep-their-data-in-an-encrypted-vault).
 
 #### What the lock protects
 
@@ -2702,7 +2701,7 @@ share the person's About you block or skills. A vault gives each locked Skish th
 the person keeps one app. [deployment.md](deployment.md) can still describe a second host on an
 encrypted volume for someone who wants a whole separate staff.
 
-#### How the vault stores data (proposed)
+#### How the vault stores data
 
 Each locked Skish has one file, `people/<person-id>/agents/<agent-id>/vault.bin`. It holds a
 complete SQLite database, with the same tables that `skishes.db` uses for one Skish, encrypted as
@@ -2727,26 +2726,41 @@ no new dependency.
   crash loses at most the last second. A probe on 2026-12-20 with 5,000 messages (a 5.8 MB file)
   took 4 ms to save and 3 ms to open and search, and no message text was readable in the file.
 - **Lock.** When the last session's unlock ends and no turn is running, the host saves, closes the
-  database, and overwrites the key's buffer with zeros. JavaScript can copy strings in memory, so
+  database, and overwrites the key's buffer with zeros, unless **Run scheduled tasks while locked**
+  is on (below). JavaScript can copy strings in memory, so
   this is a best effort, not a guarantee.
 - **No workspace at first.** A shell command or a file tool needs plain files on disk, so the
   first version of a locked Skish has no workspace, no shell or file tools, no pages, and no
   folder grants. It is a private conversation partner with memory and the person's
   integrations. A workspace that lives only in memory while unlocked comes later, if it is
   needed.
-- **Nothing runs while it is locked.** No key is in memory, so scheduled tasks, Discord and Slack
-  bots, and messages from other Skishes cannot run, and none can be added. A turn that is running
-  when the unlock ends finishes and saves first.
-- **Providers that write to disk.** Claude Subscription writes each request's conversation to a
-  temporary file (`apps/server/src/harness/chatgpt/claude-subscription.ts`) and deletes it
-  afterward. A locked Skish cannot use Claude Subscription until that request travels without a
-  file. Providers over HTTPS write nothing.
+- **Scheduled tasks while it is locked.** With no key in memory, nothing can read the vault, so its
+  scheduled tasks wait. **Run scheduled tasks while locked**, a setting on each locked Skish that
+  starts off, keeps the key in the host's memory from the first unlock until the host restarts, in
+  the way that an iPhone protects data "after first unlock". Its tasks then run with full memory
+  and history and save into the vault, and each browser session still needs the passcode. After a
+  restart, its tasks wait, and show as Missed, until the next unlock. A copy of the data folder
+  still holds only encrypted text. Reading the key would take reading the host process's memory,
+  which the table above already lists. A private journaling Skish with a nightly prompt is the case
+  that this setting is for. A turn that is running when an unlock ends finishes and saves first.
+- **No bots and no messages from other Skishes.** A locked Skish cannot have a Discord or Slack
+  connection, because those apps have no lock. Other Skishes cannot message it (see below).
+- **Providers.** A locked Skish can use any provider. The model picker and the lock screen's setup
+  warn about the providers that put the conversation outside the vault on the host. Claude
+  Subscription writes each request's instructions and messages to files in `$TMPDIR`
+  (`apps/server/src/harness/chatgpt/claude-subscription.ts`) and deletes them afterward. A host
+  that crashes during a request leaves them behind, and a disk snapshot can keep them. Claude Code
+  also holds the messages in an environment variable, which processes of the same user can read
+  while the request runs. Slice 1 tries passing the files through a pipe instead. Providers over
+  HTTPS, such as the Anthropic and OpenAI APIs and ChatGPT, write nothing on the host. Every
+  provider sees the conversation, as the table above says.
 
 A canary test proves the storage. It writes a unique word into a locked Skish's chat, runs a turn
 on the fake provider, locks the Skish, and then scans every file under `SKISHES_HOME` and the
-host's temporary folder for the word's bytes. The test fails if it finds the word anywhere.
+host's temporary folder for the word's bytes. The test fails if it finds the word anywhere. It runs
+on the fake provider, so it checks Skishes' own storage, not a provider's.
 
-#### The passcode (proposed)
+#### The passcode
 
 - **One passcode per person,** set on the **You** page, wraps the key of each of their vaults.
   Each unlock still opens one Skish in one browser session.
@@ -2762,7 +2776,7 @@ host's temporary folder for the word's bytes. The test fails if it finds the wor
   after each further wrong try, up to 15 minutes. The count is kept in `skishes.db`, so a restart
   does not reset it.
 
-#### Unlocking and locking again (proposed)
+#### Unlocking and locking again
 
 - Opening a locked Skish shows a passcode screen in place of its feed. The web app asks for none
   of its content until the host accepts the passcode.
@@ -2776,7 +2790,7 @@ host's temporary folder for the word's bytes. The test fails if it finds the wor
   the browser a secret that wraps the vault key, so the host still never stores a key that opens
   the vault by itself. It needs HTTPS.
 
-#### How a locked Skish works with other Skishes (proposed)
+#### How a locked Skish works with other Skishes
 
 A locked Skish is sealed in both directions.
 
@@ -2792,11 +2806,11 @@ A locked Skish is sealed in both directions.
   because every Skish reads it.
 - **Groups.** It cannot join or start a group.
 
-#### Other places that could show its content (proposed)
+#### Other places that could show its content
 
 - **Sidebar and phone roster:** the avatar, the name, and a lock icon, with no preview line.
-- **Notifications:** while it is unlocked, "A locked Skish sent a message", with no name and no
-  text. While it is locked, nothing runs, so it sends nothing.
+- **Notifications:** "A locked Skish sent a message", with no name and no text, for an answer or a
+  scheduled report.
 - **Search:** the search dialog and `/api/search/messages` include it only in a session that has
   unlocked it.
 - **Usage:** its stats are in the vault, so Usage leaves it out.
@@ -2847,6 +2861,7 @@ until slice 3 lands.
    yet. The riskiest assumption is that the code in `store.ts` and `chat.ts` can send one Skish's
    reads and writes to a second database without queries that join across Skishes, so this slice
    tests it first.
+   This slice also tries passing Claude Subscription's files through a pipe.
    *Check:* the canary test, and the existing chat tests run against a vault Skish.
 2. **Create a locked Skish, unlock it, and lock it again.** The passcode and recovery key on the
    **You** page, **New locked Skish**, the passcode screen, **Lock**, relocking when idle, the
@@ -2855,8 +2870,8 @@ until slice 3 lands.
    it, and confirm that no response or event in the network panel holds its content until unlock,
    and that a second session sees the passcode screen.
 3. **Sealed from other Skishes, and every other place.** Choke points 4 and 5, the tool, memory,
-   skill, and group rules, search, Usage, the phone roster, and the CLI. Then the switch leaves
-   Labs.
+   skill, and group rules, search, Usage, the phone roster, the CLI, the provider warnings, and
+   **Run scheduled tasks while locked**. Then the switch leaves Labs.
    *Check:* unit tests for each tool, and the bench on the fake provider: a coworker asked about
    the locked Skish finds nothing.
 4. **Lock an existing Skish,** and remove a lock, which moves the data back into `skishes.db`.
