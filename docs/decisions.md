@@ -3,6 +3,17 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-21. Releases sign and publish in their own job
+
+**The release workflow builds in a job that can only read the repository, and signs and publishes in
+a second job that installs no packages. Every action is pinned to a commit.** Before, one job did
+everything, so each package's install script and each test could read a token that can write to the
+repository. The actions came from tags, which their owners can move to other code. To update an
+action, change the commit and the version in the comment next to it.
+
+This protects the token and the signing key. It does not protect the build itself: a bad package
+could still change the binaries before they are signed.
+
 ## 2026-12-21. A long conversation draws only the messages around the reader
 
 **The web app keeps all loaded messages, but a conversation draws one stretch of them**

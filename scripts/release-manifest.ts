@@ -30,7 +30,9 @@ function main(folder: string): void {
   const names = readdirSync(folder).filter((name) => /^skishes-(darwin|linux)-(arm64|x64)$/.test(name));
   if (names.length === 0) fail(`${folder} has no skishes-<os>-<arch> builds.`);
   const native = join(folder, `skishes-${process.platform}-${process.arch}`);
-  const proc = Bun.spawnSync([native, "version", "--json"], { stdout: "pipe", stderr: "pipe" });
+  // The build must not see the key. An environment of its own keeps it out.
+  const { SKISHES_RELEASE_SIGNING_KEY: _key, ...env } = process.env;
+  const proc = Bun.spawnSync([native, "version", "--json"], { stdout: "pipe", stderr: "pipe", env });
   if (proc.exitCode !== 0) fail(`${native} version --json failed: ${proc.stderr.toString()}`);
   const build = JSON.parse(proc.stdout.toString()) as Pick<ReleaseManifest, "version" | "channel" | "commit" | "schemaVersion">;
   if (build.channel !== "dev" && build.channel !== "stable") fail(`${native} is a ${build.channel} build.`);
