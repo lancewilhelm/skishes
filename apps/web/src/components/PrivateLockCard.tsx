@@ -1,11 +1,11 @@
 import type { AgentSummary, LockCheck } from "@skishes/protocol";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { confirmAction } from "../confirm.ts";
 import { errorMessage } from "../errors.ts";
-import { addLock, checkLock, deleteProfileEntry, deleteSharedThread, removeLock } from "../store.ts";
-import { Field } from "./Field.tsx";
+import { addLock, checkLock, deleteProfileEntry, deleteSharedThread, loadLockStatus, useStore } from "../store.ts";
 import { LockedProviderNote } from "./LockedProviderNote.tsx";
 import { LockDialog, type LockOutcome } from "./LockDialog.tsx";
+import { ManageLock, shortDate, StrengthPill } from "./ManageLock.tsx";
 
 /**
  * Locks a Skish that already has history, or removes a lock, on the Skish's settings page. Before
@@ -16,6 +16,7 @@ export function PrivateLockCard({ agent }: { agent: AgentSummary }) {
   const [done, setDone] = useState<string | null>(null);
   // The card holds the lock dialog, because the Skish counts as locked as soon as its first step ends.
   const [locking, setLocking] = useState(false);
+  const [managing, setManaging] = useState(false);
   const outcome = useRef<string | null>(null);
 
   const lock = async (passcode: string): Promise<LockOutcome> => {
@@ -31,27 +32,22 @@ export function PrivateLockCard({ agent }: { agent: AgentSummary }) {
   return (
     <section className="profile-card" aria-labelledby="private-lock-heading">
       <div className="profile-card-head"><h3 id="private-lock-heading">Private lock</h3></div>
-      {open && !locking ? (
-        agent.locked ? (
-          <RemoveLockForm agent={agent} onDone={(text) => { setOpen(false); setDone(text); }} />
-        ) : (
-          <AddLockForm agent={agent} onLock={() => setLocking(true)} onDone={(text) => { setOpen(false); setDone(text); }} />
-        )
+      {agent.locked ? (
+        <LockedSummary agent={agent} done={done} onManage={() => { setDone(null); setManaging(true); }} />
+      ) : open && !locking ? (
+        <AddLockForm agent={agent} onLock={() => setLocking(true)} onDone={(text) => { setOpen(false); setDone(text); }} />
       ) : (
         <div className="profile-row">
           <div>
-            {agent.locked ? `${agent.name} is locked` : `${agent.name} is not locked`}
+            {agent.name} is not locked
             <div className="field-note" role={done ? "status" : undefined}>
-              {done ?? (agent.locked
-                ? "Its chats, notes, and instructions are in an encrypted vault that only its passcode opens."
-                : "Lock it to keep its chats, notes, and instructions in an encrypted vault that only its own passcode opens.")}
+              {done ?? "Lock it to keep its chats, notes, and instructions in an encrypted vault that only its own passcode opens."}
             </div>
           </div>
-          <button type="button" className="button" onClick={() => { setDone(null); setOpen(true); }}>
-            {agent.locked ? "Remove the lock" : `Lock ${agent.name}`}
-          </button>
+          <button type="button" className="button" onClick={() => { setDone(null); setOpen(true); }}>{`Lock ${agent.name}`}</button>
         </div>
       )}
+      {managing && <ManageLock agent={agent} onClose={(text) => { setManaging(false); setDone(text); }} />}
       {locking && (
         <LockDialog
           agent={agent}
@@ -159,37 +155,26 @@ function AddLockForm({ agent, onLock, onDone }: {
   );
 }
 
-function RemoveLockForm({ agent, onDone }: { agent: AgentSummary; onDone: (text: string | null) => void }) {
-  const [passcode, setPasscode] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const remove = async (event: FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    setError(null);
-    const failure = await removeLock(agent.id, passcode);
-    setBusy(false);
-    if (failure) {
-      setError(failure);
-      return;
-    }
-    onDone(`${agent.name} is no longer locked.`);
-  };
-
+/** One line for a locked Skish: how strong its passcode is, its recovery key's date, and its passkeys. */
+function LockedSummary({ agent, done, onManage }: { agent: AgentSummary; done: string | null; onManage: () => void }) {
+  const status = useStore((s) => s.lockStatus[agent.id] ?? null);
+  useEffect(() => {
+    void loadLockStatus(agent.id).catch(() => {});
+  }, [agent.id]);
+  const passkeys = status?.passkeys.map((passkey) => passkey.label) ?? [];
   return (
-    <form className="profile-card-body profile-form" onSubmit={(event) => void remove(event)}>
-      <p className="field-note">
-        {agent.name}'s chats, notes, scheduled tasks, and instructions move back into skishes.db as plain text, and its vault file is
-        deleted. Other Skishes can then see it again.
-      </p>
-      <Field label={`${agent.name}'s passcode`} type="password" autoComplete="current-password" value={passcode} disabled={busy} required
-        onChange={(event) => setPasscode(event.target.value)} />
-      {error && <p className="field-note error" role="alert">{error}</p>}
-      <div className="proposal-actions">
-        <button type="submit" className="button danger" disabled={busy || !passcode}>{busy ? "Removing…" : "Remove the lock"}</button>
-        <button type="button" className="button" disabled={busy} onClick={() => onDone(null)}>Cancel</button>
+    <div className="profile-row">
+      <div>
+        <div className="lock-summary-title">
+          {agent.name} is locked {status && <StrengthPill strength={status.strength} suffix=" passcode" />}
+        </div>
+        <div className="field-note" role={done ? "status" : undefined}>
+          {done ?? (status
+            ? `Recovery key made ${shortDate(status.recoveryKeyMadeAt)} · ${passkeys.length ? `Passkeys: ${passkeys.join(", ")}` : "No passkeys"}`
+            : "Its chats, notes, and instructions are in an encrypted vault that only its passcode opens.")}
+        </div>
       </div>
-    </form>
+      <button type="button" className="button" onClick={onManage}>Manage</button>
+    </div>
   );
 }

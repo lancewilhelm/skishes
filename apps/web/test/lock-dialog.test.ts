@@ -18,6 +18,13 @@ describe("the lock dialog's third step", () => {
     expect(deviceUnlock(ANDROID, 5)).toMatchObject({ name: "your fingerprint or screen lock", step: "Fingerprint" });
     expect(deviceUnlock(LINUX, 0)).toMatchObject({ name: "a passkey", step: "Passkey" });
   });
+
+  test("gives the lock screen a short button for each device", () => {
+    expect(deviceUnlock(MAC, 0).unlock).toBe("Unlock with Touch ID");
+    expect(deviceUnlock(IPHONE, 5).unlock).toBe("Unlock with Face ID or Touch ID");
+    expect(deviceUnlock(ANDROID, 5).unlock).toBe("Unlock with your fingerprint");
+    expect(deviceUnlock(LINUX, 0).unlock).toBe("Unlock with a passkey");
+  });
 });
 
 describe("a new passcode", () => {

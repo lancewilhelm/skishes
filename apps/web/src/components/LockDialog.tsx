@@ -2,6 +2,7 @@ import type { AgentAvatar as Avatar } from "@skishes/protocol";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { accentScope } from "../accent.ts";
+import { useDialogEscape } from "../dialog-escape.ts";
 import { deviceUnlock, passkeySupport } from "../passkey.ts";
 import { addPasskey } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
@@ -47,23 +48,10 @@ export function LockDialog(props: {
 
   const close = () => props.onClose(locked?.agentId ?? null);
 
-  // Escape closes the dialog only before the lock, so that the recovery key is always seen. New
-  // Skish and Settings close on Escape from the document, even when focus left the dialog after a
-  // step changed, so the key stops at the window first.
-  const escape = useRef(() => {});
-  escape.current = () => {
+  // Escape closes the dialog only before the lock, so that the recovery key is always seen.
+  useDialogEscape(() => {
     if (step === "passcode" && !busy) close();
-  };
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      escape.current();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, []);
+  });
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();

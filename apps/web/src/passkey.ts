@@ -45,6 +45,8 @@ export interface DeviceUnlock {
   label: string;
   /** The button that adds it. */
   button: string;
+  /** The lock screen's button that opens a Skish with it. */
+  unlock: string;
 }
 
 /**
@@ -52,15 +54,15 @@ export interface DeviceUnlock {
  * or Touch ID", because a page cannot tell which one it has.
  */
 export function deviceUnlock(agent = typeof navigator === "undefined" ? "" : navigator.userAgent, touch = typeof navigator === "undefined" ? 0 : navigator.maxTouchPoints): DeviceUnlock {
-  if (/iPhone/.test(agent)) return { name: "Face ID or Touch ID", step: "Face ID", device: "this iPhone", label: "iPhone", button: "Turn it on" };
+  if (/iPhone/.test(agent)) return { name: "Face ID or Touch ID", step: "Face ID", device: "this iPhone", label: "iPhone", button: "Turn it on", unlock: "Unlock with Face ID or Touch ID" };
   // iPadOS describes itself as a Mac, but a Mac has no touch screen.
   if (/iPad/.test(agent) || (/Macintosh/.test(agent) && touch > 1)) {
-    return { name: "Face ID or Touch ID", step: "Face ID", device: "this iPad", label: "iPad", button: "Turn it on" };
+    return { name: "Face ID or Touch ID", step: "Face ID", device: "this iPad", label: "iPad", button: "Turn it on", unlock: "Unlock with Face ID or Touch ID" };
   }
-  if (/Android/.test(agent)) return { name: "your fingerprint or screen lock", step: "Fingerprint", device: "this phone", label: "Android phone", button: "Turn it on" };
-  if (/Mac/.test(agent)) return { name: "Touch ID", step: "Touch ID", device: "this Mac", label: "Mac", button: "Use Touch ID" };
-  if (/Windows/.test(agent)) return { name: "Windows Hello", step: "Windows Hello", device: "this PC", label: "Windows Hello", button: "Use Windows Hello" };
-  return { name: "a passkey", step: "Passkey", device: "this device", label: "Passkey", button: "Add a passkey" };
+  if (/Android/.test(agent)) return { name: "your fingerprint or screen lock", step: "Fingerprint", device: "this phone", label: "Android phone", button: "Turn it on", unlock: "Unlock with your fingerprint" };
+  if (/Mac/.test(agent)) return { name: "Touch ID", step: "Touch ID", device: "this Mac", label: "Mac", button: "Use Touch ID", unlock: "Unlock with Touch ID" };
+  if (/Windows/.test(agent)) return { name: "Windows Hello", step: "Windows Hello", device: "this PC", label: "Windows Hello", button: "Use Windows Hello", unlock: "Unlock with Windows Hello" };
+  return { name: "a passkey", step: "Passkey", device: "this device", label: "Passkey", button: "Add a passkey", unlock: "Unlock with a passkey" };
 }
 
 /** Makes a passkey for Skishes and reads its secret. Throws an error with a message for the person. */
