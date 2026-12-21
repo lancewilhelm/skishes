@@ -2687,7 +2687,8 @@ Prompts, resources as browsable files, sampling, and roots are out of scope for 
 
 ### Locked Skishes
 
-**Planned.** A person can lock a Skish behind a private passcode. Its chats, memory, and
+**In Labs** (slices 1 and 2 are built; see **Slices** below). A person can lock a Skish behind a
+private passcode. Its chats, memory, and
 instructions are kept in an encrypted vault file, and they open only after the person types the
 passcode. It is for private conversations that the person does not want anyone to read: not
 someone holding their unlocked phone, not their other Skishes, and not something that copies the
@@ -2798,6 +2799,15 @@ method finds its database:
 - across all of them, for a method that spans Skishes, such as the sidebar's thread list, whose
   results it merges.
 
+**Who reads.** The store also knows who is reading (`asViewer`, with Node's `AsyncLocalStorage`, so
+that it follows a request or a turn across `await`). The HTTP layer runs each request as its
+session, with the vaults that the session unlocked, and a request without a session reads no
+vault. The chat runs each turn as its own Skish, so a turn reads its own vault and no other,
+whoever started it. A vault that the reader may not read answers as if it were closed, even while
+another session has it open. The scheduler and the other parts of the host that run on their own
+read every open vault. So a new route or tool cannot show a locked Skish's rows by accident.
+`eventStream` checks each live event the same way before it sends it.
+
 Every other method uses `skishes.db` only. Usage, the fleet tools, groups, and conversations
 between Skishes leave a locked Skish out because its rows are not there. A call that another
 routed call makes keeps the outer call's database. A locked Skish whose vault is closed answers
@@ -2833,12 +2843,23 @@ locked Skish on the host, every method runs as written.
 
 #### Unlocking and locking again
 
-- Opening a locked Skish shows a passcode screen in place of its feed. The web app asks for none
-  of its content until the host accepts the passcode.
+- Opening a locked Skish shows a passcode screen in place of each of its pages but You. The web
+  app asks for none of its content until the host accepts the passcode
+  (`apps/web/src/components/LockScreen.tsx`).
 - Unlocks live only in the host's memory, as a map from browser session to unlocked Skishes and
-  their expiry times. An unlock ends after 5 minutes without activity in that Skish, after the
-  page has been hidden for 1 minute, at sign-out, when the session is revoked, when the host
-  restarts, or when the person presses **Lock** in its header. The idle time is a setting.
+  the time of their last activity (`Vaults` in `apps/server/src/vault.ts`). An unlock ends after
+  5 minutes without activity in that Skish, after all of the session's pages have been hidden for
+  1 minute, at sign-out, when the session's requests stop being accepted, or when the host
+  restarts. Activity is a request that reads the vault, or typing, pointing, or scrolling in the
+  Skish, which the page reports at most every 30 seconds with its visibility
+  (`POST /api/unlocks/presence`). The host checks every 10 seconds and tells the person's pages
+  with `agents.changed`, and each page then drops what it holds of the Skish. **Planned:** the idle
+  time as a setting.
+- **Lock** in the Skish's header locks it in every session, and any session may press it, because
+  locking shows nothing. The vault closes once no session has it unlocked and no answer or summary
+  of the Skish is running.
+- Deleting a locked Skish needs the passcode first, as reading it does. Its folder goes to the trash
+  with the vault file, which stays encrypted.
 - An unlock in one session does not open the Skish in another session. A second session sees the
   passcode screen, even while the vault is open for the first.
 - **Later:** unlock with Face ID or Touch ID through a passkey. WebAuthn's PRF extension can give
@@ -2922,12 +2943,20 @@ until slice 3 lands.
    *Check:* the canary test, store tests that a locked Skish's rows are only in its vault, the test
    that lists every store method, and tests of the passcode, the recovery key, the device key, and
    the wait after wrong tries.
-2. **Create a locked Skish, unlock it, and lock it again.** The passcode and recovery key on the
-   **You** page, **New locked Skish**, the passcode screen, **Lock**, relocking when idle, the
-   delay after wrong tries, and choke points 2 and 3 with the census test.
-   *Check:* `bun run test`, then `verify-skishes` on the demo: create a locked Skish, chat, lock
-   it, and confirm that no response or event in the network panel holds its content until unlock,
-   and that a second session sees the passcode screen.
+2. **Create a locked Skish, unlock it, and lock it again. Built.** The passcode and recovery key on
+   the **You** page, **Lock this Skish** in New Skish behind the **Locked Skishes** switch in Labs,
+   the passcode screen, **Lock**, relocking when idle or hidden, the delay after wrong tries, and
+   choke points 2 and 3 with the census test. The store, not each route, holds the rule: each
+   request runs as its session, and each turn as its own Skish (see **How the store reaches a
+   vault**). A locked Skish also refuses Discord and Slack connections, and its message box has no
+   attach button.
+   *Check:* `apps/server/test/unlock.test.ts`: two sessions, the census, live events, and the
+   expiry of unlocks. The census found nine leaking routes when the request's vaults were opened
+   on purpose. Then `verify-skishes` in the browser and the CLI on 2026-12-20: a 6-digit code with
+   the device key in a file, the recovery key, a locked Skish made from New Skish, a chat, **Lock**,
+   a wrong passcode, a restart and unlock, a second session (the CLI) that saw no thread, search
+   hit, memory, or live event from the open Skish while its own events arrived, a relock about a
+   minute after the page reported itself hidden, and the phone roster and lock screen.
 3. **Sealed from other Skishes, and every other place.** Choke points 4 and 5, the tool, memory,
    skill, and group rules, search, Usage, the phone roster, the CLI, the provider warnings, and
    **Run scheduled tasks while locked**. Then the switch leaves Labs.

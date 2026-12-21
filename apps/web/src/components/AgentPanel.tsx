@@ -1,7 +1,18 @@
 import { randomAvatar, type AgentAvatar as Avatar } from "@skishes/protocol";
 import { useEffect, useRef, useState } from "react";
 import { accentScope } from "../accent.ts";
-import { type AgentPanelView, closeAgentPanel, openAgent, saveAgent, useHarnesses, useStore } from "../store.ts";
+import {
+  type AgentPanelView,
+  closeAgentPanel,
+  createLockedAgent,
+  loadPasscode,
+  openAgent,
+  openYou,
+  saveAgent,
+  useHarnesses,
+  useStore,
+} from "../store.ts";
+import { Switch } from "./Switch.tsx";
 import { AvatarEditor } from "./AvatarEditor.tsx";
 import { Icon } from "./Icon.tsx";
 import { NewGroupForm } from "./NewGroupForm.tsx";
@@ -60,15 +71,35 @@ function NewAgentForm() {
   const [choice, setChoice] = useState<ModelPickerValue>(start);
   const [instructions, setInstructions] = useState("");
   const [busy, setBusy] = useState(false);
+  // Locked Skishes are in Labs while they are new.
+  const canLock = useStore((s) => s.preferences.lockedSkishes);
+  const passcodeSet = useStore((s) => s.passcode?.set ?? null);
+  const passcodeKind = useStore((s) => s.passcode?.kind ?? null);
+  const [locked, setLocked] = useState(false);
+  const [passcode, setPasscode] = useState("");
+  const [lockError, setLockError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (canLock) void loadPasscode().catch(() => {});
+  }, [canLock]);
 
   const create = async () => {
     setBusy(true);
-    const result = await saveAgent(null, {
+    const input = {
       name,
       ...choice,
       instructions,
       ...(avatar.kind !== "image" ? { avatar } : {}),
-    });
+    };
+    if (locked) {
+      const result = await createLockedAgent(input, passcode);
+      setBusy(false);
+      setPasscode("");
+      if (typeof result === "string") setLockError(result);
+      else openAgent(result.id);
+      return;
+    }
+    const result = await saveAgent(null, input);
     setBusy(false);
     if (result) openAgent(result.id);
   };
@@ -116,11 +147,43 @@ function NewAgentForm() {
             placeholder="Who is this Skish, and how should it answer?"
           />
         </label>
+        {canLock && (
+          <div className="new-agent-lock">
+            <Switch label="Lock this Skish" on={locked} onChange={(on) => { setLocked(on); setLockError(null); }}>
+              <strong>Lock this Skish</strong>
+              <span className="field-note">
+                Its chats, notes, and instructions are encrypted on this host, and they open only with your private passcode.
+                It cannot use files, commands, or other Skishes yet.
+              </span>
+            </Switch>
+            {locked && passcodeSet === false && (
+              <p className="field-note">
+                Set your private passcode on the{" "}
+                <button type="button" className="link" onClick={() => { closeAgentPanel(); openYou(); }}>You page</button>{" "}
+                first.
+              </p>
+            )}
+            {locked && passcodeSet && (
+              <label className="field">
+                <span>Your private passcode</span>
+                <input
+                  type="password"
+                  autoComplete="off"
+                  value={passcode}
+                  placeholder={passcodeKind === "code" ? "6-digit code" : "Passphrase"}
+                  {...(passcodeKind === "code" ? { inputMode: "numeric" as const, maxLength: 6 } : {})}
+                  onChange={(event) => setPasscode(event.target.value)}
+                />
+              </label>
+            )}
+            {lockError && <p className="field-note error" role="alert">{lockError}</p>}
+          </div>
+        )}
       </div>
       <footer className="drawer-foot">
         <span className="spacer" />
-        <button type="submit" className="button primary" disabled={busy || !name.trim()}>
-          Create Skish
+        <button type="submit" className="button primary" disabled={busy || !name.trim() || (locked && (!passcodeSet || !passcode))}>
+          {locked ? "Create locked Skish" : "Create Skish"}
         </button>
       </footer>
     </form>

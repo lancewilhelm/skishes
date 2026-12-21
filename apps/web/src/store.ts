@@ -10,6 +10,8 @@ import {
   type AgentMemorySnapshot,
   type PersonProfileSnapshot,
   type AgentSummary,
+  type PasscodeKind,
+  type PasscodeStatus,
   type AppSummary,
   type AppSource,
   type AppVersion,
@@ -164,6 +166,8 @@ interface State {
   agents: AgentSummary[];
   /** Whether the agent list has loaded once, so an empty list means the person has no agents. */
   agentsLoaded: boolean;
+  /** Whether the person has set the private passcode for locked Skishes, once the You page or a lock screen asks. */
+  passcode: PasscodeStatus | null;
   /**
    * The first-run walkthrough's last step, after its agent is made. The walkthrough also
    * shows whenever the person has no agents.
@@ -360,6 +364,7 @@ function emptySession() {
     harnesses: null,
     agents: [],
     agentsLoaded: false,
+    passcode: null,
     models: {},
     usage: {},
     tasks: {},
@@ -642,6 +647,8 @@ function showView(view: View, options: NavigateOptions = {}): void {
 }
 
 function loadView(view: View): void {
+  // A locked Skish that this session has not opened shows its lock screen, and the app asks for none of its content.
+  if (isClosed(state.agents.find((agent) => agent.id === view.agentId))) return;
   if (view.page.kind === "thread") {
     void loadThread(view.page.threadId);
     return;
@@ -1595,6 +1602,100 @@ export function finishOnboarding(): void {
   if (agentId && state.agents.some((agent) => agent.id === agentId)) navigate(feedView(agentId), { replace: true });
 }
 
+// Locked Skishes
+
+/** Whether a locked Skish is closed in this session, so that the app shows its lock screen. */
+export function isClosed(agent: AgentSummary | null | undefined): boolean {
+  return Boolean(agent?.locked && !agent.unlocked);
+}
+
+/**
+ * Drops what this page holds of each locked Skish that is closed now, such as after it locked
+ * itself when idle: its threads, their messages, and its memory and tasks.
+ */
+function forgetClosed(current: State, agents: readonly AgentSummary[]): Partial<State> {
+  const closed = new Set(agents.filter(isClosed).map((agent) => agent.id));
+  if (closed.size === 0) return {};
+  const gone = new Set(current.threads.filter((thread) => closed.has(thread.agentId)).map((thread) => thread.id));
+  if (gone.size === 0 && ![...closed].some((id) => id in current.feeds || id in current.memories || id in current.tasks)) return {};
+  const keep = <T,>(record: Record<string, T>, byThread: boolean): Record<string, T> =>
+    Object.fromEntries(Object.entries(record).filter(([key]) => !(byThread ? gone.has(key) : closed.has(key))));
+  return {
+    threads: current.threads.filter((thread) => !gone.has(thread.id)),
+    messages: keep(current.messages, true),
+    earlier: keep(current.earlier, true),
+    proposals: keep(current.proposals, true),
+    pendingRequests: keep(current.pendingRequests, true),
+    followUps: keep(current.followUps, true),
+    feeds: keep(current.feeds, false),
+    memories: keep(current.memories, false),
+    tasks: keep(current.tasks, false),
+    artifacts: keep(current.artifacts, false),
+  };
+}
+
+export async function loadPasscode(): Promise<void> {
+  const passcode = await api.getPasscode();
+  set({ passcode });
+}
+
+/** Sets the person's first private passcode. Returns the recovery key to show once, or an error. */
+export async function setPasscode(passcode: string, kind: PasscodeKind): Promise<{ recoveryKey: string } | { error: string }> {
+  try {
+    const { recoveryKey } = await api.setPasscode(passcode, kind);
+    await loadPasscode();
+    return { recoveryKey };
+  } catch (error) {
+    return { error: errorMessage(error) };
+  }
+}
+
+/** Changes the private passcode with the current one or the recovery key. Returns an error message, or null. */
+export async function changePasscode(
+  proof: { currentPasscode: string } | { recoveryKey: string },
+  passcode: string,
+  kind: PasscodeKind,
+): Promise<string | null> {
+  try {
+    set({ passcode: await api.changePasscode(proof, passcode, kind) });
+    return null;
+  } catch (error) {
+    return errorMessage(error);
+  }
+}
+
+/** Makes a locked Skish, which this page then has open. Returns an error message, or the new Skish. */
+export async function createLockedAgent(input: AgentInput, passcode: string): Promise<AgentSummary | string> {
+  try {
+    const agent = await api.createLockedAgent(input, passcode);
+    rememberChoice(agent.id, null);
+    await loadAgents();
+    return agent;
+  } catch (error) {
+    return errorMessage(error);
+  }
+}
+
+/** Opens a locked Skish in this session. Returns an error message and when the next try may start, or null. */
+export async function unlockAgent(agentId: string, passcode: string): Promise<{ error: string; retryAt: number | null } | null> {
+  try {
+    await api.unlockAgent(agentId, passcode);
+    await loadAgents();
+    return null;
+  } catch (error) {
+    void loadPasscode().catch(() => {});
+    return { error: errorMessage(error), retryAt: state.passcode?.retryAt ?? null };
+  }
+}
+
+/** Locks a locked Skish in every session. */
+export function lockAgent(agentId: string): Promise<boolean> {
+  return attempt(async () => {
+    await api.lockAgent(agentId);
+    await loadAgents();
+  });
+}
+
 export function removeAgent(id: string): Promise<boolean> {
   return attempt(async () => {
     await api.deleteAgent(id);
@@ -1943,6 +2044,8 @@ async function loadAgents(options: { openView?: boolean } = {}): Promise<void> {
   const newest = startLoad("agents");
   const agents = await api.listAgents();
   if (!newest()) return;
+  const wasClosed = new Set(state.agents.filter(isClosed).map((agent) => agent.id));
+  const opened = agents.filter((agent) => agent.locked && agent.unlocked && wasClosed.has(agent.id)).map((agent) => agent.id);
   set((current) => {
     const liveIds = new Set(agents.map((agent) => agent.id));
     const apps: Record<string, AppSummary[]> = {};
@@ -1953,8 +2056,14 @@ async function loadAgents(options: { openView?: boolean } = {}): Promise<void> {
       agents,
       agentsLoaded: true,
       apps,
+      ...forgetClosed(current, agents),
     };
   });
+  // A Skish that this session just unlocked brings its conversations back.
+  if (opened.length > 0) {
+    void loadThreads().catch(() => {});
+    if (opened.includes(state.view.agentId) && !options.openView) loadView(state.view);
+  }
   const made = state.onboarding;
   if (made && !agents.some((agent) => agent.id === made.agentId)) setOnboarding(null);
   // A thread's agent is known once the thread loads, so only the other pages move.
@@ -2822,6 +2931,27 @@ function syncPushPresence(): void {
 subscribeToPhoneLayout(syncPushPresence);
 
 document.addEventListener("visibilitychange", syncPushPresence);
+
+/**
+ * Tells the host whether this page is visible and which unlocked Skish the person is using, so
+ * that an unlock ends after five idle minutes or a minute with every page hidden. Typing,
+ * pointing, and scrolling in an unlocked Skish count as activity, at most once every 30 seconds.
+ */
+let lastUnlockReport = 0;
+function reportUnlockPresence(activity: boolean): void {
+  if (!state.agents.some((agent) => agent.locked && agent.unlocked)) return;
+  const visible = document.visibilityState === "visible";
+  const open = state.agents.find((agent) => agent.id === state.view.agentId);
+  const agentId = visible && open?.locked && open.unlocked ? open.id : null;
+  const now = Date.now();
+  if (activity && (agentId === null || now - lastUnlockReport < 30_000)) return;
+  lastUnlockReport = now;
+  void api.reportUnlockPresence(TAB_CLIENT_ID, visible, agentId).catch(() => {});
+}
+document.addEventListener("visibilitychange", () => reportUnlockPresence(false));
+for (const type of ["pointerdown", "keydown", "wheel", "touchstart"] as const) {
+  window.addEventListener(type, () => reportUnlockPresence(true), { passive: true, capture: true });
+}
 
 /** The temporary chat that this page deleted as it was hidden, in case the browser shows the page again. */
 let hiddenTemporaryChat: string | null = null;

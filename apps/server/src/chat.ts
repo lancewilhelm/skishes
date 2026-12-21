@@ -45,7 +45,7 @@ import type { PendingRequestService } from "./requests.ts";
 import type { SkishesTools } from "./skishes-tools.ts";
 import type { HostLog } from "./host-log.ts";
 import { invokedSkillsNote, skillsInstructions, type SkillLibrary } from "./skills.ts";
-import { DEFAULT_PERSON_ID, publicAttachment, publicThread, type GroupWork, type OwedTurn, type Store, type StoredAttachment, type StoredMessageMeta, type StoredThread } from "./store.ts";
+import { DEFAULT_PERSON_ID, publicAttachment, publicThread, vaultKey, type GroupWork, type OwedTurn, type Store, type StoredAttachment, type StoredMessageMeta, type StoredThread } from "./store.ts";
 import { cleanTitle, excerpt, TITLE_INPUT_FROM_PERSON, TITLE_INSTRUCTIONS, TITLE_LENGTH, TITLE_TIMEOUT_MS, titleInput, wantsModelTitle } from "./titles.ts";
 
 export const NO_SCHEDULED_REPORT = "SKISHES_NO_REPORT";
@@ -1453,6 +1453,15 @@ export class ChatService {
     return leave;
   }
 
+  /** Whether one of an agent's threads has an answer or a summary under way. */
+  isAgentBusy(personId: string, agentId: string): boolean {
+    for (const threadId of [...this.running.keys(), ...this.compacting.keys()]) {
+      const thread = this.store.getThread(threadId);
+      if (thread?.personId === personId && thread.agentId === agentId) return true;
+    }
+    return false;
+  }
+
   /** Settles when the thread's running answer or summary ends, or null when neither is under way. */
   private threadBusy(threadId: string): Promise<unknown> | null {
     return this.running.get(threadId)?.done ?? this.compacting.get(threadId)?.catch(() => {}) ?? null;
@@ -2129,7 +2138,9 @@ export class ChatService {
       if (parentSignal.aborted) controller.abort();
       else parentSignal.addEventListener("abort", onParentAbort, { once: true });
     }
-    const done = this.runTurn({
+    // The turn reads as its own Skish, so it sees its own vault and no other, whoever started it.
+    const viewer = { session: null, vaults: new Set([vaultKey(thread.personId, agent.id)]) };
+    const done = this.store.asViewer(viewer, () => this.runTurn({
       personId: thread.personId,
       agentId: agent.id,
       agentName: agent.name,
@@ -2196,7 +2207,7 @@ export class ChatService {
       // Only an answer to the person's own typed message takes their steering.
       steerable: trigger === "chat" && !options.delegation && !options.voiceCallId && !shared,
       signal: controller.signal,
-    })
+    }))
       .finally(() => {
         if (parentSignal) parentSignal.removeEventListener("abort", onParentAbort);
         const run = this.running.get(threadId);

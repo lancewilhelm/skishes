@@ -109,6 +109,12 @@ export class AuthService {
     };
   }
 
+  /** Whether `text` is the person's account password, which a private passcode must not be. */
+  async isAccountPassword(personId: string, text: string): Promise<boolean> {
+    const hash = this.options.store.getPerson(personId)?.passwordHash;
+    return hash ? Bun.password.verify(text, hash) : false;
+  }
+
   async login(input: LoginRequest): Promise<{ person: PersonSummary; token: string; mode: "browser" | "cli" }> {
     const username = typeof input.username === "string" ? input.username.trim().toLowerCase() : "";
     const password = typeof input.password === "string" ? input.password : "";

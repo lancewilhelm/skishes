@@ -22,6 +22,7 @@ import {
 } from "../store.ts";
 import { personInitial } from "../person.ts";
 import { AboutYouPane } from "./AboutYouPane.tsx";
+import { PasscodeCard } from "./PasscodeCard.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon } from "./Icon.tsx";
 import { Switch } from "./Switch.tsx";
@@ -60,6 +61,7 @@ export function YouPage() {
           <div className="profile-column-label">Your account</div>
           <ProfileCard />
           <PasswordCard />
+          <PasscodeCard />
           <NotificationsCard />
           <section className="profile-card" aria-labelledby="about-you-heading">
             <div className="profile-card-head">

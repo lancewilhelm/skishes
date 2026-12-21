@@ -909,9 +909,26 @@ export interface HostAccessEntry {
   access: EffectiveAccess;
 }
 
+/** A private passcode is a six-digit code, which is quick but weak, or a passphrase. */
+export type PasscodeKind = "code" | "passphrase";
+
+/** Whether the person has set the private passcode that opens their locked Skishes. */
+export interface PasscodeStatus {
+  set: boolean;
+  kind: PasscodeKind | null;
+  /** After too many wrong tries, when the host takes the next one. */
+  retryAt: number | null;
+}
+
 export interface AgentSummary {
   id: string;
   name: string;
+  /**
+   * Set for a locked Skish, whose chats and memory open only with the person's private passcode.
+   * `unlocked` says whether this browser session has opened it.
+   */
+  locked?: true;
+  unlocked?: boolean;
   /** How the agent looks: an animated bot, letters, or a picture. */
   avatar: AgentAvatar;
   /** The default provider ID for new conversations, such as "chatgpt". */
@@ -1237,6 +1254,8 @@ export interface UserPreferences {
   contextStats: boolean;
   /** Whether this person can start a local voice call. Off by default. */
   localVoice: boolean;
+  /** Whether this person can make locked Skishes, which Labs offers while they are new. Off by default. */
+  lockedSkishes: boolean;
   /** Whether talking over the agent stops it ("speech"), or only the Stop button does ("tap"). */
   voiceInterruption: VoiceInterruption;
   /** Whether a call plays a soft tone and short spoken updates while the agent works. On by default. */

@@ -273,6 +273,7 @@ function RosterItem({
         <span className="roster-body">
           <span className="roster-line">
             <span className="roster-name">{rowName(row)}</span>
+            {isAgentRow(row) && row.agent.locked && <span className="row-lock" title="Locked Skish" aria-label="Locked Skish" role="img"><Icon name="lock" size={13} /></span>}
             {timed && (
               <RowTime className="roster-time" thread={timed} working={running !== null}>{activeTimeLabel(timed, now)}</RowTime>
             )}

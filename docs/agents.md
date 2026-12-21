@@ -541,8 +541,28 @@ skishes ask --agent travel "Find a hotel in Lisbon for December 12."
 Skishes creates the `workspace/` folder the first time the agent runs. Changes to
 `agent.json` and `AGENTS.md` apply to the next message; you do not need to restart Skishes.
 
+### Locked Skishes (Labs)
+
+A locked Skish keeps its chats, notes, and instructions in an encrypted file, and they open only
+with your private passcode. To make one:
+
+1. Turn on **Locked Skishes** in **Settings → Labs**.
+2. On the **You** page, set a **Private passcode**: a passphrase of 12 characters or four words, or
+   a 6-digit code, which is quicker but much weaker. Save the recovery key that Skishes shows once.
+   It can set a new passcode, and nothing else can.
+3. In **New Skish**, turn on **Lock this Skish** and type your passcode.
+
+Each browser session unlocks it on its own. It locks again after 5 minutes without use, after a
+minute with the page hidden, at sign-out, when the host restarts, or when you press the lock in its
+header, which locks it everywhere. While it is locked, the sidebar shows only its name and a lock,
+and its pages show the passcode screen. For now, a locked Skish cannot use files, commands,
+attachments, skills, or other Skishes, and it cannot have a Discord or Slack bot. You cannot lock a
+Skish that you already have yet. See [Locked Skishes](spec.md#locked-skishes) for what the lock
+protects against.
+
 **Deleting an agent** deletes its conversations and scheduled tasks, including their saved model context, and moves its folder, with its workspace, to `~/.skishes/trash/agents/`.
-Any agent can be deleted. Deleting a person's last agent opens the first-run walkthrough
+Any agent can be deleted. A locked Skish must be unlocked first, and its vault goes to the trash
+still encrypted. Deleting a person's last agent opens the first-run walkthrough
 again.
 
 ## Scheduled tasks

@@ -36,6 +36,12 @@ const FIRST_WAIT_MS = 30_000;
 const LONGEST_WAIT_MS = 15 * 60_000;
 /** How long after a change the host saves a vault. */
 const SAVE_DELAY_MS = 1_000;
+/** An unlock ends after this long without activity in the Skish. */
+export const UNLOCK_IDLE_MS = 5 * 60_000;
+/** An unlock ends after the session's pages have been hidden for this long. */
+export const UNLOCK_HIDDEN_MS = 60_000;
+/** How often the host ends unlocks that expired, and closes vaults that nobody has unlocked. */
+const SWEEP_MS = 10_000;
 const PRIVATE_KEY_AAD = (personId: string) => `skishes private key ${personId}`;
 
 /** A wrong passcode, a wait after too many, or a passcode that the person has not set yet. */
@@ -136,18 +142,48 @@ export interface VaultsOptions {
   deviceKeys: DeviceKeys;
   now?: () => number;
   saveDelayMs?: number;
+  idleMs?: number;
+  hiddenMs?: number;
+  /** How often to end expired unlocks, or 0 to only do it when `sweep` is called. */
+  sweepMs?: number;
+}
+
+/** One browser session's unlock of one locked Skish. */
+interface Unlock {
+  lastActive: number;
 }
 
 export class Vaults implements VaultProfile {
   private readonly open = new Map<string, OpenVault>();
+  /** For each open vault, the sessions that unlocked it. They live only in memory. */
+  private readonly unlocks = new Map<string, Map<string, Unlock>>();
+  /** For each session, its pages and whether each is visible, with the time that the last one was hidden. */
+  private readonly pages = new Map<string, { visible: Set<string>; hiddenSince: number | null }>();
   private readonly now: () => number;
   private readonly saveDelayMs: number;
+  private readonly idleMs: number;
+  private readonly hiddenMs: number;
+  private sweeper: ReturnType<typeof setInterval> | null = null;
+  /** Whether a locked Skish has a turn running, so that its vault stays open until the turn saves. */
+  isBusy: (personId: string, agentId: string) => boolean = () => false;
+  /** Called when the person's unlocks changed, so that their pages can ask again. */
+  onUnlocksChanged: (personId: string) => void = () => {};
 
   constructor(private readonly options: VaultsOptions) {
     this.now = options.now ?? Date.now;
     this.saveDelayMs = options.saveDelayMs ?? SAVE_DELAY_MS;
-    options.store.onVaultUse = (key) => this.scheduleSave(key);
+    this.idleMs = options.idleMs ?? UNLOCK_IDLE_MS;
+    this.hiddenMs = options.hiddenMs ?? UNLOCK_HIDDEN_MS;
+    options.store.onVaultUse = (key, session) => {
+      this.scheduleSave(key);
+      if (session) this.touchKey(key, session);
+    };
     options.agents.useVaultProfile(this);
+    const sweepMs = options.sweepMs ?? SWEEP_MS;
+    if (sweepMs > 0) {
+      this.sweeper = setInterval(() => this.sweep(), sweepMs);
+      this.sweeper.unref?.();
+    }
   }
 
   /** Tells the store which of the people's Skishes are locked. Call once at start. */
@@ -167,6 +203,12 @@ export class Vaults implements VaultProfile {
 
   passcodeKind(personId: string): PasscodeKind | null {
     return this.options.store.getPrivateKey(personId)?.kind ?? null;
+  }
+
+  status(personId: string): { set: boolean; kind: PasscodeKind | null; retryAt: number | null } {
+    const stored = this.options.store.getPrivateKey(personId);
+    const retryAt = stored?.retryAt ?? null;
+    return { set: stored !== null, kind: stored?.kind ?? null, retryAt: retryAt !== null && retryAt > this.now() ? retryAt : null };
   }
 
   /**
@@ -295,7 +337,7 @@ export class Vaults implements VaultProfile {
    * Creates a locked Skish with its vault, and leaves the vault open. The passcode is checked
    * before anything is written.
    */
-  async createAgent(personId: string, input: AgentCreate, passcode: string): Promise<Agent> {
+  async createAgent(personId: string, input: AgentCreate, passcode: string, session?: string): Promise<Agent> {
     const privateKey = await this.unlockPrivateKey(personId, passcode);
     try {
       this.options.agents.validateCreate(input, personId);
@@ -309,9 +351,17 @@ export class Vaults implements VaultProfile {
       };
       this.options.store.setLocked(personId, created.id, true);
       this.attach(personId, created.id, new Database(":memory:", { strict: true }), key, header);
-      this.setInstructions(personId, created.id, input.instructions);
-      this.save(personId, created.id);
-      return this.options.agents.get(created.id, personId)!;
+      const vault = vaultKey(personId, created.id);
+      if (session) {
+        this.unlocks.set(vault, new Map([[session, { lastActive: this.now() }]]));
+        this.onUnlocksChanged(personId);
+      }
+      // The request that creates the Skish started before it existed, so it reads the vault as the Skish.
+      return this.options.store.asViewer({ session: null, vaults: new Set([vault]) }, () => {
+        this.setInstructions(personId, created.id, input.instructions);
+        this.save(personId, created.id);
+        return this.options.agents.get(created.id, personId)!;
+      });
     } finally {
       privateKey.fill(0);
     }
@@ -354,6 +404,9 @@ export class Vaults implements VaultProfile {
 
   /** Saves and closes every open vault, such as when the host stops. */
   closeAll(): void {
+    if (this.sweeper) clearInterval(this.sweeper);
+    this.sweeper = null;
+    this.unlocks.clear();
     for (const key of [...this.open.keys()]) {
       const [personId, agentId] = splitKey(key);
       this.closeVault(personId, agentId);
@@ -410,18 +463,147 @@ export class Vaults implements VaultProfile {
     vault.savedChanges = changes;
   }
 
+  /**
+   * Forgets a locked Skish that is being deleted: closes its vault without saving and ends its
+   * unlocks. Deleting its folder then deletes the vault file.
+   */
+  forget(personId: string, agentId: string): void {
+    const key = vaultKey(personId, agentId);
+    const vault = this.open.get(key);
+    if (vault) {
+      if (vault.timer) clearTimeout(vault.timer);
+      this.options.store.detachVault(personId, agentId);
+      this.open.delete(key);
+      vault.db.close();
+      vault.key.fill(0);
+    }
+    this.unlocks.delete(key);
+    this.options.store.setLocked(personId, agentId, false);
+  }
+
+  // Unlocks, which let one browser session read one locked Skish
+
+  /**
+   * Opens a locked Skish for one session after checking the passcode. Each session needs its own
+   * unlock, even while the vault is open for another.
+   */
+  async unlock(session: string, personId: string, agentId: string, passcode: string): Promise<void> {
+    await this.openVault(personId, agentId, passcode);
+    const key = vaultKey(personId, agentId);
+    let sessions = this.unlocks.get(key);
+    if (!sessions) this.unlocks.set(key, (sessions = new Map()));
+    sessions.set(session, { lastActive: this.now() });
+    this.onUnlocksChanged(personId);
+  }
+
+  /** Locks a Skish in every session, and closes its vault once no turn is running. */
+  lock(personId: string, agentId: string): void {
+    this.unlocks.delete(vaultKey(personId, agentId));
+    this.closeIfIdle(personId, agentId);
+    this.onUnlocksChanged(personId);
+  }
+
+  /** Ends a session's unlocks, such as at sign-out. */
+  endSession(session: string): void {
+    this.pages.delete(session);
+    const people = new Set<string>();
+    for (const [key, sessions] of this.unlocks) {
+      if (!sessions.delete(session)) continue;
+      const [personId, agentId] = splitKey(key);
+      people.add(personId);
+      if (sessions.size === 0) this.closeIfIdle(personId, agentId);
+    }
+    for (const personId of people) this.onUnlocksChanged(personId);
+  }
+
+  /** Whether a session's unlock of a Skish is still good. */
+  isUnlocked(session: string, personId: string, agentId: string): boolean {
+    const unlock = this.unlocks.get(vaultKey(personId, agentId))?.get(session);
+    return unlock !== undefined && this.isCurrent(session, unlock);
+  }
+
+  /** The vaults that a session may read now, as the store's viewer needs them. */
+  unlockedBy(session: string): Set<string> {
+    const keys = new Set<string>();
+    for (const [key, sessions] of this.unlocks) {
+      const unlock = sessions.get(session);
+      if (unlock && this.isCurrent(session, unlock)) keys.add(key);
+    }
+    return keys;
+  }
+
+  /** Counts activity in an unlocked Skish, such as typing or scrolling in its chat. */
+  touch(session: string, personId: string, agentId: string): void {
+    this.touchKey(vaultKey(personId, agentId), session);
+  }
+
+  /** Records whether one of a session's pages is visible. An unlock ends after all of them have been hidden for a minute. */
+  setPageVisible(session: string, page: string, visible: boolean): void {
+    let pages = this.pages.get(session);
+    if (!pages) this.pages.set(session, (pages = { visible: new Set(), hiddenSince: null }));
+    if (visible) {
+      pages.visible.add(page);
+      pages.hiddenSince = null;
+    } else {
+      pages.visible.delete(page);
+      if (pages.visible.size === 0 && pages.hiddenSince === null) pages.hiddenSince = this.now();
+    }
+  }
+
+  /** Ends the unlocks that expired, and closes each vault that nobody has unlocked once its turns finish. */
+  sweep(): void {
+    const people = new Set<string>();
+    for (const [key, sessions] of this.unlocks) {
+      for (const [session, unlock] of sessions) {
+        if (this.isCurrent(session, unlock)) continue;
+        sessions.delete(session);
+        people.add(splitKey(key)[0]);
+      }
+      if (sessions.size === 0) this.unlocks.delete(key);
+    }
+    for (const key of [...this.open.keys()]) {
+      if (this.unlocks.has(key)) continue;
+      const [personId, agentId] = splitKey(key);
+      this.closeIfIdle(personId, agentId);
+    }
+    for (const personId of people) this.onUnlocksChanged(personId);
+  }
+
+  private isCurrent(session: string, unlock: Unlock): boolean {
+    const now = this.now();
+    if (now - unlock.lastActive >= this.idleMs) return false;
+    const hiddenSince = this.pages.get(session)?.hiddenSince ?? null;
+    return hiddenSince === null || now - hiddenSince < this.hiddenMs;
+  }
+
+  private touchKey(key: string, session: string): void {
+    const unlock = this.unlocks.get(key)?.get(session);
+    if (unlock && this.isCurrent(session, unlock)) unlock.lastActive = this.now();
+  }
+
+  private closeIfIdle(personId: string, agentId: string): void {
+    if (this.unlocks.get(vaultKey(personId, agentId))?.size) return;
+    if (this.options.store.asHost(() => this.isBusy(personId, agentId))) return;
+    try {
+      this.closeVault(personId, agentId);
+    } catch (error) {
+      console.error(`Skishes could not close the vault of ${vaultKey(personId, agentId)}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
   // Instructions, which a locked Skish keeps in its vault
 
+  /** A locked Skish's instructions, or null when its vault is closed or the current viewer has not unlocked it. */
   instructions(personId: string, agentId: string): string | null {
     const vault = this.open.get(vaultKey(personId, agentId));
-    if (!vault) return null;
+    if (!vault || !this.options.store.canView(personId, agentId)) return null;
     const row = vault.db.query("SELECT value FROM vault_profile WHERE key = 'instructions'").get() as { value: string } | null;
     return row?.value ?? "";
   }
 
   setInstructions(personId: string, agentId: string, text: string): void {
     const vault = this.open.get(vaultKey(personId, agentId));
-    if (!vault) throw new PasscodeError("This Skish is locked. Unlock it with your private passcode first.");
+    if (!vault || !this.options.store.canView(personId, agentId)) throw new PasscodeError("This Skish is locked. Unlock it with your private passcode first.");
     vault.db
       .query("INSERT INTO vault_profile (key, value) VALUES ('instructions', $text) ON CONFLICT (key) DO UPDATE SET value = $text")
       .run({ text });

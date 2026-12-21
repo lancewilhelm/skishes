@@ -257,9 +257,12 @@ export function sidebarModel(
     const dot = strongestDot(own);
     const feed = own.find((thread) => !isListedThread(thread));
     const message = feed?.lastMessage ? previewText(feed.lastMessage.text) : "";
-    const preview = message
-      ? feed?.lastMessage?.role === "user" ? `You: ${message}` : message
-      : (own.find(isListedThread)?.title ?? "No messages yet");
+    // A locked Skish shows no line from its chats, even while it is open.
+    const preview = agent.locked
+      ? agent.unlocked ? "Unlocked" : "Locked"
+      : message
+        ? feed?.lastMessage?.role === "user" ? `You: ${message}` : message
+        : (own.find(isListedThread)?.title ?? "No messages yet");
     return { agent, preview, latest, dot, pinned: pinned.has(agent.id), pinnedThreads: pinnedThreads(own) };
   });
   const lastActive = (row: ChatRow) => row.latest?.activeAt ?? 0;

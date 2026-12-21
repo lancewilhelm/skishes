@@ -400,6 +400,7 @@ function ChatRowItem({
           <span className="agent-row-body">
             <span className="agent-row-line">
               <span className="agent-row-name">{name}</span>
+              {isAgentRow(row) && row.agent.locked && <span className="row-lock" title="Locked Skish" aria-label="Locked Skish" role="img"><Icon name="lock" size={12} /></span>}
               <StatusDotMark dot={row.dot} />
               {latest && (
                 <RowTime thread={latest} working={latest.status === "running"}>{activeTimeLabel(latest, now)}</RowTime>

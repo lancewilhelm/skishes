@@ -67,6 +67,7 @@ export const DEFAULT_PREFERENCES: Readonly<UserPreferences> = {
   siteIcons: true,
   contextStats: false,
   localVoice: false,
+  lockedSkishes: false,
   voiceInterruption: "speech",
   voiceProgress: true,
   confetti: false,

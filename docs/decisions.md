@@ -3,6 +3,27 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-20. The store checks who reads a locked Skish, so each route does not have to
+
+**Each request runs as its browser session, and each turn as its own Skish, and the store answers
+a vault that the reader has not unlocked as if it were closed.** The plan put the check in
+`ownAgent()` and in each thread, search, and attachment route. Most of the routes that return a
+locked Skish's content name a thread or a message, not the Skish, and the sidebar's thread list and
+search merge every open vault. Checking each one would leave a new route open by default. The
+store already decides which database answers each call, so it now also reads the caller from
+`AsyncLocalStorage` and leaves out the vaults that the caller may not read. `ownAgent()` still
+answers 423 for the routes that name the Skish, so that the web app can show the passcode screen,
+and `eventStream` checks each live event. A test calls every route in `http.ts` as a session that
+has not unlocked the Skish and fails if any answer holds its words. It found nine routes when the
+check was turned off on purpose. Unlocks stay only in the host's memory.
+
+- **Lock locks the Skish in every session,** and any session may press it. Locking shows nothing,
+  and a person who walks away from one device should be able to close the Skish from another.
+- **A turn reads only its own vault,** so that a coworker that the person asks in another chat
+  cannot read a locked Skish that happens to be open.
+- **Locked Skishes start in Labs,** behind the **Locked Skishes** switch, until slice 3 seals them
+  from other Skishes, search, and notifications.
+
 ## 2026-12-20. A locked Skish's vault is a second database that the store switches to for one call
 
 **The store answers a locked Skish's calls from its vault, an in-memory SQLite database with the same

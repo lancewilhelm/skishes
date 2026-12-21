@@ -50,6 +50,7 @@ import {
   type UpdateScheduledTaskRequest,
   type UpdateSettingsPatch,
   type UpdateThreadRequest,
+  type PasscodeKind,
 } from "@skishes/protocol";
 import { requestHeader } from "./legacy.ts";
 import { closeSync, createReadStream, fstatSync, readSync } from "node:fs";
@@ -90,7 +91,8 @@ import type { PendingRequestService } from "./requests.ts";
 import type { Scheduler } from "./scheduler.ts";
 import { SecretError, type SecretStore } from "./secrets.ts";
 import type { SpeechWorker } from "./speech-setup.ts";
-import type { Store } from "./store.ts";
+import { type Store, vaultKey, VaultLockedError } from "./store.ts";
+import { PasscodeError, type Vaults } from "./vault.ts";
 import { MAX_KEEP_BACKUPS } from "./update-backups.ts";
 import { UpdateError, type Updater } from "./updater.ts";
 import type { HostLog } from "./host-log.ts";
@@ -104,6 +106,7 @@ import { webRoutes } from "./web-assets.ts";
 import { listWorkspaceFolder, removeWorkspaceFile, resolveWorkspaceFile, searchWorkspace, WorkspacePathError } from "./workspace-files.ts";
 
 interface HttpOptions {
+  vaults: Vaults;
   providerSettings: ModelProviderSettings;
   endpoints: ModelEndpoints;
   hostname: string;
@@ -247,6 +250,10 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return json({ error: error.message }, error.status);
       }
       if (error instanceof AgentNotFoundError) return json({ error: error.message }, 404);
+      if (error instanceof VaultLockedError) return json({ error: error.message, locked: true }, 423);
+      if (error instanceof PasscodeError) {
+        return error.retryAt ? json({ error: error.message, retryAt: error.retryAt }, 429) : json({ error: error.message }, 400);
+      }
       if (error instanceof McpClientError) return json({ error: error.message }, error.status === 401 ? 422 : error.status);
       if (error instanceof AgentInputError || error instanceof AgentConfigError || error instanceof ModelProviderInputError) {
         return json({ error: error.message }, 400);
@@ -257,11 +264,13 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     }
   };
 
+  // A request without a session reads no locked Skish's vault. One with a session reads those that it unlocked.
+  const noVaults = { session: null, vaults: new Set<string>() };
   const publicApi = (handler: (req: Bun.BunRequest, server: Server<undefined>) => Response | Promise<Response>) =>
     async (req: Bun.BunRequest, server: Server<undefined>): Promise<Response> => {
       const rejected = checkRequest(req, allowedHosts, options.auth);
       if (rejected) return rejected;
-      return handleErrors(() => handler(req, server));
+      return options.store.asViewer(noVaults, () => handleErrors(() => handler(req, server)));
     };
 
   const api = (
@@ -272,7 +281,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       if (!ctx) return json({ error: "Sign in to continue." }, 401);
       const expected = requestHeader(req.headers, "x-skishes-session");
       if (expected !== null && expected !== streamScope(ctx)) return json({ error: "Session changed." }, 401);
-      return handler(req, server, ctx);
+      const session = streamScope(ctx);
+      return options.store.asViewer({ session, vaults: options.vaults.unlockedBy(session) }, () => handler(req, server, ctx));
     });
 
   // Callers that ask while a harness is already being checked share that check.
@@ -493,6 +503,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const expected = requestHeader(req.headers, "x-skishes-session");
         if (ctx && expected !== null && expected !== streamScope(ctx)) return json({ error: "Session changed." }, 401);
         if (ctx?.sessionId) options.auth.logout(ctx.sessionId);
+        if (ctx) options.vaults.endSession(streamScope(ctx));
         return new Response(null, {
           status: 204,
           headers: { "set-cookie": options.auth.buildClearSessionCookie(req) },
@@ -665,10 +676,63 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         options.push.setActiveThread(ctx.person.id, clientId, threadId);
       }),
     },
+    "/api/passcode": {
+      GET: api((_req, _server, ctx) => json(options.vaults.status(ctx.person.id))),
+      // Sets the first passcode and returns the recovery key, which the page shows once.
+      POST: api(async (req, _server, ctx) => {
+        const next = await readNewPasscode(await readJson(req), ctx);
+        return json(await options.vaults.setPasscode(ctx.person.id, next.passcode, next.kind), 201);
+      }),
+      // Changes the passcode, with the current one or the recovery key.
+      PUT: api(async (req, _server, ctx) => {
+        const body = await readJson(req);
+        const next = await readNewPasscode(body, ctx);
+        const proof = typeof body.recoveryKey === "string"
+          ? { recoveryKey: body.recoveryKey }
+          : typeof body.currentPasscode === "string"
+            ? { passcode: body.currentPasscode }
+            : null;
+        if (!proof) throw new ChatError(400, "Give your current passcode or your recovery key.");
+        await options.vaults.changePasscode(ctx.person.id, proof, next);
+        return json(options.vaults.status(ctx.person.id));
+      }),
+    },
+    "/api/agents/:id/unlock": {
+      POST: api(async (req, server, ctx) => {
+        const agent = agentMeta(req.params.id!, ctx);
+        if (!agent.locked) throw new ChatError(400, "This Skish is not locked.");
+        const body = await readJson(req);
+        if (typeof body.passcode !== "string") throw new ChatError(400, "Enter your private passcode.");
+        // Scrypt takes a moment, and a wrong try may wait.
+        server.timeout(req, 30);
+        await options.vaults.unlock(streamScope(ctx), ctx.person.id, agent.id, body.passcode);
+        return new Response(null, { status: 204 });
+      }),
+    },
+    "/api/agents/:id/lock": {
+      POST: noContentApi((req, ctx) => {
+        const agent = agentMeta(req.params.id!, ctx);
+        if (agent.locked) options.vaults.lock(ctx.person.id, agent.id);
+      }),
+    },
+    // The page says whether it is visible and which unlocked Skish the person is using, so that unlocks end when idle.
+    "/api/unlocks/presence": {
+      POST: noContentApi(async (req, ctx) => {
+        const body = await readJson(req);
+        const pageId = typeof body.pageId === "string" ? body.pageId.trim().slice(0, 80) : "";
+        if (!pageId) throw new ChatError(400, "pageId is required.");
+        if (typeof body.visible !== "boolean") throw new ChatError(400, "visible must be true or false.");
+        const session = streamScope(ctx);
+        options.vaults.setPageVisible(session, pageId, body.visible);
+        if (body.visible && typeof body.agentId === "string") options.vaults.touch(session, ctx.person.id, body.agentId);
+      }),
+    },
     "/api/agents": {
       GET: api((_req, _server, ctx) => json(options.agents.list(ctx.person.id).map(summary))),
       POST: api(async (req, _server, ctx) => {
-        const edit = readAgentEdit(await readJson(req), ctx);
+        const body = await readJson(req);
+        const edit = readAgentEdit(body, ctx);
+        if (body.passcode !== undefined && typeof body.passcode !== "string") throw new ChatError(400, "passcode must be a string.");
         // Without a harness, the agent takes the person's default model for new agents.
         const preferred = edit.harness === undefined ? options.store.getPreferences(ctx.person.id).newAgentModel : null;
         const harness = edit.harness ?? (preferred && options.harnesses.has(preferred.harness) ? preferred.harness : undefined);
@@ -676,28 +740,30 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         if (edit.name === undefined || harness === undefined) {
           throw new ChatError(400, "Give the agent a name and a harness.");
         }
-        const agent = options.agents.create(
-          {
-            name: edit.name,
-            harness,
-            model: edit.model !== undefined ? edit.model : (fallback?.model ?? null),
-            effort: edit.effort !== undefined ? edit.effort : (fallback?.effort ?? null),
-            fast: edit.fast ?? fallback?.fast ?? false,
-            instructions: edit.instructions ?? "",
-            ...(edit.network !== undefined ? { network: edit.network } : {}),
-            ...(edit.avatar ? { avatar: edit.avatar } : {}),
-            ...(edit.memory ? { memory: edit.memory } : {}),
-            ...(edit.tools ? { tools: edit.tools } : {}),
-            ...(edit.voice ? { voice: edit.voice } : {}),
-          },
-          ctx.person.id,
-        );
+        const input = {
+          name: edit.name,
+          harness,
+          model: edit.model !== undefined ? edit.model : (fallback?.model ?? null),
+          effort: edit.effort !== undefined ? edit.effort : (fallback?.effort ?? null),
+          fast: edit.fast ?? fallback?.fast ?? false,
+          instructions: edit.instructions ?? "",
+          ...(edit.network !== undefined ? { network: edit.network } : {}),
+          ...(edit.avatar ? { avatar: edit.avatar } : {}),
+          ...(edit.memory ? { memory: edit.memory } : {}),
+          ...(edit.tools ? { tools: edit.tools } : {}),
+          ...(edit.voice ? { voice: edit.voice } : {}),
+        };
+        // A passcode makes a locked Skish, which this session has open.
+        const agent = typeof body.passcode === "string"
+          ? await options.vaults.createAgent(ctx.person.id, input, body.passcode, streamScope(ctx))
+          : options.agents.create(input, ctx.person.id);
         bus.publish({ type: "agents.changed" }, ctx.person.id);
-        return json(summary(agent), 201);
+        const session = streamScope(ctx);
+        return options.store.asViewer({ session, vaults: options.vaults.unlockedBy(session) }, () => json(summary(agent), 201));
       }),
     },
     "/api/agents/:id": {
-      GET: api((req, _server, ctx) => json(summary(ownAgent(req.params.id!, ctx)))),
+      GET: api((req, _server, ctx) => json(summary(agentMeta(req.params.id!, ctx)))),
       PATCH: api(async (req, _server, ctx) => {
         const edit = readAgentEdit(await readJson(req), ctx);
         const id = req.params.id!;
@@ -713,9 +779,11 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
       DELETE: noContentApi(async (req, ctx) => {
         const id = req.params.id!;
-        ownAgent(id, ctx);
+        // Deleting a locked Skish needs its passcode first, as reading it does.
+        const agent = ownAgent(id, ctx);
         options.connections.removeForAgent(id, ctx.person.id);
         await chat.deleteThreadsOf(id, ctx.person.id);
+        if (agent.locked) options.vaults.forget(ctx.person.id, id);
         options.scheduler.deleteTasksForAgent(id, ctx.person.id);
         options.memory.deleteForAgent(id, ctx.person.id);
         options.apps.deleteForAgent(id, ctx.person.id);
@@ -727,7 +795,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     },
     "/api/agents/:id/avatar": {
       GET: api(async (req, _server, ctx) => {
-        const image = options.agents.avatarImage(ownAgent(req.params.id!, ctx).id, ctx.person.id);
+        const image = options.agents.avatarImage(agentMeta(req.params.id!, ctx).id, ctx.person.id);
         if (!image) throw new ChatError(404, "This agent has no picture.");
         return new Response(Bun.file(image.path), {
           headers: {
@@ -815,19 +883,21 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
     },
     "/api/agents/:id/feed": {
-      GET: api((req, _server, ctx) => json(chat.getFeed(req.params.id!, ctx.person.id))),
+      GET: api((req, _server, ctx) => json(chat.getFeed(ownAgent(req.params.id!, ctx).id, ctx.person.id))),
     },
     "/api/agents/:id/feed/clear": {
-      POST: noContentApi((req, ctx) => chat.clearFeed(req.params.id!, ctx.person.id)),
+      POST: noContentApi((req, ctx) => chat.clearFeed(ownAgent(req.params.id!, ctx).id, ctx.person.id)),
     },
     "/api/agents/:id/connections": {
-      GET: api((req, _server, ctx) => json(options.connections.list(req.params.id!, ctx.person.id))),
+      GET: api((req, _server, ctx) => json(options.connections.list(ownAgent(req.params.id!, ctx).id, ctx.person.id))),
       POST: api(async (req, _server, ctx) => {
         const body = await readJson(req);
         const platform = body.platform === "discord" || body.platform === "slack" ? body.platform : null;
         if (!platform) throw new ChatError(400, 'Choose "discord" or "slack".');
+        const agent = ownAgent(req.params.id!, ctx);
+        if (agent.locked) throw new ChatError(400, "A locked Skish cannot have a Discord or Slack connection, because those apps have no lock.");
         const created = options.connections.create(
-          req.params.id!,
+          agent.id,
           {
             platform,
             botToken: typeof body.botToken === "string" ? body.botToken : "",
@@ -869,10 +939,10 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
     },
     "/api/agents/:id/memories": {
-      GET: api((req, _server, ctx) => json(options.memory.getSnapshot(req.params.id!, ctx.person.id))),
+      GET: api((req, _server, ctx) => json(options.memory.getSnapshot(ownAgent(req.params.id!, ctx).id, ctx.person.id))),
       POST: api(async (req, _server, ctx) => {
         const input = readCreateMemory(await readJson(req));
-        return json(options.memory.createActive(req.params.id!, input, { kind: "person" }, ctx.person.id), 201);
+        return json(options.memory.createActive(ownAgent(req.params.id!, ctx).id, input, { kind: "person" }, ctx.person.id), 201);
       }),
     },
     "/api/agents/:id/artifacts": {
@@ -1176,10 +1246,10 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       },
     },
     "/api/agents/:id/tasks": {
-      GET: api((req, _server, ctx) => json(options.scheduler.listTasks(req.params.id!, ctx.person.id))),
+      GET: api((req, _server, ctx) => json(options.scheduler.listTasks(ownAgent(req.params.id!, ctx).id, ctx.person.id))),
       POST: api(async (req, _server, ctx) => {
         const input = readCreateTask(await readJson(req));
-        return json(options.scheduler.createTask(req.params.id!, input, Date.now(), ctx.person.id), 201);
+        return json(options.scheduler.createTask(ownAgent(req.params.id!, ctx).id, input, Date.now(), ctx.person.id), 201);
       }),
     },
     "/api/tasks/:id": {
@@ -1485,7 +1555,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
     },
     "/api/events": {
-      GET: api((req, server, ctx) => eventStream(req, server, bus, options.auth, ctx)),
+      GET: api((req, server, ctx) => eventStream(req, server, bus, options.auth, ctx, lockedEvents(ctx))),
     },
     "/api/*": publicApi(() => json({ error: "There is no such API route." }, 404)),
     ...pwaRoutes(),
@@ -1493,10 +1563,58 @@ export function startHttp(options: HttpOptions): Server<undefined> {
   };
   if (options.web) Object.assign(routes, webRoutes(options.web));
 
+  /**
+   * One of the person's agents, for a route that reads or changes its content. A locked Skish
+   * that this session has not unlocked answers 423.
+   */
   function ownAgent(id: string, ctx: AuthContext): Agent {
+    const agent = agentMeta(id, ctx);
+    if (agent.locked && !isUnlocked(agent)) throw new VaultLockedError(agent.personId, agent.id);
+    return agent;
+  }
+
+  /**
+   * For a session's live events: whether an event is about a locked Skish that the session has not
+   * unlocked, so that its stream leaves the event out. It checks each event as it is sent.
+   */
+  function lockedEvents(ctx: AuthContext): (event: StreamEvent) => boolean {
+    const session = streamScope(ctx);
+    const personId = ctx.person.id;
+    return (event) => {
+      if (options.store.openVaultKeys().length === 0) return false;
+      const vault = eventVault(event, personId);
+      return vault !== null && !options.vaults.unlockedBy(session).has(vault);
+    };
+  }
+
+  /** The open vault that an event's content comes from, or null. */
+  function eventVault(event: StreamEvent, personId: string): string | null {
+    const agentId = "agentId" in event ? event.agentId : "thread" in event ? event.thread.agentId : null;
+    if (agentId) return options.store.isVaultOpen(personId, agentId) ? vaultKey(personId, agentId) : null;
+    const threadId = "threadId" in event ? event.threadId : "message" in event ? event.message.threadId : null;
+    return threadId ? options.store.asHost(() => options.store.vaultOfThread(threadId)) : null;
+  }
+
+  /** Reads a new private passcode, which must not be the person's account password. */
+  async function readNewPasscode(body: Record<string, unknown>, ctx: AuthContext): Promise<{ passcode: string; kind: PasscodeKind }> {
+    if (typeof body.passcode !== "string") throw new ChatError(400, "Enter a passcode.");
+    if (body.kind !== "code" && body.kind !== "passphrase") throw new ChatError(400, 'kind must be "code" or "passphrase".');
+    if (await options.auth.isAccountPassword(ctx.person.id, body.passcode)) {
+      throw new ChatError(400, "Choose a passcode that is not your account password.");
+    }
+    return { passcode: body.passcode, kind: body.kind };
+  }
+
+  /** One of the person's agents, for a route that needs only its name, avatar, and settings. */
+  function agentMeta(id: string, ctx: AuthContext): Agent {
     const agent = options.agents.get(id, ctx.person.id);
     if (!agent) throw new AgentNotFoundError(id);
     return agent;
+  }
+
+  /** Whether the current request's session may read a locked Skish now. */
+  function isUnlocked(agent: Agent): boolean {
+    return options.store.isVaultOpen(agent.personId, agent.id) && options.store.canView(agent.personId, agent.id);
   }
 
   function systemPromptSettings(): SystemPromptSettings {
@@ -1552,6 +1670,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       access: options.accessFor(agent),
       voice: agent.voice,
       skills: agent.skills,
+      ...(agent.locked ? { locked: true as const, unlocked: isUnlocked(agent) } : {}),
     };
   }
 
@@ -1806,7 +1925,14 @@ function checkRequest(req: Request, allowedHosts: Set<string>, auth: AuthService
   return null;
 }
 
-function eventStream(req: Request, server: Server<undefined>, bus: EventBus, auth: AuthService, ctx: AuthContext): Response {
+function eventStream(
+  req: Request,
+  server: Server<undefined>,
+  bus: EventBus,
+  auth: AuthService,
+  ctx: AuthContext,
+  hidden: (event: StreamEvent) => boolean,
+): Response {
   server.timeout(req, 0);
   const encoder = new TextEncoder();
   let cleanup = () => {};
@@ -1834,7 +1960,7 @@ function eventStream(req: Request, server: Server<undefined>, bus: EventBus, aut
           return false;
         }
       };
-      const send = (event: StreamEvent) => write(`data: ${JSON.stringify(event)}\n\n`);
+      const send = (event: StreamEvent) => hidden(event) || write(`data: ${JSON.stringify(event)}\n\n`);
       const unsubscribe = bus.subscribe(send, ctx.person.id);
       const unwatch = auth.watchStream(ctx, close);
       const schedulePing = () => {
@@ -2128,6 +2254,7 @@ function readPreferencesPatch(body: Record<string, unknown>): UpdatePreferencesR
   readField(body, patch, "siteIcons", isFlag, "siteIcons must be true or false.");
   readField(body, patch, "contextStats", isFlag, "contextStats must be true or false.");
   readField(body, patch, "localVoice", isFlag, "localVoice must be true or false.");
+  readField(body, patch, "lockedSkishes", isFlag, "lockedSkishes must be true or false.");
   readField(body, patch, "voiceInterruption", isVoiceInterruption, "voiceInterruption must be \"speech\" or \"tap\".");
   readField(body, patch, "voiceProgress", isFlag, "voiceProgress must be true or false.");
   readField(body, patch, "confetti", isFlag, "confetti must be true or false.");
