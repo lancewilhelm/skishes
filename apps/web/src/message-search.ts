@@ -1,6 +1,5 @@
 import type { MessageSearchHit } from "@skishes/protocol";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { MESSAGE_SEARCH_LIMIT } from "./search.ts";
 import { api } from "./store.ts";
 
 /** How long typing must pause before the host is asked, so that each key press does not send a search. */
@@ -30,7 +29,7 @@ export function useMessageSearch(query: string): MessageSearch {
     }
     let current = true;
     const timer = setTimeout(() => {
-      api.searchMessages(query, { limit: MESSAGE_SEARCH_LIMIT }).then(
+      api.searchMessages(query).then(
         (result) => {
           if (current) setAnswer({ hits: result.hits, query });
         },

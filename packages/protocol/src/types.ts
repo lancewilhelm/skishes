@@ -290,7 +290,6 @@ export interface WorkspaceListing {
   truncated?: boolean;
 }
 
-/** Files and folders anywhere in an agent's workspace whose names contain the search words. */
 /** A piece of a message search snippet, marked when it is one of the matched words. */
 export interface MessageSearchPart {
   text: string;
@@ -319,6 +318,7 @@ export interface MessageSearchResult {
   hits: MessageSearchHit[];
 }
 
+/** Files and folders anywhere in an agent's workspace whose names contain the search words. */
 export interface WorkspaceSearchResult {
   query: string;
   /** The newest first. */

@@ -2237,6 +2237,7 @@ export class ChatService {
     ].join("\n\n");
   }
 
+  /** The skills in the person's library that are turned on for an agent. */
   private agentSkills(agent: Agent): SkillSummary[] {
     if (!this.skills) return [];
     const enabled = new Set(agent.skills);

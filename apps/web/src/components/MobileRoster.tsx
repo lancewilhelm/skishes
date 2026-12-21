@@ -1,10 +1,9 @@
 import type { AgentSummary, ThreadSummary } from "@skishes/protocol";
-import { type CSSProperties, Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { useFoldedAgents } from "../folded-agents.ts";
 import { useDismiss, useLongPress, useNow } from "../hooks.ts";
 import {
   allAppsList,
-  appTileHue,
   type HomeSurface,
   initialMobileSurface,
   readMobileHistoryState,
@@ -14,7 +13,7 @@ import {
   runningLabel,
 } from "../mobile.ts";
 import { useMessageSearch } from "../message-search.ts";
-import { hostMessageResults, loadedMessageResults, localSearchResults, matchParts, resultAuthor } from "../search.ts";
+import { hostMessageResults, localSearchResults, matchParts, messageResultLine, threadResultLine } from "../search.ts";
 import { activeTimeLabel, formatThreadAge, isAgentRow, membersOf, rowId, rowName, sidebarModel, threadDot, threadTimeLabel } from "../sidebar.ts";
 import {
   loadAllApps,
@@ -42,6 +41,7 @@ import { FoldThreads } from "./FoldThreads.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
 import { GroupMark, ThreadMark } from "./ThreadMark.tsx";
 import { Highlight } from "./Highlight.tsx";
+import { PageSearchIcon } from "./SearchDialog.tsx";
 import { EmptyState, Loading } from "./EmptyState.tsx";
 
 const ROSTER: HomeSurface = { kind: "roster" };
@@ -365,15 +365,6 @@ function AllApps({ onOpenApp }: { onOpenApp: OpenApp }) {
   );
 }
 
-function PageSearchIcon({ slug }: { slug: string }) {
-  const style = { "--tile-hue": appTileHue(slug) } as CSSProperties;
-  return (
-    <span className="page-search-icon" style={style} aria-hidden="true">
-      <Icon name="app" size={13} />
-    </span>
-  );
-}
-
 function SearchResults({ query, rows: allRows, onOpenApp }: { query: string; rows: RosterRow[]; onOpenApp: OpenApp }) {
   const rows = allRows.filter(isAgentRow);
   const threads = useStore((s) => s.threads);
@@ -388,7 +379,7 @@ function SearchResults({ query, rows: allRows, onOpenApp }: { query: string; row
   }
 
   const results = localSearchResults({ query, rows, threads, messages, apps });
-  const messageResults = host.hits ? hostMessageResults(host.hits) : loadedMessageResults(results.messages, needle);
+  const messageResults = host.hits ? hostMessageResults(host.hits) : results.messages;
   const agentsById = new Map<string, AgentSummary>(rows.map((row) => [row.agent.id, row.agent]));
   const empty = results.agents.length + results.threads.length + messageResults.length + results.apps.length === 0;
   if (empty) return host.settled ? <EmptyState size="inline">Nothing matches “{needle}”.</EmptyState> : <Loading>Searching…</Loading>;
@@ -421,13 +412,12 @@ function SearchResults({ query, rows: allRows, onOpenApp }: { query: string; row
       <ResultSection title="Threads">
         {results.threads.map((thread) => {
           const agent = agentsById.get(thread.agentId);
-          const state = thread.settledAt !== null ? "Settled" : threadTimeLabel(thread, now);
           return (
             <ResultRow
               key={thread.id}
               lead={thread.source === "group" ? <GroupMark members={membersOf(thread, [...agentsById.values()])} size={26} /> : agent && <AgentAvatar agent={agent} size={24} />}
               title={<Highlight parts={matchParts(thread.title, needle)} />}
-              meta={thread.source === "group" ? `Group · ${state}` : agent ? `${agent.name} · ${state}` : state}
+              meta={threadResultLine(thread, agent, now)}
               onClick={() => openThread(thread.id, fromRoot)}
             />
           );
@@ -435,13 +425,13 @@ function SearchResults({ query, rows: allRows, onOpenApp }: { query: string; row
       </ResultSection>
       <ResultSection title="Messages">
         {messageResults.map((result) => {
-          const { agent, author } = resultAuthor(result, agentsById);
+          const { agent, meta } = messageResultLine(result, agentsById, now);
           return (
             <ResultRow
               key={result.messageId}
               lead={agent && <AgentAvatar agent={agent} size={24} />}
               title={<Highlight parts={result.snippet} />}
-              meta={`${author} · ${result.where} · ${formatThreadAge(result.createdAt, now)}`}
+              meta={meta}
               quote
               onClick={() => openMessage(result, fromRoot)}
             />

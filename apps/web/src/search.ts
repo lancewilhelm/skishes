@@ -1,30 +1,19 @@
-import type { AgentSummary, AppSummary, Message, MessageRole, MessageSearchHit, ThreadSummary } from "@skishes/protocol";
+import type { AppSummary, Message, MessageRole, MessageSearchHit, ThreadSummary } from "@skishes/protocol";
 import { type AppEntry, allAppsList } from "./mobile.ts";
-import { type AgentRow, isListedThread, previewText } from "./sidebar.ts";
+import { type AgentRow, formatThreadAge, isListedThread, previewText, threadTimeLabel } from "./sidebar.ts";
 
 /** How many results each Search section shows, apart from messages from the host. */
 export const SEARCH_LIMIT = 6;
-
-/** How many messages the host returns for one search. */
-export const MESSAGE_SEARCH_LIMIT = 20;
 
 export interface TextPart {
   text: string;
   match: boolean;
 }
 
-interface MessageMatch {
-  message: Message;
-  thread: ThreadSummary | null;
-  agent: AgentSummary | null;
-  /** The message as one plain line, cut to the words around the first match. */
-  snippet: string;
-}
-
 interface LocalSearchResults {
   agents: AgentRow[];
   threads: ThreadSummary[];
-  messages: MessageMatch[];
+  messages: MessageResult[];
   apps: AppEntry[];
 }
 
@@ -93,8 +82,7 @@ export function localSearchResults(
   const threads = newest.filter((thread) => isListedThread(thread) && !thread.temporary && matches(thread.title)).slice(0, limit);
 
   const threadsById = new Map(input.threads.map((thread) => [thread.id, thread]));
-  const agentsById = new Map(input.rows.map((row) => [row.agent.id, row.agent]));
-  const found: MessageMatch[] = [];
+  const found: MessageResult[] = [];
   for (const list of Object.values(input.messages)) {
     for (const message of list) {
       if (message.role === "card") continue;
@@ -104,15 +92,21 @@ export function localSearchResults(
       const thread = threadsById.get(message.threadId) ?? null;
       // Search leaves out a temporary chat, as the host's search does.
       if (thread?.temporary) continue;
+      const inFeed = !thread || !isListedThread(thread);
       found.push({
-        message,
-        thread,
-        agent: thread ? (agentsById.get(thread.agentId) ?? null) : null,
-        snippet: snippetAround(text, hit.index, hit.length),
+        messageId: message.id,
+        threadId: message.threadId,
+        agentId: thread?.agentId ?? null,
+        inFeed,
+        where: inFeed ? "Feed" : thread.title,
+        role: message.role,
+        ...(message.fromAgentId ? { fromAgentId: message.fromAgentId } : {}),
+        createdAt: message.createdAt,
+        snippet: matchParts(snippetAround(text, hit.index, hit.length), input.query),
       });
     }
   }
-  const messages = found.sort((a, b) => b.message.createdAt - a.message.createdAt).slice(0, limit);
+  const messages = found.sort((a, b) => b.createdAt - a.createdAt).slice(0, limit);
 
   const apps = allAppsList(input.apps, input.rows.map((row) => row.agent))
     .filter(({ app, agent }) => {
@@ -150,11 +144,23 @@ export interface MessageResult {
   snippet: TextPart[];
 }
 
-/** The agent whose avatar stands for a result, and who wrote the message. */
-export function resultAuthor<T extends { id: string; name: string }>(result: MessageResult, agents: ReadonlyMap<string, T>): { agent: T | undefined; author: string } {
+/** The agent whose avatar stands for a message result, and the line under it: who wrote it, where, and when. */
+export function messageResultLine<T extends { id: string; name: string }>(
+  result: MessageResult,
+  agents: ReadonlyMap<string, T>,
+  now: number,
+): { agent: T | undefined; meta: string } {
   const id = result.fromAgentId ?? result.agentId;
   const agent = id ? agents.get(id) : undefined;
-  return { agent, author: result.role === "user" && !result.fromAgentId ? "You" : (agent?.name ?? "Skish") };
+  const author = result.role === "user" && !result.fromAgentId ? "You" : (agent?.name ?? "Skish");
+  return { agent, meta: `${author} · ${result.where} · ${formatThreadAge(result.createdAt, now)}` };
+}
+
+/** The line under a thread result: a group or the agent's name, then whether it is settled or how old it is. */
+export function threadResultLine(thread: ThreadSummary, agent: { name: string } | undefined, now: number): string {
+  const state = thread.settledAt !== null ? "Settled" : threadTimeLabel(thread, now);
+  if (thread.source === "group") return `Group · ${state}`;
+  return agent ? `${agent.name} · ${state}` : state;
 }
 
 /** Removes the Markdown marks that a host snippet keeps, which may be cut in half at its ends. */
@@ -179,24 +185,6 @@ export function hostMessageResults(hits: MessageSearchHit[]): MessageResult[] {
         const text = plainSnippetText(part.text);
         return text ? [{ text, match: part.match }] : [];
       }),
-    };
-  });
-}
-
-/** Loaded messages that matched `query` as results, for while the host has not answered. */
-export function loadedMessageResults(matches: MessageMatch[], query: string): MessageResult[] {
-  return matches.map(({ message, thread, agent, snippet }) => {
-    const inFeed = !thread || !isListedThread(thread);
-    return {
-      messageId: message.id,
-      threadId: message.threadId,
-      agentId: agent?.id ?? thread?.agentId ?? null,
-      inFeed,
-      where: inFeed ? "Feed" : thread.title,
-      role: message.role,
-      ...(message.fromAgentId ? { fromAgentId: message.fromAgentId } : {}),
-      createdAt: message.createdAt,
-      snippet: matchParts(snippet, query),
     };
   });
 }

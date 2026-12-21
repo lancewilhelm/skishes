@@ -60,7 +60,6 @@ import {
   AgentInputError,
   AgentNotFoundError,
   type Agents,
-  isPromptSectionId,
   PROMPT_SECTIONS,
   promptSectionWhen,
 } from "./agents.ts";
@@ -398,10 +397,9 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       PATCH: ownerApi(async (req) => {
         const patch = readSystemPromptPatch(await readJson(req));
         const next: Record<string, string> = { ...options.store.getSystemPromptOverrides() };
-        for (const [id, text] of Object.entries(patch)) {
-          const section = PROMPT_SECTIONS.find((item) => item.id === id)!;
+        for (const [id, { text, defaultText }] of Object.entries(patch)) {
           // Saving the default text is the same as a reset, so a later Skishes update can change it.
-          if (text === null || text.trim() === section.text) delete next[id];
+          if (text === null || text.trim() === defaultText) delete next[id];
           else next[id] = text.trim();
         }
         options.store.saveSystemPromptOverrides(next);
@@ -2186,19 +2184,23 @@ function readCompactionSettings(body: Record<string, unknown>): CompactionSettin
   return patch;
 }
 
-function readSystemPromptPatch(body: Record<string, unknown>): Record<string, string | null> {
+/** The new text for each section by ID, with the section's default text for comparison. */
+function readSystemPromptPatch(body: Record<string, unknown>): Record<string, { text: string | null; defaultText: string }> {
   const sections = body.sections;
   if (!sections || typeof sections !== "object" || Array.isArray(sections)) {
     throw new ChatError(400, "sections must map section IDs to text or null.");
   }
+  const patch: Record<string, { text: string | null; defaultText: string }> = {};
   for (const [id, text] of Object.entries(sections)) {
-    if (!isPromptSectionId(id)) throw new ChatError(400, `There is no system prompt section named ${id}.`);
+    const section = PROMPT_SECTIONS.find((item) => item.id === id);
+    if (!section) throw new ChatError(400, `There is no system prompt section named ${id}.`);
     if (text !== null && typeof text !== "string") throw new ChatError(400, "Each section must be text or null.");
     if (typeof text === "string" && text.length > SYSTEM_PROMPT_SECTION_LENGTH) {
       throw new ChatError(400, `Keep each section under ${SYSTEM_PROMPT_SECTION_LENGTH.toLocaleString("en-US")} characters.`);
     }
+    patch[id] = { text, defaultText: section.text };
   }
-  return sections as Record<string, string | null>;
+  return patch;
 }
 
 function readTitleSettings(body: Record<string, unknown>): TitleSettingsPatch {

@@ -1069,17 +1069,11 @@ export const PROMPT_SECTIONS: readonly PromptSection[] = [
   },
 ];
 
-const PROMPT_SECTION_IDS = new Set(PROMPT_SECTIONS.map((section) => section.id));
-
-export function isPromptSectionId(id: string): boolean {
-  return PROMPT_SECTION_IDS.has(id);
-}
-
 /** When a section applies, in words for Settings → System prompt. */
 export function promptSectionWhen(section: Pick<PromptSection, "tools" | "when">): string {
   if (section.when) return section.when;
   const names = (section.tools ?? []).map((id) => SKISHES_TOOL_CATALOG.find((tool) => tool.id === id)?.name ?? id);
-  return names.length === 1 ? `When the ${names[0]} tool is on` : `When the ${names.join(" or ")} tool is on`;
+  return `When the ${names.join(" or ")} tool is on`;
 }
 
 /** The host owner's text for sections by ID. Sections without an entry use their default. */

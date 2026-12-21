@@ -12,8 +12,8 @@ import {
   runningLabel,
   visibleConversationId,
 } from "../src/mobile.ts";
-import { hostMessageResults, loadedMessageResults, localSearchResults, matchParts, SEARCH_LIMIT } from "../src/search.ts";
-import { type AgentRow, sidebarModel } from "../src/sidebar.ts";
+import { hostMessageResults, localSearchResults, matchParts, messageResultLine, SEARCH_LIMIT, threadResultLine } from "../src/search.ts";
+import { type AgentRow, formatThreadAge, sidebarModel } from "../src/sidebar.ts";
 import { makeAgent, makeThread as baseThread } from "./fixtures/records.ts";
 
 const makeThread = (overrides: Partial<ThreadSummary> & { id: string }) => baseThread({ agentId: "rio", ...overrides });
@@ -191,9 +191,14 @@ describe("search over what the tab has loaded", () => {
 
   test("finds loaded messages by their plain text, newest first, with where they are", () => {
     const found = search("passport").messages;
-    expect(found.map((match) => match.message.id)).toEqual(["m3", "m1"]);
-    expect(found[0]).toMatchObject({ thread: { id: "passports" }, agent: { id: "margo" } });
-    expect(found[1]).toMatchObject({ thread: { id: "feed" }, agent: { id: "rio" }, snippet: "Bring your passport to the clinic" });
+    expect(found.map((match) => match.messageId)).toEqual(["m3", "m1"]);
+    expect(found[0]).toMatchObject({ threadId: "passports", agentId: "margo", inFeed: false, where: "Renew Passports" });
+    expect(found[1]).toMatchObject({ threadId: "feed", agentId: "rio", inFeed: true, where: "Feed" });
+    expect(found[1]!.snippet).toEqual([
+      { text: "Bring your ", match: false },
+      { text: "passport", match: true },
+      { text: " to the clinic", match: false },
+    ]);
   });
 
   test("leaves out a temporary chat and its messages", () => {
@@ -217,7 +222,7 @@ describe("search over what the tab has loaded", () => {
       messages: { feed: [makeMessage({ id: "long", threadId: "feed", text: long })] },
       apps: {},
     });
-    const snippet = results.messages[0]!.snippet;
+    const snippet = results.messages[0]!.snippet.map((part) => part.text).join("");
     expect(snippet.startsWith("…")).toBe(true);
     expect(snippet.endsWith("…")).toBe(true);
     expect(snippet).toContain("the passport is ready");
@@ -236,7 +241,7 @@ describe("search over what the tab has loaded", () => {
     expect(slugs("rio countdown")).toEqual([]);
     expect(slugs("margo")).toEqual([]);
     expect(ids(search("photos passport").threads)).toEqual(["photos"]);
-    expect(search("clinic passport").messages.map((match) => match.message.id)).toEqual(["m1"]);
+    expect(search("clinic passport").messages.map((match) => match.messageId)).toEqual(["m1"]);
     expect(search("clinic dentist").messages).toEqual([]);
   });
 
@@ -297,16 +302,22 @@ describe("message results", () => {
     ]);
     expect(thread).toMatchObject({ inFeed: false, where: "Renew passports", snippet: [{ text: "passport", match: true }] });
   });
+});
 
-  test("marks the query in loaded matches and finds their agent", () => {
-    const thread = makeThread({ id: "t1", agentId: "margo", title: "Renew passports" });
-    const message = makeMessage({ id: "m1", threadId: "t1", text: "My passport", createdAt: 3 });
-    const [result] = loadedMessageResults([{ message, thread, agent: null, snippet: "My passport" }], "passport");
-    expect(result).toMatchObject({ messageId: "m1", agentId: "margo", inFeed: false, where: "Renew passports" });
-    expect(result!.snippet).toEqual([
-      { text: "My ", match: false },
-      { text: "passport", match: true },
-    ]);
+describe("result lines", () => {
+  test("names a group or the agent, then whether the thread is settled", () => {
+    expect(threadResultLine(makeThread({ source: "group", settledAt: 5 }), MARGO, 10)).toBe("Group · Settled");
+    expect(threadResultLine(makeThread({ settledAt: 5 }), MARGO, 10)).toBe("Margo · Settled");
+    expect(threadResultLine(makeThread({ settledAt: 5 }), undefined, 10)).toBe("Settled");
+  });
+
+  test("says who wrote a message: the person, or the agent that wrote it in a shared conversation", () => {
+    const agents = new Map([MARGO, RIO].map((agent) => [agent.id, agent]));
+    const base = { messageId: "m1", threadId: "t1", agentId: "margo", inFeed: false, where: "Trip", createdAt: 0, snippet: [] };
+    const age = formatThreadAge(0, 10);
+    expect(messageResultLine({ ...base, role: "user" }, agents, 10)).toEqual({ agent: MARGO, meta: `You · Trip · ${age}` });
+    expect(messageResultLine({ ...base, role: "assistant" }, agents, 10).meta).toBe(`Margo · Trip · ${age}`);
+    expect(messageResultLine({ ...base, role: "user", fromAgentId: "rio" }, agents, 10)).toEqual({ agent: RIO, meta: `Rio · Trip · ${age}` });
   });
 });
 
