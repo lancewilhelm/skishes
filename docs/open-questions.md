@@ -6,6 +6,30 @@ question says why it matters, what we know, and what would settle it.
 When a question is settled, add a dated entry to [decisions.md](decisions.md), update
 [spec.md](spec.md) if the design changed, and delete the question from this file.
 
+## How should locked Skishes work?
+
+**Why it matters.** [Locked Skishes](spec.md#locked-skishes) are planned. The answers below change
+the data shape and the slices, so they need to be settled before slice 1. The spec uses the
+recommended answer for each one.
+
+1. **What does the lock protect against?** Recommended: a check in the host against someone using
+   the person's signed-in device, and against their other Skishes. The other choice is encryption
+   at rest with a key from the passcode. It would stop scheduled tasks, conversation search, and
+   compaction while the Skish is locked, and it still would not stop the host owner.
+2. **One passcode or one per Skish?** Recommended: one passcode per person, which unlocks each of
+   their locked Skishes one at a time.
+3. **How sealed is it?** Recommended: sealed both ways. Other Skishes cannot see it, and it cannot
+   message them, join groups, or save to About you. The other choice lets it message out, with
+   the shared conversation locked too. Then the other Skish replays private text in its own
+   turns.
+4. **Can people see that it exists?** Recommended: its name and avatar show with a lock icon. The
+   other choice hides it until the person unlocks it from a hidden list.
+5. **What do notifications say?** Recommended: "A locked Skish sent a message", with no name.
+6. **When does it lock again?** Recommended: after 5 minutes without activity, after the page is
+   hidden for 1 minute, at sign-out, and at **Lock**.
+
+**What would settle it.** The person's answers, recorded in [decisions.md](decisions.md).
+
 ## Should the composer and Markdown load after the first screen?
 
 After the split on 2026-12-15, the first load was about 275 KiB gzipped, against a 200 KB target. On
