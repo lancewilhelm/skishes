@@ -34,6 +34,8 @@ const MISSED_GRACE_MS = 5 * 60_000;
 const MAX_TASK_NAME = 80;
 const MAX_TASK_SCRIPT = 2_000;
 const SCRIPT_TIMEOUT_MS = 60_000;
+const LOCKED_SCRIPT = "A locked Skish cannot run a workspace script, because it has no files. Give the task a prompt instead.";
+
 /** Bytes of a script's stdout that Skishes keeps and passes to the agent. */
 const MAX_SCRIPT_OUTPUT = 32_000;
 /** An error shows short output whole, or its first and last bytes. */
@@ -207,6 +209,7 @@ export class Scheduler {
     const name = readTaskName(input.name);
     const prompt = readOptionalPrompt(input.prompt);
     const script = readOptionalScript(input.script);
+    if (script && agent.locked) throw new ChatError(400, LOCKED_SCRIPT);
     if (!prompt && !script) {
       throw new ChatError(400, "Provide a prompt, a workspace script, or both for this scheduled task.");
     }
@@ -247,11 +250,12 @@ export class Scheduler {
   ) {
     const current = this.store.getScheduledTask(id);
     if (!current || current.personId !== personId) throw new ChatError(404, "That scheduled task does not exist.");
-    this.requireAgent(current.agentId, current.personId);
+    const owner = this.requireAgent(current.agentId, current.personId);
 
     const name = input.name !== undefined ? readTaskName(input.name) : current.name;
     const prompt = input.prompt !== undefined ? readOptionalPrompt(input.prompt) : current.prompt;
     const script = input.script !== undefined ? readOptionalScript(input.script) : current.script;
+    if (script && owner.locked) throw new ChatError(400, LOCKED_SCRIPT);
     if (!prompt && !script) {
       throw new ChatError(400, "Provide a prompt, a workspace script, or both for this scheduled task.");
     }

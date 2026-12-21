@@ -2687,8 +2687,8 @@ Prompts, resources as browsable files, sampling, and roots are out of scope for 
 
 ### Locked Skishes
 
-**In Labs** (slices 1 and 2 are built; see **Slices** below). A person can lock a Skish behind a
-private passcode. Its chats, memory, and
+Slices 1 to 3 are built (see **Slices** below). A person can lock a Skish behind a private
+passcode. Its chats, memory, and
 instructions are kept in an encrypted vault file, and they open only after the person types the
 passcode. It is for private conversations that the person does not want anyone to read: not
 someone holding their unlocked phone, not their other Skishes, and not something that copies the
@@ -2764,7 +2764,7 @@ no new dependency.
   starts off, keeps the key in the host's memory from the first unlock until the host restarts, in
   the way that an iPhone protects data "after first unlock". Its tasks then run with full memory
   and history and save into the vault, and each browser session still needs the passcode. After a
-  restart, its tasks wait, and show as Missed, until the next unlock. A copy of the data folder
+  restart, its tasks wait until the next unlock, and then each one runs once, late. A copy of the data folder
   still holds only encrypted text. Reading the key would take reading the host process's memory,
   which the table above already lists. A private journaling Skish with a nightly prompt is the case
   that this setting is for. A turn that is running when an unlock ends finishes and saves first.
@@ -2884,13 +2884,18 @@ A locked Skish is sealed in both directions.
 
 #### Other places that could show its content
 
-- **Sidebar and phone roster:** the avatar, the name, and a lock icon, with no preview line.
+- **Sidebar and phone roster:** the avatar, the name, and a lock icon, with no preview line. The
+  sidebar lists none of its thread titles under it, even while it is unlocked.
 - **Notifications:** "A locked Skish sent a message", with no name and no text, for an answer or a
   scheduled report.
 - **Search:** the search dialog and `/api/search/messages` include it only in a session that has
   unlocked it.
 - **Usage:** its stats are in the vault, so Usage leaves it out.
-- **CLI:** `skishes ask` and `skishes chat` ask for the passcode.
+- **CLI:** `skishes ask` and `skishes chat` ask for the passcode without showing it, and ask again
+  when the Skish locks during `skishes chat`. A message without `--agent` goes to the first Skish
+  that is not locked.
+- **Scheduled tasks:** a locked Skish cannot have a script task, because a script runs outside the
+  vault.
 - **The host log** already records no content, so it needs no change.
 
 #### Where the host checks the lock
@@ -2929,8 +2934,8 @@ that it saved) and offers to delete each one.
 
 #### Slices
 
-Each slice is used live before the next. The lock switch stays under **Labs**, with a warning,
-until slice 3 lands.
+Each slice is used live before the next. Slices 1 and 2 kept the lock switch under **Labs**, and
+slice 3 moved it out.
 
 1. **The vault, and storage that is routed per Skish. Built.** The vault format, the keys, saving,
    and the store call from choke point 1. A test can create a locked Skish, but there is no UI
@@ -2957,16 +2962,26 @@ until slice 3 lands.
    a wrong passcode, a restart and unlock, a second session (the CLI) that saw no thread, search
    hit, memory, or live event from the open Skish while its own events arrived, a relock about a
    minute after the page reported itself hidden, and the phone roster and lock screen.
-3. **Sealed from other Skishes, and every other place.** Choke points 4 and 5, the tool, memory,
-   skill, and group rules, search, Usage, the phone roster, the CLI, the provider warnings, and
-   **Run scheduled tasks while locked**. Then the switch leaves Labs.
-   *Check:* unit tests for each tool, and the bench on the fake provider: a coworker asked about
-   the locked Skish finds nothing.
+3. **Sealed from other Skishes, and every other place. Built.** Choke point 4 sits in
+   `Agents.get`: during another Skish's turn, a locked Skish does not exist, so every tool that
+   looks up a Skish by ID or lists them leaves it out, even while its vault is open. Choke point 5,
+   the notification text, the CLI prompt, the warning in New Skish and the Skish's settings that
+   Claude Subscription writes conversations to temporary files outside the vault, no script tasks, **Run scheduled tasks while locked**, and no thread
+   titles in the sidebar. The lock switch left Labs.
+   *Check:* `apps/server/test/sealed.test.ts` runs a scripted provider that makes the default
+   Skish call fifteen coworker, fleet, group, and search tools while the locked Skish is open, and
+   fails if any result holds its name or a canary. It failed when the hiding was turned off on
+   purpose. A scripted provider stands in for the bench, because the bench's fake does not call
+   tools on its own. Other tests cover the notification text, script tasks, the default Skish, and
+   the setting, which needs an unlock to change. Then `verify-skishes` on 2026-12-20: the switch
+   in New Skish without Labs, the provider warning, `message_agent` to the open Skish answering
+   that it does not exist, the CLI passcode prompt with a wrong and a right passcode, the setting,
+   a task form without a script field, and a task that ran while the Skish was locked.
 4. **Lock an existing Skish,** and remove a lock, which moves the data back into `skishes.db`.
    *Check:* the canary test on a Skish that had plain history before the lock.
 5. **Face ID and Touch ID** (optional), with a passkey and PRF.
 
-**Out of scope for now:** a workspace for locked Skishes, hiding a locked Skish's name, a separate
+**Out of scope for now:** a workspace for locked Skishes, hiding a locked Skish's name from its own person's sidebar, a separate
 passcode for each Skish, and locking single threads.
 
 ### Product backlog

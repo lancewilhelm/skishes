@@ -263,7 +263,8 @@ export function sidebarModel(
       : message
         ? feed?.lastMessage?.role === "user" ? `You: ${message}` : message
         : (own.find(isListedThread)?.title ?? "No messages yet");
-    return { agent, preview, latest, dot, pinned: pinned.has(agent.id), pinnedThreads: pinnedThreads(own) };
+    // Nor does it list its threads' titles under its row.
+    return { agent, preview, latest, dot, pinned: pinned.has(agent.id), pinnedThreads: agent.locked ? [] : pinnedThreads(own) };
   });
   const lastActive = (row: ChatRow) => row.latest?.activeAt ?? 0;
   const byActivity = (a: ChatRow, b: ChatRow) => lastActive(b) - lastActive(a);

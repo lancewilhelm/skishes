@@ -1688,6 +1688,14 @@ export async function unlockAgent(agentId: string, passcode: string): Promise<{ 
   }
 }
 
+/** Keeps a locked Skish open until the host restarts, so that its scheduled tasks run while it is locked. */
+export function setRunWhileLocked(agentId: string, on: boolean): Promise<boolean> {
+  return attempt(async () => {
+    await api.updateAgent(agentId, { runWhileLocked: on });
+    await loadAgents();
+  });
+}
+
 /** Locks a locked Skish in every session. */
 export function lockAgent(agentId: string): Promise<boolean> {
   return attempt(async () => {

@@ -121,7 +121,8 @@ export function Sidebar() {
           const listsOpen = isCurrent && showThreads;
           const hasThreads = listsOpen || row.pinnedThreads.length > 0;
           const isFolded = folded.has(row.agent.id);
-          const listed = listsOpen ? [...row.pinnedThreads, ...model.openThreads] : row.pinnedThreads;
+          // A locked Skish lists no thread titles under its row. All threads opens them.
+          const listed = row.agent.locked ? [] : listsOpen ? [...row.pinnedThreads, ...model.openThreads] : row.pinnedThreads;
           return (
             <Fragment key={row.agent.id}>
               {index === pinnedCount && pinnedCount > 0 && <div className="sidebar-divider" role="separator" />}

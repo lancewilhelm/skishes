@@ -30,12 +30,10 @@ function problem(passcode: string, confirm: string, kind: PasscodeKind): string 
 
 /**
  * The private passcode that opens the person's locked Skishes, with the recovery key that
- * Skishes shows once when the passcode is set. The You page shows it while locked Skishes are on
- * in Labs, or once a passcode is set.
+ * Skishes shows once when the passcode is set.
  */
 export function PasscodeCard() {
   const status = useStore((s) => s.passcode);
-  const labs = useStore((s) => s.preferences.lockedSkishes);
   const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
   const [changing, setChanging] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -44,7 +42,7 @@ export function PasscodeCard() {
     void loadPasscode().catch(() => {});
   }, []);
 
-  if (!status || (!labs && !status.set)) return null;
+  if (!status) return null;
 
   return (
     <section className="profile-card" aria-labelledby="passcode-heading">

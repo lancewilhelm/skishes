@@ -32,6 +32,7 @@ import { AvatarEditor } from "./AvatarEditor.tsx";
 import { ConnectionsPane } from "./ConnectionsPane.tsx";
 import { MemoryPane } from "./MemoryPane.tsx";
 import { ModelPickerField, type ModelPickerValue } from "./ModelPicker.tsx";
+import { LockedProviderNote } from "./LockedProviderNote.tsx";
 import { ScheduledTasksPane } from "./ScheduledTasksPane.tsx";
 import { ToolsPane } from "./ToolsPane.tsx";
 import { errorMessage } from "../errors.ts";
@@ -224,6 +225,7 @@ function AgentProfile({ agent }: { agent: AgentSummary }) {
                   onChange={(choice) => change(choice)}
                   note="The feed answers with this model. New threads start with it, and each thread can change its own."
                 />
+                {agent.locked && <LockedProviderNote harness={draft.harness} />}
               </div>
               <label className="field">
                 <span>Instructions</span>

@@ -1061,7 +1061,6 @@ function SecretsPane() {
 function LabsPane() {
   const contextStats = useStore((s) => s.preferences.contextStats);
   const localVoice = useStore((s) => s.preferences.localVoice);
-  const lockedSkishes = useStore((s) => s.preferences.lockedSkishes);
   return (
     <div className="appearance-pane labs-pane">
       <div className="lab-settings">
@@ -1081,18 +1080,6 @@ function LabsPane() {
           </div>
         )}
       </div>
-      <Switch
-        label="Locked Skishes"
-        on={lockedSkishes}
-        onChange={(on) => void updatePreferences({ lockedSkishes: on })}
-      >
-        <strong>Locked Skishes</strong>
-        <span className="field-note">
-          Lock a new Skish behind a private passcode, which you set on the You page. Its chats, notes, and instructions
-          are encrypted on this host. It cannot use files, commands, or other Skishes yet, and this is new, so keep a copy of
-          anything that you cannot lose.
-        </span>
-      </Switch>
       <Switch
         label="Chat context stats"
         on={contextStats}

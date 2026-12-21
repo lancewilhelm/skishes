@@ -3,6 +3,25 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-20. Other Skishes' turns cannot see a locked Skish at all, even by name
+
+**During another Skish's turn, `Agents.get` returns nothing for a locked Skish, so every tool that
+looks a Skish up or lists Skishes leaves it out, even while its vault is open.** The plan listed
+each tool that reaches other Skishes (`list_coworkers`, `message_agent`, `get_agent`, groups, and
+the `fleet_*` tools) and added a check to each one. They all start from `Agents.get` or
+`Agents.list`, so one check there covers them, and a new tool gets it by default. A test makes the
+default Skish call fifteen of these tools while the locked Skish is open and fails on its name or
+any of its words.
+
+- **The lock switch left Labs.** Slice 3 sealed the last places that could show a locked Skish's
+  words (notifications, the sidebar's thread titles, other Skishes, and the CLI).
+- **Run scheduled tasks while locked keeps the vault open after Lock,** because a nightly journal
+  prompt cannot run without the key. Lock still ends every browser session's unlock. The setting
+  can change only while the Skish is unlocked in that session, so a session without the passcode
+  cannot keep a vault open.
+- **A message without a Skish goes to the first one that is not locked,** so that `skishes ask`
+  never asks for a passcode that the person did not expect.
+
 ## 2026-12-20. The store checks who reads a locked Skish, so each route does not have to
 
 **Each request runs as its browser session, and each turn as its own Skish, and the store answers

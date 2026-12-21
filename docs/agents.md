@@ -541,23 +541,33 @@ skishes ask --agent travel "Find a hotel in Lisbon for December 12."
 Skishes creates the `workspace/` folder the first time the agent runs. Changes to
 `agent.json` and `AGENTS.md` apply to the next message; you do not need to restart Skishes.
 
-### Locked Skishes (Labs)
+### Locked Skishes
 
 A locked Skish keeps its chats, notes, and instructions in an encrypted file, and they open only
 with your private passcode. To make one:
 
-1. Turn on **Locked Skishes** in **Settings → Labs**.
-2. On the **You** page, set a **Private passcode**: a passphrase of 12 characters or four words, or
+1. On the **You** page, set a **Private passcode**: a passphrase of 12 characters or four words, or
    a 6-digit code, which is quicker but much weaker. Save the recovery key that Skishes shows once.
    It can set a new passcode, and nothing else can.
-3. In **New Skish**, turn on **Lock this Skish** and type your passcode.
+2. In **New Skish**, turn on **Lock this Skish** and type your passcode. If the Skish uses
+   Claude Subscription, Skishes warns you that it writes each conversation to temporary files on
+   this host, outside the vault, while it answers.
 
 Each browser session unlocks it on its own. It locks again after 5 minutes without use, after a
 minute with the page hidden, at sign-out, when the host restarts, or when you press the lock in its
 header, which locks it everywhere. While it is locked, the sidebar shows only its name and a lock,
 and its pages show the passcode screen. For now, a locked Skish cannot use files, commands,
 attachments, skills, or other Skishes, and it cannot have a Discord or Slack bot. You cannot lock a
-Skish that you already have yet. See [Locked Skishes](spec.md#locked-skishes) for what the lock
+Skish that you already have yet.
+
+Other Skishes cannot see a locked Skish at all, even while you have it open: they cannot list it,
+message it, or search it. Notifications from it say only "A locked Skish sent a message". In the
+CLI, `skishes ask --agent <id>` and `skishes chat --agent <id>` ask for the passcode.
+
+A locked Skish's scheduled tasks wait while it is locked. Turn on **Run scheduled tasks while
+locked** in its **Scheduled tasks** settings to keep it open on the host from your first unlock
+until the host restarts, so that a nightly journal prompt runs on time. Each browser still needs
+the passcode. A locked Skish cannot have a script task. See [Locked Skishes](spec.md#locked-skishes) for what the lock
 protects against.
 
 **Deleting an agent** deletes its conversations and scheduled tasks, including their saved model context, and moves its folder, with its workspace, to `~/.skishes/trash/agents/`.

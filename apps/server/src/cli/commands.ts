@@ -99,6 +99,69 @@ function readChoice(args: string[], i: number, choice: CliChoice): number {
   return i;
 }
 
+/**
+ * Opens a locked Skish for this CLI session, asking for the private passcode in the terminal.
+ * Does nothing for any other Skish. A Skish locks again after 5 idle minutes, as in the web app.
+ */
+async function unlockIfLocked(api: SkishesClient, agentId: string | undefined): Promise<void> {
+  if (!agentId) return;
+  const agent = (await api.listAgents()).find((item) => item.id === agentId);
+  if (!agent?.locked || agent.unlocked) return;
+  if (!process.stdin.isTTY) throw new CliError(`${agent.name} is locked. Run this in a terminal to type your private passcode.`);
+  for (;;) {
+    const passcode = await readHidden(`Private passcode for ${agent.name}: `);
+    try {
+      await api.unlockAgent(agent.id, passcode);
+      return;
+    } catch (error) {
+      if (!(error instanceof SkishesApiError) || error.status !== 400) throw error;
+      process.stderr.write(`${error.message}\n`);
+    }
+  }
+}
+
+/** A thread that this session cannot find may belong to a locked Skish, which `--agent` unlocks. */
+async function lockedThreadHint(api: SkishesClient, error: unknown): Promise<never> {
+  if (error instanceof SkishesApiError && error.status === 404 && (await api.listAgents()).some((agent) => agent.locked && !agent.unlocked)) {
+    throw new CliError("That conversation does not exist, or it belongs to a locked Skish. Pass --agent <id> to unlock that Skish first.");
+  }
+  throw error;
+}
+
+/** Reads a line without showing it, for a passcode. */
+function readHidden(prompt: string): Promise<string> {
+  process.stdout.write(prompt);
+  const stdin = process.stdin;
+  stdin.setRawMode(true);
+  stdin.resume();
+  stdin.setEncoding("utf8");
+  return new Promise((resolve, reject) => {
+    let value = "";
+    const finish = () => {
+      stdin.off("data", onData);
+      stdin.setRawMode(false);
+      stdin.pause();
+      process.stdout.write("\n");
+    };
+    const onData = (chunk: string) => {
+      for (const char of chunk) {
+        if (char === "\r" || char === "\n") {
+          finish();
+          resolve(value);
+          return;
+        }
+        if (char === "\u0003") {
+          finish();
+          reject(new CliError("Cancelled."));
+          return;
+        }
+        value = char === "\u007f" || char === "\b" ? value.slice(0, -1) : value + char;
+      }
+    };
+    stdin.on("data", onData);
+  });
+}
+
 export async function ask(args: string[]): Promise<number> {
   let threadId: string | null = null;
   const choice: CliChoice = {};
@@ -117,9 +180,11 @@ export async function ask(args: string[]): Promise<number> {
   if (!question.trim()) throw new CliError('Ask a question, for example: skishes ask "Is it going to rain today?"');
 
   const api = await connect();
+  await unlockIfLocked(api, choice.agentId);
   if (threadId) {
     const { agentId: _agentId, ...change } = choice;
-    if (Object.keys(change).length > 0) await api.updateThread(threadId, change);
+    if (Object.keys(change).length > 0) await api.updateThread(threadId, change).catch((error) => lockedThreadHint(api, error));
+    else await api.getThread(threadId).catch((error) => lockedThreadHint(api, error));
   }
   threadId ??= (await api.createThread(choice)).id;
   const stop = new AbortController();
@@ -139,8 +204,9 @@ export async function chat(args: string[]): Promise<number> {
     if (next >= 0) i = next;
     else threadId = args[i] ?? null;
   }
+  await unlockIfLocked(api, choice.agentId);
   if (threadId) {
-    const detail = await api.getThread(threadId);
+    const detail = await api.getThread(threadId).catch((error) => lockedThreadHint(api, error));
     process.stdout.write(dim(`Continuing "${detail.thread.title}"\n`));
   }
   process.stdout.write(dim("Type a message. /new starts a new chat, /exit quits.\n"));
@@ -167,11 +233,25 @@ export async function chat(args: string[]): Promise<number> {
         process.stdout.write(dim("Started a new chat.\n"));
         continue;
       }
-      threadId ??= (await api.createThread(choice)).id;
       current = new AbortController();
       try {
+        threadId ??= (await api.createThread(choice)).id;
         finishAnswer(await streamAnswer(api, threadId, line, terminalOutput, current.signal));
       } catch (error) {
+        // A locked Skish that locked itself while idle asks for the passcode again.
+        const agentId = choice.agentId;
+        const locked = error instanceof SkishesApiError && (error.status === 423 || error.status === 404) && agentId !== undefined &&
+          (await api.listAgents()).some((agent) => agent.id === agentId && agent.locked && !agent.unlocked);
+        if (locked) {
+          rl.pause();
+          try {
+            await unlockIfLocked(api, choice.agentId);
+          } finally {
+            rl.resume();
+          }
+          process.stderr.write(dim("Unlocked. Send your message again.\n"));
+          continue;
+        }
         process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
       } finally {
         current = null;

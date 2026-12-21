@@ -32,6 +32,19 @@ describe("sidebar model", () => {
     ]);
   });
 
+  test("shows a locked Skish with no line from its chats and no thread titles, even while it is open", () => {
+    const journal = { ...makeAgent("journal", "Journal"), locked: true as const, unlocked: true };
+    const threads = [
+      makeThread({ id: "feed", agentId: "journal", source: "feed", lastMessage: { role: "user", text: "my secret" } as ThreadSummary["lastMessage"] }),
+      makeThread({ id: "pinned", agentId: "journal", title: "Secret plans", pinnedAt: 5 }),
+    ];
+    const row = sidebarModel(threads, [...AGENTS, journal], "skishes").agents.find((item) => item.agent.id === "journal")!;
+    expect(row.preview).toBe("Unlocked");
+    expect(row.pinnedThreads).toEqual([]);
+    const closed = sidebarModel([], [...AGENTS, { ...journal, unlocked: false }], "skishes").agents.find((item) => item.agent.id === "journal")!;
+    expect(closed.preview).toBe("Locked");
+  });
+
   test("movePinned moves one pinned agent and leaves the others in order", () => {
     expect(movePinned(["a", "b", "c"], "a", 2)).toEqual(["b", "c", "a"]);
     expect(movePinned(["a", "b", "c"], "c", 0)).toEqual(["c", "a", "b"]);

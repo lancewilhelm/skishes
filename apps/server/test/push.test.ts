@@ -7,6 +7,9 @@ import { seedDefaultAgent, testHosts } from "./fixtures/test-app.ts";
 import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { buildVapidAuthHeader, encryptWebPushPayload, generateVapidKeyPair } from "../src/push.ts";
+import { FileDeviceKeys } from "../src/vault.ts";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const { apps, start } = testHosts();
 
@@ -293,6 +296,29 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
     await until(() => sent.length === 2);
     const recovery = JSON.parse(decryptAes128Gcm(sent[1]!.body, keys.ecdh, keys.authBuf));
     expect(recovery.body).toContain("working again");
+  });
+
+  test("says only that a locked Skish sent a message, with no name and no text", async () => {
+    const sent: CapturedPush[] = [];
+    const { client } = startPushApp({
+      pushFetch: capturePushes(sent),
+      deviceKeys: new FileDeviceKeys(join(tmpdir(), `skishes-push-key-${crypto.randomUUID()}`)),
+    });
+    const keys = makeSubscriberKeys();
+    await client.subscribePush({ endpoint: "https://fcm.googleapis.com/locked", keys: { p256dh: keys.p256dh, auth: keys.auth }, label: "Phone" });
+    await client.updatePushPreferences({ replies: true });
+    await client.setPasscode("correct horse battery staple", "passphrase");
+    const journal = await client.createLockedAgent(
+      { name: "Journal", harness: "fake", model: null, effort: null, fast: false, instructions: "" },
+      "correct horse battery staple",
+    );
+    const thread = await client.createThread({ agentId: journal.id });
+    await client.sendMessage(thread.id, "my secret is aardvark42");
+    await until(() => sent.length >= 1);
+    const payload = JSON.parse(decryptAes128Gcm(sent[0]!.body, keys.ecdh, keys.authBuf)) as { title: string; body: string };
+    expect(payload).toMatchObject({ title: "Skishes", body: "A locked Skish sent a message" });
+    expect(JSON.stringify(payload)).not.toContain("aardvark42");
+    expect(JSON.stringify(payload)).not.toContain("Journal");
   });
 
   test("delivers scheduled, reply, and approval pushes strictly to the owning person according to preferences", async () => {
