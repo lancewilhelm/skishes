@@ -218,7 +218,7 @@ function BackupsSection({ keep, locked }: { keep: number; locked: boolean }) {
 
   return (
     <section className="update-backups" aria-labelledby="update-backups-title">
-      <h4 id="update-backups-title">Backups</h4>
+      <h4 id="update-backups-title" className="settings-group-heading">Backups</h4>
       <p className="field-note">
         Before each update, Skishes copies the database into the backups folder, so that you can go back.{" "}
         {backups ? backupsSummary(backups) : "Measuring…"}

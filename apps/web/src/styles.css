@@ -5298,10 +5298,8 @@ dl.access-rows dd {
   margin-top: 10px;
 }
 
-.endpoints-heading h3 {
+.endpoints-heading .settings-group-heading {
   margin: 0;
-  font-size: 14px;
-  font-weight: 600;
 }
 
 .endpoints-heading .field-note {
@@ -7670,10 +7668,8 @@ dl.access-rows dd {
   border-top: 1px solid var(--line);
 }
 
-.update-backups h4 {
+.update-backups .settings-group-heading {
   margin: 0;
-  font-size: 14px;
-  font-weight: 600;
 }
 
 .update-backups .field-note {

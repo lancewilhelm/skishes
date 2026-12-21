@@ -289,7 +289,7 @@ function ProvidersPane() {
         <ProviderCard key={h.id} harness={h} />
       ))}
       <div className="endpoints-heading">
-        <h3>OpenAI-compatible endpoints</h3>
+        <h4 className="settings-group-heading">OpenAI-compatible endpoints</h4>
         <p className="field-note">
           Model servers such as llama-swap, vLLM, Ollama, or LM Studio, and services such as Groq or Together.
           Each endpoint is its own provider in the model pickers.
