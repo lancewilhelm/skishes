@@ -7,6 +7,10 @@
 #
 # Each release carries the four builds, manifest.json, and manifest.json.sig. The signature uses
 # the private key in the SKISHES_RELEASE_SIGNING_KEY secret (see scripts/release-key.sh).
+#
+# The build job runs the code of every package, so it gets no key and a token that can only read.
+# The publish job signs and publishes, and installs no packages. Actions are pinned to a commit,
+# because a tag can move to other code.
 name: Release
 
 on:
@@ -28,24 +32,25 @@ on:
         type: string
         required: false
 
+# Only the publish job can change the repository.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ inputs.channel || 'dev' }}
   cancel-in-progress: false
 
-jobs:
-  release:
-    runs-on: ubuntu-latest
-    env:
-      CHANNEL: ${{ inputs.channel || 'dev' }}
-      STABLE_VERSION: ${{ inputs.version }}
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@v4
+env:
+  CHANNEL: ${{ inputs.channel || 'dev' }}
+  STABLE_VERSION: ${{ inputs.version }}
 
-      - uses: oven-sh/setup-bun@v2
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.4.5
 
@@ -81,6 +86,37 @@ jobs:
           SKISHES_BUILD_NUMBER: ${{ github.run_number }}
           SKISHES_COMMIT: ${{ github.sha }}
         run: bun scripts/build.ts --all --outdir dist
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: builds
+          path: dist/skishes-*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: builds
+          path: dist
+
+      # An artifact does not keep the permission to run a file.
+      - run: chmod +x dist/skishes-*
 
       - name: Sign the manifest
         env:

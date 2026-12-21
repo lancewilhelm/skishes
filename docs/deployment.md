@@ -786,7 +786,8 @@ and writes its public key into `apps/server/src/release-key.ts`.
    `0.2.0`, and push. Dev builds then carry that version, such as `0.2.0-dev.57`.
 2. In GitHub, open **Actions → Release → Run workflow**, pick `main`, set **channel** to
    `stable`, and enter the version.
-3. The workflow runs the tests, builds the four targets, signs the manifest, and publishes
+3. The workflow runs the tests and builds the four targets in one job, which can only read the
+   repository. A second job, which installs no packages, signs the manifest and publishes
    release `v0.2.0`, which creates the tag. Hosts on Stable find it at their next check.
 4. Set `apps/server/package.json` to the next version, such as `0.3.0`, and push, so that
    later dev builds sort after the release.
