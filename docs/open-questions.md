@@ -249,16 +249,6 @@ Hermes Agent reached everyday quality with its own loop.
 **What settles it.** Comparing Skishes' answers and tool use with separate Codex and Hermes Agent runs on the
 same everyday tasks.
 
-## Which interface consistency changes should Skishes make?
-
-**Why it matters.** Controls that do the same job in different ways make Skishes harder to learn, and
-ten error messages currently look like ordinary text.
-
-**What we know.** The [interface consistency scan](reviews/2026-12-20-interface-consistency.md) lists
-eight findings with a recommendation for each. None of them is built.
-
-**What settles it.** The host owner decides on each one.
-
 ## Can a scheduled task or an app call an MCP tool when nobody is there?
 
 **Why it matters.** People build their own scheduled tasks and app pages, and many of them
