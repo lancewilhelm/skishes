@@ -209,7 +209,8 @@ conversation's record and with the person's own messages in the conversation:
 - It takes the save's **three-word phrases** that have at least two uncommon words.
 - A token or a phrase is **shared** when an outside read in the conversation has it, with
   stemming, and none of the person's own messages in the conversation has it. Messages that
-  another agent sent do not count as the person's.
+  another agent sent do not count as the person's. The check indexes these messages in memory for
+  the one save, because the index of all messages is slow to ask about one conversation.
 - The change becomes a proposal when it shares **one distinctive token, or two phrases**.
   Otherwise it saves at once.
 

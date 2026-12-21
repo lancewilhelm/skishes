@@ -380,7 +380,8 @@ function SearchResults({ query, rows: allRows, onOpenApp }: { query: string; row
     return <EmptyState size="inline">Search Skishes, pages, threads, and every message in your conversations.</EmptyState>;
   }
 
-  const results = localSearchResults({ query, rows, threads, messages, apps });
+  // The host has searched every message, so the loaded ones matter only until it answers.
+  const results = localSearchResults({ query, rows, threads, messages: host.hits ? {} : messages, apps });
   const messageResults = host.hits ? hostMessageResults(host.hits) : results.messages;
   const agentsById = new Map<string, AgentSummary>(rows.map((row) => [row.agent.id, row.agent]));
   const empty = results.agents.length + results.threads.length + messageResults.length + results.apps.length === 0;

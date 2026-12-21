@@ -175,6 +175,24 @@ export function recordPhase(
   return { ...signals, [threadId]: { phase, at: now } };
 }
 
+const threadsByAgent = new WeakMap<readonly ThreadSummary[], Map<string, ThreadSummary[]>>();
+
+/** Groups the threads once for each new list, because every avatar on the page asks after every change to the store. */
+function threadsByWorkingAgent(threads: readonly ThreadSummary[]): Map<string, ThreadSummary[]> {
+  let groups = threadsByAgent.get(threads);
+  if (!groups) {
+    groups = new Map();
+    for (const thread of threads) {
+      const agentId = workingAgentId(thread);
+      const mine = groups.get(agentId);
+      if (mine) mine.push(thread);
+      else groups.set(agentId, [thread]);
+    }
+    threadsByAgent.set(threads, groups);
+  }
+  return groups;
+}
+
 /**
  * The state that an agent's avatar shows. A request that waits for the person comes first,
  * then a reply in progress, then typing, then a reply that just ended.
@@ -186,7 +204,7 @@ export function agentMood(
   now: number,
   options: { composing?: boolean; gesture?: AvatarGesture | undefined; sleep?: boolean } = {},
 ): AvatarState {
-  const mine = threads.filter((thread) => workingAgentId(thread) === agentId);
+  const mine = threadsByWorkingAgent(threads).get(agentId) ?? [];
   if (mine.some((thread) => thread.pendingQuestion)) return "question";
   if (mine.some((thread) => (thread.pendingRequests ?? 0) > 0)) return "blocked";
 

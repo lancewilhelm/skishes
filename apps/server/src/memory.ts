@@ -20,7 +20,7 @@ import { AgentConfigError, type Agents } from "./agents.ts";
 import type { EventBus } from "./bus.ts";
 import { ChatError } from "./chat.ts";
 import type { RunContext } from "./mcp/tokens.ts";
-import { checkProvenance } from "./provenance.ts";
+import { checkProvenance, phraseFinder } from "./provenance.ts";
 import { DEFAULT_PERSON_ID, publicThread, type Store, type StoredMemoryEntry } from "./store.ts";
 
 /**
@@ -426,7 +426,7 @@ export class MemoryService implements MemoryBackend {
     if (this.store.outsideReadKinds(run.threadId).length === 0) return null;
     const verdict = checkProvenance(text, {
       outside: (words) => this.store.outsideReadWith(run.threadId, words),
-      person: (words) => this.store.personWrote(run.threadId, words),
+      person: phraseFinder(() => this.store.personTexts(run.threadId)),
     });
     if (!verdict.fromOutside) return null;
     return `it repeats outside content that this conversation read (${verdict.kinds.join(", ")}), and the person did not write it`;

@@ -2719,18 +2719,13 @@ export class Store {
     );
   }
 
-  /**
-   * Whether the person wrote these words in a row, with stemming, in one of their own messages in
-   * the thread. Messages that another agent sent do not count.
-   */
-  personWrote(threadId: string, words: readonly string[]): boolean {
-    return this.one(
-      `SELECT 1 AS found FROM messages_fts f JOIN messages m ON m.rowid = f.rowid
-       WHERE messages_fts MATCH $phrase AND m.thread_id = $threadId AND m.role = 'user' AND m.from_agent_id IS NULL
-       LIMIT 1`,
-      { phrase: ftsPhrase(words), threadId },
-      () => true,
-    ) ?? false;
+  /** The texts of the person's own messages in a thread. Messages that another agent sent do not count. */
+  personTexts(threadId: string): string[] {
+    return this.all(
+      "SELECT text FROM messages WHERE thread_id = $threadId AND role = 'user' AND from_agent_id IS NULL AND text != ''",
+      { threadId },
+      (row: { text: string }) => row.text,
+    );
   }
 
   /** The newest summary card in a thread, which marks its latest compaction. */
@@ -2927,30 +2922,33 @@ export class Store {
     const ftsQuery = buildTypedFtsQuery(rawQuery);
     if (!ftsQuery) return [];
     const limit = Math.max(1, Math.min(50, options.limit ?? 20));
-    return this.all(
+    // A common word matches most messages. The index alone answers which ones, so only the person's
+    // matches are read from the table, and only the results shown get a snippet. CROSS JOIN keeps
+    // SQLite from starting at the matches, which reads the full row of each one.
+    const rows = this.all(
       `SELECT
          t.agent_id,
+         m.rowid,
          m.id AS message_id,
          m.thread_id,
          t.title AS thread_title,
          t.source AS thread_source,
          m.role,
          m.from_agent_id,
-         snippet(messages_fts, 0, '${SNIPPET_OPEN}', '${SNIPPET_CLOSE}', '…', 20) AS snippet,
          m.created_at
-       FROM messages_fts
-       JOIN messages m ON m.rowid = messages_fts.rowid
-       JOIN threads t ON t.id = m.thread_id
-       WHERE messages_fts MATCH $ftsQuery
-         AND t.person_id = $personId
+       FROM threads t
+       CROSS JOIN messages m ON m.thread_id = t.id
+       WHERE t.person_id = $personId
          AND t.report_draft = 0
          AND t.temporary = 0
+         AND m.rowid IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH $ftsQuery)
          AND m.role != 'card'
          AND m.status != 'streaming'
        ORDER BY m.created_at DESC, m.rowid DESC
        LIMIT $limit`,
       { ftsQuery, personId, limit },
       (row: {
+        rowid: number;
         agent_id: string;
         message_id: string;
         thread_id: string;
@@ -2958,20 +2956,31 @@ export class Store {
         thread_source: ThreadSource;
         role: MessageRole;
         from_agent_id: string | null;
-        snippet: string;
         created_at: number;
-      }) => ({
-        messageId: row.message_id,
-        threadId: row.thread_id,
-        agentId: row.agent_id,
-        threadTitle: row.thread_title,
-        threadSource: toThreadSource(row.thread_source),
-        role: row.role,
-        ...(row.from_agent_id ? { fromAgentId: row.from_agent_id } : {}),
-        snippet: snippetParts(row.snippet),
-        createdAt: row.created_at,
-      }),
+      }) => row,
     );
+    if (rows.length === 0) return [];
+    const snippets = new Map(
+      this.all(
+        // The + keeps SQLite from opening the full-text query again for each row.
+        `SELECT rowid, snippet(messages_fts, 0, '${SNIPPET_OPEN}', '${SNIPPET_CLOSE}', '…', 20) AS snippet
+         FROM messages_fts
+         WHERE messages_fts MATCH $ftsQuery AND +rowid IN (SELECT value FROM json_each($rowids))`,
+        { ftsQuery, rowids: JSON.stringify(rows.map((row) => row.rowid)) },
+        (row: { rowid: number; snippet: string }) => [row.rowid, row.snippet] as const,
+      ),
+    );
+    return rows.map((row) => ({
+      messageId: row.message_id,
+      threadId: row.thread_id,
+      agentId: row.agent_id,
+      threadTitle: row.thread_title,
+      threadSource: toThreadSource(row.thread_source),
+      role: row.role,
+      ...(row.from_agent_id ? { fromAgentId: row.from_agent_id } : {}),
+      snippet: snippetParts(snippets.get(row.rowid) ?? ""),
+      createdAt: row.created_at,
+    }));
   }
 
   /** Lists recent visible threads across one person's agents for fleet auditing. */
@@ -5326,7 +5335,7 @@ function sameWordsKey(text: string): string {
   return text.toLowerCase().replace(/\s+/g, " ").trim().replace(/[.!;,\s]+$/, "");
 }
 
-function ftsPhrase(words: readonly string[]): string {
+export function ftsPhrase(words: readonly string[]): string {
   return `"${words.join(" ").replaceAll('"', '""')}"`;
 }
 

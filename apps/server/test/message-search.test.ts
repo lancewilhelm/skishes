@@ -73,6 +73,16 @@ describe("findMessagesForPerson", () => {
     store.close();
   });
 
+  test("shows the words of each result, in order, when one thread holds many matches", () => {
+    const store = tempStore();
+    const many = thread(store);
+    for (let index = 0; index < 60; index++) store.addMessage({ threadId: many.id, role: "user", status: "complete", text: `the plan, part ${index}` });
+    const hits = store.findMessagesForPerson("default", "the plan", { limit: 5 });
+    expect(hits.map((hit) => hit.snippet.map((part) => part.text).join(""))).toEqual([59, 58, 57, 56, 55].map((index) => `the plan, part ${index}`));
+    expect(hits[0]!.snippet.some((part) => part.match && part.text.includes("plan"))).toBe(true);
+    store.close();
+  });
+
   test("leaves out other people's threads, cards, unfinished answers, and draft reports", () => {
     const store = tempStore();
     const mine = thread(store);

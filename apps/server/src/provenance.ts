@@ -7,7 +7,9 @@
  * the built-in instructions and the injection scan of each entry are the other layers.
  */
 
+import { Database } from "bun:sqlite";
 import type { OutsideContent } from "./mcp/tokens.ts";
+import { ftsPhrase } from "./store.ts";
 
 /** A part of a memory save that the check looks for elsewhere in the thread. */
 export interface ProvenanceFeature {
@@ -110,6 +112,29 @@ export function provenanceFeatures(text: string): ProvenanceFeature[] {
     if (phrase.filter((word) => !STOPWORDS.has(word)).length >= 2) add(phrase, false);
   }
   return features;
+}
+
+/**
+ * Finds words in a row, with stemming, in some texts. It indexes only these texts, in memory, the
+ * first time that it is asked. The index of all messages is slow for this: a common phrase matches
+ * messages in every thread, and each one has to be read to see which thread it is in.
+ */
+export function phraseFinder(texts: () => readonly string[]): (words: readonly string[]) => boolean {
+  let find: ((words: readonly string[]) => boolean) | undefined;
+  return (words) => {
+    if (!find) {
+      const db = new Database(":memory:");
+      // The same tokenizer as `messages_fts` and `outside_reads_fts` in the store.
+      db.run("CREATE VIRTUAL TABLE texts USING fts5(text, content='', tokenize='porter unicode61 remove_diacritics 2')");
+      const add = db.query("INSERT INTO texts(text) VALUES (?)");
+      db.transaction(() => {
+        for (const text of texts()) add.run(text);
+      })();
+      const match = db.query("SELECT 1 FROM texts WHERE texts MATCH ? LIMIT 1");
+      find = (sought) => match.get(ftsPhrase(sought)) !== null;
+    }
+    return find(words);
+  };
 }
 
 /**
