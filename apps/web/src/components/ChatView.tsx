@@ -22,6 +22,7 @@ import {
 import { sameMessageIds, type SwitchPoint, switchPoints } from "../switches.ts";
 import { formatDayTime } from "../dates.ts";
 import { timeDividers } from "../time-dividers.ts";
+import { grownStretch, newestStretch, stretchAround, stretchBounds, type Stretch } from "../transcript.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { WatchComputer } from "./AgentComputer.tsx";
 import { ComposerMeta } from "./ComposerMeta.tsx";
@@ -40,7 +41,7 @@ import { Loading } from "./EmptyState.tsx";
 const VoiceCall = lazyView(() => import("./VoiceCall.tsx").then((module) => module.VoiceCall));
 
 const EMPTY: Message[] = [];
-/** How close to the top of a conversation, in pixels, the reader comes before older messages load. */
+/** How close to the top or bottom of what is drawn, in pixels, the reader comes before more messages show. */
 const LOAD_EARLIER_WITHIN = 600;
 
 /** The agent's feed, an open thread, or the composer for a new thread. */
@@ -202,6 +203,17 @@ export function Conversation({
     return () => window.clearInterval(id);
   }, [streaming]);
 
+  // Only a stretch of a long conversation is drawn, because thousands of messages at once freeze the
+  // tab. It is chosen while rendering, so that the whole conversation is never drawn in between.
+  const target = useStore((s) => (threadId && s.messageTarget?.threadId === threadId ? s.messageTarget.messageId : null));
+  const [drawn, setDrawn] = useState<{ threadId: string | null; target: string | null; stretch: Stretch }>(() => ({ threadId, target: null, stretch: newestStretch(messages) }));
+  const targetIndex = target && target !== drawn.target ? messages.findIndex((message) => message.id === target) : -1;
+  if (drawn.threadId !== threadId) setDrawn({ threadId, target: null, stretch: newestStretch(messages) });
+  else if (targetIndex >= 0) setDrawn({ threadId, target, stretch: stretchAround(messages, drawn.stretch, targetIndex) });
+  else if (!target && drawn.target) setDrawn({ ...drawn, target: null });
+  const [start, end] = stretchBounds(messages, drawn.stretch);
+  const atEnd = end === messages.length;
+
   const scroller = useRef<HTMLDivElement>(null);
   const dock = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -225,9 +237,11 @@ export function Conversation({
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
+    // The end of an old stretch is not the end of the conversation, so there is nothing to follow.
+    if (!atEnd) pinned.current = false;
     if (pinned.current) el.scrollTop = el.scrollHeight;
     updateEdge(el);
-  }, [threadId, messages, pendingRequests, showStatus, activeCallId]);
+  }, [threadId, messages, drawn, pendingRequests, showStatus, activeCallId]);
 
   // The dock and the list change height without a new message, such as when questions dock on
   // the composer, move to the next one, or a phone's keyboard opens, so a reader at the bottom
@@ -247,7 +261,7 @@ export function Conversation({
   }, [threadId]);
 
   // When older messages arrive above the reader, move down by their height so the view stays put.
-  const firstId = messages[0]?.id;
+  const firstId = messages[start]?.id;
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
@@ -260,7 +274,6 @@ export function Conversation({
 
   // Scroll to the message that a search result opened, loading older messages back to it
   // first. A message that is gone, or that shows only inside a call's transcript, is dropped.
-  const target = useStore((s) => (threadId && s.messageTarget?.threadId === threadId ? s.messageTarget.messageId : null));
   useLayoutEffect(() => {
     if (!target || !threadId || messages.length === 0) return;
     const element = scroller.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(target)}"]`);
@@ -276,12 +289,25 @@ export function Conversation({
     }
   }, [target, threadId, messages, earlier, loadingEarlier]);
 
-  // Load older messages while the reader is near the top, or while the messages do not fill the view.
-  // A failed page does not change the messages, so it waits for the reader to scroll before it retries.
+  // Show more messages while the reader is near an edge of what is drawn, or while it does not fill
+  // the view: first the ones that are loaded, then older ones from the host. A failed page does not
+  // change the messages, so it waits for the reader to scroll before it retries.
+  const showMore = (el: HTMLElement) => {
+    const grow = (side: "before" | "after") => setDrawn((current) => ({ ...current, stretch: grownStretch(messages, current.stretch, side) }));
+    if (!atEnd && el.scrollHeight - el.scrollTop - el.clientHeight < LOAD_EARLIER_WITHIN) grow("after");
+    else if (el.scrollTop < LOAD_EARLIER_WITHIN) {
+      if (start > 0) grow("before");
+      else if (threadId && earlier) void loadEarlier(threadId);
+    }
+  };
   useEffect(() => {
-    const el = scroller.current;
-    if (el && threadId && earlier && el.scrollTop < LOAD_EARLIER_WITHIN) void loadEarlier(threadId);
-  }, [threadId, messages, earlier]);
+    if (scroller.current) showMore(scroller.current);
+  }, [threadId, messages, drawn, earlier]);
+
+  const showNewest = () => {
+    pinned.current = true;
+    setDrawn({ threadId, target: null, stretch: newestStretch(messages) });
+  };
 
   const onScroll = () => {
     const el = scroller.current;
@@ -292,10 +318,10 @@ export function Conversation({
       listHeight.current = el.clientHeight;
       if (pinned.current) el.scrollTop = el.scrollHeight;
     } else {
-      pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+      pinned.current = atEnd && el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     }
     updateEdge(el);
-    if (threadId && earlier && el.scrollTop < LOAD_EARLIER_WITHIN) void loadEarlier(threadId);
+    showMore(el);
   };
 
   // Approvals and proposals sit under the answer that raised them. A card holds neither.
@@ -346,12 +372,13 @@ export function Conversation({
       <div className="messages" ref={scroller} onScroll={onScroll} hidden={emptyFeed}>
         <div className="column">
           {/* The row keeps its height while more pages wait, so the loading text does not move the messages. */}
-          {earlier && (
+          {earlier && start === 0 && (
             <div className="loading-earlier">
               {loadingEarlier && <Loading>Loading earlier messages…</Loading>}
             </div>
           )}
-          {messages.flatMap((message, index) => {
+          {messages.slice(start, end).flatMap((message, offset) => {
+            const index = start + offset;
             const callId = message.voiceCallId;
             const call = callId ? calls.get(callId) : undefined;
             if (callId && call) {
@@ -395,7 +422,7 @@ export function Conversation({
               </Fragment>,
             ];
           })}
-          {(trailingRequests.length > 0 || trailingProposals.length > 0) && (
+          {atEnd && (trailingRequests.length > 0 || trailingProposals.length > 0) && (
             <div className="thread-proposals">
               {trailingRequests.map((request) => (
                 <PendingRequestCard key={request.id} request={request} />
@@ -410,6 +437,7 @@ export function Conversation({
       {threadId && agent && allowVoice && localVoice && !shared && (
         <Deferred><VoiceCall key={threadId} threadId={threadId} agent={agent} messages={messages}
           running={running} onReviewRequest={pendingRequests.some((r) => r.status === "pending") ? () => {
+            if (!atEnd) showNewest();
             requestAnimationFrame(() => {
               if (question) {
                 dock.current?.querySelector<HTMLElement>('[contenteditable="true"]')?.focus();
@@ -427,6 +455,12 @@ export function Conversation({
           {emptyFeed && <h1>{emptyFeedName}</h1>}
           <div className="reply-status" role="status">
             {showStatus && <ReplyStatusContent agent={agent} status={composerStatus} now={currentNow} />}
+            {!atEnd && (
+              <button type="button" className="chat-pill newest-messages" onClick={showNewest}>
+                <Icon name="arrow-down" size={14} />
+                <span>Newest messages</span>
+              </button>
+            )}
             {thread?.pausedAgentIds && !running && <PausedLine threadId={thread.id} workingOut={workingOut} />}
           </div>
           {!emptyFeed && agent?.computerEnabled && <WatchComputer key={`${threadId}:${agent.id}`} agent={agent} />}
@@ -438,6 +472,8 @@ export function Conversation({
             autoFocus
             placeholder={group ? groupPlaceholder : shared ? `Message ${sharedTitle}` : placeholder}
             onSend={(text, files) => {
+              // The new message goes at the end, which an old search result leaves out of view.
+              if (!atEnd) showNewest();
               onSend(text, files, givesGoal);
               setGoalFor(null);
             }}

@@ -3,6 +3,19 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-21. A long conversation draws only the messages around the reader
+
+**The web app keeps all loaded messages, but a conversation draws one stretch of them**
+(`Stretch` in `apps/web/src/transcript.ts`). It grows by 50 messages when the reader comes near an
+edge. Opening an old search result loads every message back to it, and drawing them all froze the
+tab for 1.2 seconds at 5,000 messages in desktop Chrome. It now draws 60, with no pause of 50 ms or more.
+
+- **The host still sends every message back to the result**, so the loaded messages stay one unbroken
+  run, as decided on 2026-12-17. Sending 5,000 takes little time. Drawing them was the slow part.
+- **A long thread that was already loaded opens at its newest 50 messages**, for the same reason.
+- **The Newest messages button is new**, because the end of the scroll bar is no longer the end of the
+  conversation.
+
 ## 2026-12-21. Searches and memory saves do not hold up the host
 
 The host answers everyone from one thread, so a slow query stops every answer that is streaming.
