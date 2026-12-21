@@ -3,6 +3,34 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-20. Locked Skishes keep their data in an encrypted vault
+
+**A person can lock a Skish behind a private passcode, and a locked Skish keeps its chats, memory,
+and instructions in its own encrypted vault file instead of `skishes.db`.** A lock that only hid
+the content in the app would leave it readable to anything that copies the database, a backup, or
+the data folder, including a Skish with host access. Each vault is a whole SQLite database,
+encrypted with AES-256-GCM and opened in memory while unlocked, so search and compaction work as
+usual and no dependency is added. The plan and its slices are in
+[Locked Skishes](spec.md#locked-skishes).
+
+- **Not a second host.** A second `SKISHES_HOME` keeps a database that is just as readable unless it
+  sits on an encrypted volume, and it needs its own sign-in, address, and provider sign-ins.
+- **One passcode per person, as a passphrase,** because someone who copies a vault can guess a short
+  PIN offline. A recovery key is shown once. Losing both loses the vault's data, because a reset
+  with the account password would let the host open the vault without the passcode.
+- **Scheduled tasks wait while it is locked,** unless the person turns on **Run scheduled tasks
+  while locked** for that Skish, which keeps the key in memory from the first unlock until the host
+  restarts. A private journaling Skish with a nightly prompt is the case for it.
+- **Sealed both ways.** Other Skishes cannot see or message it, and it cannot message them, join
+  groups, change skills, or save to About you.
+- **Any provider is allowed, with a warning.** Claude Subscription puts the conversation in
+  temporary files and an environment variable while a request runs, so the app warns about it
+  instead of refusing it.
+- **No workspace at first,** because shell commands and file tools need plain files on disk.
+- The name and avatar stay visible in the sidebar with a lock icon. An unlock lasts for one browser
+  session, and it ends after 5 minutes without activity, after the page has been hidden for 1
+  minute, at sign-out, and at **Lock**.
+
 ## 2026-12-20. On a phone, the model picker sits under the message box and opens a sheet
 
 **A thread's model picker moves from beside Send to the row under the message box on a phone,
