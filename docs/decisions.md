@@ -18,6 +18,19 @@ key for each Skish keeps that separation for recovery too. No Skish was locked o
 nothing needed converting, and schema 54 keeps the old tables on any host where someone set a
 shared passcode.
 
+## 2026-12-21. A person sets where resting avatars look, for all of their Skishes
+
+**Settings → Appearance → Avatars sets one resting direction for every bot and Little Skish
+that a person sees. The direction is saved per person on the host, like the other appearance
+preferences, and Reset to straight ahead goes back to the center.** It is one setting, not one
+per Skish, because the direction usually fits the person's layout, such as Skishes that look
+toward the conversation. It is stored as a point on a disk of radius 1, not as angles, so that
+bots (which turn) and Little Skishes (which move their eyes) read the same value. It applies
+only in Idle and Listening, the states that already face a nearby pointer, and it uses the same
+turn as that pointer, so it needs no new room in the view boxes. Every other state keeps its
+own motion. Because a resting bot now faces away more often, the view box also makes room for
+an action, such as a nod, that plays while a bot faces a pointer or its resting direction. That
+grew the full-size Block and Triangle boxes by one unit.
 ## 2026-12-21. Sleep stays a look, and a person can turn it off
 
 **The Asleep avatar state stays cosmetic: nothing changes on the host when a Skish has been

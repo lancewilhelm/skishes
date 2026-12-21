@@ -282,6 +282,21 @@ breathing and blinking. A bot turns up to 52 degrees. A Little Skish moves its e
 fades out as the pointer moves away, and also over the avatar's middle, so the avatar looks
 straight ahead when the pointer is on top of it.
 
+### Where a resting avatar looks
+
+With no pointer close by, a bot or a Little Skish faces the direction that the person chose in
+**Settings → Appearance → Avatars**. The person drags on a disk around a preview of the open
+Skish's avatar, or uses the arrow keys on it, and every avatar on the page turns with the drag.
+Letting go saves the direction to the person's preferences on the host (`avatarGaze`, a point
+on a disk of radius 1). **Reset to straight ahead**, or the Home key, sets it back to the
+center. A drag that ends close to the center also snaps to it.
+
+The resting direction uses the same turn as a nearby pointer, so it needs no extra room in the
+view box, except for an action that plays while the bot faces that way. A pointer that comes close takes over smoothly: the closer it is, the less of the
+resting direction is left. The large bot that follows the pointer from across the page faces
+the pointer while it moves, and goes back to the resting direction about two seconds after it
+stops.
+
 Only **Idle** and **Listening** do this. In every other state, the state's own motion comes
 first. Touch does not turn an avatar, and reduced motion turns the effect off. The large bot in
 the avatar gallery follows the pointer from farther away, up to 45 degrees when idle and 60
@@ -344,6 +359,9 @@ arrive (see the spec's product backlog), it can follow the audio level instead.
   measures all the avatars together, at most once per frame, and only when the pointer moves,
   the page scrolls, or an avatar appears. A bot eases the pull into its pose, and a Little
   Skish gets it as two CSS variables, so it still needs no animation loop.
+- `apps/web/src/avatar/gaze.ts` holds the resting direction. Bots read it on each frame, and it
+  sets `--rest-x` and `--rest-y` on the page for Little Skishes. Each Little Skish also gets a
+  `--rest-weight`, which is how much of the resting direction a nearby pointer leaves.
 - `apps/web/src/avatar/mood.ts` turns threads and live events into an avatar state, and
   derives the state and label for the composer status row.
 

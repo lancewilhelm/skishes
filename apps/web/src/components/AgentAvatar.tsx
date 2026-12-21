@@ -1,6 +1,7 @@
 import type {
   AgentAvatar as Avatar,
   AgentSummary,
+  AvatarGaze,
   AvatarColor,
   AvatarShape,
   AvatarStyle,
@@ -9,6 +10,7 @@ import type {
 } from "@skishes/protocol";
 import { useEffect, useId, useMemo, useRef } from "react";
 import { type AvatarState, BotAvatar, FACES_POINTER } from "../avatar/engine.ts";
+import { restWeight } from "../avatar/gaze.ts";
 import { agentMood } from "../avatar/mood.ts";
 import { lettersSvg } from "../avatar/letters.ts";
 import { watchNear } from "../avatar/near.ts";
@@ -94,7 +96,8 @@ function LiveLittle({ agent, avatar, size, className }: { agent: AgentLook; avat
 /**
  * A Little Skish in an `<svg>`. Its moods are CSS animations in styles.css. `seed` offsets
  * the animations, so a page of them does not blink in step. `still` turns the animations off,
- * for the small choices in the editor.
+ * for the small choices in the editor. `gaze` fixes where it looks at rest, and it then ignores
+ * a nearby pointer.
  */
 export function LittleAvatar({
   avatar,
@@ -102,6 +105,7 @@ export function LittleAvatar({
   state = "idle",
   seed,
   still = false,
+  gaze,
   className,
 }: {
   avatar: Pick<LittleAvatarValue, "color" | "shape" | "face">;
@@ -109,6 +113,7 @@ export function LittleAvatar({
   state?: AvatarState;
   seed?: string;
   still?: boolean;
+  gaze?: AvatarGaze;
   className?: string | undefined;
 }) {
   const svg = useRef<SVGSVGElement>(null);
@@ -123,12 +128,13 @@ export function LittleAvatar({
   }, [seed, fallbackSeed]);
   useEffect(() => {
     const element = svg.current!;
-    if (still) return;
+    if (still || gaze) return;
     return watchNear(element, (x, y) => {
       element.style.setProperty("--near-x", x.toFixed(3));
       element.style.setProperty("--near-y", y.toFixed(3));
+      element.style.setProperty("--rest-weight", restWeight({ x, y }).toFixed(3));
     });
-  }, [still]);
+  }, [still, !gaze]);
   return (
     <svg
       ref={svg}
@@ -138,7 +144,12 @@ export function LittleAvatar({
       viewBox="0 0 100 100"
       aria-hidden="true"
       focusable="false"
-      style={{ fill, color: eye, ["--lsk-delay" as string]: `${offset}s` }}
+      style={{
+        fill,
+        color: eye,
+        ["--lsk-delay" as string]: `${offset}s`,
+        ...(gaze ? { ["--rest-x" as string]: gaze.x, ["--rest-y" as string]: gaze.y } : {}),
+      }}
       // The markup comes from littleSvg, which builds it from fixed shapes and numbers.
       dangerouslySetInnerHTML={{ __html: markup }}
     />
@@ -156,6 +167,7 @@ export function BotFigure({
   replay = 0,
   follow = false,
   still = false,
+  gaze,
   className,
   onBot,
 }: {
@@ -168,6 +180,8 @@ export function BotFigure({
   state?: AvatarState;
   follow?: boolean;
   still?: boolean;
+  /** Fixes where the bot looks at rest, for a preview. It then ignores a nearby pointer. */
+  gaze?: AvatarGaze;
   className?: string | undefined;
   /** Increment to repeat a finished gesture in the gallery. */
   replay?: number;
@@ -178,7 +192,7 @@ export function BotFigure({
   const compact = size < 64;
 
   useEffect(() => {
-    const created = new BotAvatar(svg.current!, { shape, color, mouth, botStyle, compact, follow, still });
+    const created = new BotAvatar(svg.current!, { shape, color, mouth, botStyle, compact, follow, still, ...(gaze ? { gaze } : {}) });
     bot.current = created;
     onBot?.(created);
     return () => {
@@ -188,7 +202,11 @@ export function BotFigure({
     };
     // Shape, color, mouth, style, and state change in place below; these need a new engine.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [compact, follow, still]);
+  }, [compact, follow, still, !gaze]);
+
+  useEffect(() => {
+    if (gaze) bot.current?.setGaze(gaze);
+  }, [gaze?.x, gaze?.y]);
 
   useEffect(() => bot.current?.configure(shape, color, mouth, botStyle), [shape, color, mouth, botStyle]);
   useEffect(() => bot.current?.setState(state), [state, replay, compact, follow, still]);

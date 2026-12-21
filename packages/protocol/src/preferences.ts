@@ -1,6 +1,6 @@
 import { DEFAULT_PALETTE } from "./palette.ts";
 import { SKILL_PERMISSIONS } from "./types.ts";
-import type { FollowUpMode, FontPreference, NewAgentModel, SkillPermission, ThemePreference, UserPreferences } from "./types.ts";
+import type { AvatarGaze, FollowUpMode, FontPreference, NewAgentModel, SkillPermission, ThemePreference, UserPreferences } from "./types.ts";
 
 export const THEME_PREFERENCES: readonly ThemePreference[] = ["system", "light", "dark"];
 export const FONT_PREFERENCES: readonly FontPreference[] = [
@@ -62,6 +62,7 @@ export const DEFAULT_PREFERENCES: Readonly<UserPreferences> = {
   palette: DEFAULT_PALETTE,
   avatarAccent: true,
   accentCursor: true,
+  avatarGaze: { x: 0, y: 0 },
   avatarSleep: true,
   font: "sans",
   sidebarThreads: false,
@@ -113,6 +114,30 @@ export function readPinnedAgents(value: unknown): string[] {
 
 export function isFollowUpMode(value: unknown): value is FollowUpMode {
   return value === "steer" || value === "queue";
+}
+
+/** Whether a value is a direction to look: two numbers on the disk of radius 1. */
+export function isAvatarGaze(value: unknown): value is AvatarGaze {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const { x, y } = value as Record<string, unknown>;
+  return typeof x === "number" && typeof y === "number" && Number.isFinite(x) && Number.isFinite(y)
+    && x * x + y * y <= 1;
+}
+
+/** Reads a saved direction to look. Anything else looks straight ahead. */
+export function readAvatarGaze(value: unknown): AvatarGaze {
+  return isAvatarGaze(value) ? { x: value.x, y: value.y } : { ...DEFAULT_PREFERENCES.avatarGaze };
+}
+
+/**
+ * The direction toward a point, pulled in to the edge of the disk when it lies outside, and
+ * cut to two decimals. Cutting toward zero keeps the point on the disk.
+ */
+export function avatarGazeToward(x: number, y: number): AvatarGaze {
+  const length = Math.hypot(x, y);
+  const scale = length > 1 ? 1 / length : 1;
+  const cut = (value: number) => Math.trunc(value * scale * 100) / 100 || 0;
+  return { x: cut(x), y: cut(y) };
 }
 
 /** The steps of the confetti intensity bar. */

@@ -5,8 +5,9 @@
  * such as a nod play once on top. Both styles use the same solid in body.ts. See docs/avatars.md and
  * /avatars.
  */
-import type { AvatarColor, AvatarShape, AvatarStyle } from "@skishes/protocol";
+import type { AvatarColor, AvatarGaze, AvatarShape, AvatarStyle } from "@skishes/protocol";
 import { BotBody, bodyExtent, shadowReach, clamp } from "./body.ts";
+import { lookWith, restGaze } from "./gaze.ts";
 import { watchNear } from "./near.ts";
 
 export type AvatarGesture = "sending" | "receiving" | "filed" | "scheduled";
@@ -508,12 +509,18 @@ interface BotOptions {
   /** Whether the bot blinks on its own. */
   blinks?: boolean;
   botStyle?: AvatarStyle;
+  /**
+   * Where the bot looks at rest, in place of the person's choice. The bot then ignores a
+   * nearby pointer. Settings uses it to preview a direction under the pointer that picks it.
+   */
+  gaze?: AvatarGaze;
 }
 
 /** One bot drawn into an `<svg>`. Call `destroy` when the element goes away. */
 export class BotAvatar {
   readonly player: Player;
-  private opts: Required<BotOptions>;
+  private opts: Required<Omit<BotOptions, "gaze">>;
+  private fixedGaze: AvatarGaze | null;
   private cur = zero();
   private face: number[] = [...FACES.neutral];
   private morph = 0;
@@ -530,7 +537,9 @@ export class BotAvatar {
   private unwatch = () => {};
 
   constructor(private readonly svg: SVGSVGElement, options: BotOptions) {
-    this.opts = { compact: false, follow: false, still: false, mouth: false, blinks: true, botStyle: "flat", ...options };
+    const { gaze, ...settings } = options;
+    this.opts = { compact: false, follow: false, still: false, mouth: false, blinks: true, botStyle: "flat", ...settings };
+    this.fixedGaze = gaze ?? null;
     this.player = new Player(!options.follow);
     this.player.set("idle", performance.now());
     this.build();
@@ -538,8 +547,10 @@ export class BotAvatar {
       this.draw(0, performance.now());
       return;
     }
+    // It starts out facing its resting direction, so a page of avatars does not turn on load.
+    this.near = { ...(this.fixedGaze ?? restGaze()) };
     listenOnce();
-    if (!this.opts.follow) this.unwatch = watchNear(svg, (x, y) => { this.pull = { x, y }; });
+    if (!this.opts.follow && !this.fixedGaze) this.unwatch = watchNear(svg, (x, y) => { this.pull = { x, y }; });
     watchScreen(svg, this);
     if (this.opts.blinks) this.scheduleBlink();
     wake();
@@ -551,6 +562,11 @@ export class BotAvatar {
     this.opts = { ...this.opts, shape, color, mouth, botStyle };
     this.build();
     if (!bots.has(this)) this.draw(0, performance.now());
+  }
+
+  /** Changes the fixed resting direction of a bot that was made with one. */
+  setGaze(gaze: AvatarGaze): void {
+    if (this.fixedGaze) this.fixedGaze = gaze;
   }
 
   setState(state: AvatarState): void {
@@ -602,17 +618,23 @@ export class BotAvatar {
     const def = STATES[this.player.state];
     const still = this.opts.still;
     const target = still ? zero() : this.player.target(now, audio);
-    if (!still && this.opts.follow && def.gaze && now - pointer.at < 2500) {
+    // How much the bot turns toward a pointer that it follows from across the page.
+    const gaze = !still && this.opts.follow && now - pointer.at < 2500 ? def.gaze ?? 0 : 0;
+    const following = gaze > 0;
+    if (following) {
       const box = this.svg.getBoundingClientRect();
-      const gx = clamp((pointer.x - (box.left + box.width / 2)) / 260, -1, 1) * def.gaze;
-      const gy = clamp((pointer.y - (box.top + box.height / 2)) / 260, -1, 1) * def.gaze;
+      const gx = clamp((pointer.x - (box.left + box.width / 2)) / 260, -1, 1) * gaze;
+      const gy = clamp((pointer.y - (box.top + box.height / 2)) / 260, -1, 1) * gaze;
       target.yaw += gx * GAZE_TURN.yaw;
       target.pitch -= gy * GAZE_TURN.pitch;
     }
-    const facing = FACES_POINTER.has(this.player.state);
+    // At rest, the bot looks toward a nearby pointer, or else its resting direction. A pointer
+    // that it follows from across the page replaces both.
+    const facing = FACES_POINTER.has(this.player.state) && !following;
+    const look = facing ? lookWith(this.pull, this.fixedGaze ?? restGaze()) : { x: 0, y: 0 };
     const kn = 1 - Math.exp(-dt * 10);
-    this.near.x += ((facing ? this.pull.x : 0) - this.near.x) * kn;
-    this.near.y += ((facing ? this.pull.y : 0) - this.near.y) * kn;
+    this.near.x += (look.x - this.near.x) * kn;
+    this.near.y += (look.y - this.near.y) * kn;
     target.yaw += this.near.x * NEAR_TURN.yaw;
     target.pitch -= this.near.y * NEAR_TURN.pitch;
     const k = still ? 1 : 1 - Math.exp(-dt * 14);
@@ -687,8 +709,8 @@ export class BotAvatar {
 }
 
 /**
- * Every pose that a state's clips can reach, including the turn toward the pointer and the
- * one-shot actions. Tests use it to prove that no pose leaves the view box.
+ * Every pose that a state's clips can reach, including the turn toward the pointer or the
+ * resting direction, and the one-shot actions. Tests use it to prove that no pose leaves the view box.
  */
 export function everyPose(): Pose[] {
   const poses: Pose[] = [];
@@ -722,7 +744,13 @@ export function everyPose(): Pose[] {
         if (FACES_POINTER.has(state)) addNear(base, extra);
       }
     }
-    for (const action of ACTIONS) for (const [, key] of (CLIPS[action.action] as Clip).keys) add(base, key, 0);
+    for (const action of ACTIONS) {
+      for (const [, key] of (CLIPS[action.action] as Clip).keys) {
+        add(base, key, 0);
+        // A resting bot plays an action while it faces its resting direction or a pointer.
+        if (FACES_POINTER.has(state)) addNear(base, key);
+      }
+    }
   }
   return poses;
 }
