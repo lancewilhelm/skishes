@@ -20,6 +20,25 @@ search, and needed a check at every write.
   by accident.
 - Locked Skishes refuse attachments and have no skills for now. Each would put text outside the vault.
 
+## 2026-12-20. A person can turn off an agent's web, shell, and file tools
+
+**Each agent has switches for the loop's own tools: web search and page reading, shell
+commands, and workspace files (`builtInTools` in `agent.json`).** Until now they were always on
+for any model that supports tool calls, and the Tools pane only described them. A model with
+weaker safeguards, such as a local or lightly tuned model, should be able to chat, remember, and
+use Skishes tools without a shell or write access to files.
+
+- **Three switches, not one per tool.** They match the three groups that the Tools pane already
+  shows. Reading files without writing them is what read-only folders are for.
+- **Kept with the agent's access, not with `tools`.** `tools` holds the Skishes tools, which the
+  agent's own profile tool may change. These are a safety limit like command networking, so only a
+  signed-in person changes them, `update_my_profile`, `update_agent`, and `create_agent` refuse
+  them, and they travel to the loop in `AgentAccess`, which every turn already carries.
+- **Enforced when a call runs, not only in the list of tools.** A model can name a tool that it was
+  not offered, directly or through `use_tool`, so the loop refuses the call by name.
+- **All on by default,** so existing agents keep working, and `agent.json` saves only the tools
+  that are off.
+
 ## 2026-12-20. Locked Skishes keep their data in an encrypted vault
 
 **A person can lock a Skish behind a private passcode, and a locked Skish keeps its chats, memory,

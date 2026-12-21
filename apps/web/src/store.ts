@@ -55,6 +55,7 @@ import {
   type SkishesToolId,
   type SkillPermission,
   type TaskPreauthorization,
+  type BuiltInTools,
   type QuestionAnswer,
   SkishesApiError,
   SkishesClient,
@@ -1792,6 +1793,14 @@ export function saveAgentTools(
 ): Promise<boolean> {
   return attempt(async () => {
     await api.updateAgent(agentId, { tools });
+    await loadAgents();
+  });
+}
+
+/** Turns the agent's web, shell, or file tools on or off. Needs a signed-in session. */
+export function saveAgentBuiltInTools(agentId: string, builtInTools: Partial<BuiltInTools>): Promise<boolean> {
+  return attempt(async () => {
+    await api.updateAgent(agentId, { builtInTools });
     await loadAgents();
   });
 }

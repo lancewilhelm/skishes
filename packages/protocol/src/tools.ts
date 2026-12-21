@@ -276,8 +276,38 @@ export function isMcpToolEnabled(
   return tools[id] ?? def.defaultEnabled;
 }
 
+/** The tools of Skishes' own loop that a person can turn off for an agent. */
+export type BuiltInToolId = "web" | "shell" | "files";
+
+/** Which built-in tools an agent has. Each starts on. */
+export type BuiltInTools = Record<BuiltInToolId, boolean>;
+
+export const ALL_BUILT_IN_TOOLS: BuiltInTools = { web: true, shell: true, files: true };
+
+/** The tool names that the model sees for each built-in tool. */
+export const BUILT_IN_TOOL_NAMES: Record<BuiltInToolId, readonly string[]> = {
+  web: ["web_search", "web_fetch"],
+  shell: ["terminal"],
+  files: ["read_file", "write_file", "patch", "search_files"],
+};
+
+const BUILT_IN_TOOL_BY_NAME = new Map<string, BuiltInToolId>(
+  (Object.entries(BUILT_IN_TOOL_NAMES) as [BuiltInToolId, readonly string[]][]).flatMap(([id, names]) =>
+    names.map((name) => [name, id] as const),
+  ),
+);
+
+/** The built-in tool that a tool name belongs to, such as "shell" for "terminal", or null. */
+export function builtInToolOf(name: string): BuiltInToolId | null {
+  return BUILT_IN_TOOL_BY_NAME.get(name) ?? null;
+}
+
+export function isBuiltInToolId(value: unknown): value is BuiltInToolId {
+  return value === "web" || value === "shell" || value === "files";
+}
+
 export interface BuiltInToolCapability {
-  id: string;
+  id: BuiltInToolId;
   name: string;
   description: string;
   /** The tool names that the model sees. */
@@ -287,7 +317,14 @@ export interface BuiltInToolCapability {
 }
 
 /** The loop's tools and their availability under the agent's access settings. */
-export function builtInToolsForAgent(agent: { network: boolean; writableFolders: string[]; readOnlyFolders?: string[]; hostCommands?: boolean }): BuiltInToolCapability[] {
+export function builtInToolsForAgent(agent: {
+  network: boolean;
+  writableFolders: string[];
+  readOnlyFolders?: string[];
+  hostCommands?: boolean;
+  builtInTools?: BuiltInTools;
+}): BuiltInToolCapability[] {
+  const on = agent.builtInTools ?? ALL_BUILT_IN_TOOLS;
   const extraFolders = agent.writableFolders.length;
   const readOnly = agent.readOnlyFolders?.length ?? 0;
   const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
@@ -312,12 +349,12 @@ export function builtInToolsForAgent(agent: { network: boolean; writableFolders:
           : "Runs commands in Skishes' sandbox with no internet access. Packages that it installs stay in the agent's home folder.",
         statusLabel: agent.network ? "Internet on" : "Offline only",
       };
-  return [
+  const capabilities: BuiltInToolCapability[] = [
     {
       id: "web",
       name: "Web search and page reading",
       description: "Sends search queries and page URLs to Exa. Works when the command sandbox is offline.",
-      names: ["web_search", "web_fetch"],
+      names: BUILT_IN_TOOL_NAMES.web,
       status: "enabled",
       statusLabel: "On",
     },
@@ -325,7 +362,7 @@ export function builtInToolsForAgent(agent: { network: boolean; writableFolders:
       id: "shell",
       name: "Shell commands",
       description: shell.description,
-      names: ["terminal"],
+      names: BUILT_IN_TOOL_NAMES.shell,
       status: agent.network ? "enabled" : "limited",
       statusLabel: shell.statusLabel,
     },
@@ -333,9 +370,10 @@ export function builtInToolsForAgent(agent: { network: boolean; writableFolders:
       id: "files",
       name: "Workspace files",
       description: `Reads, writes, edits, and searches files. ${folderNote}`,
-      names: ["read_file", "write_file", "patch", "search_files"],
+      names: BUILT_IN_TOOL_NAMES.files,
       status: "enabled",
       statusLabel: "On",
     },
   ];
+  return capabilities.map((cap) => (on[cap.id] ? cap : { ...cap, status: "off", statusLabel: "Off" }));
 }

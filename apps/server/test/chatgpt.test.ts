@@ -2,6 +2,7 @@ import { describe, expect, setSystemTime, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ALL_BUILT_IN_TOOLS } from "@skishes/protocol";
 import {
   ChatGptLoopAdapter,
   classifyHttpFailure,
@@ -95,7 +96,7 @@ function turn(overrides: Partial<TurnRequest> = {}) {
   const request: TurnRequest = {
     sessionId: null,
     cwd: agentWorkspace(),
-    access: { hostCommands: false, network: true, writableFolders: [] },
+    access: { hostCommands: false, network: true, builtInTools: ALL_BUILT_IN_TOOLS, writableFolders: [] },
     instructions: "Be brief.",
     model: "gpt-test",
     effort: null,
@@ -638,6 +639,44 @@ describe("Skishes' agent loop tools", () => {
     const answerText = events.reduce((text, event) => (event.type === "text.set" ? event.text : event.type === "text" ? text + event.text : text), "");
     expect(answerText).toStartWith("Let me check.");
     expect(answerText).toEndWith("Done.");
+  });
+
+  test("offers only the built-in tools that are on, and refuses a call to one that is off", async () => {
+    const workspace = agentWorkspace();
+    const { outputs, requests } = await runTools(
+      [
+        ["terminal", { command: "echo hi > shell.txt" }],
+        ["write_file", { path: "file.txt", content: "hi" }],
+        // use_tool can name any tool, so the refusal happens when a call runs, not only in the list.
+        ["use_tool", { name: "terminal", arguments: { command: "echo hi > routed.txt" } }],
+        ["web_search", { query: "weather" }],
+      ],
+      { cwd: workspace, access: { hostCommands: false, network: true, builtInTools: { web: false, shell: false, files: false }, writableFolders: [] } },
+    );
+
+    expect(outputs).toEqual([
+      "Error: terminal is turned off for this Skish.",
+      "Error: write_file is turned off for this Skish.",
+      "Error: terminal is turned off for this Skish.",
+      "Error: web_search is turned off for this Skish.",
+    ]);
+    expect(existsSync(join(workspace, "shell.txt"))).toBe(false);
+    expect(existsSync(join(workspace, "file.txt"))).toBe(false);
+    expect(existsSync(join(workspace, "routed.txt"))).toBe(false);
+    const body = requests[0]!.body as { tools: Array<{ name: string }>; instructions: string };
+    expect(body.tools.map((tool) => tool.name)).toEqual(["load_tools"]);
+    expect(body.instructions).not.toContain("# Your computer");
+  });
+
+  test("tells a Skish without the shell that it can work with files but not run commands", async () => {
+    const { requests } = await runTools([], {
+      access: { hostCommands: false, network: true, builtInTools: { web: true, shell: false, files: true }, writableFolders: [] },
+    });
+
+    const body = requests[0]!.body as { tools: Array<{ name: string }>; instructions: string };
+    expect(body.tools.map((tool) => tool.name)).toEqual(["read_file", "write_file", "patch", "search_files", "load_tools"]);
+    expect(body.instructions).toContain("You cannot run commands.");
+    expect(body.instructions).not.toContain("Network for commands");
   });
 
   test("reads, edits, and searches files", async () => {

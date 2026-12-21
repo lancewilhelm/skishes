@@ -6,7 +6,7 @@ import type { Palette } from "./palette.ts";
 import type { LocalSpeechVoice, SpeechEngine, VoiceInterruption } from "./preferences.ts";
 import type { MessageReaction } from "./reactions.ts";
 import type { SkillScan } from "./skills.ts";
-import type { GoogleServiceId, SkishesToolId, TaskPreauthorization } from "./tools.ts";
+import type { BuiltInTools, GoogleServiceId, SkishesToolId, TaskPreauthorization } from "./tools.ts";
 
 export type ThreadStatus = "idle" | "running";
 
@@ -938,6 +938,8 @@ export interface AgentSummary {
   skillPermission: SkillPermission | null;
   /** Whether commands that the agent runs can use the network. */
   network: boolean;
+  /** Which of Skishes' own web, shell, and file tools the agent has. */
+  builtInTools: BuiltInTools;
   /** Extra writable folders, which the host owner edits in agent.json. */
   writableFolders: string[];
   /** Read-only folders, which the host owner edits in agent.json. */
@@ -966,6 +968,8 @@ export interface AgentInput {
   tools?: Partial<Record<SkishesToolId, boolean>>;
   /** Requires a signed-in session. The agent's own tools cannot change it, and a new agent has none. */
   taskPreauthorization?: Partial<TaskPreauthorization>;
+  /** Requires a signed-in session. The agent's own tools cannot change it, and a new agent has all of them. */
+  builtInTools?: Partial<BuiltInTools>;
   /** The agent's own tools cannot change it. Null follows the person's preference. */
   skillPermission?: SkillPermission | null;
   /** The voice for local voice calls. A new agent without one uses Alba. */
