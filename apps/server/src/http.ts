@@ -24,6 +24,7 @@ import {
   isMemoryBlock,
   isSkishesToolId,
   NO_TASK_PREAUTHORIZATION,
+  isBuiltInToolId,
   isReaction,
   isReleaseChannel,
   isPalette,
@@ -42,6 +43,7 @@ import {
   type HealthInfo,
   type SkishesToolId,
   type TaskPreauthorization,
+  type BuiltInTools,
   type StreamEvent,
   type UpdateMemoryRequest,
   type UpdatePreferencesRequest,
@@ -700,7 +702,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const edit = readAgentEdit(await readJson(req), ctx);
         const id = req.params.id!;
         const agent = options.agents.update(id, edit, ctx.person.id);
-        if (edit.tools !== undefined) chat.resetSessionsForAgent(agent.id, ctx.person.id);
+        if (edit.tools !== undefined || edit.builtInTools !== undefined) chat.resetSessionsForAgent(agent.id, ctx.person.id);
         if (edit.name !== undefined) chat.updateGroupNames(agent.id, ctx.person.id);
         if ([edit.harness, edit.model, edit.effort, edit.fast].some((value) => value !== undefined)) {
           chat.matchFeedToAgent(agent.id, ctx.person.id);
@@ -1544,6 +1546,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       skillPermission: agent.skillPermission,
       ...(agent.computer ? { computerEnabled: true } : {}),
       network: agent.access.network,
+      builtInTools: agent.access.builtInTools,
       writableFolders: agent.access.writableFolders,
       readOnlyFolders: agent.access.readOnlyFolders ?? [],
       access: options.accessFor(agent),
@@ -1584,6 +1587,10 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     }
     if (body.tools !== undefined) {
       edit.tools = readToolsPatch(body.tools);
+    }
+    if (body.builtInTools !== undefined) {
+      if (ctx.sessionId === null) throw new AuthError(403, "Sign in to turn a Skish's web, shell, or file tools on or off.");
+      edit.builtInTools = readBuiltInToolsPatch(body.builtInTools);
     }
     if (body.taskPreauthorization !== undefined) {
       if (ctx.sessionId === null) throw new AuthError(403, "Sign in to choose which schedule changes a Skish may make on its own.");
@@ -1897,6 +1904,17 @@ function readToolsPatch(raw: unknown): Partial<Record<SkishesToolId, boolean>> {
   for (const [key, val] of Object.entries(raw)) {
     if (!isSkishesToolId(key)) throw new ChatError(400, `Unknown Skishes tool "${key}".`);
     if (typeof val !== "boolean") throw new ChatError(400, `Tool "${key}" must be true or false.`);
+    patch[key] = val;
+  }
+  return patch;
+}
+
+function readBuiltInToolsPatch(raw: unknown): Partial<BuiltInTools> {
+  if (!isRecord(raw)) throw new ChatError(400, "builtInTools must be an object such as { \"shell\": false }.");
+  const patch: Partial<BuiltInTools> = {};
+  for (const [key, val] of Object.entries(raw)) {
+    if (!isBuiltInToolId(key)) throw new ChatError(400, `Unknown built-in tool "${key}". Use web, shell, or files.`);
+    if (typeof val !== "boolean") throw new ChatError(400, `"${key}" must be true or false.`);
     patch[key] = val;
   }
   return patch;

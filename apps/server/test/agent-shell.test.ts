@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { ALL_BUILT_IN_TOOLS } from "@skishes/protocol";
 import { AgentShell } from "../src/agent-shell.ts";
 import { resolvePath, runTool, type ToolContext } from "../src/harness/chatgpt/tools.ts";
 import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
@@ -74,6 +75,7 @@ describe("AgentShell output spilling and tempMount access", () => {
 
       const context: ToolContext = {
         shell,
+        builtInTools: ALL_BUILT_IN_TOOLS,
         roots: [folders.workspace, folders.home, folders.temp],
         home: folders.home,
         tempDir: folders.temp,
@@ -179,6 +181,7 @@ describe("AgentShell output spilling and tempMount access", () => {
 
     const context: ToolContext = {
       shell,
+      builtInTools: ALL_BUILT_IN_TOOLS,
       roots: [folders.workspace, folders.home, folders.temp],
       home: folders.home,
       tempDir: folders.temp,
@@ -222,6 +225,7 @@ describe("file tools and granted folders under the temporary mount", () => {
     for (const folder of [temp, vault, inbox]) mkdirSync(folder);
     const context: ToolContext = {
       shell: undefined as never,
+      builtInTools: ALL_BUILT_IN_TOOLS,
       roots: [workspace, home, temp, inbox],
       readOnlyRoots: [vault],
       home,
@@ -265,6 +269,7 @@ describe("AgentShell read-only folders", () => {
     expect(folders.readable).toEqual([vault]);
     const context: ToolContext = {
       shell,
+      builtInTools: ALL_BUILT_IN_TOOLS,
       roots: [folders.workspace, folders.home, folders.temp, ...folders.writable],
       readOnlyRoots: folders.readable,
       home: folders.home,

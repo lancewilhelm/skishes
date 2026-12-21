@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type ModelProviderId } from "@skishes/protocol";
+import { ALL_BUILT_IN_TOOLS, type ModelProviderId } from "@skishes/protocol";
 import { ChatGptLoopAdapter, chatGptUsage, stripReasoningItems } from "../src/harness/chatgpt/adapter.ts";
 import { ApiModelProvider } from "../src/harness/chatgpt/api-provider.ts";
 import { ClaudeSubscription, claudeUsage } from "../src/harness/chatgpt/claude-subscription.ts";
@@ -34,7 +34,7 @@ function turnRequest(overrides: Partial<TurnRequest> & Pick<TurnRequest, "input"
     model: null,
     effort: null,
     fast: false,
-    access: { hostCommands: false, network: false, writableFolders: [] },
+    access: { hostCommands: false, network: false, builtInTools: ALL_BUILT_IN_TOOLS, writableFolders: [] },
     signal: new AbortController().signal,
     emit: () => {},
     ...overrides,
@@ -687,7 +687,7 @@ test("API providers retry transient 529 and rate-limit 429, skip retries on quot
   const anthropicLoop = new ChatGptLoopAdapter({ provider: anthropic, history: store, sleep: instantSleep });
   const turnReq = (overrides: Partial<TurnRequest> = {}): TurnRequest => ({
     sessionId: null, input: "Hi", cwd: workspace, instructions: "Be brief.", model: null, effort: null, fast: false,
-    access: { hostCommands: false, network: false, writableFolders: [] }, signal: new AbortController().signal, emit: () => {},
+    access: { hostCommands: false, network: false, builtInTools: ALL_BUILT_IN_TOOLS, writableFolders: [] }, signal: new AbortController().signal, emit: () => {},
     ...overrides,
   });
   expect(await anthropicLoop.runTurn(turnReq())).toMatchObject({ status: "completed" });
@@ -836,7 +836,7 @@ test("Anthropic strips anthropic_thinking and OpenRouter strips reasoning_detail
   const firstEvents: HarnessEvent[] = [];
   const req = (sessionId: string | null, input: string, emit: (e: HarnessEvent) => void = () => {}): TurnRequest => ({
     sessionId, input, cwd: workspace, instructions: "Be brief.", model: null, effort: null, fast: false,
-    access: { hostCommands: false, network: false, writableFolders: [] }, signal: new AbortController().signal, emit,
+    access: { hostCommands: false, network: false, builtInTools: ALL_BUILT_IN_TOOLS, writableFolders: [] }, signal: new AbortController().signal, emit,
   });
   expect((await anthropicLoop.runTurn(req(null, "Turn 1", (e) => firstEvents.push(e)))).status).toBe("completed");
   const anthropicSession = firstEvents.find((e) => e.type === "session")!.sessionId;
@@ -1146,7 +1146,7 @@ test("Chat Completions recovers in-loop from SSE stream context_length_exceeded 
         model: null,
         effort: null,
         fast: false,
-        access: { hostCommands: false, network: false, writableFolders: [] },
+        access: { hostCommands: false, network: false, builtInTools: ALL_BUILT_IN_TOOLS, writableFolders: [] },
         signal: new AbortController().signal,
         emit: () => {},
       })
@@ -1252,7 +1252,7 @@ test("Anthropic recovers in-loop from HTTP 413 prompt overflow by summarizing ea
     model: null,
     effort: null,
     fast: false,
-    access: { hostCommands: false, network: false, writableFolders: [] },
+    access: { hostCommands: false, network: false, builtInTools: ALL_BUILT_IN_TOOLS, writableFolders: [] },
     signal: new AbortController().signal,
     emit: () => {},
   });

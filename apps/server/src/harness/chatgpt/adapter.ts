@@ -1,5 +1,5 @@
 import { dirname, join } from "node:path";
-import { compactionBudget, type Activity, type CompactionSettings, type HarnessInfo, type LastModelRequestStats, type LoginStart, type ModelInfo, type ProviderUsage, type TokenUsage, type UsageWindow } from "@skishes/protocol";
+import { builtInToolOf, compactionBudget, type Activity, type BuiltInTools, type CompactionSettings, type HarnessInfo, type LastModelRequestStats, type LoginStart, type ModelInfo, type ProviderUsage, type TokenUsage, type UsageWindow } from "@skishes/protocol";
 import { AgentShell, type ShellPaths } from "../../agent-shell.ts";
 import type { CommandAccess } from "../../command-proxy.ts";
 import type { RunScopes } from "../../run-scope.ts";
@@ -352,8 +352,15 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         }
       }
       const folders = shell.paths();
+      const builtInTools = request.access.builtInTools;
+      const web = builtInTools.web ? this.options.web : undefined;
+      const loopTools = TOOLS.filter((tool) => {
+        const id = builtInToolOf(tool.name);
+        return id !== null && builtInTools[id];
+      });
       const tools: ToolContext = {
         shell,
+        builtInTools,
         roots: [folders.workspace, folders.home, folders.temp, ...folders.writable],
         readOnlyRoots: folders.readable,
         home: folders.home,
@@ -394,15 +401,15 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           model: target.model,
           instructions: [
             request.instructions,
-            environment(folders),
-            ...(this.options.web ? [
+            ...environment(folders, builtInTools),
+            ...(web ? [
               "Use web_search and web_fetch for public sources, and cite the pages you used. Keep private data and local addresses out of queries and URLs.",
             ] : []),
           ].join("\n\n"),
           input: await inputWithImages(inputItems, images),
           tools: [
-            ...TOOLS,
-            ...(this.options.web ? EXA_TOOLS : []),
+            ...loopTools,
+            ...(web ? EXA_TOOLS : []),
             ...route.offered.map(({ name, description, inputSchema }) => ({
               type: "function",
               name,
@@ -591,11 +598,11 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           const parallelReads = new Set([
             "read_file",
             "search_files",
-            ...(this.options.web ? EXA_TOOLS.map((tool) => tool.name) : []),
+            ...(web ? EXA_TOOLS.map((tool) => tool.name) : []),
             ...skishesTools.filter((tool) => tool.annotations?.readOnlyHint).map((tool) => tool.name),
             LOAD_TOOLS,
           ]);
-          const callOutcome = await runCalls({ calls: response.calls, turn, parallelReads, tools, request, web: this.options.web, route });
+          const callOutcome = await runCalls({ calls: response.calls, turn, parallelReads, tools, request, web, route });
           if (callOutcome.reacted) reactedThisTurn = true;
         }
         const checkpoint = compactionIndex(turn);
@@ -1116,6 +1123,12 @@ async function executeTool(
     const detail = "use_tool needs the name of a tool that load_tools returned, and its arguments.";
     return { output: `Error: ${detail}`, detail, failed: true };
   }
+  // A model can name a tool that it was not offered, directly or through use_tool.
+  const builtIn = builtInToolOf(name);
+  if (builtIn && !context.builtInTools[builtIn]) {
+    const detail = `${name} is turned off for this Skish.`;
+    return { output: `Error: ${detail}`, detail, failed: true };
+  }
   if (web && isExaTool(name)) {
     try {
       const output = await web.call(name, args, context.signal);
@@ -1173,28 +1186,49 @@ function answerEveryCall(turn: Item[]): Item[] {
   return result;
 }
 
-/** The folders and limits of the agent's sandbox, as instructions for the model. */
-function environment(folders: ShellPaths): string {
+/**
+ * The folders and limits of the agent's sandbox, as instructions for the model. An agent with
+ * neither shell nor file tools gets none, and one without the shell gets no command notes.
+ */
+function environment(folders: ShellPaths, builtIn: BuiltInTools): string[] {
+  if (!builtIn.shell && !builtIn.files) return [];
   const system = process.platform === "darwin" ? "macOS" : process.platform === "linux" ? "Linux" : process.platform;
   const host = folders.hostCommands;
   const network = host
     ? folders.network ? "the host's own network" : "off"
     : folders.network ? "public HTTP and HTTPS through Skishes' proxy" : "off";
-  return [
+  const folderLines = [
+    ...(folders.writable.length ? [`- Other folders that you may write: ${folders.writable.join(", ")}`] : []),
+    ...(folders.readable.length ? [`- Folders that you may read but not change: ${folders.readable.join(", ")}`] : []),
+  ];
+  if (!builtIn.shell) {
+    return [[
+      "# Your computer",
+      "",
+      `You can work with files on the host, a ${system} computer. You cannot run commands.`,
+      "",
+      `- Workspace: ${folders.workspace}`,
+      `- Home folder: ${folders.home}`,
+      ...folderLines,
+      "- File tools are scoped to these folders. Other files on the host are outside your access.",
+    ].join("\n")];
+  }
+  return [[
     "# Your computer",
     "",
-    `You can run commands and work with files on the host, a ${system} computer.`,
+    builtIn.files
+      ? `You can run commands and work with files on the host, a ${system} computer.`
+      : `You can run commands on the host, a ${system} computer.`,
     "",
     `- Workspace, where commands start: ${folders.workspace}`,
     `- Home folder, where packages that you install stay (for example \`python3 -m venv ~/venv\`, \`pip install --user\`, \`npm install\`): ${folders.home}`,
-    ...(folders.writable.length ? [`- Other folders that you may write: ${folders.writable.join(", ")}`] : []),
-    ...(folders.readable.length ? [`- Folders that you may read but not change: ${folders.readable.join(", ")}`] : []),
+    ...folderLines,
     `- Network for commands: ${network}.`,
     "- Each command's processes end when that command ends, including ones that it starts in the background. The temporary folder ($TMPDIR) lasts for this turn.",
     host
       ? "- The host owner lets your commands run directly on the host, with the host user's access to its files. File tools are scoped to the workspace, home folder, and granted folders."
       : "- Commands and file tools are sandboxed. Other files on the host are outside your access.",
-  ].join("\n");
+  ].join("\n")];
 }
 
 /** The requested level and fast mode, kept only when the model offers them. */

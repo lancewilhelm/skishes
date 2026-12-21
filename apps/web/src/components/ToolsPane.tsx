@@ -4,6 +4,7 @@ import {
   SKISHES_TOOL_CATALOG,
   TASK_PREAUTHORIZATIONS,
   type AgentSummary,
+  type BuiltInToolId,
   type SkishesToolDefinition,
   type SkishesToolId,
 } from "@skishes/protocol";
@@ -14,6 +15,7 @@ import {
   loadMcpSettings,
   openSettings,
   openYou,
+  saveAgentBuiltInTools,
   saveAgentTaskPreauthorization,
   saveAgentTools,
   saveMcpGrants,
@@ -32,6 +34,9 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const integrations = useIntegrations();
   const harnesses = useHarnesses();
+  const auth = useAuth();
+  // Like command networking, only a signed-in person changes these, so that a command cannot.
+  const canChangeBuiltIn = auth?.authRequired === true && auth.authenticated;
 
   useEffect(() => {
     if (!integrations) void loadIntegrations();
@@ -48,6 +53,12 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
   const toggle = async (toolId: SkishesToolId, enabled: boolean) => {
     setBusyId(toolId);
     await saveAgentTools(agent.id, { [toolId]: enabled });
+    setBusyId(null);
+  };
+
+  const toggleBuiltIn = async (id: BuiltInToolId, enabled: boolean) => {
+    setBusyId(id);
+    await saveAgentBuiltInTools(agent.id, { [id]: enabled });
     setBusyId(null);
   };
 
@@ -180,34 +191,65 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
         <div className="tools-head">
           <div>
             <h3 className="tools-section-title">Built-in tools</h3>
-            <p className="tasks-intro">Available when the model supports tool calls.</p>
+            <p className="tasks-intro">
+              Available when the model supports tool calls. Turn off any that {agent.name} should not have, such as on
+              a model that you trust less. {agent.name} cannot turn them back on.
+            </p>
           </div>
         </div>
 
         <div className="tool-list">
-          {builtIn.map((cap) => (
-            <article key={cap.id} className={`tool-card readonly${cap.status === "off" ? " disabled" : ""}`}>
-              <div className="tool-card-top">
-                <div className="tool-card-title">
-                  <h4>{cap.name}</h4>
-                  <p className="tool-card-desc">{cap.description}</p>
+          {builtIn.map((cap) => {
+            const enabled = cap.status !== "off";
+            return (
+              <article key={cap.id} className={`tool-card${enabled ? "" : " disabled"}`}>
+                <div className="tool-card-top">
+                  <div className="tool-card-title">
+                    <h4>
+                      {cap.name}
+                      {!enabled && <span className="proposal-pill subtle">Restricted</span>}
+                    </h4>
+                    <p className="tool-card-desc">{cap.description}</p>
+                  </div>
+                  <div className="tool-card-controls">
+                    {enabled && <span className={`tool-status ${cap.status}`}>{cap.statusLabel}</span>}
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={enabled}
+                      aria-label={enabled ? `Disable ${cap.name}` : `Enable ${cap.name}`}
+                      className="task-switch"
+                      disabled={!canChangeBuiltIn || busyId !== null}
+                      onClick={() => void toggleBuiltIn(cap.id, !enabled)}
+                    >
+                      <span className={`toggle${enabled ? " on" : ""}`} aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
-                <span className={`tool-status ${cap.status}`}>{cap.statusLabel}</span>
-              </div>
 
-              {cap.names && cap.names.length > 0 && (
-                <div className="tool-chips">
-                  {cap.names.map((name) => (
-                    <code key={name} className="tool-chip">
-                      {name}
-                    </code>
-                  ))}
-                </div>
-              )}
-            </article>
-          ))}
+                {cap.names && cap.names.length > 0 && (
+                  <div className="tool-chips">
+                    {cap.names.map((name) => (
+                      <code key={name} className="tool-chip">
+                        {name}
+                      </code>
+                    ))}
+                  </div>
+                )}
+              </article>
+            );
+          })}
         </div>
 
+        {auth && !auth.authRequired && (
+          <p className="field-note">
+            Set a password on{" "}
+            <button type="button" className="link" onClick={() => openYou()}>
+              your profile
+            </button>{" "}
+            to turn these on or off here.
+          </p>
+        )}
         <p className="field-note">
           Command networking is under Profile → Access. Extra writable folders (<code>writableFolders</code>) and
           read-only folders (<code>readOnlyFolders</code>) are set in the Skish&apos;s <code>agent.json</code>.

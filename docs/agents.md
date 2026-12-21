@@ -128,6 +128,7 @@ defaults shown.
 | `effort` | `null` | The default reasoning level, such as `"low"` or `"high"`, or `null` for the model's default. A level that the model does not offer is ignored. |
 | `fast` | `false` | Whether to use the provider's fast mode. It costs more; see below. |
 | `network` | `true` | Whether commands that the agent runs can reach the network. Web search works either way. |
+| `builtInTools` | `{}` | The loop's own tools that are turned off for this agent: `{ "web": false, "shell": false, "files": false }`, each optional. `web` covers `web_search` and `web_fetch`, `shell` covers `terminal`, and `files` covers `read_file`, `write_file`, `patch`, and `search_files`. A missing key leaves that tool on. **Built-in tools** in the agent's **Tools** writes it, and only a signed-in person can change it. The agent's own tools cannot, so a model with weaker safeguards cannot turn its shell back on. An unknown key or a value other than `true` or `false` stops the agent with an error. |
 | `writableFolders` | `[]` | Extra folders that the agent may write to, as absolute paths or paths starting with `~/`. |
 | `readOnlyFolders` | `[]` | Extra folders that the agent may read but not change, written the same way. Only the host owner sets them, in this file. |
 | `hostAccess` | none | The host owner's permission for the agent to run commands directly on the host. **Settings → Access** writes it. By hand, write `true`. The agent's tools cannot change it, and a new agent never starts with it. |
@@ -176,7 +177,10 @@ a fresh conversation. You can still open earlier scheduled runs from the **Threa
 | `openai`, `anthropic`, `openrouter` | OpenAI API, Anthropic API, OpenRouter | **Settings → Providers** |
 | `local`, `endpoint-…` | An OpenAI-compatible endpoint, shown under its name | **Settings → Providers** |
 
-The **Tools** tab controls what Skishes can use on this agent's behalf. When a tool needs
+The **Tools** tab controls what Skishes can use on this agent's behalf. Its **Built-in tools**
+section has a switch for web search, shell commands, and workspace files. Turn them off for an
+agent on a model that you trust less, such as a small local model, and the model never sees them
+and cannot call them. To change them, set a password on your profile and sign in. When a tool needs
 approval or private input, Skishes shows a card in the conversation and waits for you. In a
 scheduled run, an approval card expires at the sooner of 30 minutes or the task's next
 scheduled time, and the run's report says what did not happen (see
