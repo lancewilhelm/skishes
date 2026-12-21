@@ -6,7 +6,7 @@ import { GateHarness, testHosts } from "./fixtures/test-app.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { HOST_ONLY_METHODS, VAULT_ROUTES } from "../src/store-vaults.ts";
 import { Store, VaultLockedError } from "../src/store.ts";
-import { FileDeviceKeys, PasscodeError } from "../src/vault.ts";
+import { FileDeviceKeys } from "../src/vault.ts";
 import { newKey, newRecoveryKey, open, parseRecoveryKey, passcodeProblem, seal, VaultCryptoError } from "../src/vault-crypto.ts";
 
 const { defer, start: startHost, tempHome } = testHosts();
@@ -81,7 +81,8 @@ describe("store routing for locked Skishes", () => {
     const privateMethods = new Set([
       "all", "one", "migrate", "createMessageSearch", "pauseInterruptedWork", "writeAppSetting", "mcpUnknownOutcomes",
       "hostSettings", "updateBackupsToKeep", "within", "sealed", "installVaultRoutes", "route", "scopedIterator",
-      "setLocked", "isLocked", "isVaultOpen", "attachVault", "detachVault", "openVaultKeys",
+      "setLocked", "isLocked", "isVaultOpen", "attachVault", "detachVault", "openVaultKeys", "asViewer", "asHost", "canView", "vaultOfThread",
+      "visibleVaults",
     ]);
     const known = new Set([...Object.keys(VAULT_ROUTES), ...HOST_ONLY_METHODS, ...privateMethods]);
     const unlisted = methods.filter((name) => !known.has(name) && !/^(createV1|migrateToV\d+)$/.test(name));
@@ -151,11 +152,11 @@ describe("store routing for locked Skishes", () => {
 describe("vaults", () => {
   test("saves a locked Skish's chat only in its encrypted vault", async () => {
     const { app, client, home } = start();
-    const { recoveryKey } = await app.vaults.setPasscode("default", PASSPHRASE, "passphrase");
+    const { recoveryKey } = await client.setPasscode(PASSPHRASE, "passphrase");
     expect(recoveryKey).toMatch(/-/);
-    const agent = await app.vaults.createAgent("default", NEW_AGENT, PASSPHRASE);
-    expect(agent).toMatchObject({ locked: true, instructions: "Keep my journal private." });
-    expect(existsSync(join(agent.dir, "AGENTS.md"))).toBe(false);
+    const agent = await client.createLockedAgent(NEW_AGENT, PASSPHRASE);
+    expect(agent).toMatchObject({ locked: true, unlocked: true, instructions: "Keep my journal private." });
+    expect(existsSync(join(app.agents.get(agent.id)!.dir, "AGENTS.md"))).toBe(false);
 
     const canary = `canary${crypto.randomUUID().replace(/-/g, "")}`;
     const thread = await client.createThread({ agentId: agent.id });
@@ -174,8 +175,8 @@ describe("vaults", () => {
 
   test("opens a vault again with the passcode, after a restart", async () => {
     const first = start();
-    await first.app.vaults.setPasscode("default", PASSPHRASE, "passphrase");
-    const agent = await first.app.vaults.createAgent("default", NEW_AGENT, PASSPHRASE);
+    await first.client.setPasscode(PASSPHRASE, "passphrase");
+    const agent = await first.client.createLockedAgent(NEW_AGENT, PASSPHRASE);
     const thread = await first.client.createThread({ agentId: agent.id });
     await first.client.sendMessage(thread.id, "the plan");
     await first.app.chat.idle();
@@ -184,10 +185,10 @@ describe("vaults", () => {
     const again = startHost({ harnessOverride: "fake", harnesses: [new FakeHarness()], deviceKeys: first.deviceKeys }, first.home);
     expect(again.app.agents.get(agent.id)).toMatchObject({ locked: true, instructions: "" });
     await expect(again.client.getThread(thread.id)).rejects.toMatchObject({ status: 404 });
-    await expect(again.app.vaults.openVault("default", agent.id, "wrong passphrase here")).rejects.toThrow(PasscodeError);
-    await again.app.vaults.openVault("default", agent.id, PASSPHRASE);
+    await expect(again.client.unlockAgent(agent.id, "wrong passphrase here")).rejects.toMatchObject({ status: 400 });
+    await again.client.unlockAgent(agent.id, PASSPHRASE);
     expect((await again.client.getThread(thread.id)).messages.map((message) => message.text)[0]).toBe("the plan");
-    expect(again.app.agents.get(agent.id)?.instructions).toBe("Keep my journal private.");
+    expect((await again.client.listAgents()).find((entry) => entry.id === agent.id)?.instructions).toBe("Keep my journal private.");
   });
 
   test("waits after five wrong passcodes, and keeps the count across a restart", async () => {
@@ -248,8 +249,8 @@ describe("vaults", () => {
     const harness = new GateHarness("fake", "Fake", false);
     const deviceKeys = new FileDeviceKeys(join(tempHome(), "device-key"));
     const { app, client } = startHost({ harnessOverride: "fake", harnesses: [harness], deviceKeys });
-    await app.vaults.setPasscode("default", PASSPHRASE, "passphrase");
-    const agent = await app.vaults.createAgent("default", NEW_AGENT, PASSPHRASE);
+    await client.setPasscode(PASSPHRASE, "passphrase");
+    const agent = await client.createLockedAgent(NEW_AGENT, PASSPHRASE);
     expect(agent.tools).toMatchObject({ agent_messaging: false, manage_agents: false, attach_file: false, image_generation: false, app_records: false, skills: false });
 
     const thread = await client.createThread({ agentId: agent.id });

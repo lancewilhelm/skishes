@@ -19,6 +19,7 @@ import { ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
 import { HeaderCallSlot } from "./HeaderCallSlot.ts";
 import { AppPanelButtons } from "./AppView.tsx";
+import { LockButton } from "./LockButton.tsx";
 
 /** The way back from an app that All pages or Search opened. */
 export interface AppReturn {
@@ -151,6 +152,7 @@ function MobileAgentHeader({
             <Icon name="down" size={14} />
           </span>
         </button>
+        {agent && <LockButton agent={agent} phone />}
         {callSlot ? <div className="mobile-head-spacer" ref={callSlot} /> : (
           <button
             type="button"

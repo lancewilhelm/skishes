@@ -1,4 +1,5 @@
 import { Database, type SQLQueryBindings } from "bun:sqlite";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { claudeModelId } from "./harness/chatgpt/claude-subscription.ts";
 import type { OutsideContent } from "./mcp/tokens.ts";
 import { DEFAULT_KEEP_BACKUPS } from "./update-backups.ts";
@@ -564,6 +565,18 @@ export class VaultLockedError extends Error {
   }
 }
 
+/**
+ * Who is reading through the store: a browser session with the vaults that it unlocked, or a
+ * Skish's turn with its own vault. A call made with no viewer, such as by the scheduler, sees
+ * every open vault.
+ */
+export interface Viewer {
+  /** The session, as `streamScope` names it, or null for a turn. */
+  session: string | null;
+  /** The keys (`vaultKey`) of the vaults that the viewer may read. */
+  vaults: ReadonlySet<string>;
+}
+
 /** The key of one person's Skish in the store's set of locked Skishes. */
 export function vaultKey(personId: string, agentId: string): string {
   return `${personId}/${agentId}`;
@@ -577,8 +590,12 @@ export class Store {
   private readonly openVaults = new Map<string, Database>();
   /** An empty database that refuses writes. It answers for a locked Skish whose vault is closed. */
   private sealedDb: Database | null = null;
-  /** Called after each call that used an open vault, with the vault's key, so that its owner can save it. */
-  onVaultUse: ((key: string) => void) | null = null;
+  private readonly viewers = new AsyncLocalStorage<Viewer>();
+  /**
+   * Called after each call that used an open vault, with the vault's key and the session that made
+   * the call, so that its owner can save it and count the session as active.
+   */
+  onVaultUse: ((key: string, session: string | null) => void) | null = null;
 
   constructor(path: string) {
     this.hostDb = new Database(path, { create: true, strict: true });
@@ -643,6 +660,41 @@ export class Store {
     return [...this.openVaults.keys()];
   }
 
+  /**
+   * Runs `run`, and everything that it starts, as `viewer`: a vault that the viewer may not read
+   * answers as if it were closed. The HTTP layer runs each request as its session, and the chat
+   * runs each turn as its Skish.
+   */
+  asViewer<T>(viewer: Viewer, run: () => T): T {
+    return this.viewers.run(viewer, run);
+  }
+
+  /** Runs `run` with no viewer, so that it sees every open vault. Only the host's own checks use it. */
+  asHost<T>(run: () => T): T {
+    return this.viewers.exit(run);
+  }
+
+  /** Whether the current viewer may read a locked Skish's vault. It does not say whether the vault is open. */
+  canView(personId: string, agentId: string): boolean {
+    const viewer = this.viewers.getStore();
+    return !viewer || viewer.vaults.has(vaultKey(personId, agentId));
+  }
+
+  /** The key of the open vault that holds a thread, or null when the thread is in `skishes.db` or nowhere. */
+  vaultOfThread(threadId: string): string | null {
+    for (const [key, db] of this.openVaults) {
+      if (db.query("SELECT 1 FROM threads WHERE id = ? LIMIT 1").get(threadId)) return key;
+    }
+    return null;
+  }
+
+  /** The open vaults that the current viewer may read. */
+  private visibleVaults(): Array<[string, Database]> {
+    const viewer = this.viewers.getStore();
+    const open = [...this.openVaults];
+    return viewer ? open.filter(([key]) => viewer.vaults.has(key)) : open;
+  }
+
   /** Runs `run` with `db` as the store's database. Calls inside it keep that database. */
   private within<T>(db: Database, run: () => T): T {
     const previous = this.scope;
@@ -683,13 +735,14 @@ export class Store {
   }
 
   private route(route: AnyVaultRoute, original: (...args: unknown[]) => unknown, generator: boolean, args: unknown[]): unknown {
+    const session = this.viewers.getStore()?.session ?? null;
     const call = (db: Database, key: string | null) => {
       const result = this.within(db, () => original.apply(this, args));
-      if (key) this.onVaultUse?.(key);
+      if (key) this.onVaultUse?.(key, session);
       return generator ? this.scopedIterator(db, key, result as Iterator<unknown>) : result;
     };
     const everywhere = (merge?: (results: unknown[], ...args: unknown[]) => unknown) => {
-      const results = [call(this.hostDb, null), ...[...this.openVaults].map(([key, db]) => call(db, key))];
+      const results = [call(this.hostDb, null), ...this.visibleVaults().map(([key, db]) => call(db, key))];
       return merge ? merge(results, ...args) : (results as unknown[][]).flat();
     };
     switch (route.by) {
@@ -701,7 +754,7 @@ export class Store {
         if (owner === "host") return call(this.hostDb, null);
         const key = vaultKey(owner.personId, owner.agentId);
         if (!this.lockedAgents.has(key)) return call(this.hostDb, null);
-        const vault = this.openVaults.get(key);
+        const vault = this.canView(owner.personId, owner.agentId) ? this.openVaults.get(key) : undefined;
         let result: unknown;
         try {
           result = vault ? call(vault, key) : call(this.sealed(), null);
@@ -715,7 +768,7 @@ export class Store {
         const id = route.id(...args);
         if (id) {
           const column = route.column ?? "id";
-          for (const [key, db] of this.openVaults) {
+          for (const [key, db] of this.visibleVaults()) {
             if (db.query(`SELECT 1 FROM ${route.table} WHERE ${column} = ? LIMIT 1`).get(id)) return call(db, key);
           }
         }
@@ -726,9 +779,10 @@ export class Store {
 
   /** Reads a generator's rows in its database, one `next()` at a time. */
   private scopedIterator<T>(db: Database, key: string | null, inner: Iterator<T>): IterableIterator<T> {
+    const session = this.viewers.getStore()?.session ?? null;
     const step = <R>(run: () => R): R => {
       const result = this.within(db, run);
-      if (key) this.onVaultUse?.(key);
+      if (key) this.onVaultUse?.(key, session);
       return result;
     };
     return {
@@ -3890,6 +3944,7 @@ export class Store {
       siteIcons: patch.siteIcons ?? current.siteIcons,
       contextStats: patch.contextStats ?? current.contextStats,
       localVoice: patch.localVoice ?? current.localVoice,
+      lockedSkishes: patch.lockedSkishes ?? current.lockedSkishes,
       voiceInterruption: patch.voiceInterruption ?? current.voiceInterruption,
       voiceProgress: patch.voiceProgress ?? current.voiceProgress,
       confetti: patch.confetti ?? current.confetti,
@@ -4662,6 +4717,7 @@ function normalizePreferences(value: unknown): UserPreferences {
     siteIcons: typeof data.siteIcons === "boolean" ? data.siteIcons : DEFAULT_PREFERENCES.siteIcons,
     contextStats: typeof data.contextStats === "boolean" ? data.contextStats : DEFAULT_PREFERENCES.contextStats,
     localVoice: typeof data.localVoice === "boolean" ? data.localVoice : DEFAULT_PREFERENCES.localVoice,
+    lockedSkishes: typeof data.lockedSkishes === "boolean" ? data.lockedSkishes : DEFAULT_PREFERENCES.lockedSkishes,
     voiceInterruption: isVoiceInterruption(data.voiceInterruption) ? data.voiceInterruption : DEFAULT_PREFERENCES.voiceInterruption,
     voiceProgress: typeof data.voiceProgress === "boolean" ? data.voiceProgress : DEFAULT_PREFERENCES.voiceProgress,
     confetti: typeof data.confetti === "boolean" ? data.confetti : DEFAULT_PREFERENCES.confetti,

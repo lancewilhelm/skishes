@@ -435,7 +435,8 @@ export function Composer({ agentId, members, running, autoFocus, placeholder = "
             event.target.value = "";
           }}
         />
-        <button
+        {/* A locked Skish cannot keep files yet, because they would sit on disk unencrypted. */}
+        {!self?.locked && <button
           type="button"
           className="composer-attach"
           onClick={() => fileInput.current?.click()}
@@ -444,7 +445,7 @@ export function Composer({ agentId, members, running, autoFocus, placeholder = "
           title="Attach files"
         >
           <Icon name={isPhone ? "plus" : "paperclip"} size={isPhone ? 20 : 18} />
-        </button>
+        </button>}
         <ComposerEditor
           editorRef={editorRef}
           placeholder={editorPlaceholder}

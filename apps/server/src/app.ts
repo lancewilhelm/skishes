@@ -373,6 +373,8 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     log,
     skills,
   );
+  vaults.isBusy = (personId, agentId) => chat.isAgentBusy(personId, agentId);
+  vaults.onUnlocksChanged = (personId) => bus.publish({ type: "agents.changed" }, personId);
   const scheduler = new Scheduler(store, agents, chat, bus, options.harnessOverride ?? null, {
     handleScriptTool: (token, message): ReturnType<McpServer["handleMessage"]> => mcp.handleMessage(token, message),
     runTokens,
@@ -517,6 +519,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     port: options.port,
     publicUrl,
     store,
+    vaults,
     auth,
     chat,
     scheduler,

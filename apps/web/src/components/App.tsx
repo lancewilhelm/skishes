@@ -11,11 +11,14 @@ import {
   openAgentSettings,
   openConversation,
   inTemporaryChat,
+  isClosed,
   openSettings,
   pinThread,
   useAuth,
   useStore,
 } from "../store.ts";
+import { LockButton } from "./LockButton.tsx";
+import { LockScreen } from "./LockScreen.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { AppPanelButtons, AppView } from "./AppView.tsx";
 import { PagesView } from "./PagesView.tsx";
@@ -52,6 +55,11 @@ export function App() {
   const agentId = useStore((s) => s.view.agentId);
   const settings = useStore((s) => s.settings);
   const agentPanel = useStore((s) => s.agentPanel);
+  // A locked Skish that this session has not opened shows its lock screen on every page but You.
+  const closedAgent = useStore((s) => {
+    const agent = s.agents.find((item) => item.id === s.view.agentId);
+    return isClosed(agent) ? agent! : null;
+  });
   const [callSlot, setCallSlot] = useState<HTMLDivElement | null>(null);
   // The walkthrough shows while the person has no agents, and through its last step.
   const onboarding = useStore((s) => s.onboarding !== null || (s.agentsLoaded && s.agents.length === 0));
@@ -94,7 +102,9 @@ export function App() {
   }
 
   const pageView =
-    page.kind === "threads" ? (
+    closedAgent && page.kind !== "you" ? (
+      <LockScreen key={closedAgent.id} agent={closedAgent} />
+    ) : page.kind === "threads" ? (
       <ThreadsView key={agentId} />
     ) : page.kind === "apps" ? (
       <PagesView key={agentId} />
@@ -275,6 +285,7 @@ function ViewHeader({ callSlot }: { callSlot: (element: HTMLDivElement | null) =
             ) : name}
           </h1>
           <ViewTabs label={name} agentId={view.agentId} selected={page.kind} />
+          {agent && <LockButton agent={agent} />}
           {localVoice && <div className="view-head-call" ref={page.kind === "feed" ? callSlot : undefined} />}
         </div>
       </header>
@@ -294,6 +305,7 @@ function ViewHeader({ callSlot }: { callSlot: (element: HTMLDivElement | null) =
           {thread?.settledAt != null && <span className="settled-tag">Settled</span>}
           {temporary && <span className="temporary-head-detail">Deleted when you leave · nothing is saved</span>}
           {thread && canPinThread(thread) && <PinThreadButton thread={thread} />}
+          {agent && !group && <LockButton agent={agent} />}
           {localVoice && !group && <div className="view-head-call" ref={callSlot} />}
           {group && <div className="group-head-menu"><ThreadActions thread={group} open={menuOpen} onOpenChange={setMenuOpen} /></div>}
         </>

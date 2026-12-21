@@ -11,6 +11,8 @@ import type {
   PersonMemorySettings,
   PersonProfileSnapshot,
   AgentSummary,
+  PasscodeKind,
+  PasscodeStatus,
   HostAccessEntry,
   ApiErrorBody,
   AppSource,
@@ -412,6 +414,44 @@ export class SkishesClient {
 
   createAgent(input: AgentInput): Promise<AgentSummary> {
     return this.request("POST", "/api/agents", input);
+  }
+
+  /** Creates a locked Skish, after checking the private passcode. This session has it open. */
+  createLockedAgent(input: AgentInput, passcode: string): Promise<AgentSummary> {
+    return this.request("POST", "/api/agents", { ...input, passcode });
+  }
+
+  /** Opens a locked Skish in this session. A wrong passcode fails, and after five the host makes the person wait. */
+  unlockAgent(id: string, passcode: string): Promise<void> {
+    return this.request("POST", `/api/agents/${encodeURIComponent(id)}/unlock`, { passcode });
+  }
+
+  /** Locks a locked Skish in every session. */
+  lockAgent(id: string): Promise<void> {
+    return this.request("POST", `/api/agents/${encodeURIComponent(id)}/lock`);
+  }
+
+  /** Says whether this page is visible, and which unlocked Skish the person is using, so that unlocks end when idle. */
+  reportUnlockPresence(pageId: string, visible: boolean, agentId: string | null): Promise<void> {
+    return this.request("POST", "/api/unlocks/presence", { pageId, visible, agentId });
+  }
+
+  getPasscode(): Promise<PasscodeStatus> {
+    return this.request("GET", "/api/passcode");
+  }
+
+  /** Sets the first private passcode, and returns the recovery key to show once. */
+  setPasscode(passcode: string, kind: PasscodeKind): Promise<{ recoveryKey: string }> {
+    return this.request("POST", "/api/passcode", { passcode, kind });
+  }
+
+  /** Changes the private passcode, with the current one or the recovery key. */
+  changePasscode(
+    proof: { currentPasscode: string } | { recoveryKey: string },
+    passcode: string,
+    kind: PasscodeKind,
+  ): Promise<PasscodeStatus> {
+    return this.request("PUT", "/api/passcode", { ...proof, passcode, kind });
   }
 
   updateAgent(id: string, input: Partial<AgentInput>): Promise<AgentSummary> {
