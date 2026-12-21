@@ -1,7 +1,6 @@
-import { agentsAskedByAgent, GROUP_TURN_LIMIT, seededAvatar, type AgentAvatar as AvatarSpec, type AgentSummary, type MemoryEntry, type Message, type PendingRequest, type QuestionPendingRequest } from "@skishes/protocol";
+import { agentsAskedByAgent, GROUP_TURN_LIMIT, seededAvatar, type AgentSummary, type MemoryEntry, type Message, type PendingRequest, type QuestionPendingRequest } from "@skishes/protocol";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type ComposerPeer, type ComposerStatus, describeComposerStatus } from "../avatar/mood.ts";
-import { accentScope } from "../accent.ts";
 import { usePhoneLayout } from "../hooks.ts";
 import { cardsWithProposals, formatElapsedVerbose, membersOf } from "../sidebar.ts";
 import {
@@ -13,6 +12,7 @@ import {
   openThread,
   preloadProposals,
   sendMessage,
+  setTemporaryDraft,
   stopAnswer,
   useHarnesses,
   useStore,
@@ -76,7 +76,7 @@ export function ChatView() {
 
 /** The composer for a new thread, with the switch that makes it a temporary chat. */
 function NewThread({ agentId, name, isPhone }: { agentId: string; name: string; isPhone: boolean }) {
-  const [temporary, setTemporary] = useState(false);
+  const temporary = useStore((s) => s.temporaryDraft);
   return (
     <main className="chat empty">
       <div className="column hero">
@@ -96,7 +96,7 @@ function NewThread({ agentId, name, isPhone }: { agentId: string; name: string; 
             className="chat-pill temporary-toggle"
             aria-pressed={temporary}
             title="A temporary chat is deleted when you leave it, and nothing from it is saved to memory"
-            onClick={() => setTemporary((on) => !on)}
+            onClick={() => setTemporaryDraft(!temporary)}
           >
             <Icon name={temporary ? "check" : "clock"} size={14} />
             <span>Temporary</span>
@@ -104,20 +104,6 @@ function NewThread({ agentId, name, isPhone }: { agentId: string; name: string; 
         </ComposerMeta>
       </div>
     </main>
-  );
-}
-
-/**
- * Says under the header that the open chat is temporary, in stripes of the Skish's accent. The
- * Skish still reads its memory but saves nothing, and the chat is deleted when the person leaves.
- */
-function TemporaryBanner({ avatar }: { avatar: AvatarSpec | undefined }) {
-  return (
-    <div className="temporary-banner" role="note" {...(avatar ? accentScope(avatar) : {})}>
-      <Icon name="clock" size={14} />
-      <span>Temporary chat</span>
-      <span className="temporary-banner-detail">Deleted when you leave · nothing is saved</span>
-    </div>
   );
 }
 
@@ -359,7 +345,6 @@ export function Conversation({
 
   return (
     <>
-      {thread?.temporary && <TemporaryBanner avatar={agent?.avatar} />}
       <div className="messages" ref={scroller} onScroll={onScroll} hidden={emptyFeed}>
         <div className="column">
           {/* The row keeps its height while more pages wait, so the loading text does not move the messages. */}

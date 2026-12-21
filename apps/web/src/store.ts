@@ -173,6 +173,8 @@ interface State {
    * agent's defaults. Undefined fields use the agent's setting.
    */
   draft: Partial<Choice>;
+  /** Whether the Temporary switch is on for the new thread that is open. Leaving the page turns it off. */
+  temporaryDraft: boolean;
   /** Model lists by harness, loaded when someone opens a picker. */
   models: Record<string, ModelList>;
   /** Plan usage for each subscription provider, read when a view shows it. */
@@ -381,6 +383,7 @@ let state: State = {
   view: initialView,
   onboarding: readOnboarding(),
   draft: lastChoice(initialView.agentId),
+  temporaryDraft: false,
   preferences: {
     ...DEFAULT_PREFERENCES,
     theme: initialPreferences.theme,
@@ -626,6 +629,7 @@ function showView(view: View, options: NavigateOptions = {}): void {
   set({
     view,
     ...(view.agentId !== state.view.agentId ? { draft: lastChoice(view.agentId) } : {}),
+    temporaryDraft: false,
     settings: null,
     agentPanel: null,
     appPanel: null,
@@ -711,6 +715,21 @@ export function clearMessageTarget(): void {
 /** Opens an empty page that starts a new thread with an agent, the current one by default. */
 export function startThread(agentId = state.view.agentId): void {
   navigate({ agentId, page: { kind: "new-thread" } });
+}
+
+/** Turns the Temporary switch of the open new thread on or off. */
+export function setTemporaryDraft(on: boolean): void {
+  set({ temporaryDraft: on });
+}
+
+/**
+ * Whether the open page is a temporary chat, or a new thread whose Temporary switch is on, so that
+ * its header shows the stripes before the first message as well as after.
+ */
+export function inTemporaryChat(s: State): boolean {
+  const { page } = s.view;
+  if (page.kind === "new-thread") return s.temporaryDraft;
+  return page.kind === "thread" && s.threads.some((thread) => thread.id === page.threadId && thread.temporary === true);
 }
 
 /** The open thread when it is a temporary chat, or null. */

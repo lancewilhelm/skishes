@@ -1,5 +1,6 @@
 import type { AgentSummary, ThreadSummary } from "@skishes/protocol";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { accentScope } from "../accent.ts";
 import { readMobileHistoryState } from "../mobile.ts";
 import { hasOwnRow, threadGroups } from "../sidebar.ts";
 import {
@@ -7,6 +8,7 @@ import {
   modelName,
   openAgent,
   closeTaskEditor,
+  inTemporaryChat,
   openAgentSettings,
   useStore,
 } from "../store.ts";
@@ -116,6 +118,7 @@ function MobileAgentHeader({
     return s.threads.find((t) => t.id === id) ?? null;
   });
   const threadTitle = useThreadTitle(thread);
+  const temporary = useStore(inTemporaryChat);
   const appName = useStore((s) => {
     const slug = page.kind === "app" ? page.slug : null;
     return s.apps[agentId]?.find((app) => app.slug === slug)?.name ?? null;
@@ -168,7 +171,10 @@ function MobileAgentHeader({
     const onRosterRow = thread !== null && (hasOwnRow(thread) || thread.pinnedAt !== undefined);
     const fromRoster = onRosterRow && readMobileHistoryState(history.state).skishesFromRoot === true;
     return (
-      <header className="mobile-head">
+      <header
+        className={temporary ? "mobile-head temporary-head" : "mobile-head"}
+        {...(temporary && agent ? accentScope(agent.avatar) : {})}
+      >
         <button
           type="button"
           className="icon-button mobile-icon-button"
@@ -180,7 +186,7 @@ function MobileAgentHeader({
         <div className="mobile-title">
           {agent && thread?.source !== "group" && <AgentAvatar agent={agent} size={26} />}
           {thread && <ThreadMark thread={thread} size={13} avatarSize={26} />}
-          <h1>{page.kind === "new-thread" ? "New thread" : (threadTitle ?? "Thread")}</h1>
+          <h1>{page.kind === "new-thread" ? (temporary ? "Temporary chat" : "New thread") : (threadTitle ?? "Thread")}</h1>
           {thread?.settledAt != null && <span className="settled-tag">Settled</span>}
         </div>
         {thread ? (

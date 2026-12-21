@@ -1697,42 +1697,30 @@ textarea:focus-visible {
   font-weight: 600;
 }
 
-/* A temporary chat says so in a band under the header, in soft stripes of the Skish's accent. */
-.temporary-banner {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 36px;
-  padding: 0 16px;
-  border-bottom: 1px solid color-mix(in srgb, var(--accent) 30%, var(--bg));
-  background: repeating-linear-gradient(
+/* A temporary chat, and a new thread with Temporary on, stripe the header in the Skish's accent.
+   Both stripes mix the accent into the page color, so the header stays opaque. */
+.temporary-head {
+  --temporary-stripes: repeating-linear-gradient(
     -45deg,
     color-mix(in srgb, var(--accent) 16%, var(--bg)) 0 12px,
     color-mix(in srgb, var(--accent) 7%, var(--bg)) 12px 24px
   );
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--accent);
+  --temporary-edge: color-mix(in srgb, var(--accent) 30%, var(--bg));
 }
 
-.temporary-banner > svg {
-  flex-shrink: 0;
+.view-head.temporary-head {
+  background: var(--temporary-stripes);
+  border-bottom-color: var(--temporary-edge);
 }
 
-.temporary-banner-detail {
-  margin-left: auto;
+.temporary-head-detail {
+  flex-shrink: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 400;
+  font-size: 13px;
   color: var(--muted);
-}
-
-@media (max-width: 480px) {
-  .temporary-banner-detail {
-    display: none;
-  }
 }
 
 .composer-meta > .pill-root {
@@ -9471,6 +9459,17 @@ button.delegation-agent-chip:focus-visible {
     background: var(--bg);
   }
 
+  /* A temporary chat's stripes end in a clear edge instead of fading into the messages. */
+  .mobile-head.temporary-head::before {
+    inset: 0;
+    background: var(--temporary-stripes);
+    border-bottom: 1px solid var(--temporary-edge);
+  }
+
+  .mobile-head.temporary-head {
+    padding-bottom: 6px;
+  }
+
   .mobile-back {
     display: flex;
     align-items: center;
@@ -9648,18 +9647,6 @@ button.delegation-agent-chip:focus-visible {
     padding-top: var(--head-space);
   }
 
-  /* A temporary chat's band sits just under the header, and its messages scroll beneath the band. */
-  .app.phone .main-body > .chat > .temporary-banner {
-    margin-top: var(--head-space);
-  }
-
-  .app.phone .mobile-agent .notices:not(:empty) + .chat > .temporary-banner {
-    margin-top: 0;
-  }
-
-  .app.phone .main-body > .chat > .temporary-banner + .messages {
-    padding-top: 12px;
-  }
 
   /* Fade the messages behind the message box. */
   .app.phone .main-body > .chat > .dock {
