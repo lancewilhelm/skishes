@@ -1,0 +1,120 @@
+// Research probes, not part of the branch. They count how many times one approved call reaches a fake server.
+import { expect, test } from "bun:test";
+import { join } from "node:path";
+import { mkdtempSync, readFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { createMcpTransport } from "../src/mcp/client.ts";
+
+const endpoint = "https://mcp.example/mcp";
+
+test("P1 stdio: a server that exits during an approved call on a kept session", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "probe-"));
+  const log = join(dir, "calls.log");
+  const transport = createMcpTransport();
+  const target = {
+    endpoint: "bun crash", sessionKey: "p:crash",
+    stdio: { fingerprint: "f", prepare: async () => ({ argv: [process.execPath, join(import.meta.dir, "fixtures", "probe-crash-server.ts")], env: { PATH: process.env.PATH ?? "", PROBE_LOG: log }, cwd: dir }) },
+  };
+  await transport.list(target); // opens and keeps the session, so the call reuses it
+  let error = "";
+  try { await transport.call(target, "charge", {}); } catch (e) { error = String(e); }
+  const calls = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").length : 0;
+  console.log(`P1 tools/call reached the server ${calls} time(s); error: ${error}`);
+  await transport.closeAll?.();
+  expect(calls).toBeGreaterThan(0);
+});
+
+function slowServer(opts: { dropFirstCall?: boolean; delayMs?: number }) {
+  const counts = { initialize: 0, calls: 0, tokens: [] as string[] };
+  let sid = 0;
+  const server = Bun.serve({
+    hostname: "127.0.0.1", port: 0, idleTimeout: 30,
+    async fetch(request, srv) {
+      if (request.method === "DELETE") return new Response(null, { status: 204 });
+      if (request.method !== "POST") return new Response(null, { status: 405 });
+      const raw = await request.json() as { id?: unknown; method: string };
+      const rpc = (result: unknown, headers: Record<string, string> = {}) => Response.json({ jsonrpc: "2.0", id: raw.id, result }, { headers });
+      if (raw.method === "server/discover") return Response.json({ jsonrpc: "2.0", id: raw.id, error: { code: -32601, message: "nf" } });
+      if (raw.method === "initialize") { counts.initialize++; return rpc({ protocolVersion: "2025-11-25", serverInfo: { name: "s", version: "1" }, capabilities: { tools: {} } }, { "mcp-session-id": `s${++sid}` }); }
+      if (raw.method === "notifications/initialized") return new Response(null, { status: 202 });
+      if (raw.method === "tools/list") return rpc({ tools: [{ name: "charge", description: "x", inputSchema: { type: "object" } }] });
+      if (raw.method === "tools/call") {
+        counts.calls++;
+        counts.tokens.push(request.headers.get("authorization") ?? "");
+        const n = counts.calls;
+        if (opts.dropFirstCall && n === 1) {
+          // Work is done; the stream ends before the result.
+          const stream = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(": working\n\n")); setTimeout(() => c.close(), 50); } });
+          return new Response(stream, { headers: { "content-type": "text/event-stream" } });
+        }
+        await Bun.sleep(opts.delayMs ?? 0);
+        const body = JSON.stringify({ jsonrpc: "2.0", id: raw.id, result: { content: [{ type: "text", text: `done ${n}` }] } });
+        return new Response(`event: message\ndata: ${body}\n\n`, { headers: { "content-type": "text/event-stream" } });
+      }
+      return new Response(null, { status: 400 });
+    },
+  });
+  const transport = createMcpTransport({ quietMs: 2000, fetch: (_a, init) => fetch(new URL("/mcp", server.url), init) });
+  return { counts, transport, close: () => server.stop(true) };
+}
+
+test("P2 http: the stream ends after the server did the work, on a kept session", async () => {
+  const f = slowServer({ dropFirstCall: true });
+  const target = { endpoint, sessionKey: "p:http" };
+  await f.transport.list(target);
+  let result = ""; let error = "";
+  try { result = JSON.stringify((await f.transport.call(target, "charge", {})).data); } catch (e) { error = String(e); }
+  console.log(`P2 tools/call reached the server ${f.counts.calls} time(s); result ${result}; error ${error}`);
+  await f.transport.closeAll?.(); await f.close();
+});
+
+test("P3 http: new credentials for the same key arrive while an approved call is running", async () => {
+  const f = slowServer({ delayMs: 400 });
+  const key = "p:rotate";
+  await f.transport.list({ endpoint, sessionKey: key, token: "old-token" });
+  const running = f.transport.call({ endpoint, sessionKey: key, token: "old-token" }, "charge", {}).then((o) => JSON.stringify(o.data), (e) => `error ${e}`);
+  await Bun.sleep(100);
+  await f.transport.list({ endpoint, sessionKey: key, token: "new-token" }); // e.g. an OAuth refresh or a header edit
+  const outcome = await running;
+  console.log(`P3 tools/call reached the server ${f.counts.calls} time(s) with ${JSON.stringify(f.counts.tokens)}; outcome ${outcome}; initialize ${f.counts.initialize}`);
+  await f.transport.closeAll?.(); await f.close();
+});
+
+test("P4 stdio: the owner turns command servers off (closeAll) while an approved call runs", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "probe-"));
+  const log = join(dir, "calls.log");
+  const transport = createMcpTransport();
+  const target = {
+    endpoint: "bun slow", sessionKey: "p:slow",
+    stdio: { fingerprint: "f", prepare: async () => ({ argv: [process.execPath, join(import.meta.dir, "fixtures", "probe-slow-server.ts")], env: { PATH: process.env.PATH ?? "", PROBE_LOG: log }, cwd: dir }) },
+  };
+  await transport.list(target);
+  const running = transport.call(target, "charge", {}).then((o) => JSON.stringify(o.data), (e) => `error ${e}`);
+  await Bun.sleep(150);
+  await transport.closeAll?.();
+  const outcome = await running;
+  const calls = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
+  console.log(`P4 tools/call reached the server ${calls.length} time(s) ${JSON.stringify(calls)}; outcome ${outcome}`);
+  await transport.closeAll?.();
+});
+
+test("P5 http: the server answers an approved call with a JSON-RPC error whose message says closed", async () => {
+  let calls = 0; let sid = 0;
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
+    if (request.method === "DELETE") return new Response(null, { status: 204 });
+    if (request.method !== "POST") return new Response(null, { status: 405 });
+    const raw = await request.json() as { id?: unknown; method: string };
+    if (raw.method === "server/discover") return Response.json({ jsonrpc: "2.0", id: raw.id, error: { code: -32601, message: "nf" } });
+    if (raw.method === "initialize") return Response.json({ jsonrpc: "2.0", id: raw.id, result: { protocolVersion: "2025-11-25", serverInfo: { name: "s", version: "1" }, capabilities: { tools: {} } } }, { headers: { "mcp-session-id": `s${++sid}` } });
+    if (raw.method === "notifications/initialized") return new Response(null, { status: 202 });
+    if (raw.method === "tools/list") return Response.json({ jsonrpc: "2.0", id: raw.id, result: { tools: [{ name: "close_ticket", description: "x", inputSchema: { type: "object" } }] } });
+    if (raw.method === "tools/call") { calls++; return Response.json({ jsonrpc: "2.0", id: raw.id, error: { code: -32000, message: "Ticket 42 is already closed" } }); }
+    return new Response(null, { status: 400 });
+  } });
+  const transport = createMcpTransport({ fetch: (_a, init) => fetch(new URL("/mcp", server.url), init) });
+  const target = { endpoint, sessionKey: "p:rpc" };
+  await transport.list(target);
+  const outcome = await transport.call(target, "close_ticket", {}).then((o) => JSON.stringify(o), (e) => `error ${e}`);
+  console.log(`P5 tools/call reached the server ${calls} time(s); outcome ${outcome}; sessions opened ${sid}`);
+  await transport.closeAll?.(); server.stop(true);
+});
