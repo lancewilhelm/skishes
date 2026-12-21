@@ -12,6 +12,8 @@ import {
   type AgentSummary,
   type PasscodeKind,
   type PasscodeStatus,
+  type LockCheck,
+  type LockResult,
   type AppSummary,
   type AppSource,
   type AppVersion,
@@ -1694,6 +1696,53 @@ export function setRunWhileLocked(agentId: string, on: boolean): Promise<boolean
     await api.updateAgent(agentId, { runWhileLocked: on });
     await loadAgents();
   });
+}
+
+/** What stops a Skish that already has history from being locked, and what of it is already shared. */
+export function checkLock(agentId: string): Promise<LockCheck> {
+  return api.getLockCheck(agentId);
+}
+
+/**
+ * Locks a Skish that already has history. Its threads reload from its vault, which this page then
+ * has open. Returns an error message, or the result.
+ */
+export async function addLock(agentId: string, passcode: string): Promise<LockResult | string> {
+  try {
+    const result = await api.addLock(agentId, passcode);
+    await loadAgents();
+    await loadThreads();
+    return result;
+  } catch (error) {
+    void loadPasscode().catch(() => {});
+    return errorMessage(error);
+  }
+}
+
+/** Removes a Skish's lock. Returns an error message, or null. */
+export async function removeLock(agentId: string, passcode: string): Promise<string | null> {
+  try {
+    await api.removeLock(agentId, passcode);
+    await loadAgents();
+    await loadThreads();
+    return null;
+  } catch (error) {
+    void loadPasscode().catch(() => {});
+    return errorMessage(error);
+  }
+}
+
+/** Deletes a thread that a Skish shares with other Skishes, before it is locked. Returns whether it worked. */
+export async function deleteSharedThread(id: string): Promise<boolean> {
+  return attempt(async () => {
+    await api.deleteThread(id);
+    leaveThread(id);
+  });
+}
+
+/** Deletes an About you entry by its ID, before a Skish that saved it is locked. */
+export function deleteProfileEntry(id: string): Promise<boolean> {
+  return attempt(() => api.deleteMemory(id));
 }
 
 /** Locks a locked Skish in every session. */

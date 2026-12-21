@@ -11593,3 +11593,32 @@ button.profile-row-warn:hover {
   font-size: 13px;
   line-height: 1.5;
 }
+
+.lock-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.notice.warn .lock-list {
+  padding-left: 18px;
+  list-style: disc;
+}
+
+.lock-shared .lock-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.lock-shared .lock-list li span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

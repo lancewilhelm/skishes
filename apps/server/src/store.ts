@@ -649,6 +649,12 @@ export class Store {
     this.openVaults.set(key, db);
   }
 
+  /** Brings a new, empty vault up to this build's tables, before a Skish's rows are copied into it. */
+  prepareVault(db: Database): void {
+    db.run("PRAGMA foreign_keys = ON");
+    this.within(db, () => this.migrate());
+  }
+
   /** Stops answering from a vault. The caller saves and closes it. */
   detachVault(personId: string, agentId: string): Database | null {
     const key = vaultKey(personId, agentId);
@@ -5148,7 +5154,7 @@ function toScheduledBatch(row: ScheduledBatchRow): ScheduledBatch {
  * Deletes a thread's row, which cascades to its messages, attachments, sessions, and other rows.
  * A feed notice that only links to the thread, and a memory proposal from it, go with it.
  */
-function deleteThreadRows(db: Database, id: string): boolean {
+export function deleteThreadRows(db: Database, id: string): boolean {
   db.query("UPDATE scheduled_tasks SET last_run_thread_id = NULL WHERE last_run_thread_id = $id").run({ id });
   db.query("DELETE FROM memories WHERE thread_id = $id AND status = 'proposed'").run({ id });
   db.query(

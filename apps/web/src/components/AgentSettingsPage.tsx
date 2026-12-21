@@ -33,6 +33,7 @@ import { ConnectionsPane } from "./ConnectionsPane.tsx";
 import { MemoryPane } from "./MemoryPane.tsx";
 import { ModelPickerField, type ModelPickerValue } from "./ModelPicker.tsx";
 import { LockedProviderNote } from "./LockedProviderNote.tsx";
+import { PrivateLockCard } from "./PrivateLockCard.tsx";
 import { ScheduledTasksPane } from "./ScheduledTasksPane.tsx";
 import { ToolsPane } from "./ToolsPane.tsx";
 import { errorMessage } from "../errors.ts";
@@ -294,6 +295,7 @@ function AgentProfile({ agent }: { agent: AgentSummary }) {
           <MemorySummary agent={agent} />
           <TasksSummary agent={agent} />
           <ArtifactsSummary agent={agent} />
+          <PrivateLockCard agent={agent} />
           <DangerZone agent={agent} threadCount={threadCount} />
         </div>
       </div>

@@ -557,8 +557,16 @@ Each browser session unlocks it on its own. It locks again after 5 minutes witho
 minute with the page hidden, at sign-out, when the host restarts, or when you press the lock in its
 header, which locks it everywhere. While it is locked, the sidebar shows only its name and a lock,
 and its pages show the passcode screen. For now, a locked Skish cannot use files, commands,
-attachments, skills, or other Skishes, and it cannot have a Discord or Slack bot. You cannot lock a
-Skish that you already have yet.
+attachments, skills, or other Skishes, and it cannot have a Discord or Slack bot.
+
+To lock a Skish that you already have, open its settings and press **Lock <name>** under
+**Private lock**. Skishes first lists what stops the lock (files in its workspace, pages, a
+Discord or Slack bot, or script tasks) and what other Skishes already read (its chats with them,
+its groups, and the About you entries that it saved), with a **Delete** button for each. Locking
+moves its chats, notes, tasks, and instructions into the vault, deletes its attachments, takes it
+out of its groups, and removes its plain copy from `skishes.db` and from the update backups.
+Copies that Skishes did not make, such as Time Machine, still hold plain text. **Remove the lock**
+in the same place moves everything back as plain text.
 
 Other Skishes cannot see a locked Skish at all, even while you have it open: they cannot list it,
 message it, or search it. Notifications from it say only "A locked Skish sent a message". In the

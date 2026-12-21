@@ -544,6 +544,28 @@ export class Agents {
   }
 
   /**
+   * Marks an agent locked or not. Only the vault service calls it, after it moved the agent's rows
+   * (see vault.ts). Locking deletes AGENTS.md, because the vault keeps the instructions. Removing a
+   * lock writes `instructions` back to AGENTS.md before the settings change, and turns off Run
+   * scheduled tasks while locked.
+   */
+  setLocked(id: string, personId: string, locked: boolean, instructions = ""): void {
+    const current = this.read(id, personId);
+    if (!current) throw new AgentNotFoundError(id);
+    const { settingsPath, raw } = readSettings(current.dir);
+    const instructionsPath = join(current.dir, "AGENTS.md");
+    if (locked) {
+      raw.locked = true;
+    } else {
+      writeFileSync(instructionsPath, instructions);
+      delete raw.locked;
+      delete raw.runWhileLocked;
+    }
+    writeSettings(settingsPath, raw);
+    if (locked) rmSync(instructionsPath, { force: true });
+  }
+
+  /**
    * Gives the agent host access, or takes it away. Only the host owner's routes call this. It
    * is kept apart from `update`, so that no profile edit, tool, or new agent can set it.
    */

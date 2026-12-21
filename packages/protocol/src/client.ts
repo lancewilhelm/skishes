@@ -12,6 +12,8 @@ import type {
   PersonProfileSnapshot,
   AgentSummary,
   PasscodeKind,
+  LockCheck,
+  LockResult,
   PasscodeStatus,
   HostAccessEntry,
   ApiErrorBody,
@@ -424,6 +426,21 @@ export class SkishesClient {
   /** Opens a locked Skish in this session. A wrong passcode fails, and after five the host makes the person wait. */
   unlockAgent(id: string, passcode: string): Promise<void> {
     return this.request("POST", `/api/agents/${encodeURIComponent(id)}/unlock`, { passcode });
+  }
+
+  /** What stops a Skish that already has history from being locked, and what of it is already shared. */
+  getLockCheck(id: string): Promise<LockCheck> {
+    return this.request("GET", `/api/agents/${encodeURIComponent(id)}/lock-check`);
+  }
+
+  /** Locks a Skish that already has history, after checking the private passcode. This session has it open. */
+  addLock(id: string, passcode: string): Promise<LockResult> {
+    return this.request("POST", `/api/agents/${encodeURIComponent(id)}/add-lock`, { passcode });
+  }
+
+  /** Removes a Skish's lock, after checking the private passcode. Its data goes back into skishes.db as plain text. */
+  removeLock(id: string, passcode: string): Promise<AgentSummary> {
+    return this.request("POST", `/api/agents/${encodeURIComponent(id)}/remove-lock`, { passcode });
   }
 
   /** Locks a locked Skish in every session. */
