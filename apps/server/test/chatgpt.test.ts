@@ -429,6 +429,19 @@ async function runTools(calls: Array<[string, unknown]>, overrides: Partial<Turn
   return { outcome, events, outputs, request, requests };
 }
 
+describe("a locked Skish's turn", () => {
+  test("offers no file tools, tells the agent so, and refuses a file tool that the model calls anyway", async () => {
+    const workspace = agentWorkspace();
+    const { outputs, requests } = await runTools([["write_file", { path: "diary.txt", content: "secret" }]], { cwd: workspace, files: false });
+    const body = requests[0]!.body as { instructions: string; tools: Array<{ name: string }> };
+    expect(body.tools.map((tool) => tool.name)).not.toContain("terminal");
+    expect(body.tools.map((tool) => tool.name)).not.toContain("write_file");
+    expect(body.instructions).toContain("cannot run commands or read and write files");
+    expect(outputs[0]).toContain("not available in a locked Skish");
+    expect(existsSync(join(workspace, "diary.txt"))).toBe(false);
+  });
+});
+
 describe("steering a turn", () => {
   test("adds the person's steering after a round's tool calls and before the turn ends", async () => {
     const { adapter, calls } = setup({

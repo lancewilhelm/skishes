@@ -713,6 +713,10 @@ export class ChatService {
     messageId: string | null,
     input: { name: string; mimeType?: string | null; bytes: Uint8Array },
   ): Attachment {
+    const owner = this.store.getThread(threadId);
+    if (owner && this.store.isLocked(owner.personId, owner.agentId)) {
+      throw new ChatError(400, "A locked Skish cannot keep files yet, because they would sit on disk unencrypted.");
+    }
     if (input.bytes.byteLength === 0) throw new ChatError(400, "The file is empty.");
     if (input.bytes.byteLength > MAX_ATTACHMENT_BYTES) {
       throw new ChatError(413, "Attachments must be 25 MB or smaller.");
@@ -2135,6 +2139,7 @@ export class ChatService {
       turnStartedAt: userMessage.createdAt,
       harnessId: choice.harness,
       cwd: agent.workspace,
+      ...(agent.locked ? { files: false as const } : {}),
       access: agent.access,
       instructions: [
         // A temporary chat reads memory, but its guidance leaves out the tools that it hides.
@@ -2295,6 +2300,8 @@ export class ChatService {
     turnStartedAt: number;
     harnessId: string;
     cwd: string;
+    /** False for a locked Skish, which gets no commands or file tools. */
+    files?: false;
     access: AgentAccess;
     instructions: string;
     reportDraft: boolean;
@@ -2455,6 +2462,7 @@ export class ChatService {
             personId,
             sessionId: input.sessionId,
             cwd: input.cwd,
+            ...(input.files === false ? { files: false as const } : {}),
             access: input.access,
             instructions: input.instructions,
             model: input.model,

@@ -360,6 +360,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         tempDir: folders.temp,
         tempMount: this.sandbox().kind === "bubblewrap" && !folders.hostCommands ? "/tmp" : undefined,
         signal: request.signal,
+        ...(request.files === false ? { filesOff: true } : {}),
       };
       const answer = new AnswerText(request.emit);
       // The person's steering messages join the turn between rounds, and each starts a new answer.
@@ -394,14 +395,14 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           model: target.model,
           instructions: [
             request.instructions,
-            environment(folders),
+            request.files === false ? NO_FILES : environment(folders),
             ...(this.options.web ? [
               "Use web_search and web_fetch for public sources, and cite the pages you used. Keep private data and local addresses out of queries and URLs.",
             ] : []),
           ].join("\n\n"),
           input: await inputWithImages(inputItems, images),
           tools: [
-            ...TOOLS,
+            ...(request.files === false ? [] : TOOLS),
             ...(this.options.web ? EXA_TOOLS : []),
             ...route.offered.map(({ name, description, inputSchema }) => ({
               type: "function",
@@ -1126,7 +1127,12 @@ async function executeTool(
       return { output: `Error: ${detail}`, detail, failed: true };
     }
   }
-  if (!skishesTools || TOOLS.some((tool) => tool.name === name)) return runTool(name, args, context);
+  const fileTool = TOOLS.some((tool) => tool.name === name);
+  if (fileTool && context.filesOff) {
+    const detail = `${name} is not available in a locked Skish, because its files would sit on disk unencrypted.`;
+    return { output: `Error: ${detail}`, detail, failed: true };
+  }
+  if (!skishesTools || fileTool) return runTool(name, args, context);
   const result = await skishesTools.call(name, args);
   return result.kind === "success"
     ? { output: JSON.stringify(result.data), failed: false, ...(result.activity ? { activity: result.activity } : {}) }
@@ -1174,6 +1180,10 @@ function answerEveryCall(turn: Item[]): Item[] {
 }
 
 /** The folders and limits of the agent's sandbox, as instructions for the model. */
+/** What a locked Skish is told in place of its computer. */
+const NO_FILES =
+  "# No computer\n\nThis Skish is locked, so you cannot run commands or read and write files. Its conversations stay encrypted on the host, and files would not. If the person asks for something that needs files or commands, say that a locked Skish cannot do it.";
+
 function environment(folders: ShellPaths): string {
   const system = process.platform === "darwin" ? "macOS" : process.platform === "linux" ? "Linux" : process.platform;
   const host = folders.hostCommands;

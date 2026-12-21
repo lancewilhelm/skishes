@@ -460,6 +460,9 @@ export class MemoryService implements MemoryBackend {
     }
 
     const block = requireBlock(input.block);
+    if (block === "profile" && this.store.isLocked(run.personId, run.agentId)) {
+      throw new ChatError(400, "A locked Skish saves only to its own Skish notes, so that private facts never reach the person's other Skishes. Use the notes block.");
+    }
 
     let text = "";
     if (input.action === "add" || input.action === "replace") {

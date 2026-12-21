@@ -57,6 +57,7 @@ import { BUILD, RELEASE_KEY } from "./build.ts";
 import { SERVICE_ENV } from "./service.ts";
 import { SkishesTools } from "./skishes-tools.ts";
 import { DEFAULT_PERSON_ID, Store } from "./store.ts";
+import { hostDeviceKeys, Vaults, type DeviceKeys } from "./vault.ts";
 import { Updater, type UpdaterOptions } from "./updater.ts";
 import { HostLog } from "./host-log.ts";
 import { HostLock } from "./host-lock.ts";
@@ -68,6 +69,8 @@ const TEMPORARY_SWEEP_MS = 60 * 60 * 1000;
 
 export interface AppOptions {
   paths: Paths;
+  /** Where the host keeps its device key for six-digit codes. Tests pass one in a temporary folder. */
+  deviceKeys?: DeviceKeys;
   hostname: string;
   port: number;
   /** Optional canonical external origin (such as https://mac-mini.tail12345.ts.net). */
@@ -141,6 +144,8 @@ export interface App {
   skillInstaller: SkillInstaller;
   store: Store;
   agents: Agents;
+  /** Locked Skishes' vaults and each person's private passcode. */
+  vaults: Vaults;
   runTokens: RunTokenStore;
   /** The host log, which the owner reads under Settings → Logs. */
   log: HostLog;
@@ -275,6 +280,8 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
   // New agents use ChatGPT, or the first provider when Skishes runs on test fakes.
   const defaultHarness = () => harnesses.has("chatgpt") ? "chatgpt" : list[0]?.id ?? "chatgpt";
   const agents = new Agents(paths.people, paths.home, defaultHarness);
+  const vaults = new Vaults({ store, agents, deviceKeys: options.deviceKeys ?? hostDeviceKeys(paths.home) });
+  vaults.start(store.listPeople().map((person) => person.id));
   // Endpoints are added after the fixed providers, so the list keeps their order.
   const endpoints = new ModelEndpoints({
     settings: providerSettings,
@@ -562,6 +569,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     skillInstaller,
     store,
     agents,
+    vaults,
     runTokens,
     log,
     host,
@@ -584,6 +592,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
       // Every command and script swept its own processes when it stopped. This catches any
       // that slipped through, while this host still holds the folder.
       runScopes.sweepHost();
+      vaults.closeAll();
       store.close();
       hostLock.release();
     },

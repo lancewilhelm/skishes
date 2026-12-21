@@ -27,6 +27,8 @@ export interface ToolContext {
   tempDir?: string;
   tempMount?: string;
   signal: AbortSignal;
+  /** True for a locked Skish, which may not run commands or touch files, because they would sit on disk unencrypted. */
+  filesOff?: boolean;
 }
 
 export interface ToolResult {

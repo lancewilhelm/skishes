@@ -3,6 +3,23 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-20. A locked Skish's vault is a second database that the store switches to for one call
+
+**The store answers a locked Skish's calls from its vault, an in-memory SQLite database with the same
+tables as `skishes.db`, by pointing `db` at the vault for the length of one method call.** `bun:sqlite`
+runs queries synchronously, so nothing else can run while a call uses the vault. The routing lives in
+one table, `apps/server/src/store-vaults.ts`, and the store's 400 callers did not change. Encrypting
+single columns in `skishes.db` would have changed far fewer files, but it would have left a locked
+Skish's times, counts, and models readable, broken the SQL that reads text, such as previews and
+search, and needed a check at every write.
+
+- Calls across Skishes, such as the fleet tools, Usage, and conversations between Skishes, use only
+  `skishes.db`, so they leave a locked Skish out without a check of their own.
+- A test fails when a public store method is in neither the routing table nor the list of methods that
+  only `skishes.db` answers, so that a new method cannot write a locked Skish's rows to `skishes.db`
+  by accident.
+- Locked Skishes refuse attachments and have no skills for now. Each would put text outside the vault.
+
 ## 2026-12-20. Locked Skishes keep their data in an encrypted vault
 
 **A person can lock a Skish behind a private passcode, and a locked Skish keeps its chats, memory,
