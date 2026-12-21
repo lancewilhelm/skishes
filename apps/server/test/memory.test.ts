@@ -7,7 +7,7 @@ import { createApp } from "../src/app.ts";
 import { CODEX, GateHarness, testHosts } from "./fixtures/test-app.ts";
 import { resolvePaths } from "../src/config.ts";
 import { blockCharCount, scanMemoryText, withoutDateSuffix } from "../src/memory.ts";
-import { checkProvenance, plainWords, provenanceFeatures } from "../src/provenance.ts";
+import { checkProvenance, phraseFinder, plainWords, provenanceFeatures } from "../src/provenance.ts";
 import { outsideContentOf } from "../src/skishes-tools.ts";
 
 const { apps, start: startHost, tempHome } = testHosts();
@@ -602,6 +602,25 @@ describe("checkProvenance", () => {
     expect(checkProvenance("Prefers aisle seats.", lookup(email)).fromOutside).toBe(false);
     // The first word of a sentence is not taken for a name.
     expect(provenanceFeatures("Members get mail.").filter((feature) => feature.distinctive)).toEqual([]);
+  });
+});
+
+describe("phraseFinder", () => {
+  test("finds words in a row in one text, with stemming, and reads the texts only when it is asked", () => {
+    let reads = 0;
+    const wrote = phraseFinder(() => {
+      reads++;
+      return ["My banker is Dana Whitfield.", "I prefer paper statements, mailed monthly.", 'Say "hi" to René'];
+    });
+    expect(reads).toBe(0);
+    expect(wrote(["dana", "whitfield"])).toBe(true);
+    expect(wrote(["prefers", "paper", "statement"])).toBe(true);
+    expect(wrote(["rene"])).toBe(true);
+    // Out of order, or spread over two messages.
+    expect(wrote(["whitfield", "dana"])).toBe(false);
+    expect(wrote(["whitfield", "i", "prefer"])).toBe(false);
+    expect(reads).toBe(1);
+    expect(phraseFinder(() => [])(["dana"])).toBe(false);
   });
 });
 

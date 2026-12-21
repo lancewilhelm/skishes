@@ -17,6 +17,8 @@ const MAX_READ_CHARS = 100_000;
 /** The host reads a file into memory at once, so a huge one, such as a disk image, must not reach it. */
 const MAX_READ_FILE_BYTES = 20_000_000;
 const MAX_SEARCH_FILE_BYTES = 2_000_000;
+/** How long a search runs before other work on the host gets a turn. */
+const SEARCH_SLICE_MS = 10;
 const SKIPPED_FOLDERS = new Set([".git", "node_modules", ".venv", "venv", "__pycache__"]);
 
 export interface ToolContext {
@@ -174,7 +176,7 @@ export async function runTool(name: string, args: Record<string, unknown>, conte
       case "patch":
         return { output: patch(args, context), failed: false };
       case "search_files":
-        return { output: searchFiles(args, context), failed: false };
+        return { output: await searchFiles(args, context), failed: false };
       default:
         return { output: `Error: there is no tool named ${name}.`, failed: true };
     }
@@ -262,17 +264,19 @@ function patch(args: Record<string, unknown>, context: ToolContext): string {
   return `Replaced ${count === 1 ? "1 occurrence" : `${count} occurrences`} in ${show(context, path)}.`;
 }
 
-function searchFiles(args: Record<string, unknown>, context: ToolContext): string {
+async function searchFiles(args: Record<string, unknown>, context: ToolContext): Promise<string> {
   const pattern = requireString(args, "pattern");
   const base = resolvePath(context, typeof args.path === "string" && args.path ? args.path : ".", "read");
   const baseStat = statOrThrow(base, args.path ?? ".");
   const limit = Math.min(200, Math.max(1, optionalNumber(args, "limit") ?? 50));
   const anywhere = (glob: string) => new Bun.Glob(glob.includes("/") ? glob : `**/${glob}`);
   const results: string[] = [];
+  const pause = pauses(context.signal);
 
   if (args.target === "files") {
     const glob = anywhere(pattern);
     for (const file of walk(base, context)) {
+      await pause();
       if (glob.match(relative(base, file))) results.push(show(context, file));
       if (results.length >= limit) break;
     }
@@ -289,6 +293,7 @@ function searchFiles(args: Record<string, unknown>, context: ToolContext): strin
   const files = baseStat.isFile() ? [base] : walk(base, context);
   const maxFileBytes = baseStat.isFile() ? DEFAULT_MAX_SPILL_BYTES : MAX_SEARCH_FILE_BYTES;
   search: for (const file of files) {
+    await pause();
     if (only && !only.match(baseStat.isFile() ? basename(file) : relative(base, file))) continue;
     const size = statSync(file).size;
     if (size > maxFileBytes) {
@@ -307,6 +312,18 @@ function searchFiles(args: Record<string, unknown>, context: ToolContext): strin
     }
   }
   return results.length ? results.join("\n") : "No matches.";
+}
+
+/** Lets the host answer other requests every few milliseconds of a long search, and ends the search when the turn stops. */
+function pauses(signal: AbortSignal): () => Promise<void> | void {
+  let resumed = performance.now();
+  return () => {
+    if (performance.now() - resumed < SEARCH_SLICE_MS) return;
+    return new Promise((resolve) => setImmediate(resolve)).then(() => {
+      if (signal.aborted) throw new ToolError("The search stopped.");
+      resumed = performance.now();
+    });
+  };
 }
 
 /** Files under a folder, without following links out of the folders that the agent can use. */

@@ -12,7 +12,7 @@ import {
 } from "../src/harness/chatgpt/adapter.ts";
 import { ChatGptAuth } from "../src/harness/chatgpt/auth.ts";
 import { ExaWeb } from "../src/harness/chatgpt/exa.ts";
-import { describeCall } from "../src/harness/chatgpt/tools.ts";
+import { describeCall, runTool } from "../src/harness/chatgpt/tools.ts";
 import { describeSkishesTool, reasoningTitle } from "../src/harness/activities.ts";
 import type { HarnessEvent, TurnRequest } from "../src/harness/types.ts";
 import { Store } from "../src/store.ts";
@@ -702,6 +702,25 @@ describe("Skishes' agent loop tools", () => {
       "plan.md",
       "plan.md (26 bytes)",
     ]);
+  });
+
+  test("a long search lets the host do other work, and ends when the turn stops", async () => {
+    const workspace = agentWorkspace();
+    // Each file takes a few milliseconds to search, so the search takes far longer than one slice.
+    for (let index = 0; index < 60; index++) writeFileSync(join(workspace, `${index}.txt`), "some words here\n".repeat(60_000));
+    const context = { roots: [workspace], home: workspace, signal: new AbortController().signal } as unknown as Parameters<typeof runTool>[2];
+    let turns = 0;
+    const timer = setInterval(() => turns++, 1);
+    try {
+      expect(await runTool("search_files", { pattern: "no such text" }, context)).toEqual({ output: "No matches.", failed: false });
+      expect(turns).toBeGreaterThan(3);
+    } finally {
+      clearInterval(timer);
+    }
+    const stop = new AbortController();
+    const search = runTool("search_files", { pattern: "no such text" }, { ...context, signal: stop.signal });
+    stop.abort();
+    expect(await search).toMatchObject({ output: "Error: The search stopped.", failed: true });
   });
 
   test("refuses a file that is too large for the host's memory, without reading it", async () => {

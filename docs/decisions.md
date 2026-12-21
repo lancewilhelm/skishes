@@ -3,6 +3,24 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-21. Searches and memory saves do not hold up the host
+
+The host answers everyone from one thread, so a slow query stops every answer that is streaming.
+Measured with 200,000 synthetic messages, and 20,000 files of 10 KB, on an Apple silicon Mac:
+
+| Work | Before | After |
+|---|---|---|
+| Message search for "the" | 130 ms | 35 ms |
+| Check of a memory save against outside content, in a thread of 39 messages | 663 ms | 0.4 ms |
+| The same check in a thread of 5,000 messages | 1.4 ms | 5.8 ms |
+| Longest time that `search_files` holds up the host | 816 ms | 10 ms |
+
+- **The memory check builds a small index of one thread's own messages.** We first planned to ask the
+  index of all messages one thread at a time. That took 3.2 seconds in the thread of 5,000 messages
+  when a phrase was not there, so it only moved the problem.
+- **Message search still runs on the main thread.** A worker would hide the rest of the time, but it
+  needs a second database connection, and it cannot read the vaults of locked Skishes.
+
 ## 2026-12-21. Changing your own password signs out your other sessions
 
 **A new password on the You page ends every other browser and command line session of that person,

@@ -78,7 +78,8 @@ function SearchWindow() {
 
   const rows = sidebarModel(threads, agents, currentAgentId, pinnedAgents).agents;
   const agentsById = new Map(agents.map((agent) => [agent.id, agent]));
-  const local = localSearchResults({ query, rows, threads, messages, apps });
+  // The host has searched every message, so the loaded ones matter only until it answers.
+  const local = localSearchResults({ query, rows, threads, messages: host.hits ? {} : messages, apps });
   const messageResults = host.hits ? hostMessageResults(host.hits) : local.messages;
 
   const items: Item[] = [
