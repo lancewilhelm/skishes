@@ -329,8 +329,10 @@ through the host's proxy, with the person's local-network grants.
   above one large input. Answers stream in as Markdown. A single collapsed line, such as
   "Searched the web · 4 steps", opens to show the activity. During a reply, a row above
   the message box shows the current conversation's status beside the agent's avatar.
-  The row also shows when the agent needs you to answer a request. It clears as soon as
-  the reply ends. If a reply fails, the error appears in the conversation.
+  The row also shows when the agent needs you to answer a request. It slides open when it
+  appears, and it clears as soon as the reply ends. While there is more of the conversation
+  below the view, the messages fade out over their last 56px above this row, instead of
+  ending at a hard edge. If a reply fails, the error appears in the conversation.
   The web app keeps words readable in Markdown tables. A wide table scrolls inside
   the answer. On a narrow touch screen, a hint below the table explains how to see
   the rest of it.
