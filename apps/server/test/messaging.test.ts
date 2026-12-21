@@ -185,6 +185,8 @@ describe("linking a bot to one person", () => {
     expect(all).toContain(`Ignored a Discord message from user ${STRANGER}`);
     expect(all).not.toContain("heist");
     expect(all).not.toContain("calendar");
+    // Only the message that linked the bot is saved, so strangers cannot fill the database.
+    expect(ctx.app.store.db.query("SELECT COUNT(*) AS count FROM connection_events").get()).toEqual({ count: 1 });
   });
 });
 

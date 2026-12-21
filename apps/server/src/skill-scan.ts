@@ -95,16 +95,17 @@ const RULES: Rule[] = [
 // Zero-width and direction-changing characters, and the Unicode tag block, can hide text from a
 // person who reads the file while the agent still reads it.
 const HIDDEN = /[​-‏‪-‮⁠-⁤⁦-⁩﻿]|[\u{E0000}-\u{E007F}]/u;
+/** The most findings that a scan lists. The verdict counts all of them. */
 const MAX_FINDINGS = 50;
 const EXCERPT_LENGTH = 160;
 
 /** Scans a skill's files for risky patterns. */
 export function scanSkill(files: ReadonlyMap<string, Uint8Array> | readonly { path: string; bytes: Uint8Array }[]): SkillScan {
   const entries = files instanceof Map ? [...files].map(([path, bytes]) => ({ path, bytes })) : (files as { path: string; bytes: Uint8Array }[]);
-  const findings: SkillScanFinding[] = [];
+  const found = new Map<string, SkillScanFinding>();
   const add = (finding: SkillScanFinding) => {
-    const duplicate = findings.some((item) => item.file === finding.file && item.message === finding.message);
-    if (!duplicate && findings.length < MAX_FINDINGS) findings.push(finding);
+    const key = `${finding.file}\0${finding.message}`;
+    if (!found.has(key)) found.set(key, finding);
   };
   for (const { path, bytes } of entries) {
     const text = decodeText(bytes);
@@ -123,9 +124,9 @@ export function scanSkill(files: ReadonlyMap<string, Uint8Array> | readonly { pa
       }
     });
   }
-  findings.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "danger" ? -1 : 1));
+  const findings = [...found.values()].sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "danger" ? -1 : 1));
   const verdict = findings.some((item) => item.severity === "danger") ? "dangerous" : findings.length ? "caution" : "clean";
-  return { verdict, findings };
+  return { verdict, findings: findings.slice(0, MAX_FINDINGS) };
 }
 
 function decodeText(bytes: Uint8Array): string | null {

@@ -517,7 +517,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const result = await options.auth.updateAccount(
           ctx.person.id,
           pickFields(body, { name: "string", username: "string", currentPassword: "string", newPassword: "string" }),
-          ctx.sessionId !== null,
+          ctx.sessionId,
         );
         return json(
           result.person,
@@ -887,6 +887,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
             "content-type": image.mimeType,
             // The URL carries the picture's version, so a new upload gets a new URL.
             "cache-control": "private, max-age=31536000, immutable",
+            // Another session, or a signed-out browser, must not get this copy from the browser's cache.
+            vary: "Cookie",
             "x-content-type-options": "nosniff",
           },
         });

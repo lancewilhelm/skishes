@@ -3,6 +3,24 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-21. Changing your own password signs out your other sessions
+
+**A new password on the You page ends every other browser and command line session of that person,
+and cancels their unused reset link. The session that made the change stays signed in.** Before,
+only a reset link or the owner's **Set password** ended sessions, so someone who changed their
+password because another person had used their account did not get that person out.
+
+The same security pass closed these gaps:
+
+- **A skill scan stopped at 50 findings**, so many harmless ones could hide a danger and skip the
+  **Install anyway** step. It now judges all of them and lists the first 50.
+- **The approval card for another Skish's scheduled task** left out its model, effort, and fast mode.
+  It now has the same rows as the card for a Skish's own task.
+- **A stranger's message to a linked bot** is no longer saved, not even its ID.
+- **A new MCP sign-in wins** over a refresh of the old tokens that ends after it.
+- **Pictures of Skishes stay in the browser's cache, but only for the session that loaded them**
+  (`Vary: Cookie`). We did not turn the cache off, because every page shows many avatars.
+
 ## 2026-12-21. Each locked Skish has its own passcode and recovery key
 
 Decided: a person chooses a passcode for each locked Skish when they lock it, and Skishes shows

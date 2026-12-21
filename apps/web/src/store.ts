@@ -2739,6 +2739,8 @@ export async function logoutAccount(): Promise<void> {
         await api.unsubscribePush({ endpoint: sub.endpoint }).catch(() => {});
         await sub.unsubscribe().catch(() => {});
       }
+      // Alerts that already arrived can show message text to the next person.
+      for (const notification of (await reg?.getNotifications?.()) ?? []) notification.close();
     } catch {
       // Best-effort cleanup.
     }

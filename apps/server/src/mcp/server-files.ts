@@ -50,13 +50,14 @@ export function readServerFolder(workspace: string, raw: unknown): { folder: str
       }
       if (!entry.isFile()) continue;
       if (files.length >= MAX_SERVER_FILES) throw new McpClientError(`A server can have up to ${MAX_SERVER_FILES} files.`, 400);
-      const bytes = new Uint8Array(readRealFile(full));
-      total += bytes.byteLength;
+      const stat = lstatSync(full);
+      total += stat.size;
       if (total > MAX_SERVER_BYTES) {
         throw new McpClientError(`A server can hold up to ${MAX_SERVER_BYTES / 1024} KB, so that the person can read it. ` +
           "Leave out installed packages and have the start command install them in the server's own folder.", 400);
       }
-      files.push({ path, bytes, executable: (lstatSync(full).mode & 0o111) !== 0 });
+      const bytes = new Uint8Array(readRealFile(full, MAX_SERVER_BYTES));
+      files.push({ path, bytes, executable: (stat.mode & 0o111) !== 0 });
     }
   };
   walk(folder);

@@ -167,7 +167,8 @@ export class AuthService {
   async updateAccount(
     personId: string,
     input: UpdateAccountRequest,
-    hasExistingSession: boolean,
+    /** The session that makes the change, which stays signed in. Null in local mode without a password. */
+    sessionId: string | null,
   ): Promise<{ person: PersonSummary; newSessionToken?: string }> {
     const current = this.options.store.getPerson(personId);
     if (!current) throw new AuthError(404, "That account does not exist.");
@@ -206,16 +207,19 @@ export class AuthService {
       }
     }
 
-    const updated = this.options.store.updatePerson(current.id, {
+    let updated = this.options.store.updatePerson(current.id, {
       ...(nextName !== undefined ? { name: nextName } : {}),
       ...(nextUsername !== undefined ? { username: nextUsername } : {}),
-      ...(nextHash !== undefined ? { passwordHash: nextHash } : {}),
     })!;
+    if (nextHash !== undefined) {
+      updated = this.options.store.replacePersonPassword(current.id, nextHash, sessionId)!;
+      this.closeStreams(ctx => ctx.person.id === current.id && ctx.sessionId !== sessionId);
+    }
 
     if (newlyProtected) this.closeStreams(ctx => ctx.sessionId === null);
     // Owner just enabled password sign-in from an unauthenticated local session; issue a cookie so they stay signed in.
     const newSessionToken =
-      newlyProtected && !hasExistingSession ? this.issueSession(updated.id, "browser", "Owner session") : undefined;
+      newlyProtected && sessionId === null ? this.issueSession(updated.id, "browser", "Owner session") : undefined;
 
     this.options.bus.publish({ type: "people.changed" }, DEFAULT_PERSON_ID);
     return { person: this.toSummary(updated), ...(newSessionToken ? { newSessionToken } : {}) };

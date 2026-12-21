@@ -224,6 +224,50 @@ test("OAuth servers sign in through the callback, refresh tokens, and sign in ag
   expect(readFileSync(paths.secrets, "utf8")).not.toContain("refresh-");
 });
 
+test("a new sign-in wins over a refresh of the old tokens that ends after it", async () => {
+  for (const oldTokensWork of [true, false]) {
+    const oauth = serveMcpOAuthFixture();
+    defer(() => oauth.close());
+    let hold: Promise<void> | null = null;
+    const held = Promise.withResolvers<void>();
+    const { client, paths } = start({
+      harnessOverride: "fake",
+      mcpTransport: oauth.transport,
+      mcpOAuthFetch: async (...args: Parameters<typeof oauth.oauthFetch>) => {
+        const refreshing = String(args[1]?.body ?? "").includes("grant_type=refresh_token");
+        if (!refreshing || !hold) return oauth.oauthFetch(...args);
+        // The old refresh reaches the server before the new sign-in, and its answer comes back after it.
+        const answer = await oauth.oauthFetch(...args);
+        held.resolve();
+        await hold;
+        return answer;
+      },
+    });
+    await client.setMcpHostEnabled(true);
+    await client.setMcpPersonEnabled("default", true);
+    const started = await client.connectMcp({ name: "OAuth fixture", endpoint: MCP_OAUTH_ENDPOINT });
+    if (started.status !== "sign-in") throw new Error("The server should ask for a sign-in.");
+    await fetch(oauth.authorize(started.signInUrl));
+
+    const gate = Promise.withResolvers<void>();
+    hold = gate.promise;
+    if (oldTokensWork) oauth.expireAccessTokens();
+    else oauth.revokeAll();
+    const refresh = client.refreshMcpConnection(started.connectionId);
+    await held.promise;
+    const again = await client.signInToMcp(started.connectionId);
+    await fetch(oauth.authorize(again.signInUrl));
+    const saved = readFileSync(paths.secrets, "utf8");
+    gate.resolve();
+
+    // The call that was running either finishes with the new tokens or says that the connection changed.
+    const outcome = await refresh.catch((error: unknown) => error);
+    if (outcome instanceof Error) expect(outcome).toMatchObject({ status: 409 });
+    expect(readFileSync(paths.secrets, "utf8")).toBe(saved);
+    expect((await client.mcpSettings()).connections[0]?.signInRequired).toBe(false);
+  }
+});
+
 test("a sign-in server whose metadata names only its own origin still works, and any other issuer stops the sign-in", async () => {
   // Strava lists https://www.strava.com/mcp-issuer, whose metadata says https://www.strava.com.
   const oauth = serveMcpOAuthFixture({ authorizationServer: "https://auth-oauth.example/mcp-issuer", issuer: "https://auth-oauth.example" });

@@ -696,8 +696,9 @@ through the host's proxy, with the person's local-network grants.
   other person, the owner can make a one-time reset link, or use **Set password** to type a
   new password for them, for example when they forgot theirs and are at home. Either way,
   the new password signs that person out of every browser and CLI session. **Set password**
-  also cancels any invite or reset link that has not been used. The owner changes their own
-  password on the You page.
+  also cancels any invite or reset link that has not been used. Each person changes their own
+  password on the You page. That signs them out everywhere apart from the browser that made
+  the change, and cancels their unused reset link.
 - **Workspace browser** (Artifacts → Workspace): the agent's `workspace/` as folders and
   files, so that a person can see what their Skish has made.
   - It shows one folder at a time, with breadcrumbs, **Up one folder**, folders before
@@ -1425,7 +1426,8 @@ Skishes runs every agent through its own loop. See [decisions.md](decisions.md).
      Anything that a command leaves running is stopped when the command ends. When a
      command's output exceeds the inline head-and-tail window, Skishes spills up to 10 MiB of
      the full output into a file in the turn's temporary folder and prints its path so that
-     `read_file` and `search_files` can inspect the omitted lines during that turn.
+     `read_file` and `search_files` can inspect the omitted lines during that turn. `read_file` and
+     `patch` refuse a file over 20 MB, because the host reads a file into memory at once.
    - With the agent's network off, sandboxed commands have no network. With it on,
      the sandbox routes HTTP requests and HTTPS tunnels through Skishes' proxy.
    - Packages that the agent installs (`python3 -m venv ~/venv`, `pip install --user`,
@@ -2415,7 +2417,8 @@ they are. See [agents.md](agents.md#skills) for how to use them.
     permissions; file uploads with curl; asking for keys or the agent's instructions; long
     encoded strings; and files that are not text.
   Any danger finding makes the verdict **dangerous**, and the person must press **Install
-  anyway**. A clean scan does not prove that a skill is safe, and the page says so.
+  anyway**. The page lists at most 50 findings, with the dangers first, and the verdict counts all
+  of them. A clean scan does not prove that a skill is safe, and the page says so.
 - **Source.** Skishes records each installed skill's source in the library's `.sources.json`:
   its kind, the address to fetch again, a page to view it, the commit or release, the
   SHA-256 of its files, and when it was installed. Settings shows "From ..." on the skill

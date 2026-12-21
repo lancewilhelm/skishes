@@ -207,7 +207,8 @@ Other browsers and devices stay signed in. A turn continues on the host even if
 you close every tab or sign out everywhere. Sign back in and open the thread to
 see its current progress or finished reply. A password reset link ends all of
 that account’s previous sessions. So does a new password that the host owner sets for
-someone with **Set password** in **Settings → People**.
+someone with **Set password** in **Settings → People**. When you change your own password on the
+**You** page, only the browser that you use for it stays signed in.
 
 ## An always-on server
 

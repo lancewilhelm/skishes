@@ -88,9 +88,14 @@ export function openRealFile(path: string): number {
   throw new Error(`"${basename(path)}" is not a regular file.`);
 }
 
-export function readRealFile(path: string): Buffer {
+/** Reads a whole file, or refuses one that is larger than `maxBytes`, because the host reads it into memory at once. */
+export function readRealFile(path: string, maxBytes: number): Buffer {
   const fd = openRealFile(path);
   try {
+    const { size } = fstatSync(fd);
+    if (size > maxBytes) {
+      throw new Error(`"${basename(path)}" is too large to read (${size.toLocaleString("en-US")} bytes, and the limit is ${maxBytes.toLocaleString("en-US")}).`);
+    }
     return readFileSync(fd);
   } finally {
     closeSync(fd);

@@ -22,7 +22,8 @@ describe("files opened by their real path", () => {
   test("reads, replaces, and deletes a file, and makes the folders that are missing", () => {
     const { workspace } = folders();
     const file = join(workspace, "notes", "today.md");
-    expect(readRealFile(file).toString()).toBe("inside");
+    expect(readRealFile(file, 100).toString()).toBe("inside");
+    expect(() => readRealFile(file, 5)).toThrow("too large to read (6 bytes, and the limit is 5)");
     writeRealFile(file, "new");
     expect(readFileSync(file, "utf8")).toBe("new");
     deleteRealFile(file);
@@ -37,7 +38,7 @@ describe("files opened by their real path", () => {
     writeFileSync(join(plain, "c.txt"), "");
     expect(statSync(deep).mode).toBe(statSync(join(plain, "c.txt")).mode);
     expect(statSync(join(workspace, "a", "b")).mode).toBe(statSync(plain).mode);
-    expect(() => readRealFile(join(workspace, "missing.txt"))).toThrow(expect.objectContaining({ code: "ENOENT" }));
+    expect(() => readRealFile(join(workspace, "missing.txt"), 100)).toThrow(expect.objectContaining({ code: "ENOENT" }));
   });
 
   test("a folder that became a link after the path was checked leads nowhere", () => {
@@ -46,7 +47,7 @@ describe("files opened by their real path", () => {
     renameSync(join(workspace, "notes"), join(workspace, "moved"));
     symlinkSync(outside, join(workspace, "notes"));
 
-    expect(() => readRealFile(file)).toThrow();
+    expect(() => readRealFile(file, 100)).toThrow();
     expect(() => writeRealFile(file, "changed")).toThrow();
     expect(() => writeRealFile(join(workspace, "notes", "new", "file.txt"), "changed")).toThrow();
     expect(() => deleteRealFile(file)).toThrow();
@@ -60,7 +61,7 @@ describe("files opened by their real path", () => {
     deleteRealFile(file);
     symlinkSync(join(outside, "today.md"), file);
 
-    expect(() => readRealFile(file)).toThrow(expect.objectContaining({ code: "ELOOP" }));
+    expect(() => readRealFile(file, 100)).toThrow(expect.objectContaining({ code: "ELOOP" }));
     expect(() => writeRealFile(file, "changed")).toThrow(expect.objectContaining({ code: "ELOOP" }));
     expect(readFileSync(join(outside, "today.md"), "utf8")).toBe("secret");
   });

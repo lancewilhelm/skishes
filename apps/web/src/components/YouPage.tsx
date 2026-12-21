@@ -190,7 +190,7 @@ function PasswordCard() {
     setStatus({
       kind: "ok",
       text: person.hasPassword
-        ? "Password updated."
+        ? "Password updated. Every other browser and command line that used the old one is signed out."
         : "Password saved. Sign-in is now active on Skishes and you stay signed in on this browser.",
     });
     close();

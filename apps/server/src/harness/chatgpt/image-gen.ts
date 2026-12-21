@@ -7,7 +7,7 @@ const DEFAULT_BASE_URL = "https://chatgpt.com/backend-api/codex";
 const API_MODEL = "gpt-image-2";
 const TIMEOUT_MS = 300_000;
 const MAX_ERROR_BODY_CHARS = 500;
-const MAX_IMAGE_INPUT_BYTES = 25 * 1024 * 1024;
+export const MAX_IMAGE_INPUT_BYTES = 25 * 1024 * 1024;
 export const MAX_IMAGE_REFERENCES = 16;
 
 export const IMAGE_ASPECT_RATIOS = ["landscape", "square", "portrait"] as const;

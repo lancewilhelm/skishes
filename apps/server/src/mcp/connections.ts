@@ -556,16 +556,27 @@ export class McpConnections {
   }
 
   private async oauthCredentials(personId: string, connection: ConnectionRow, force: boolean): Promise<McpOAuthCredentials> {
-    const saved = this.secrets.getMcpCredentials(personId, connection.id)?.oauth;
+    const read = () => this.secrets.getMcpCredentials(personId, connection.id)?.oauth;
+    const saved = read();
+    // The person may sign in again while a refresh of the old tokens runs. The new sign-in wins.
+    const replaced = () => {
+      const now = read();
+      return accessTokenOf(now) !== accessTokenOf(saved) ? now : undefined;
+    };
     try {
       if (!saved) throw new McpSignInRequiredError();
       const current = await this.oauth.current(`${personId}:${connection.id}`, connection.endpoint, saved, { force });
+      if (current === saved) return current;
+      const newer = replaced();
+      if (newer) return newer;
       // The connection may have been removed while the refresh ran.
-      if (current !== saved && this.findConnection(personId, connection.id)) {
+      if (this.findConnection(personId, connection.id)) {
         this.secrets.updateMcpCredentials(personId, connection.id, (credentials) => ({ ...credentials, oauth: current }));
       }
       return current;
     } catch (error) {
+      const newer = error instanceof McpSignInRequiredError ? replaced() : undefined;
+      if (newer) return newer;
       if (error instanceof McpSignInRequiredError && this.findConnection(personId, connection.id)) {
         this.store.db.run("UPDATE mcp_connections SET sign_in_required = 1 WHERE person_id = ? AND id = ?", [personId, connection.id]);
         this.changed(personId);
