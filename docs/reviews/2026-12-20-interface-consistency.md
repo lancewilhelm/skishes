@@ -2,7 +2,8 @@
 
 This scan looked for controls that do the same job in different ways, after the model picker became
 one control in [#120](https://github.com/lancewilhelm/skishes/pull/120). It started at `ebbd01c`.
-Nothing was changed. Each finding has a recommendation for the host owner to accept or reject.
+The scan itself changed nothing. The host owner accepted every recommendation, and all eight
+findings were built the same day, as [What was built](#what-was-built) lists.
 
 ## How it was done
 
@@ -155,3 +156,22 @@ and a checkbox in a form or a list.
 Findings 1, 6, and 7 are small fixes. Findings 2, 4, and 5 each add one shared control or module and
 move every caller to it, as #120 did for the model picker. Finding 3 is mostly text and two heading
 styles. Each can be its own pull request.
+
+## What was built
+
+The host owner approved the plain fixes as written. For findings 2, 3, and 4, the owner first chose one
+of three mockups for each.
+
+| Finding | Pull request |
+|---|---|
+| 1, 5, 6, 7, and 8: one error style, `dates.ts`, the task form as a page, the memory switch, a plain **New task** button, and one text field style | [#125](https://github.com/lancewilhelm/skishes/pull/125) |
+| 3: every Settings section starts with its name and one sentence, with one group heading style | [#129](https://github.com/lancewilhelm/skishes/pull/129) |
+| 2: `EmptyState` in a page size and an inline size, and `Loading` with a spinner | [#130](https://github.com/lancewilhelm/skishes/pull/130) |
+| 4: `SearchField` in a page size and a compact size, with a clear button | [#131](https://github.com/lancewilhelm/skishes/pull/131) |
+
+Two smaller points are still open:
+
+- **The phone list shows two × buttons while a person searches.** The round one clears the text, and
+  the larger **Close search** button leaves search. Both kept their old behavior.
+- **The boot screen's title and its Try again button have no style.** This was there before the scan,
+  and the scan did not list it.
