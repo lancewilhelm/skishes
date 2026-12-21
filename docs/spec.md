@@ -145,6 +145,7 @@ scripts, so the split does not change offline behavior.
       ├─ agent.json         settings, including the owner's host access grant; outside the sandbox
       ├─ AGENTS.md          instructions; outside the sandbox, edited via Skishes or `update_my_profile`
       ├─ avatar.<ext>       the agent's uploaded picture, if it has one
+      ├─ vault.bin          a locked Skish's encrypted conversations, memory, and instructions
       └─ workspace/         the agent's working folder: notes, scripts, outputs
 ```
 
@@ -2719,17 +2720,24 @@ complete SQLite database, with the same tables that `skishes.db` uses for one Sk
 one piece with AES-256-GCM. Bun's `node:crypto` and `bun:sqlite` do all of it, so the vault needs
 no new dependency.
 
-- **Inside the vault:** instructions (`AGENTS.md`), Skish notes, threads and their titles,
-  messages, saved model context and summaries, outside reads and their search index, pending
-  approvals and questions, and usage stats. Attachments sit beside it in `vault/files/` as one
-  encrypted file each.
+- **Inside the vault:** instructions (in the vault's `vault_profile` table, in place of
+  `AGENTS.md`), Skish notes, threads and their titles, messages, saved model context and
+  summaries, outside reads and their search index, pending approvals and questions, scheduled
+  tasks and their runs, and usage stats.
+- **No files yet.** A locked Skish refuses uploads and the files that tools make, with "A locked
+  Skish cannot keep files yet, because they would sit on disk unencrypted." **Planned:** each
+  attachment as one encrypted file beside the vault, decrypted in memory for the model.
 - **Outside the vault,** in `agent.json`: the name, the avatar, the default model, and
   `locked: true`, so that the sidebar can list the Skish while it is locked. `skishes.db` holds no
   rows for a locked Skish.
-- **Keys.** A random 256-bit key encrypts the vault. The file's header stores that key twice:
-  once wrapped with a key from the passcode (scrypt, N = 2^16, r = 8, about 70 ms and 64 MB once
-  per unlock), joined with the device key when the passcode is a six-digit code, and once wrapped
-  with a recovery key.
+- **Keys.** A random 256-bit key encrypts each vault, and the file's header holds that key,
+  sealed with the person's private key and bound to the person and the Skish. The private key is
+  one random key per person, in the `private_keys` table of `skishes.db`, sealed twice: with a key
+  from the passcode (scrypt, N = 2^16, r = 8, about 70 ms and 64 MB once per unlock, joined with
+  the device key when the passcode is a six-digit code) and with a key from the recovery key. So a
+  new passcode rewraps one key, and the vaults stay as they are. The header is also bound to the
+  sealed database, so neither can be swapped. The code is `apps/server/src/vault-crypto.ts` and
+  `apps/server/src/vault.ts`.
 - **Unlock.** The host decrypts the file and opens it as an in-memory SQLite database
   (`Database.deserialize`, with `temp_store = MEMORY`). Search, compaction, and turns then work
   as they do for any Skish.
@@ -2741,11 +2749,15 @@ no new dependency.
   database, and overwrites the key's buffer with zeros, unless **Run scheduled tasks while locked**
   is on (below). JavaScript can copy strings in memory, so
   this is a best effort, not a guarantee.
-- **No workspace at first.** A shell command or a file tool needs plain files on disk, so the
-  first version of a locked Skish has no workspace, no shell or file tools, no pages, and no
-  folder grants. It is a private conversation partner with memory and the person's
-  integrations. A workspace that lives only in memory while unlocked comes later, if it is
-  needed.
+- **No workspace at first.** A shell command or a file tool needs plain files on disk, so a
+  locked Skish's turns offer no commands or file tools (`files: false` on the turn), and the loop
+  refuses one that the model calls anyway. Its instructions leave out pages and workspace scripts,
+  and say that it cannot use files. It also never has the tools that write files or reach other
+  Skishes: attachments, image generation, page records, skills, messaging, and managing agents
+  (`LOCKED_OFF_TOOLS` in `apps/server/src/agents.ts`). Skills are off because the library is
+  shared and its skills mostly need files. It is a private conversation partner with memory and
+  the person's integrations. A workspace that lives only in memory while unlocked comes later, if
+  it is needed.
 - **Scheduled tasks while it is locked.** With no key in memory, nothing can read the vault, so its
   scheduled tasks wait. **Run scheduled tasks while locked**, a setting on each locked Skish that
   starts off, keeps the key in the host's memory from the first unlock until the host restarts, in
@@ -2763,14 +2775,35 @@ no new dependency.
   (`apps/server/src/harness/chatgpt/claude-subscription.ts`) and deletes them afterward. A host
   that crashes during a request leaves them behind, and a disk snapshot can keep them. Claude Code
   also holds the messages in an environment variable, which processes of the same user can read
-  while the request runs. Slice 1 tries passing the files through a pipe instead. Providers over
+  while the request runs. Passing the files through a pipe instead is not tried yet, because it
+  needs a real Claude request to check. Providers over
   HTTPS, such as the Anthropic and OpenAI APIs and ChatGPT, write nothing on the host. Every
   provider sees the conversation, as the table above says.
 
-A canary test proves the storage. It writes a unique word into a locked Skish's chat, runs a turn
-on the fake provider, locks the Skish, and then scans every file under `SKISHES_HOME` and the
-host's temporary folder for the word's bytes. The test fails if it finds the word anywhere. It runs
-on the fake provider, so it checks Skishes' own storage, not a provider's.
+A canary test proves the storage (`apps/server/test/vault.test.ts`). It writes a unique word into a
+locked Skish's chat over HTTP, runs a turn on the fake provider, stops the host, and then scans
+every file under `SKISHES_HOME`, including `skishes.db` and its write-ahead log, for the word's
+bytes and for the Skish's instructions. The test fails if it finds either anywhere. It runs on the
+fake provider, so it checks Skishes' own storage, not a provider's.
+
+#### How the store reaches a vault
+
+The store keeps one `skishes.db` and a vault for each open locked Skish. `bun:sqlite` runs each
+query synchronously, so the store points its `db` at one vault for the length of one method call,
+and the 400 callers of the store do not change. `apps/server/src/store-vaults.ts` lists how each
+method finds its database:
+
+- by Skish, for a method about one person's Skish, such as `createThread` or `listMemories`;
+- by row, for a method that names a thread, message, task, request, memory, or session by its ID;
+- across all of them, for a method that spans Skishes, such as the sidebar's thread list, whose
+  results it merges.
+
+Every other method uses `skishes.db` only. Usage, the fleet tools, groups, and conversations
+between Skishes leave a locked Skish out because its rows are not there. A call that another
+routed call makes keeps the outer call's database. A locked Skish whose vault is closed answers
+from an empty database that refuses writes, so its reads find nothing and a write fails with
+"This Skish is locked." A test fails when a public store method is in neither list. With no
+locked Skish on the host, every method runs as written.
 
 #### The passcode
 
@@ -2878,13 +2911,17 @@ that it saved) and offers to delete each one.
 Each slice is used live before the next. The lock switch stays under **Labs**, with a warning,
 until slice 3 lands.
 
-1. **The vault, and storage that is routed per Skish.** The vault format, the keys, saving,
+1. **The vault, and storage that is routed per Skish. Built.** The vault format, the keys, saving,
    and the store call from choke point 1. A test can create a locked Skish, but there is no UI
    yet. The riskiest assumption is that the code in `store.ts` and `chat.ts` can send one Skish's
    reads and writes to a second database without queries that join across Skishes, so this slice
-   tests it first.
-   This slice also tries passing Claude Subscription's files through a pipe.
-   *Check:* the canary test, and the existing chat tests run against a vault Skish.
+   tests it first. It held: one method (`searchMessages`) calls another inside the vault, and no
+   routed method needs a table from `skishes.db`. The turn's file tools, attachments, and About
+   you saves are refused here too, because each would put text outside the vault. The pipe for
+   Claude Subscription is not tried yet.
+   *Check:* the canary test, store tests that a locked Skish's rows are only in its vault, the test
+   that lists every store method, and tests of the passcode, the recovery key, the device key, and
+   the wait after wrong tries.
 2. **Create a locked Skish, unlock it, and lock it again.** The passcode and recovery key on the
    **You** page, **New locked Skish**, the passcode screen, **Lock**, relocking when idle, the
    delay after wrong tries, and choke points 2 and 3 with the census test.

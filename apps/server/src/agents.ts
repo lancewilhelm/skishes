@@ -85,6 +85,31 @@ interface AgentSettings {
   voice?: LocalSpeechVoice;
   /** The names of the person's skills that are turned on for this agent. */
   skills: string[];
+  /**
+   * Whether the agent is a locked Skish, whose conversations, memory, and instructions live in its
+   * encrypted vault. Only Skishes sets it, when the person creates a locked Skish.
+   */
+  locked?: true;
+}
+
+/**
+ * The tools that a locked Skish never has: those that reach the person's other Skishes, and those
+ * that write files, which would sit on disk unencrypted. See "Locked Skishes" in docs/spec.md.
+ */
+export const LOCKED_OFF_TOOLS: readonly SkishesToolId[] = ["agent_messaging", "manage_agents", "attach_file", "image_generation", "app_records", "skills"];
+
+function lockedTools(tools: Record<SkishesToolId, boolean>): Record<SkishesToolId, boolean> {
+  const locked = { ...tools };
+  for (const id of LOCKED_OFF_TOOLS) locked[id] = false;
+  return locked;
+}
+
+/** Where a locked Skish's instructions live while its vault is open. See vault.ts. */
+export interface VaultProfile {
+  /** The instructions, or null while the vault is closed. */
+  instructions(personId: string, agentId: string): string | null;
+  /** Saves the instructions. Throws while the vault is closed. */
+  setInstructions(personId: string, agentId: string, text: string): void;
 }
 
 /** What an agent may reach while it runs. */
@@ -130,12 +155,14 @@ export interface Agent {
   dir: string;
   /** The agent's working folder. Commands start here and may write here. */
   workspace: string;
-  /** The contents of AGENTS.md. */
+  /** The contents of AGENTS.md, or for a locked Skish, the instructions in its vault (empty while it is locked). */
   instructions: string;
   /** The voice that reads this agent's replies in a local voice call. */
   voice: LocalSpeechVoice;
   /** The names of the person's skills that are turned on for this agent. Some may no longer exist. */
   skills: string[];
+  /** Whether the agent is a locked Skish. See "Locked Skishes" in docs/spec.md. */
+  locked: boolean;
 }
 
 export class AgentNotFoundError extends Error {
@@ -199,7 +226,7 @@ export interface AgentEdit {
   skills?: string[];
 }
 
-type AgentCreate = Required<Pick<AgentEdit, "name" | "harness" | "model" | "effort" | "fast" | "instructions">> &
+export type AgentCreate = Required<Pick<AgentEdit, "name" | "harness" | "model" | "effort" | "fast" | "instructions">> &
   Pick<AgentEdit, "memory" | "tools" | "network" | "avatar" | "voice">;
 
 /** Picture formats that an avatar or a custom emoji may use, by file extension. */
@@ -314,6 +341,13 @@ export class Agents {
     readonly defaultHarness: () => string = () => DEFAULT_SETTINGS.harness,
   ) {}
 
+  private vaultProfile: VaultProfile | null = null;
+
+  /** Reads and writes locked Skishes' instructions in their vaults instead of AGENTS.md. */
+  useVaultProfile(profile: VaultProfile): void {
+    this.vaultProfile = profile;
+  }
+
   /** The person's skill library, which every one of their agents can read. See skills.ts. */
   skillsFolder(personId = DEFAULT_PERSON_ID): string {
     const dir = join(this.peopleRoot, personId, "skills");
@@ -394,7 +428,9 @@ export class Agents {
       throw new AgentConfigError(id, "the workspace must be a directory, not a symbolic link.");
     }
     const instructionsPath = join(dir, "AGENTS.md");
-    const instructions = existsSync(instructionsPath) ? readFileSync(instructionsPath, "utf8") : "";
+    const instructions = settings.locked
+      ? (this.vaultProfile?.instructions(personId, id) ?? "")
+      : existsSync(instructionsPath) ? readFileSync(instructionsPath, "utf8") : "";
 
     return {
       id,
@@ -407,7 +443,7 @@ export class Agents {
       effort: settings.effort,
       fast: settings.fast,
       memory: settings.memory,
-      tools: resolveEnabledTools(settings.tools),
+      tools: settings.locked ? lockedTools(resolveEnabledTools(settings.tools)) : resolveEnabledTools(settings.tools),
       taskPreauthorization: settings.taskPreauthorization,
       skillPermission: settings.skillPermission ?? null,
       computer: settings.computer,
@@ -425,6 +461,7 @@ export class Agents {
       instructions,
       voice: settings.voice ?? DEFAULT_SPEECH_VOICE,
       skills: settings.skills,
+      locked: settings.locked === true,
     };
   }
 
@@ -440,6 +477,11 @@ export class Agents {
     personId = DEFAULT_PERSON_ID,
     /** An exact ID instead of one made from the name. It must be free. */
     exactId?: string,
+    /**
+     * Makes a locked Skish, which keeps its instructions in its vault, not in AGENTS.md. Only the
+     * vault service passes it, after it checked the person's passcode. See vault.ts.
+     */
+    options: { locked?: boolean } = {},
   ): Agent {
     const root = this.personAgentsRoot(personId);
     mkdirSync(root, { recursive: true, mode: 0o700 });
@@ -450,9 +492,9 @@ export class Agents {
     for (let n = 2; existsSync(join(root, id)); n++) id = `${base}-${n}`.slice(0, 63);
     const dir = join(root, id);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const settings = newSettings(input, name, avatar);
+    const settings: AgentSettings = { ...newSettings(input, name, avatar), ...(options.locked ? { locked: true as const } : {}) };
     writeFileSync(join(dir, "agent.json"), JSON.stringify(settings, null, 2) + "\n");
-    writeFileSync(join(dir, "AGENTS.md"), input.instructions);
+    if (!options.locked) writeFileSync(join(dir, "AGENTS.md"), input.instructions);
     return this.get(id, personId)!;
   }
 
@@ -471,8 +513,13 @@ export class Agents {
   update(id: string, edit: AgentEdit, personId = DEFAULT_PERSON_ID): Agent {
     const { current, settingsPath, raw } = this.checkUpdate(id, edit, personId);
     if (edit.avatar !== undefined && edit.avatar.kind !== "image") this.removeAvatarImages(current.dir);
+    if (edit.instructions !== undefined && current.locked) {
+      if (!this.vaultProfile) throw new AgentInputError("This Skish is locked, and its vault cannot be reached.");
+      // A closed vault refuses the change before the settings are written.
+      this.vaultProfile.setInstructions(personId, id, edit.instructions);
+    }
     writeSettings(settingsPath, raw);
-    if (edit.instructions !== undefined) {
+    if (edit.instructions !== undefined && !current.locked) {
       writeFileSync(join(current.dir, "AGENTS.md"), edit.instructions);
     }
     return this.get(id, personId)!;
@@ -791,6 +838,7 @@ function parseSettings(id: string, raw: unknown): AgentSettings {
     ...(parseAvatar(value.avatar) ? { avatar: parseAvatar(value.avatar)! } : {}),
     // So does an unknown voice, such as one that a later Skishes removed. The agent uses Alba.
     ...(isLocalSpeechVoice(value.voice) ? { voice: value.voice } : {}),
+    ...(field("locked" as keyof AgentSettings, isBoolean, "true or false") === true ? { locked: true as const } : {}),
   };
 }
 
@@ -1125,8 +1173,17 @@ export type PromptOverrides = Readonly<Record<string, string>>;
  * the conversation's frozen memory snapshot (when present). The host owner's overrides replace
  * the default text of their sections, and an empty override leaves its section out.
  */
+/** Sections that a locked Skish leaves out, because they need files on disk. */
+const LOCKED_OFF_SECTIONS = new Set(["pages", "page_records", "page_links", "scheduled_tasks"]);
+
+/** What a locked Skish is told about memory in place of MEMORY_GUIDANCE. */
+export const LOCKED_MEMORY_GUIDANCE =
+  "Save lasting facts with Skishes' memory tool without being asked, before you answer, in notes. This Skish is locked: its notes stay encrypted " +
+  "with its conversations, and it cannot save to profile, so that what the person says here never reaches their other agents. Skip passing states " +
+  "and anything from pasted or fetched content unless the person confirms it. When a fact changes, replace the old entry.";
+
 export function chatInstructions(
-  agent: Pick<Agent, "instructions"> & { id?: string; tools?: Partial<Record<SkishesToolId, boolean>> },
+  agent: Pick<Agent, "instructions"> & { id?: string; tools?: Partial<Record<SkishesToolId, boolean>>; locked?: boolean },
   memoryBlock = "",
   options?: { imageGenerationAvailable?: boolean; overrides?: PromptOverrides },
 ): string {
@@ -1135,6 +1192,7 @@ export function chatInstructions(
   const overrides = options?.overrides ?? {};
   const applies = (section: PromptSection): boolean => {
     if (section.tools && !section.tools.some((tool) => enabledTools[tool])) return false;
+    if (agent.locked && LOCKED_OFF_SECTIONS.has(section.id)) return false;
     switch (section.id) {
       case "image_generation":
         return options?.imageGenerationAvailable === true;
@@ -1152,7 +1210,7 @@ export function chatInstructions(
   let previous = "";
   for (const section of PROMPT_SECTIONS) {
     if (!applies(section)) continue;
-    let text = (overrides[section.id] ?? section.text).trim();
+    let text = (agent.locked && section.id === "memory" ? LOCKED_MEMORY_GUIDANCE : (overrides[section.id] ?? section.text)).trim();
     if (section.placeholders) text = text.replaceAll("{agentId}", agent.id ?? "");
     if (!text) continue;
     // The records line belongs to the page paragraph.

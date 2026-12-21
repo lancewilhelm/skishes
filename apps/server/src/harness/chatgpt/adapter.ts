@@ -352,7 +352,10 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         }
       }
       const folders = shell.paths();
-      const builtInTools = request.access.builtInTools;
+      // A locked Skish has no computer, because its files would sit on disk unencrypted.
+      const builtInTools = request.files === false
+        ? { ...request.access.builtInTools, shell: false, files: false }
+        : request.access.builtInTools;
       const web = builtInTools.web ? this.options.web : undefined;
       const loopTools = TOOLS.filter((tool) => {
         const id = builtInToolOf(tool.name);
@@ -367,6 +370,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         tempDir: folders.temp,
         tempMount: this.sandbox().kind === "bubblewrap" && !folders.hostCommands ? "/tmp" : undefined,
         signal: request.signal,
+        ...(request.files === false ? { filesOff: true } : {}),
       };
       const answer = new AnswerText(request.emit);
       // The person's steering messages join the turn between rounds, and each starts a new answer.
@@ -401,7 +405,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           model: target.model,
           instructions: [
             request.instructions,
-            ...environment(folders, builtInTools),
+            ...(request.files === false ? [NO_FILES] : environment(folders, builtInTools)),
             ...(web ? [
               "Use web_search and web_fetch for public sources, and cite the pages you used. Keep private data and local addresses out of queries and URLs.",
             ] : []),
@@ -1126,7 +1130,9 @@ async function executeTool(
   // A model can name a tool that it was not offered, directly or through use_tool.
   const builtIn = builtInToolOf(name);
   if (builtIn && !context.builtInTools[builtIn]) {
-    const detail = `${name} is turned off for this Skish.`;
+    const detail = context.filesOff
+      ? `${name} is not available in a locked Skish, because its files would sit on disk unencrypted.`
+      : `${name} is turned off for this Skish.`;
     return { output: `Error: ${detail}`, detail, failed: true };
   }
   if (web && isExaTool(name)) {
@@ -1139,7 +1145,8 @@ async function executeTool(
       return { output: `Error: ${detail}`, detail, failed: true };
     }
   }
-  if (!skishesTools || TOOLS.some((tool) => tool.name === name)) return runTool(name, args, context);
+  const fileTool = TOOLS.some((tool) => tool.name === name);
+  if (!skishesTools || fileTool) return runTool(name, args, context);
   const result = await skishesTools.call(name, args);
   return result.kind === "success"
     ? { output: JSON.stringify(result.data), failed: false, ...(result.activity ? { activity: result.activity } : {}) }
@@ -1185,6 +1192,10 @@ function answerEveryCall(turn: Item[]): Item[] {
   flushPending();
   return result;
 }
+
+/** What a locked Skish is told in place of its computer. */
+const NO_FILES =
+  "# No computer\n\nThis Skish is locked, so you cannot run commands or read and write files. Its conversations stay encrypted on the host, and files would not. If the person asks for something that needs files or commands, say that a locked Skish cannot do it.";
 
 /**
  * The folders and limits of the agent's sandbox, as instructions for the model. An agent with

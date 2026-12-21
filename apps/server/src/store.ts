@@ -2,6 +2,8 @@ import { Database, type SQLQueryBindings } from "bun:sqlite";
 import { claudeModelId } from "./harness/chatgpt/claude-subscription.ts";
 import type { OutsideContent } from "./mcp/tokens.ts";
 import { DEFAULT_KEEP_BACKUPS } from "./update-backups.ts";
+import { VAULT_ROUTES, type VaultOwner } from "./store-vaults.ts";
+import type { PasscodeKind, ScryptParams } from "./vault-crypto.ts";
 import {
   type GroupSuggestion,
   type GroupWorkMark,
@@ -66,7 +68,13 @@ import {
   type UserPreferences,
 } from "@skishes/protocol";
 
-export const SCHEMA_VERSION = 51;
+export const SCHEMA_VERSION = 52;
+
+/** A route from VAULT_ROUTES with its method's types erased, as the store applies it. */
+type AnyVaultRoute =
+  | { by: "agent"; owner: (...args: unknown[]) => VaultOwner | "host" | "all"; withHost?: (vault: unknown, host: unknown) => unknown; merge?: (results: unknown[], ...args: unknown[]) => unknown }
+  | { by: "row"; table: string; column?: string; id: (...args: unknown[]) => string | null | undefined }
+  | { by: "all"; merge?: (results: unknown[], ...args: unknown[]) => unknown };
 
 /** How much of one outside read, such as a long web page, the thread keeps for comparing memory saves. */
 const MAX_OUTSIDE_READ_CHARS = 200_000;
@@ -549,18 +557,191 @@ interface MessagePatch {
   completedAt?: number | null;
 }
 
+/** Raised when a call needs a locked Skish's vault, and its vault is closed. */
+export class VaultLockedError extends Error {
+  constructor(readonly personId: string, readonly agentId: string) {
+    super("This Skish is locked. Unlock it with your private passcode first.");
+  }
+}
+
+/** The key of one person's Skish in the store's set of locked Skishes. */
+export function vaultKey(personId: string, agentId: string): string {
+  return `${personId}/${agentId}`;
+}
+
 export class Store {
-  readonly db: Database;
+  private readonly hostDb: Database;
+  /** The database that the current call uses, while a routed call runs. See store-vaults.ts. */
+  private scope: Database | null = null;
+  private readonly lockedAgents = new Set<string>();
+  private readonly openVaults = new Map<string, Database>();
+  /** An empty database that refuses writes. It answers for a locked Skish whose vault is closed. */
+  private sealedDb: Database | null = null;
+  /** Called after each call that used an open vault, with the vault's key, so that its owner can save it. */
+  onVaultUse: ((key: string) => void) | null = null;
 
   constructor(path: string) {
-    this.db = new Database(path, { create: true, strict: true });
-    this.db.run("PRAGMA journal_mode = WAL");
-    this.db.run("PRAGMA foreign_keys = ON");
+    this.hostDb = new Database(path, { create: true, strict: true });
+    this.hostDb.run("PRAGMA journal_mode = WAL");
+    this.hostDb.run("PRAGMA foreign_keys = ON");
     this.migrate();
+    this.installVaultRoutes();
+  }
+
+  /** The database for the current call: `skishes.db`, or a vault while a call routes to one. */
+  get db(): Database {
+    return this.scope ?? this.hostDb;
   }
 
   close(): void {
-    this.db.close();
+    this.hostDb.close();
+    this.sealedDb?.close();
+  }
+
+  // Locked Skishes
+
+  /** Records whether one person's Skish is locked. A locked Skish's rows live only in its vault. */
+  setLocked(personId: string, agentId: string, locked: boolean): void {
+    if (locked) this.lockedAgents.add(vaultKey(personId, agentId));
+    else this.lockedAgents.delete(vaultKey(personId, agentId));
+  }
+
+  isLocked(personId: string, agentId: string): boolean {
+    return this.lockedAgents.has(vaultKey(personId, agentId));
+  }
+
+  isVaultOpen(personId: string, agentId: string): boolean {
+    return this.openVaults.has(vaultKey(personId, agentId));
+  }
+
+  /**
+   * Starts answering a locked Skish's calls from `db`, its decrypted vault. Brings the vault's
+   * tables up to this build's schema, and marks work that stopped while it was open as interrupted.
+   */
+  attachVault(personId: string, agentId: string, db: Database): void {
+    const key = vaultKey(personId, agentId);
+    if (!this.lockedAgents.has(key)) throw new Error(`${key} is not a locked Skish.`);
+    db.run("PRAGMA foreign_keys = ON");
+    db.run("PRAGMA temp_store = MEMORY");
+    this.within(db, () => {
+      this.migrate();
+      this.recoverInterrupted();
+    });
+    this.openVaults.set(key, db);
+  }
+
+  /** Stops answering from a vault. The caller saves and closes it. */
+  detachVault(personId: string, agentId: string): Database | null {
+    const key = vaultKey(personId, agentId);
+    const db = this.openVaults.get(key) ?? null;
+    this.openVaults.delete(key);
+    return db;
+  }
+
+  /** The person's Skishes whose vaults are open. */
+  openVaultKeys(): string[] {
+    return [...this.openVaults.keys()];
+  }
+
+  /** Runs `run` with `db` as the store's database. Calls inside it keep that database. */
+  private within<T>(db: Database, run: () => T): T {
+    const previous = this.scope;
+    this.scope = db;
+    try {
+      return run();
+    } catch (error) {
+      if (db === this.sealedDb && /readonly/i.test(String((error as { code?: unknown }).code ?? (error as Error).message))) {
+        throw new VaultLockedError("", "");
+      }
+      throw error;
+    } finally {
+      this.scope = previous;
+    }
+  }
+
+  private sealed(): Database {
+    if (this.sealedDb) return this.sealedDb;
+    const db = new Database(":memory:", { strict: true });
+    this.within(db, () => this.migrate());
+    db.run("PRAGMA query_only = ON");
+    this.sealedDb = db;
+    return db;
+  }
+
+  /** Wraps each method in VAULT_ROUTES so that it runs in the right database. */
+  private installVaultRoutes(): void {
+    const self = this as unknown as Record<string, (...args: unknown[]) => unknown>;
+    for (const [name, route] of Object.entries(VAULT_ROUTES) as Array<[string, AnyVaultRoute]>) {
+      const original = (Store.prototype as unknown as Record<string, (...args: unknown[]) => unknown>)[name]!;
+      const generator = original.constructor.name === "GeneratorFunction";
+      self[name] = (...args: unknown[]) => {
+        // Without a locked Skish, and inside a routed call, the method runs as written.
+        if (this.scope || this.lockedAgents.size === 0) return original.apply(this, args);
+        return this.route(route, original, generator, args);
+      };
+    }
+  }
+
+  private route(route: AnyVaultRoute, original: (...args: unknown[]) => unknown, generator: boolean, args: unknown[]): unknown {
+    const call = (db: Database, key: string | null) => {
+      const result = this.within(db, () => original.apply(this, args));
+      if (key) this.onVaultUse?.(key);
+      return generator ? this.scopedIterator(db, key, result as Iterator<unknown>) : result;
+    };
+    const everywhere = (merge?: (results: unknown[], ...args: unknown[]) => unknown) => {
+      const results = [call(this.hostDb, null), ...[...this.openVaults].map(([key, db]) => call(db, key))];
+      return merge ? merge(results, ...args) : (results as unknown[][]).flat();
+    };
+    switch (route.by) {
+      case "all":
+        return everywhere(route.merge);
+      case "agent": {
+        const owner = route.owner(...args);
+        if (owner === "all") return everywhere(route.merge);
+        if (owner === "host") return call(this.hostDb, null);
+        const key = vaultKey(owner.personId, owner.agentId);
+        if (!this.lockedAgents.has(key)) return call(this.hostDb, null);
+        const vault = this.openVaults.get(key);
+        let result: unknown;
+        try {
+          result = vault ? call(vault, key) : call(this.sealed(), null);
+        } catch (error) {
+          if (error instanceof VaultLockedError) throw new VaultLockedError(owner.personId, owner.agentId);
+          throw error;
+        }
+        return route.withHost ? route.withHost(result, call(this.hostDb, null)) : result;
+      }
+      case "row": {
+        const id = route.id(...args);
+        if (id) {
+          const column = route.column ?? "id";
+          for (const [key, db] of this.openVaults) {
+            if (db.query(`SELECT 1 FROM ${route.table} WHERE ${column} = ? LIMIT 1`).get(id)) return call(db, key);
+          }
+        }
+        return call(this.hostDb, null);
+      }
+    }
+  }
+
+  /** Reads a generator's rows in its database, one `next()` at a time. */
+  private scopedIterator<T>(db: Database, key: string | null, inner: Iterator<T>): IterableIterator<T> {
+    const step = <R>(run: () => R): R => {
+      const result = this.within(db, run);
+      if (key) this.onVaultUse?.(key);
+      return result;
+    };
+    return {
+      [Symbol.iterator]() {
+        return this;
+      },
+      next: (...value: [] | [unknown]) => step(() => inner.next(...value)),
+      return: (value?: unknown) => step(() => inner.return?.(value) ?? { done: true, value: value as T }),
+      throw: (error?: unknown) => step(() => {
+        if (inner.throw) return inner.throw(error);
+        throw error;
+      }),
+    } as IterableIterator<T>;
   }
 
   /** Runs a query and maps each row that it returns. */
@@ -630,6 +811,31 @@ export class Store {
     if (version < 49) this.migrateToV49();
     if (version < 50) this.migrateToV50();
     if (version < 51) this.migrateToV51();
+    if (version < 52) this.migrateToV52();
+  }
+
+  /**
+   * Adds each person's private key for locked Skishes, and the table in which a vault keeps its
+   * Skish's instructions. The host database never holds rows in the second one.
+   */
+  private migrateToV52(): void {
+    this.db.transaction(() => {
+      this.db.run(`
+        CREATE TABLE IF NOT EXISTS private_keys (
+          person_id TEXT PRIMARY KEY,
+          kind TEXT NOT NULL,
+          kdf TEXT NOT NULL,
+          device INTEGER NOT NULL,
+          passcode_wrap TEXT NOT NULL,
+          recovery_wrap TEXT NOT NULL,
+          failed_tries INTEGER NOT NULL DEFAULT 0,
+          retry_at INTEGER,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        )`);
+      this.db.run("CREATE TABLE IF NOT EXISTS vault_profile (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+      this.db.run("PRAGMA user_version = 52");
+    })();
   }
 
   /** Lets a person start a temporary chat, which Skishes deletes when they leave it. */
@@ -3957,6 +4163,43 @@ export class Store {
     return this.getPendingRequest(id);
   }
 
+  // Private keys for locked Skishes
+
+  getPrivateKey(personId: string): StoredPrivateKey | null {
+    return this.one("SELECT * FROM private_keys WHERE person_id = $personId", { personId }, toPrivateKey);
+  }
+
+  /** Saves a person's private key, wrapped as it is now, and forgets their wrong tries. */
+  savePrivateKey(key: Omit<StoredPrivateKey, "failedTries" | "retryAt" | "createdAt" | "updatedAt">, now = Date.now()): void {
+    this.db
+      .query(
+        `INSERT INTO private_keys (person_id, kind, kdf, device, passcode_wrap, recovery_wrap, failed_tries, retry_at, created_at, updated_at)
+         VALUES ($personId, $kind, $kdf, $device, $passcodeWrap, $recoveryWrap, 0, NULL, $now, $now)
+         ON CONFLICT (person_id) DO UPDATE SET kind = $kind, kdf = $kdf, device = $device, passcode_wrap = $passcodeWrap,
+           recovery_wrap = $recoveryWrap, failed_tries = 0, retry_at = NULL, updated_at = $now`,
+      )
+      .run({
+        personId: key.personId,
+        kind: key.kind,
+        kdf: JSON.stringify(key.kdf),
+        device: key.device ? 1 : 0,
+        passcodeWrap: key.passcodeWrap,
+        recoveryWrap: key.recoveryWrap,
+        now,
+      });
+  }
+
+  /** Records a try with the passcode. A wrong one counts, and a right one clears the count. */
+  recordPasscodeTry(personId: string, right: boolean, retryAt: number | null): void {
+    this.db
+      .query(
+        right
+          ? "UPDATE private_keys SET failed_tries = 0, retry_at = NULL WHERE person_id = $personId"
+          : "UPDATE private_keys SET failed_tries = failed_tries + 1, retry_at = $retryAt WHERE person_id = $personId",
+      )
+      .run(right ? { personId } : { personId, retryAt });
+  }
+
   // People, sessions, and invites
 
   listPeople(): StoredPerson[] {
@@ -4998,4 +5241,47 @@ export function buildTypedFtsQuery(raw: string): string {
 export function publicAttachment(attachment: StoredAttachment): Attachment {
   const { storagePath: _storagePath, ...pub } = attachment;
   return pub;
+}
+
+/** A person's private key for locked Skishes, wrapped twice: with their passcode and with their recovery key. */
+export interface StoredPrivateKey {
+  personId: string;
+  kind: PasscodeKind;
+  kdf: ScryptParams;
+  /** Whether the host's device key is mixed into the passcode's key, as for a six-digit code. */
+  device: boolean;
+  /** The private key, sealed with the key from the passcode, base64. */
+  passcodeWrap: string;
+  /** The private key, sealed with the key from the recovery key, base64. */
+  recoveryWrap: string;
+  failedTries: number;
+  retryAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+function toPrivateKey(row: {
+  person_id: string;
+  kind: string;
+  kdf: string;
+  device: number;
+  passcode_wrap: string;
+  recovery_wrap: string;
+  failed_tries: number;
+  retry_at: number | null;
+  created_at: number;
+  updated_at: number;
+}): StoredPrivateKey {
+  return {
+    personId: row.person_id,
+    kind: row.kind === "code" ? "code" : "passphrase",
+    kdf: JSON.parse(row.kdf) as ScryptParams,
+    device: row.device === 1,
+    passcodeWrap: row.passcode_wrap,
+    recoveryWrap: row.recovery_wrap,
+    failedTries: row.failed_tries,
+    retryAt: row.retry_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
 }
