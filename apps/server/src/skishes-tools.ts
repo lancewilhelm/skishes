@@ -58,6 +58,7 @@ import {
   DEFAULT_IMAGE_BACKGROUND,
   DEFAULT_IMAGE_QUALITY,
   encodeInputImageDataUrl,
+  MAX_IMAGE_INPUT_BYTES,
   IMAGE_ASPECT_RATIOS,
   IMAGE_BACKGROUNDS,
   IMAGE_QUALITIES,
@@ -1836,7 +1837,7 @@ export class SkishesTools {
       throw new ToolInputError("Attachments must be 25 MB or smaller.");
     }
 
-    const bytes = new Uint8Array(readRealFile(targetReal));
+    const bytes = new Uint8Array(readRealFile(targetReal, MAX_ATTACHMENT_BYTES));
     const attachment = this.deps.chat.attachToMessage(
       run.threadId,
       run.messageId,
@@ -2013,7 +2014,7 @@ export class SkishesTools {
     const gate = await this.gateTaskChange(run, isPreauthorizedOneTime(fields, fields.agent, Date.now()) ? "oneTime" : null, "created", {
       title: `Create scheduled task "${fields.name}"`,
       summary: `${fields.agent.name} wants to create a new scheduled task, "${fields.name}".`,
-      details: describeOwnTaskCreate(fields),
+      details: describeTaskCreate(fields),
     });
     if ("refused" in gate) return gate.refused;
     const task = this.deps.scheduler.createTask(run.agentId, input, Date.now(), run.personId);
@@ -2029,7 +2030,7 @@ export class SkishesTools {
     const gate = await this.gateTaskChange(run, kind, "updated", {
       title: `Change scheduled task "${existing.name}"`,
       summary: `${agentName} wants to change its scheduled task "${existing.name}".`,
-      details: describeOwnTaskUpdate(existing, next),
+      details: describeTaskUpdate(existing, next),
     });
     if ("refused" in gate) return gate.refused;
     const updated = this.deps.scheduler.updateTask(taskId, patch, Date.now(), run.personId);
@@ -2913,14 +2914,18 @@ export class SkishesTools {
     const target = this.agentById(agentId, run.personId);
 
     const input = parseCreateTaskArgs(args);
-    this.deps.scheduler.validateCreateTask(agentId, input, Date.now(), run.personId);
+    const fields = this.deps.scheduler.validateCreateTask(agentId, input, Date.now(), run.personId);
 
     if (run.trigger !== "chat") {
       const refused = await this.approve(run, "created", "The person did not approve creating this scheduled task.", {
         toolName: "fleet_save_task",
         title: "Create scheduled task",
         summary: `Create scheduled task "${input.name}" on ${target.name} (${target.id}).`,
-        details: describeFleetTaskCreate(target, input),
+        details: [
+          { label: "Skish", value: `${target.name} (${target.id})` },
+          ...describeTaskCreate(fields),
+          ...(input.reporting ? [{ label: "Reporting", value: input.reporting }] : []),
+        ],
       });
       if (refused) return refused;
       this.deps.scheduler.validateCreateTask(agentId, input, Date.now(), run.personId);
@@ -2945,14 +2950,14 @@ export class SkishesTools {
     if (Object.keys(patch).length === 0) {
       throw new ToolInputError("Specify at least one scheduled task field to update.");
     }
-    this.deps.scheduler.validateUpdateTask(taskId, patch, Date.now(), run.personId);
+    const next = { ...this.deps.scheduler.validateUpdateTask(taskId, patch, Date.now(), run.personId), reporting: patch.reporting };
 
     if (run.trigger !== "chat") {
       const refused = await this.approve(run, "updated", "The person did not approve updating this scheduled task.", {
         toolName: "fleet_save_task",
         title: "Update scheduled task",
         summary: `Update scheduled task "${existing.name}" on ${target.name} (${target.id}).`,
-        details: describeFleetTaskUpdate(target, existing, patch),
+        details: [{ label: "Skish", value: `${target.name} (${target.id})` }, ...describeTaskUpdate(existing, next)],
       });
       if (refused) return refused;
       this.deps.scheduler.validateUpdateTask(taskId, patch, Date.now(), run.personId);
@@ -3811,8 +3816,8 @@ function parseTaskSettings(args: Record<string, unknown>) {
   };
 }
 
-/** Rows for an approval card about a task that an agent wants to create for itself. */
-function describeOwnTaskCreate(task: TaskFields): ApprovalDetailRow[] {
+/** Rows for an approval card about a new task. */
+function describeTaskCreate(task: TaskFields): ApprovalDetailRow[] {
   const rows: ApprovalDetailRow[] = [
     { label: "Task", value: task.name },
     { label: "Schedule", value: formatScheduleSummary(task.schedule) },
@@ -3820,13 +3825,13 @@ function describeOwnTaskCreate(task: TaskFields): ApprovalDetailRow[] {
   if (!task.enabled) rows.push({ label: "Starts", value: "Paused" });
   if (task.prompt) rows.push({ label: "Prompt", value: preview(task.prompt) });
   if (task.script) rows.push({ label: "Script", value: task.script });
-  if (task.harness !== null || task.model !== null) rows.push({ label: "Model", value: formatTaskModel(task) });
+  if (task.harness !== null || task.model !== null || task.effort !== null) rows.push({ label: "Model", value: formatTaskModel(task) });
   if (task.fast) rows.push({ label: "Fast mode", value: "On, which costs more" });
   return rows;
 }
 
-/** Rows for an approval card about a change to an agent's own task: each changed field, old → new. */
-function describeOwnTaskUpdate(current: TaskFields, next: TaskFields): ApprovalDetailRow[] {
+/** Rows for an approval card about a change to a task: each changed field, old → new. */
+function describeTaskUpdate(current: TaskFields, next: TaskFields): ApprovalDetailRow[] {
   const rows: ApprovalDetailRow[] = [{ label: "Task", value: current.name }];
   const changed = new Set(changedTaskFields(current, next));
   const change = (before: string, after: string) => `${before} → ${after}`;
@@ -3846,38 +3851,6 @@ function describeOwnTaskUpdate(current: TaskFields, next: TaskFields): ApprovalD
 function formatTaskModel(task: Pick<TaskFields, "harness" | "model" | "effort">): string {
   const parts = [task.harness ?? "The Skish's provider", task.model ?? "default model", ...(task.effort ? [task.effort] : [])];
   return parts.join(" · ");
-}
-
-function describeFleetTaskCreate(target: Agent, input: CreateScheduledTaskRequest): ApprovalDetailRow[] {
-  const rows: ApprovalDetailRow[] = [
-    { label: "Skish", value: `${target.name} (${target.id})` },
-    { label: "Task", value: input.name },
-    { label: "Schedule", value: formatScheduleSummary(input.schedule) },
-  ];
-  if (input.reporting) rows.push({ label: "Reporting", value: input.reporting });
-  if (input.enabled === false) rows.push({ label: "Starts", value: "Paused" });
-  if (input.script) rows.push({ label: "Script", value: input.script });
-  if (input.prompt?.trim()) rows.push({ label: "Prompt", value: preview(input.prompt) });
-  return rows;
-}
-
-function describeFleetTaskUpdate(
-  target: Agent,
-  existing: ScheduledTask,
-  patch: UpdateScheduledTaskRequest,
-): ApprovalDetailRow[] {
-  const rows: ApprovalDetailRow[] = [
-    { label: "Skish", value: `${target.name} (${target.id})` },
-    { label: "Task", value: patch.name !== undefined ? `${existing.name} → ${patch.name}` : existing.name },
-  ];
-  if (patch.schedule !== undefined) rows.push({ label: "Schedule", value: formatScheduleSummary(patch.schedule) });
-  if (patch.enabled !== undefined) rows.push({ label: "Status", value: patch.enabled ? "Enabled" : "Paused" });
-  if (patch.reporting !== undefined) rows.push({ label: "Reporting", value: patch.reporting });
-  if (patch.script !== undefined) rows.push({ label: "Script", value: patch.script ?? "(removed)" });
-  if (patch.prompt !== undefined) {
-    rows.push({ label: "Prompt", value: patch.prompt.trim() ? preview(patch.prompt) : "(cleared)" });
-  }
-  return rows;
 }
 
 const USE_ONLY = "The person lets you use skills but not change them. They can change this under Tools in your settings, or make the change themselves in Settings → Skills.";
@@ -4434,7 +4407,10 @@ function resolveInputImageSource(source: string, readRoots: readonly string[], h
   if (!stat.isFile()) {
     throw new ToolInputError(`The source image "${source}" is not a regular file.`);
   }
-  return encodeInputImageDataUrl(new Uint8Array(readRealFile(real)), `The source image "${source}"`);
+  if (stat.size > MAX_IMAGE_INPUT_BYTES) {
+    throw new ToolInputError(`The source image "${source}" exceeds the 25 MB input image limit.`);
+  }
+  return encodeInputImageDataUrl(new Uint8Array(readRealFile(real, MAX_IMAGE_INPUT_BYTES)), `The source image "${source}"`);
 }
 
 /** Resolves a target path inside `workspaceReal`, rejecting traversal, symlinks escaping it, and directories. */

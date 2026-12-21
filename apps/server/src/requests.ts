@@ -408,6 +408,13 @@ export class PendingRequestService {
       if (typeof value !== "string" || !value.trim()) {
         throw new ChatError(400, `Enter a value for "${field.label}".`);
       }
+      // Check every value before the first one is saved, so that a card is saved whole or not at all.
+      try {
+        this.secrets.checkValue(value);
+      } catch (error) {
+        if (error instanceof SecretError) throw new ChatError(error.status, `${field.label}: ${error.message}`);
+        throw error;
+      }
     }
 
     const savedKeys: string[] = [];

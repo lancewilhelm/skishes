@@ -208,6 +208,38 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
     expect((await owner.authStatus()).authenticated).toBe(true);
   });
 
+  test("changing your own password signs out your other sessions and keeps the one that made the change", async () => {
+    const { url } = startApp();
+    const owner = browserClient(url).client;
+    await owner.updateAccount({ newPassword: "owner-password" });
+    const alex = await owner.createPerson({ name: "Alex", username: "alex", password: "alex-password-0" });
+    const laptop = browserClient(url).client;
+    const phone = browserClient(url).client;
+    for (const device of [laptop, phone]) await device.login({ username: "alex", password: "alex-password-0" });
+    const cli = await new SkishesClient(url).login({ username: "alex", password: "alex-password-0", mode: "cli" });
+    const reset = await owner.createPersonInvite(alex.person.id);
+    const abort = new AbortController();
+    try {
+      const phoneEvents = phone.events(abort.signal);
+      expect((await phoneEvents.next()).value).toEqual({ type: "ready" });
+
+      // A new name alone signs nobody out.
+      await laptop.updateAccount({ name: "Alexis" });
+      expect((await phone.authStatus()).authenticated).toBe(true);
+
+      await laptop.updateAccount({ currentPassword: "alex-password-0", newPassword: "alex-password-1" });
+      expect((await laptop.authStatus()).authenticated).toBe(true);
+      expect((await phone.authStatus()).authenticated).toBe(false);
+      expect((await new SkishesClient(url, undefined, { token: cli.token! }).authStatus()).authenticated).toBe(false);
+      let ended = false;
+      while (!ended) ended = (await phoneEvents.next()).done === true;
+      await expect(new SkishesClient(url).getInvite(reset.inviteToken)).rejects.toMatchObject({ status: 404 });
+      expect((await owner.authStatus()).authenticated).toBe(true);
+    } finally {
+      abort.abort();
+    }
+  });
+
   test("a password that the owner replaces during a sign-in or a password change does not win", async () => {
     const { url, app } = startApp();
     const owner = browserClient(url).client;
@@ -221,7 +253,7 @@ describe("Slice 5: People, authentication, and strict per-person isolation", () 
     app.store.replacePersonPassword(alex.id, hash);
     await expect(signIn).rejects.toMatchObject({ status: 401 });
 
-    const change = app.auth.updateAccount(sam.id, { currentPassword: "sam-password-0", newPassword: "sam-password-2" }, true);
+    const change = app.auth.updateAccount(sam.id, { currentPassword: "sam-password-0", newPassword: "sam-password-2" }, null);
     app.store.replacePersonPassword(sam.id, hash);
     await expect(change).rejects.toMatchObject({ status: 409 });
 

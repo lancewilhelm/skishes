@@ -104,6 +104,12 @@ describe("Private secret requests and native approvals", () => {
     expect(pendingReq.kind).toBe("secret");
     expect(pendingReq.status).toBe("pending");
 
+    // One value that cannot be saved stops the whole card, before any value is saved.
+    await expect(client.submitSecretRequest(pendingReq.id, {
+      values: { client_id: "too-early", client_secret: "x".repeat(200_000), one_time_code: "1" },
+    })).rejects.toMatchObject({ status: 400, message: expect.stringContaining("Client Secret: Secret value must be under") });
+    expect(app.secrets.getValue("gmail.client_id")).toBeNull();
+
     // Submit the private card values directly to Skishes' host.
     const submitted = await client.submitSecretRequest(pendingReq.id, {
       values: {

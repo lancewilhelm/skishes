@@ -140,6 +140,11 @@ export class SecretStore {
     return toSummary(record);
   }
 
+  /** Throws when a value cannot be saved, so that a card with several values can check them all before it saves one. */
+  checkValue(value: string): void {
+    normalizeSecretValue(value);
+  }
+
   /** Removes a saved secret by key. Returns true if it existed. */
   delete(key: string, personId = DEFAULT_PERSON_ID): boolean {
     if (!isValidSecretKey(key)) {

@@ -4818,14 +4818,15 @@ export class Store {
   }
 
   /**
-   * Replaces a person's password for the host owner. It also signs the person out everywhere
-   * and cancels any unused invite or reset link, so an older link cannot undo the change.
+   * Replaces a person's password. It also signs the person out everywhere, apart from the session
+   * `keepSessionId` that made the change, and cancels any unused invite or reset link, so an older
+   * link cannot undo the change.
    */
-  replacePersonPassword(personId: string, passwordHash: string): StoredPerson | null {
+  replacePersonPassword(personId: string, passwordHash: string, keepSessionId: string | null = null): StoredPerson | null {
     return this.db.transaction(() => {
       const person = this.updatePerson(personId, { passwordHash });
       if (!person) return null;
-      this.deleteAuthSessionsForPerson(personId);
+      this.db.query("DELETE FROM auth_sessions WHERE person_id = $personId AND id IS NOT $keepSessionId").run({ personId, keepSessionId });
       this.db.query("DELETE FROM person_invites WHERE person_id = $personId AND used_at IS NULL").run({ personId });
       return person;
     })();

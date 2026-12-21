@@ -14,6 +14,8 @@ const MAX_TIMEOUT_S = 600;
 const READ_LINES = 500;
 const MAX_READ_LINES = 2000;
 const MAX_READ_CHARS = 100_000;
+/** The host reads a file into memory at once, so a huge one, such as a disk image, must not reach it. */
+const MAX_READ_FILE_BYTES = 20_000_000;
 const MAX_SEARCH_FILE_BYTES = 2_000_000;
 const SKIPPED_FOLDERS = new Set([".git", "node_modules", ".venv", "venv", "__pycache__"]);
 
@@ -214,7 +216,8 @@ function readFile(args: Record<string, unknown>, context: ToolContext): string {
       })
       .join("\n");
   }
-  const bytes = readRealFile(path);
+  checkReadable(stat.size, args.path);
+  const bytes = readRealFile(path, MAX_READ_FILE_BYTES);
   if (bytes.includes(0)) return `${args.path} is a binary file of ${bytes.length} bytes. Use the terminal to inspect it.`;
   const lines = bytes.toString("utf8").split("\n");
   if (lines.at(-1) === "") lines.pop();
@@ -248,8 +251,8 @@ function patch(args: Record<string, unknown>, context: ToolContext): string {
   const newText = requireString(args, "new_string");
   if (!oldText) throw new ToolError("old_string is empty. Use write_file to create a file.");
   if (oldText === newText) throw new ToolError("old_string and new_string are the same.");
-  statOrThrow(path, args.path);
-  const text = readRealFile(path).toString("utf8");
+  checkReadable(statOrThrow(path, args.path).size, args.path);
+  const text = readRealFile(path, MAX_READ_FILE_BYTES).toString("utf8");
   const count = text.split(oldText).length - 1;
   if (count === 0) throw new ToolError(`old_string is not in ${show(context, path)}. Read the file and copy the text exactly.`);
   if (count > 1 && args.replace_all !== true) {
@@ -294,7 +297,7 @@ function searchFiles(args: Record<string, unknown>, context: ToolContext): strin
       }
       continue;
     }
-    const bytes = readRealFile(file);
+    const bytes = readRealFile(file, maxFileBytes);
     if (bytes.includes(0)) continue;
     const lines = bytes.toString("utf8").split("\n");
     for (let index = 0; index < lines.length; index++) {
@@ -400,6 +403,12 @@ function statOrThrow(path: string, input: unknown) {
     return statSync(path);
   } catch {
     throw new ToolError(`${String(input)} does not exist.`);
+  }
+}
+
+function checkReadable(size: number, input: unknown): void {
+  if (size > MAX_READ_FILE_BYTES) {
+    throw new ToolError(`${String(input)} is too large (${size.toLocaleString("en-US")} bytes). Use the terminal instead, such as with head, tail, or sed.`);
   }
 }
 

@@ -1202,6 +1202,8 @@ describe("agent avatars over HTTP", () => {
     const res = await fetch(url + client.agentAvatarPath(made.id, pictured.avatar.version));
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("image/png");
+    // The browser may keep the picture, but only for the session that loaded it.
+    expect(res.headers.get("vary")).toBe("Cookie");
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(png);
 
     const back = await client.updateAgent(made.id, { avatar: { kind: "bot", shape: "coin", color: "lagoon" } });

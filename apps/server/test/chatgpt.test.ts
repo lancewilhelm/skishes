@@ -1,5 +1,5 @@
 import { describe, expect, setSystemTime, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ALL_BUILT_IN_TOOLS } from "@skishes/protocol";
@@ -702,6 +702,21 @@ describe("Skishes' agent loop tools", () => {
       "plan.md",
       "plan.md (26 bytes)",
     ]);
+  });
+
+  test("refuses a file that is too large for the host's memory, without reading it", async () => {
+    const workspace = agentWorkspace();
+    writeFileSync(join(workspace, "disk.img"), "");
+    // A sparse file: 8 GB long, with nothing on disk.
+    truncateSync(join(workspace, "disk.img"), 8_000_000_000);
+    const { outputs } = await runTools(
+      [
+        ["read_file", { path: "disk.img" }],
+        ["patch", { path: "disk.img", old_string: "a", new_string: "b" }],
+      ],
+      { cwd: workspace },
+    );
+    for (const output of outputs) expect(output).toContain("disk.img is too large (8,000,000,000 bytes). Use the terminal instead");
   });
 
   test("keeps file tools inside the agent's folders, even through a link", async () => {

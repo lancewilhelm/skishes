@@ -321,24 +321,27 @@ export class ConnectionService {
   private async handle(connectionId: string, adapter: MessagingAdapter, event: InboundEvent): Promise<void> {
     const connection = this.options.store.getConnection(connectionId);
     if (!connection?.enabled) return;
-    if (!this.options.store.recordConnectionEvent(connection.id, event.id)) return;
     const platform = PLATFORM_NAMES[connection.platform];
+    const links = connection.linkedUserId === null && event.kind === "message" && this.matchesLinkCode(connection.id, event.text);
 
-    if (connection.linkedUserId === null || event.userId !== connection.linkedUserId) {
-      if (connection.linkedUserId === null && event.kind === "message" && this.matchesLinkCode(connection.id, event.text)) {
-        this.options.store.updateConnection(connection.id, { linkedUserId: event.userId });
-        this.linkCodes.delete(connection.id);
-        this.publish(connection);
-        const agent = this.agentName(connection.agentId, connection.personId) ?? "this agent";
-        await adapter.post(event.reply, `Linked. Only you can talk to ${agent} here now.`);
-        return;
-      }
+    // Anyone who finds the bot can write to it, so an event from a stranger ends here, before Skishes saves anything.
+    if (!links && (connection.linkedUserId === null || event.userId !== connection.linkedUserId)) {
       const what = event.kind === "message" ? "message" : event.kind === "decision" ? "button press" : "command";
       // Never log what a stranger wrote.
       console.log(
         `Ignored a ${platform} ${what} from user ${event.userId}: only the linked person can use this bot (connection ${connection.id}).`,
       );
       if (event.kind === "decision") await event.acknowledge();
+      return;
+    }
+    if (!this.options.store.recordConnectionEvent(connection.id, event.id)) return;
+
+    if (links) {
+      this.options.store.updateConnection(connection.id, { linkedUserId: event.userId });
+      this.linkCodes.delete(connection.id);
+      this.publish(connection);
+      const agent = this.agentName(connection.agentId, connection.personId) ?? "this agent";
+      await adapter.post(event.reply, `Linked. Only you can talk to ${agent} here now.`);
       return;
     }
 

@@ -1262,6 +1262,9 @@ describe("Fleet tasks, transcripts, usage audit, and memory inspection (Slice 3)
       name: "Weekly Check",
       prompt: "Check status",
       schedule: { type: "daily", timeOfDay: "09:00", weekdays: [1] },
+      model: "large-model",
+      effort: "high",
+      fast: true,
     });
     await Bun.sleep(20);
     const r1 = app.requests.listForThread(schedThreadId).filter((r) => r.status === "pending");
@@ -1271,6 +1274,25 @@ describe("Fleet tasks, transcripts, usage audit, and memory inspection (Slice 3)
     const created = await createCall;
     expect(created.data).toMatchObject({ created: true, approved: true });
     const workerTaskId = created.data.task.id as string;
+
+    // The cards show what the change costs: the model, its effort, and fast mode.
+    expect((r1[0] as { details: unknown[] }).details).toEqual(expect.arrayContaining([
+      { label: "Model", value: "The Skish's provider · large-model · high" },
+      { label: "Fast mode", value: "On, which costs more" },
+    ]));
+    const updateCall = callTool(schedReq, "fleet_save_task", { taskId: workerTaskId, model: "larger-model", fast: false });
+    await Bun.sleep(20);
+    const update = app.requests.listForThread(schedThreadId).find((r) => r.status === "pending");
+    expect(update).toMatchObject({
+      details: [
+        { label: "Skish", value: expect.stringContaining(worker.id) },
+        { label: "Task", value: "Weekly Check" },
+        { label: "Model", value: "The Skish's provider · large-model · high → The Skish's provider · larger-model · high" },
+        { label: "Fast mode", value: "On → Off" },
+      ],
+    });
+    await client.rejectPendingRequest(update!.id);
+    expect((await updateCall).data).toMatchObject({ updated: false });
 
     // Scheduled fleet_delete_task -> rejected keeps the task.
     const deleteCall = callTool(schedReq, "fleet_delete_task", { taskId: workerTaskId });
