@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Message } from "@skishes/protocol";
-import { mergeNewest, withoutThreadNotices } from "../src/transcript.ts";
+import { grownStretch, mergeNewest, newestStretch, stretchAround, stretchBounds, withoutThreadNotices } from "../src/transcript.ts";
 
 function message(n: number, text = `Message ${n}`): Message {
   return { id: `m${n}`, threadId: "t", role: "user", text, activities: [], attachments: [], status: "complete", createdAt: n };
@@ -62,5 +62,49 @@ describe("withoutThreadNotices", () => {
     const result = withoutThreadNotices({ feed: [notice("a", "gone"), notice("b", "kept"), bot, said], other }, "gone");
     expect(result.feed!.map((message) => message.id)).toEqual(["b", "said"]);
     expect(result.other).toBe(other);
+  });
+});
+
+describe("the drawn stretch of a conversation", () => {
+  const long = range(1, 1000);
+  const whole = { from: null, to: null };
+  const shown = (stretch: Parameters<typeof stretchBounds>[1], messages = long) => {
+    const [start, end] = stretchBounds(messages, stretch);
+    return [messages[start]!.id, messages[end - 1]!.id];
+  };
+
+  test("a short conversation is drawn whole, and a long one opens at its newest messages", () => {
+    expect(newestStretch(range(1, 150))).toEqual(whole);
+    expect(newestStretch([])).toEqual(whole);
+    expect(shown(newestStretch(long))).toEqual(["m951", "m1000"]);
+    // An open end takes in new messages.
+    expect(shown(newestStretch(long), range(1, 1003))).toEqual(["m951", "m1003"]);
+  });
+
+  test("an old message opens with the ones around it, and a near one keeps what is drawn", () => {
+    expect(shown(stretchAround(long, whole, 99))).toEqual(["m75", "m149"]);
+    expect(shown(stretchAround(long, whole, 0))).toEqual(["m1", "m50"]);
+    expect(shown(stretchAround(long, whole, 990))).toEqual(["m966", "m1000"]);
+    const newest = newestStretch(long);
+    expect(stretchAround(long, newest, 970)).toBe(newest);
+    expect(shown(stretchAround(long, newest, 400))).toEqual(["m376", "m450"]);
+    expect(stretchAround(range(1, 100), whole, 5)).toEqual(whole);
+  });
+
+  test("it grows one step at a time to both ends, and older messages from the host join an open start", () => {
+    let stretch = stretchAround(long, whole, 99);
+    stretch = grownStretch(long, stretch, "after");
+    expect(shown(stretch)).toEqual(["m75", "m199"]);
+    stretch = grownStretch(long, grownStretch(long, stretch, "before"), "before");
+    expect(stretch.from).toBeNull();
+    expect(shown(stretch)).toEqual(["m1", "m199"]);
+    expect(shown(stretch, [message(0), ...long])).toEqual(["m0", "m199"]);
+    while (stretch.to !== null) stretch = grownStretch(long, stretch, "after");
+    expect(shown(stretch)).toEqual(["m1", "m1000"]);
+  });
+
+  test("a message that is gone, such as in a cleared feed, opens its end", () => {
+    expect(stretchBounds(range(500, 520), { from: "m75", to: "m149" })).toEqual([0, 21]);
+    expect(stretchBounds([], { from: "m75", to: "m149" })).toEqual([0, 0]);
   });
 });

@@ -496,7 +496,10 @@ through the host's proxy, with the person's local-network grants.
   results, and Enter or a click opens one. A message opens its thread, or the agent's feed,
   scrolled to the message, which lights up for a moment. When the message is older than the
   loaded pages, the web app asks for `GET /api/threads/:id/messages?before=…&through=<message>`,
-  which returns every message back to that one, plus 10 before it, in one page.
+  which returns every message back to that one, plus 10 before it, in one page. The view draws only
+  a stretch of about 75 messages around the result, and more as the person scrolls either way.
+  Until the stretch reaches the end, **Newest messages** above the message box goes there, and so
+  does sending a message.
 - **Phone layout.** On a screen 760px wide or narrower, Skishes opens to the **roster**, a
   list of every agent with its live avatar, the time of its latest activity, and either
   the thread that it is working on or its latest message. Each row has the same status dot
