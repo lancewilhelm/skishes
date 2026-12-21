@@ -3,6 +3,22 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-20. On a phone, the model picker sits under the message box and opens a sheet
+
+**A thread's model picker moves from beside Send to the row under the message box on a phone,
+and every model picker on a phone opens its choices in a sheet from the bottom of the screen.**
+Beside **Send**, the picker took about 40% of the box, so a placeholder such as "Start a new
+thread with Becks" broke after two words. The row under the box already holds **Temporary** on a
+new thread and the model picker on a computer, so the phone now matches the computer and loses
+only one short row in an open thread. A sheet gives the providers, models, reasoning levels, and
+fast mode full-size rows that are easy to tap, where the menu was squeezed to the width of the box.
+
+- We also considered putting the model in the header under the thread's title, and hiding it
+  behind the `+` button. The header option made the header taller and made the model look like
+  part of the thread's name. The `+` option hid which model would answer.
+- This replaces the entry "Phones use a roster instead of the sidebar drawer" on one point: the
+  model picker no longer sits in the message box.
+
 ## 2026-12-20. A working time takes the color of the agent that is working
 
 **The time on a working row, and the line on the phone's roster, use the accent of the agent that

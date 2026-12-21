@@ -503,8 +503,9 @@ through the host's proxy, with the person's local-network grants.
     Skishes** instead. An app's header has a way back, its name, and **Chat**,
     **Source**, and **History**. An app opened from All apps or Search goes back there.
   - **The message box** floats over the conversation, with `+` to attach a file. In a
-    thread, the model picker sits beside **Send**. The feed has no model picker. Every other place
-    that picks a model uses the same menu.
+    thread, the model picker sits under the message box, as it does on a computer, so the
+    box keeps its full width for typing. The feed has no model picker. On a phone, every
+    model picker opens its choices in a sheet from the bottom of the screen instead of a menu.
     Messages fade under the header and the message box. As on the desktop, the
     person's messages sit in bubbles and the agent's answers sit on the canvas with no
     background. Wide tables and code scroll sideways inside the answer.
