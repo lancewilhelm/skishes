@@ -29,6 +29,8 @@ Usage:
   skishes backup restore <file> [--home <empty folder>]
                              Restore a backup into a new folder that starts inactive
   skishes backup activate       Let a restored copy run its scheduled tasks, bots, and push
+  skishes backup prune --keep <number> [--dry-run]
+                             Delete all but the newest database backups that updates made
   skishes update [status|check|apply|rollback] [--channel dev|stable]
                              Check for a new build, install it and restart, or go back to
                              the previous build (the host owner turns updates on in Settings)

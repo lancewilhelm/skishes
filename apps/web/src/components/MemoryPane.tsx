@@ -21,6 +21,7 @@ import {
 } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { MemoryProposalCard, memoryAutoSaveDescription } from "./MemoryProposals.tsx";
+import { Switch } from "./Switch.tsx";
 
 export interface MemoryBlockInfo {
   id: MemoryBlock;
@@ -384,24 +385,19 @@ function MemoryAutoSave({ agent }: { agent: AgentSummary }) {
   const [saving, setSaving] = useState(false);
   return (
     <section className="memory-section memory-auto-save">
-      <label className="integration-check">
-        <input
-          type="checkbox"
-          checked={agent.memory.autoSave}
-          disabled={saving}
-          onChange={async (event) => {
-            setSaving(true);
-            await saveAgentMemorySettings(agent.id, { autoSave: event.target.checked });
-            setSaving(false);
-          }}
-        />
-        <span>
-          <span className="integration-service-name">Save memory without asking</span>
-          <span className="tool-card-desc">
-            {memoryAutoSaveDescription(agent.name, true)}
-          </span>
-        </span>
-      </label>
+      <Switch
+        label="Save memory without asking"
+        on={agent.memory.autoSave}
+        disabled={saving}
+        onChange={async (autoSave) => {
+          setSaving(true);
+          await saveAgentMemorySettings(agent.id, { autoSave });
+          setSaving(false);
+        }}
+      >
+        <strong>Save memory without asking</strong>
+        <span className="field-note">{memoryAutoSaveDescription(agent.name, true)}</span>
+      </Switch>
     </section>
   );
 }

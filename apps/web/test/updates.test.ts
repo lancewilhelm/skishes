@@ -1,10 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { AvailableUpdate, BuildInfo, UpdateStatus } from "@skishes/protocol";
 import {
+  backupKeepOptions,
+  backupsSummary,
   channelLabel,
   formatBuildVersion,
   formatLastCheck,
   formatLastUpdated,
+  pruneConfirmRequest,
+  pruneResultMessage,
   sidebarUpdateControl,
   updateConfirmRequest,
   updateInstallMessage,
@@ -84,7 +88,7 @@ describe("formatLastUpdated", () => {
       lastApplied: { from: "0.2.0-dev.1+be627f3", to: "0.2.0-dev.2+9f01a2b", at: 1000 },
     });
     expect(formatLastUpdated(status, fmtDate)).toBe(
-      "Updated to 0.2.0-dev.2+9f01a2b from 0.2.0-dev.1+be627f3 on DATE(1000).",
+      "Updated to 0.2.0-dev.2+9f01a2b from 0.2.0-dev.1+be627f3 DATE(1000).",
     );
   });
 
@@ -93,7 +97,7 @@ describe("formatLastUpdated", () => {
       build: makeBuild({ version: "0.2.0-dev.3+1111111" }),
       lastApplied: { from: "0.2.0-dev.1+be627f3", to: "0.2.0-dev.2+9f01a2b", at: 2000 },
     });
-    expect(formatLastUpdated(status, fmtDate)).toBe("Last updated to 0.2.0-dev.2+9f01a2b on DATE(2000).");
+    expect(formatLastUpdated(status, fmtDate)).toBe("Last updated to 0.2.0-dev.2+9f01a2b DATE(2000).");
   });
 
   test("reports never updated for an enabled host without lastApplied", () => {
@@ -325,5 +329,38 @@ describe("update helpers", () => {
     expect(updateInstallMessage({ version: "0.2.0", step: "backing-up" })).toBe(
       "Backing up the database 0.2.0…",
     );
+  });
+});
+
+describe("update backups", () => {
+  const backups = { count: 134, bytes: 532 * 1024 * 1024, newestAt: 2, oldestAt: 1 };
+
+  test("summarizes the count and size", () => {
+    expect(backupsSummary(backups)).toBe("134 backups, 532 MB in all.");
+    expect(backupsSummary({ count: 0, bytes: 0, newestAt: null, oldestAt: null })).toBe("No backups yet.");
+  });
+
+  test("offers keeping every backup, marks the default, and keeps a custom number in the list", () => {
+    const options = backupKeepOptions(5);
+    expect(options[0]).toEqual({ value: 0, label: "Keep every backup" });
+    expect(options.find((option) => option.value === 5)?.label).toBe("Keep the newest 5 (default)");
+    expect(backupKeepOptions(7).map((option) => option.value)).toEqual([0, 1, 2, 3, 5, 7, 10, 20, 50]);
+  });
+
+  test("asks before deleting, and has nothing to ask when nothing would go", () => {
+    expect(pruneConfirmRequest(backups, 5)).toMatchObject({ title: "Delete 129 old backups?", confirmLabel: "Delete backups", danger: true });
+    expect(pruneConfirmRequest({ ...backups, count: 5 }, 5)).toBeNull();
+    expect(pruneConfirmRequest(backups, 0)).toBeNull();
+  });
+
+  test("says what was deleted and what could not be", () => {
+    expect(
+      pruneResultMessage({
+        removed: [{ name: "before-0.2.0-dev.1", bytes: 4 * 1024 * 1024 }],
+        failed: [{ name: "before-0.2.0-dev.2", error: "It holds notes.txt." }],
+        freedBytes: 4 * 1024 * 1024,
+        backups,
+      }),
+    ).toBe("Deleted 1 backup and freed 4.0 MB. 1 folder could not be deleted: It holds notes.txt.");
   });
 });

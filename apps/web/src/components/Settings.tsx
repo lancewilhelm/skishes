@@ -74,6 +74,7 @@ import { errorMessage } from "../errors.ts";
 import { copyText } from "../clipboard.ts";
 import { Field } from "./Field.tsx";
 import { PhoneSettings } from "./PhoneSettings.tsx";
+import { formatDate } from "../dates.ts";
 
 const UsagePane = lazyView(() => import("./UsagePane.tsx").then((module) => module.UsagePane));
 
@@ -128,7 +129,7 @@ const GROUPS: SectionGroup[] = [
       { id: "access", icon: "shield", keywords: "host access commands mcp local command servers" },
       { id: "systemPrompt", icon: "edit", keywords: "instructions prompt guidance model behavior" },
       { id: "hostFeatures", icon: "tool", keywords: "skish computers browser speech install cuda gpu" },
-      { id: "updates", icon: "download", keywords: "version channel stable dev install" },
+      { id: "updates", icon: "download", keywords: "version channel stable dev install backups" },
       { id: "usage", icon: "chart", keywords: "tokens turns storage" },
       { id: "logs", icon: "logs", keywords: "errors log" },
     ],
@@ -1045,7 +1046,7 @@ function SecretsPane() {
                   <span>·</span>
                   <span>{SECRET_SOURCE_LABEL[item.source]}</span>
                   <span>·</span>
-                  <span>Updated {new Date(item.updatedAt).toLocaleDateString()}</span>
+                  <span>Updated {formatDate(item.updatedAt)}</span>
                 </div>
               </div>
               <button

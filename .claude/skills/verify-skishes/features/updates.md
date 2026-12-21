@@ -22,6 +22,9 @@ previous build back. Nothing is fetched until the owner checks or turns on autom
   own dialog first.
 - `updates-cli`: `skishes update status` and `skishes update apply` report and install through the host.
 - `updates-rollback`: `skishes update rollback` swaps `skishes.previous` back and restarts the service.
+- `updates-backups`: the Updates pane shows the number and size of the `backups/before-*` folders,
+  **Delete old backups** keeps the newest N, `skishes backup prune --keep N [--dry-run]` does the same,
+  and a new build deletes all but the newest 5 a minute after an update.
 
 ## How to get to it (user POV)
 
@@ -72,6 +75,17 @@ systemd entries are untouched. Below, `E=$SKISHES_VERIFY_RUN/evidence/updates`.
    `Switch to Stable installs 0.1.9, which is older than this build (0.2.0-dev.2+<commit>).` and
    has **Cancel** and **Install**. Save a snapshot, then click `--role button --name Cancel`. The
    host keeps running dev build 2 (`$V updates cli update status`).
+
+8. `updates-backups`: this works on a plain `$V up` run, because the pane shows backups even on a
+   source build. Seed `<run>/home/backups` with many `before-<version>/skishes.db` folders whose
+   copies have rising modification times (sparse files from `truncate` give realistic sizes). Open
+   `/settings/updates`, check the count and size under **Backups**, click **Delete old backups**,
+   confirm `Delete backups` in the dialog, and wait for `Deleted <n> backups`. Reseed and run
+   `$V cli backup prune --keep 5 --dry-run`, then without `--dry-run`. For the automatic prune, run
+   `$V updates start`, seed again, apply the update, and wait about 70 seconds: `backups/` then holds
+   the newest 4 seeded folders plus `before-0.2.0-dev.2+<commit>`, and the host log says
+   `Skishes deleted <n> old update backups and kept the newest 5.` If the settings were saved on a
+   source run, the channel is Stable, so run `$V updates cli update check --channel dev` first.
 
 ## Gotchas
 

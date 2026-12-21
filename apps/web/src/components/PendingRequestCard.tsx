@@ -11,6 +11,7 @@ import { lineDiff } from "../line-diff.ts";
 import { AlwaysAllowButton } from "./AlwaysAllowButton.tsx";
 import { Icon } from "./Icon.tsx";
 import { ScanResult } from "./ScanResult.tsx";
+import { formatTime } from "../dates.ts";
 
 export function PendingRequestCard({ request }: { request: PendingRequest }) {
   if (request.kind === "question") {
@@ -54,7 +55,7 @@ function ApprovalRequestCard({ request }: { request: Extract<PendingRequest, { k
       {request.expiresAt && (
         <p className="field-note">
           If nobody answers by{" "}
-          {new Date(request.expiresAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}, this
+          {formatTime(request.expiresAt)}, this
           expires and nothing is done.
         </p>
       )}

@@ -86,7 +86,14 @@ import type {
   WorkspaceSearchResult,
 } from "./types.ts";
 import type { AppRecord, AppRecordCollection, PutAppRecordRequest } from "./app-records.ts";
-import type { ApplyUpdateRequest, UpdateSettingsPatch, UpdateStatus } from "./updates.ts";
+import type {
+  ApplyUpdateRequest,
+  PruneBackupsRequest,
+  PruneBackupsResult,
+  UpdateBackups,
+  UpdateSettingsPatch,
+  UpdateStatus,
+} from "./updates.ts";
 import type { HostState } from "./host.ts";
 import type { CompactionSettings, CompactionSettingsPatch } from "./compaction.ts";
 import type { SystemPromptPatch, SystemPromptPreview, SystemPromptSettings } from "./system-prompt.ts";
@@ -203,6 +210,16 @@ export class SkishesClient {
   /** Starts installing the channel's build. The host restarts when it finishes. */
   applyUpdate(input: ApplyUpdateRequest = {}): Promise<UpdateStatus> {
     return this.request("POST", "/api/updates/apply", input);
+  }
+
+  /** How many database backups from before updates the host keeps, and their size. Owner only. */
+  getUpdateBackups(): Promise<UpdateBackups> {
+    return this.request("GET", "/api/updates/backups");
+  }
+
+  /** Deletes all but the newest backups from before updates. Owner only. */
+  pruneUpdateBackups(input: PruneBackupsRequest = {}): Promise<PruneBackupsResult> {
+    return this.request("POST", "/api/updates/backups/prune", input);
   }
 
   /** The host owner's compaction settings. */

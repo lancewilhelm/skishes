@@ -1,6 +1,9 @@
-import type { ReleaseChannel } from "@skishes/protocol";
-import { useEffect } from "react";
+import type { ReleaseChannel, UpdateBackups } from "@skishes/protocol";
+import { useCallback, useEffect, useState } from "react";
+import { confirmAction } from "../confirm.ts";
+import { errorMessage } from "../errors.ts";
 import {
+  api,
   checkForUpdates,
   installAvailableUpdate,
   loadUpdateStatus,
@@ -8,14 +11,19 @@ import {
   useStore,
 } from "../store.ts";
 import {
+  backupKeepOptions,
+  backupsSummary,
   channelLabel,
   formatBuildVersion,
   formatLastCheck,
   formatLastUpdated,
+  pruneConfirmRequest,
+  pruneResultMessage,
   updateInstallMessage,
 } from "../updates.ts";
 import { Switch } from "./Switch.tsx";
 import { Icon } from "./Icon.tsx";
+import { formatDayTime } from "../dates.ts";
 
 const CHANNELS: { id: ReleaseChannel; label: string; hint: string }[] = [
   { id: "stable", label: "Stable", hint: "Releases that the owner publishes on purpose." },
@@ -40,7 +48,7 @@ export function UpdatesPane() {
         <div className="updates-header">
           <h3>Updates</h3>
         </div>
-        {error ? <p className="secret-error">{error}</p> : <p className="field-note">Loading…</p>}
+        {error ? <p className="field-note error">{error}</p> : <p className="field-note">Loading…</p>}
       </div>
     );
   }
@@ -82,7 +90,7 @@ export function UpdatesPane() {
       </div>
 
       {error && (
-        <p className="secret-error" role="alert">
+        <p className="field-note error" role="alert">
           {error}
         </p>
       )}
@@ -141,7 +149,7 @@ export function UpdatesPane() {
                     {available.older ? `${available.version} is older than this build` : `${available.version} is available`}
                   </strong>
                   <div className="field-note">
-                    {channelLabel(available.channel)} build from {new Date(available.publishedAt).toLocaleString()}.{" "}
+                    {channelLabel(available.channel)} build, published {formatDayTime(Date.parse(available.publishedAt), { inSentence: true })}.{" "}
                     <a href={available.releaseUrl} target="_blank" rel="noopener noreferrer" className="link">
                       Release notes
                     </a>
@@ -168,6 +176,88 @@ export function UpdatesPane() {
           )}
         </>
       )}
+
+      <BackupsSection keep={settings.keepBackups} locked={busy || activeInstall !== null} />
     </div>
+  );
+}
+
+/** The database copies that updates leave in backups/, the number to keep, and a button that deletes the rest. */
+function BackupsSection({ keep, locked }: { keep: number; locked: boolean }) {
+  const [backups, setBackups] = useState<UpdateBackups | null>(null);
+  const [pruning, setPruning] = useState(false);
+  const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      setBackups(await api.getUpdateBackups());
+    } catch (error) {
+      setMessage({ kind: "error", text: errorMessage(error, "Skishes could not read the backups folder.") });
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const prune = async () => {
+    if (!backups) return;
+    const request = pruneConfirmRequest(backups, keep);
+    if (!request || !(await confirmAction(request))) return;
+    setPruning(true);
+    setMessage(null);
+    try {
+      const result = await api.pruneUpdateBackups({ keep });
+      setBackups(result.backups);
+      setMessage({ kind: result.failed.length > 0 ? "error" : "ok", text: pruneResultMessage(result) });
+    } catch (error) {
+      setMessage({ kind: "error", text: errorMessage(error, "Skishes could not delete the old backups.") });
+      void load();
+    } finally {
+      setPruning(false);
+    }
+  };
+
+  const canPrune = backups !== null && pruneConfirmRequest(backups, keep) !== null;
+
+  return (
+    <section className="update-backups" aria-labelledby="update-backups-title">
+      <h4 id="update-backups-title">Backups</h4>
+      <p className="field-note">
+        Before each update, Skishes copies the database into the backups folder, so that you can go back.{" "}
+        {backups ? backupsSummary(backups) : "Measuring…"}
+      </p>
+      <label className="field">
+        <span>Backups to keep</span>
+        <select
+          value={keep}
+          disabled={locked || pruning}
+          onChange={(event) => void saveUpdateSettings({ keepBackups: Number(event.target.value) })}
+        >
+          {backupKeepOptions(keep).map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="field-note">
+        {keep === 0
+          ? "Skishes never deletes these backups by itself."
+          : `After an update starts and runs for a minute, Skishes deletes all but the newest ${keep}. The backup from before this version always stays.`}
+      </p>
+      {keep > 0 && (
+        <div className="update-check-row">
+          <button type="button" className="button danger" disabled={!canPrune || locked || pruning} onClick={() => void prune()}>
+            {pruning ? "Deleting…" : "Delete old backups"}
+          </button>
+        </div>
+      )}
+      {message && (
+        <p className={`field-note${message.kind === "error" ? " error" : ""}`} role={message.kind === "error" ? "alert" : "status"}>
+          {message.text}
+        </p>
+      )}
+    </section>
   );
 }

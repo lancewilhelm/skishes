@@ -62,7 +62,7 @@ export function SystemPromptPane() {
       <SystemPromptPreview version={previewVersion} />
 
       {error && (
-        <p className="secret-error" role="alert">
+        <p className="field-note error" role="alert">
           {error}
         </p>
       )}
@@ -188,7 +188,7 @@ function SystemPromptPreview({ version }: { version: number }) {
         folders and network access, and Skishes adds short notes for scheduled reports, reactions, messages between Skishes, and page chats.
       </p>
       {error ? (
-        <p className="secret-error" role="alert">
+        <p className="field-note error" role="alert">
           {error}
         </p>
       ) : (

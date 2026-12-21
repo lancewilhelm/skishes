@@ -6,6 +6,7 @@ import {
   dismissError,
   loadAuthStatus,
   openAgent,
+  closeTaskEditor,
   openAgentSettings,
   openConversation,
   openSettings,
@@ -29,8 +30,9 @@ import { SearchDialog } from "./SearchDialog.tsx";
 import { ThreadsView } from "./ThreadsView.tsx";
 import { HeaderCallSlot } from "./HeaderCallSlot.ts";
 import { Deferred, lazyView } from "./Deferred.tsx";
-import { AGENT_SETTINGS_TITLES } from "../view.ts";
+import { AGENT_SETTINGS_TITLES, agentSettingsTitle } from "../view.ts";
 import { YouHeaderActions } from "./YouHeaderActions.tsx";
+import { formatDayTime } from "../dates.ts";
 
 // The first screen needs none of these, so each loads the first time it opens.
 const Settings = lazyView(() => import("./Settings.tsx").then((module) => module.Settings));
@@ -63,7 +65,7 @@ export function App() {
           <div className="auth-card">
             <div className="auth-brand">Skishes</div>
             <h1 className="auth-title">Cannot connect</h1>
-            <p className="auth-error">{bootError}</p>
+            <p className="field-note error">{bootError}</p>
             <button type="button" className="primary" onClick={() => void loadAuthStatus()}>
               Try again
             </button>
@@ -97,7 +99,7 @@ export function App() {
     ) : page.kind === "app" ? (
       <AppView key={`${agentId}/${page.slug}`} agentId={agentId} slug={page.slug} />
     ) : page.kind === "settings" ? (
-      <Deferred><AgentSettingsPage agentId={agentId} section={page.section} /></Deferred>
+      <Deferred><AgentSettingsPage agentId={agentId} section={page.section} taskId={page.task} /></Deferred>
     ) : page.kind === "you" ? (
       <Deferred><YouPage /></Deferred>
     ) : (
@@ -295,7 +297,18 @@ function ViewHeader({ callSlot }: { callSlot: (element: HTMLDivElement | null) =
         </>
       ) : page.kind === "settings" ? (
         <>
-          {page.section ? (
+          {page.task ? (
+            <button
+              type="button"
+              className="view-head-back"
+              onClick={() => closeTaskEditor(view.agentId)}
+              aria-label="Back to scheduled tasks"
+              title="Back to scheduled tasks"
+            >
+              <Icon name="back" size={16} />
+              <span className="view-head-back-label">{AGENT_SETTINGS_TITLES.tasks}</span>
+            </button>
+          ) : page.section ? (
             <button
               type="button"
               className="view-head-back"
@@ -307,7 +320,7 @@ function ViewHeader({ callSlot }: { callSlot: (element: HTMLDivElement | null) =
               <span className="view-head-back-label">{name} settings</span>
             </button>
           ) : back}
-          <h1 className="view-head-title">{page.section ? AGENT_SETTINGS_TITLES[page.section] : `${name} settings`}</h1>
+          <h1 className="view-head-title">{agentSettingsTitle(page, `${name} settings`)}</h1>
         </>
       ) : page.kind === "you" ? (
         <>
@@ -377,7 +390,7 @@ function Notices() {
             <Icon name="alert" size={16} />
             <span>
               This is a restored copy
-              {restoredCopy.backupCreatedAt !== null && ` of a backup from ${new Date(restoredCopy.backupCreatedAt).toLocaleString()}`}.
+              {restoredCopy.backupCreatedAt !== null && ` of a backup made ${formatDayTime(restoredCopy.backupCreatedAt, { inSentence: true })}`}.
               Scheduled tasks, bots, and notifications are off until{" "}
               {isOwner ? "you activate it." : "the host owner activates it."}
             </span>

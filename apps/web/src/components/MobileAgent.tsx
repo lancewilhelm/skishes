@@ -6,10 +6,11 @@ import {
   effortName,
   modelName,
   openAgent,
+  closeTaskEditor,
   openAgentSettings,
   useStore,
 } from "../store.ts";
-import { AGENT_SETTINGS_TITLES, type AgentSettingsSection, type Page, type View } from "../view.ts";
+import { type AgentSettingsSection, agentSettingsTitle, type Page, type View } from "../view.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon, type IconName } from "./Icon.tsx";
 import { ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
@@ -198,14 +199,15 @@ function MobileAgentHeader({
         <button
           type="button"
           className="icon-button mobile-icon-button"
-          aria-label={page.section ? `Back to ${name} settings` : `Back to ${name}`}
-          onClick={() => (page.section ? openAgentSettings(agentId) : openAgent(agentId))}
+          aria-label={page.task ? "Back to scheduled tasks" : page.section ? `Back to ${name} settings` : `Back to ${name}`}
+          onClick={() =>
+            page.task ? closeTaskEditor(agentId) : page.section ? openAgentSettings(agentId) : openAgent(agentId)}
         >
           <Icon name="back" size={22} />
         </button>
         <div className="mobile-title">
           {agent && <AgentAvatar agent={agent} size={26} />}
-          <h1>{page.section ? AGENT_SETTINGS_TITLES[page.section] : "Settings"}</h1>
+          <h1>{agentSettingsTitle(page, "Settings")}</h1>
         </div>
         <span className="mobile-head-spacer" />
       </header>

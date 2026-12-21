@@ -46,6 +46,63 @@ format is supported, because every server that the owner named speaks it.
 - **No new network traffic.** Skishes contacts an endpoint only at the address that the owner gave,
   and only to open the model list or run a turn.
 
+## 2026-12-20. Skishes deletes old backups from before updates, and keeps the newest 5
+
+**After each update that works, Skishes keeps the newest 5 `backups/before-<version>/` folders and
+deletes the rest** (`apps/server/src/update-backups.ts`). Before, Skishes never deleted them, and the
+docs said so. The owner's host had 134 of them, about 532 MB, and each new one is about 13 MB.
+
+- **An update works when the new build starts and runs for a minute.** The build that the update
+  installed prunes once, when the update that the store recorded names it. A build that crashes
+  at start never prunes, a failed install records no update, and a rollback runs another build,
+  so none of those delete anything.
+- **"Newest" is the order of the updates, not of the versions.** It is the modification time of
+  each `skishes.db` copy, with the version, compared by its parts, as a tie-break. Version order
+  is wrong after a switch from Dev to an older Stable build, and folder names do not sort:
+  `dev.100` sorts before `dev.99` as text, and the first folder, `before-0.2.0-dev.1`, has no commit.
+- **The backup from before the running build always stays**, on top of the newest ones, because
+  `update rollback` names it when it refuses.
+- **Only the updater's own folders go.** A folder must be named `before-*` and hold `skishes.db`,
+  and Skishes leaves one with any other file in place and logs it. It never touches archives from
+  `skishes backup create` or the trash.
+- **A crash halfway is safe.** Each folder is renamed to `.deleting-before-*` first, so that it
+  stops counting as a backup at once, and the next prune removes what is left. Deletion runs on
+  the async file API, eight folders at a time, so 130 folders take well under a second and do not
+  hold up the host.
+- **The owner sets the number in Settings → Updates.** The menu offers 1 to 50, and **Keep every
+  backup** (0) turns automatic deletion off. The number lives in `host_settings`, so that it needs
+  no schema change. The pane shows the count and the total size, and **Delete old backups** prunes
+  now. `skishes backup prune --keep <n> [--dry-run]` works on the folder directly, so it runs even
+  when the host does not, and needs at least 1.
+
+## 2026-12-20. One date format module, one error style, and the plain fixes from the consistency scan
+
+These carry out findings 1 and 5 to 8 of the
+[interface consistency scan](reviews/2026-12-20-interface-consistency.md), as the host owner
+approved them.
+
+**Dates and times come from one module** (`apps/web/src/dates.ts`) in three formats: a time, a day
+with a time, and a date. Before, the web app had six formats, including the browser's full default
+("12/7/2026, 6:17:42 PM") in Logs and Updates and its bare date ("12/7/2026") in Secrets and Skills.
+The day with a time is the format that the chat's time lines already used, and it now also says
+"Tomorrow", for a time such as a plan's reset or a task's next run. A sentence form ("measured today
+at 6:17 PM", "Resets on Wed, Dec 23 at 9:00 AM") lets the format sit inside text without "on Today".
+The log keeps seconds, because two entries can come in the same minute. Counts keep their own number
+formatting.
+
+**Every error message uses `field-note error`.** Ten errors used the classes `secret-error` and
+`auth-error`, which never had a style, so they showed as ordinary 16 px text. They now match the
+other errors: 12.5 px in the error color.
+
+**The task form is a page** (`/a/:id/settings/tasks/new` or `/tasks/<id>`). The page's top row leads
+back to the list, so the form no longer adds its own "‹ Tasks" row, and a phone's back gesture closes
+the form instead of leaving Scheduled tasks. Saving or cancelling steps back in the browser's history,
+so the form leaves no entry behind.
+
+**Smaller changes.** **Save memory without asking** is a switch, because it saves at once. **New task**
+is a plain button like the other buttons that add something. Fields in a `.secret-field` label (the
+`Field` component) take the `.field` style (14 px text, 10 px corners), which more fields used.
+
 ## 2026-12-20. On a phone, Settings is a list that opens into pages
 
 **Settings on a phone opens on a list of every section, and each section is a page with a way back**

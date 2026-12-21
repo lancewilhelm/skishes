@@ -7,6 +7,7 @@ import { deleteApp, openAgent, renameApp, useStore } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { PageThumbnail } from "./PageThumbnail.tsx";
 import { RenameDialog, RowActionsMenu } from "./RowActions.tsx";
+import { formatDayTime } from "../dates.ts";
 
 export function PagesView() {
   const agentId = useStore((s) => s.view.agentId);
@@ -62,7 +63,7 @@ function PageTile({ page, now }: { page: AppSummary; now: number }) {
         <span className="page-tile-name" id={`${id}-name`} title={page.name}>{page.name}</span>
         <span className="page-tile-details" id={`${id}-details`}>
           Version {page.version} ·{" "}
-          <time dateTime={new Date(page.updatedAt).toISOString()} title={`Changed ${new Date(page.updatedAt).toLocaleString()}`}>
+          <time dateTime={new Date(page.updatedAt).toISOString()} title={`Changed ${formatDayTime(page.updatedAt, { now, inSentence: true })}`}>
             {formatThreadAge(page.updatedAt, now)}
           </time>
         </span>

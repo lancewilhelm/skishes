@@ -19,6 +19,11 @@ export interface BuildInfo {
 export interface UpdateSettings {
   channel: ReleaseChannel;
   autoCheck: boolean;
+  /**
+   * How many database backups from before updates (`backups/before-<version>/`) Skishes keeps
+   * after each update that starts. 0 keeps every backup. The default is 5.
+   */
+  keepBackups: number;
 }
 
 /** The build that a channel offers now, when it is not the running build. */
@@ -68,6 +73,32 @@ export interface UpdateStatus {
 export interface UpdateSettingsPatch {
   channel?: ReleaseChannel;
   autoCheck?: boolean;
+  keepBackups?: number;
+}
+
+/** The database backups that the updater made before each update. */
+export interface UpdateBackups {
+  count: number;
+  /** Their total size on disk. */
+  bytes: number;
+  /** When the newest and the oldest were made, or null when there are none. */
+  newestAt: number | null;
+  oldestAt: number | null;
+}
+
+export interface PruneBackupsRequest {
+  /** How many of the newest backups to keep, at least 1. The saved setting when left out. */
+  keep?: number;
+}
+
+export interface PruneBackupsResult {
+  /** The folders that were deleted, newest first. */
+  removed: { name: string; bytes: number }[];
+  /** Folders that Skishes could not delete, with the reason. */
+  failed: { name: string; error: string }[];
+  freedBytes: number;
+  /** The backups that are left. */
+  backups: UpdateBackups;
 }
 
 export interface ApplyUpdateRequest {
