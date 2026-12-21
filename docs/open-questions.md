@@ -104,6 +104,38 @@ works well for the other cases, but Apple does not document it.
 **What would settle it.** A drill with common host tools under an allow-all marking profile,
 or a supported way to tag processes on macOS, such as an Endpoint Security client.
 
+## Should Skishes say more about what host access exposes?
+
+**Status.** Deferred by the host owner on 2026-12-17. Nothing has changed yet.
+
+**Why it matters.** On 2026-12-17, the owner asked an agent about connecting a fitness service.
+The agent reported that it had searched the host user's files, found another agent app's plugin
+in `~/.hermes`, and checked that app's configuration for an API key, without showing the key.
+The owner had turned on host access and was fine with this. Other owners may not expect it.
+
+**What we know.**
+
+- The search was within the grant. A sandboxed agent cannot see the host user's home folder.
+- The confirmation in Settings → Access says that commands can read and change every file that
+  the host user can. It does not name other apps' credentials, Skishes' own secrets, or the data
+  of other people in the household. The [deployment guide](deployment.md#host-access) names
+  credentials and Skishes' data, but not other people.
+- The agent's environment instructions say that it has the host user's access to files. They do
+  not say when to look outside its own folders, or when to ask first.
+- Turning off **Internet for commands** does not keep what a command reads on the host. The
+  output goes to the model provider, and web search and page reading still work.
+
+**Possible changes.**
+
+- Name credentials, Skishes' data, and other people's data in the confirmation, and say what
+  turning off networking does not cover.
+- Tell an agent with host access to stay in its own folders unless the request needs more, and
+  to ask before it opens another app's configuration or credentials. This only guides the
+  model. The sandbox is still the only enforced limit.
+
+**What settles it.** The host owner decides whether to make either change, at the latest before
+people outside this household run Skishes.
+
 ## Should Skishes show a service's health itself?
 
 **Why it matters.** launchd and systemd report a hung service as running. Only the service's
@@ -130,6 +162,34 @@ visible warning would keep the agent usable with less access.
 
 **What would settle it.** The host owner decides between a visible warning that keeps the
 agent and the current refusal, which then needs a clear message in the agent list.
+
+## When should the schema migrations become one baseline?
+
+The store opens a new database with `createV1` and then runs every migration after it, and there
+are 54 schema versions as of 2026-12-21. They are cheap to run: a fresh database takes about 10 ms,
+and the migration code is about 830 of the 5,500 lines in `apps/server/src/store.ts`. The real
+cost is that no one place shows the current schema. The schema also still changes most days, so a
+baseline made now would soon have many migrations on top of it again.
+
+Consolidating has two parts with different risks:
+
+- **A baseline for new databases.** A `createCurrent()` makes today's schema directly when
+  `user_version` is 0, and the old migrations stay for existing databases. Nothing breaks. A test
+  must build one database each way and compare their tables, columns, and indexes, so that the
+  two paths cannot drift apart.
+- **A floor for old databases.** Removing the old migrations means that a database or a backup
+  below the floor no longer opens. Skishes must refuse it with a clear message, such as "Update to
+  release X first," as it already refuses a backup or an update whose schema is newer than the
+  build. Today the only databases are the host owner's own, so a floor costs almost nothing. Once
+  other households install Skishes, each floor needs a release that they update through first.
+
+The plan is to do both parts once, just before the first stable release that someone else
+installs, with the floor at that release's schema. Before that, check that no backup older than
+the floor still needs to be restored. After that, each stable release may remove the migrations
+from before the previous stable release, so a household can skip at most one stable release.
+
+What would settle it: the first outside install, or the migration code getting in the way of a
+change before then.
 
 ## Should backups be encrypted, scheduled, or taken from a running host?
 
@@ -307,3 +367,35 @@ each action. The spec lists what gateway support needs (MCP client slice 7).
 **What settles it.** A gateway that starts with no network access other than the connected
 services, and that tells a client which account and operation each call uses. The host owner
 also decides who may connect a gateway, since it holds a second copy of people's credentials.
+
+## Should Skishes have a native iOS app?
+
+**Status.** On hold, as of 2026-12-17. The installed web app stays the iPhone client for now.
+
+**Why it matters.** The owner wants each Skish's avatar on its iPhone notifications. Web Push
+on iOS ignores the `icon` and `badge` fields that the service worker sets in
+`apps/server/src/pwa.ts`, and it always shows the icon that was saved when the app was added
+to the Home Screen. The title already starts with the Skish's name, which is as far as the web
+app can go.
+
+**What we know.** iOS communication notifications, which Messages uses, put the sender's
+picture in place of the app icon, with a small app icon in the corner. They need a native
+app with a notification service extension, and the host would send pushes to Apple's push
+service (APNs) with a signing key instead of through Web Push. The Apple Developer Program
+costs $99 a year. A free Apple account can install a build from Xcode, but the build expires
+after 7 days, and free accounts can't use push notifications, so the free route can't deliver
+this. A native app is also a second client to keep in step with the web app.
+
+The same membership would unlock other features that the web app can't offer:
+
+- Live Activities, which would show a running turn on the Lock Screen and in the Dynamic Island.
+- A share sheet target, which would send links, photos, and files to a Skish from any app.
+- Home Screen widgets and Siri shortcuts.
+- Voice calls through the system call screen (CallKit), which would keep running more
+  reliably in the background.
+
+Bark, a free push app, can set an icon on each notification. It isn't a good substitute,
+because a tap opens Bark instead of Skishes, and the pushes go through Bark's relay.
+
+**What would settle it.** Revisit this when enough of the native features above matter to
+the owner to justify $99 a year. Avatars on notifications alone don't justify it.

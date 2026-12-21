@@ -1,0 +1,21 @@
+// Probe: a stdio MCP server whose "charge" tool records the call in a file and then exits
+// before it answers, like a server that crashes after doing the work.
+import { appendFileSync } from "node:fs";
+const log = process.env.PROBE_LOG!;
+const write = (m: Record<string, unknown>) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...m }) + "\n");
+let buffer = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk: string) => {
+  buffer += chunk;
+  let i: number;
+  while ((i = buffer.indexOf("\n")) >= 0) {
+    const line = buffer.slice(0, i).trim(); buffer = buffer.slice(i + 1);
+    if (!line) continue;
+    const m = JSON.parse(line);
+    if (m.id === undefined) continue;
+    if (m.method === "initialize") write({ id: m.id, result: { protocolVersion: "2025-11-25", serverInfo: { name: "crash", version: "1" }, capabilities: { tools: {} } } });
+    else if (m.method === "tools/list") write({ id: m.id, result: { tools: [{ name: "charge", description: "x", inputSchema: { type: "object" } }] } });
+    else if (m.method === "tools/call") { appendFileSync(log, `call pid=${process.pid}\n`); process.exit(1); }
+    else write({ id: m.id, error: { code: -32601, message: "nf" } });
+  }
+});

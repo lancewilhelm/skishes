@@ -1,0 +1,119 @@
+// Research probe, not part of the branch: a fake MCP gateway in the shape of Executor's
+// search/call surface, run against the branch's client over 2025 Streamable HTTP.
+// - Each bearer token is one person's gateway account with its own linked "mail" account.
+// - `call` runs one underlying action. A write asks for approval with elicitation/create on the
+//   call's own stream before it runs, once per underlying action.
+// - A revoked token gets 401.
+import { expect, test } from "bun:test";
+import { createMcpTransport, McpAuthRequiredError } from "../src/mcp/client.ts";
+
+const endpoint = "https://gateway.example/mcp";
+const accounts: Record<string, { person: string; mailbox: string }> = {
+  "alice-gw-token": { person: "alice", mailbox: "alice@example.test" },
+  "bob-gw-token": { person: "bob", mailbox: "bob@example.test" },
+};
+const actions = { "mail.search": "read", "mail.send": "write", "mail.delete": "write" } as const;
+
+function serveGateway() {
+  const revoked = new Set<string>();
+  const performed: Array<{ person: string; action: string; mailbox: string }> = [];
+  const asked: Array<{ person: string; action: string }> = [];
+  const waiting = new Map<number, (result: any) => void>();
+  let nextId = 5000; let sid = 0;
+  const enc = new TextEncoder();
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 30, async fetch(request) {
+    if (request.method === "DELETE") return new Response(null, { status: 204 });
+    if (request.method !== "POST") return new Response(null, { status: 405 });
+    const token = request.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
+    const account = accounts[token];
+    if (!account || revoked.has(token)) return new Response("unauthorized", { status: 401, headers: { "www-authenticate": 'Bearer error="invalid_token"' } });
+    const raw = await request.json() as any;
+    if (!raw.method) { waiting.get(raw.id)?.(raw.result ?? { action: "cancel" }); waiting.delete(raw.id); return new Response(null, { status: 202 }); }
+    const rpc = (result: unknown, headers: Record<string, string> = {}) => Response.json({ jsonrpc: "2.0", id: raw.id, result }, { headers });
+    if (raw.method === "server/discover") return Response.json({ jsonrpc: "2.0", id: raw.id, error: { code: -32601, message: "nf" } });
+    if (raw.method === "initialize") return rpc({ protocolVersion: "2025-11-25", serverInfo: { name: "fake-gateway", version: "1" }, capabilities: { tools: {} } }, { "mcp-session-id": `g${++sid}` });
+    if (raw.method === "notifications/initialized") return new Response(null, { status: 202 });
+    if (raw.method === "tools/list") return rpc({ tools: [
+      { name: "search", description: "Find gateway actions.", inputSchema: { type: "object", properties: { query: { type: "string" } } } },
+      { name: "call", description: "Run one gateway action.", inputSchema: { type: "object", required: ["action"], properties: { action: { type: "string" }, input: { type: "object" } } } },
+    ] });
+    if (raw.method === "tools/call" && raw.params.name === "search") return rpc({ content: [{ type: "text", text: Object.keys(actions).join(", ") }] });
+    if (raw.method === "tools/call" && raw.params.name === "call") {
+      const action = raw.params.arguments.action as keyof typeof actions;
+      const id = raw.id;
+      const stream = new ReadableStream({ async start(c) {
+        const send = (m: unknown) => c.enqueue(enc.encode(`event: message\ndata: ${JSON.stringify(m)}\n\n`));
+        if (actions[action] === "write") {
+          asked.push({ person: account.person, action });
+          const askId = nextId++;
+          const answer = new Promise<any>((resolve) => waiting.set(askId, resolve));
+          send({ jsonrpc: "2.0", id: askId, method: "elicitation/create", params: { mode: "form", message: `Approve ${action} from ${account.mailbox}?`, requestedSchema: { type: "object", required: ["approve"], properties: { approve: { type: "boolean", title: "Approve" } } } } });
+          const result = await answer;
+          if (result.action !== "accept" || result.content?.approve !== true) {
+            send({ jsonrpc: "2.0", id, result: { isError: true, content: [{ type: "text", text: `${action} was not approved` }] } }); c.close(); return;
+          }
+        }
+        performed.push({ person: account.person, action, mailbox: account.mailbox });
+        send({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: `${action} ran as ${account.mailbox}` }] } }); c.close();
+      } });
+      return new Response(stream, { headers: { "content-type": "text/event-stream" } });
+    }
+    return new Response(null, { status: 400 });
+  } });
+  const transport = createMcpTransport({ fetch: (_a, init) => fetch(new URL("/mcp", server.url), init) });
+  return { transport, performed, asked, revoked, close: () => server.stop(true) };
+}
+
+test("G1-G4 fake gateway: account separation, approval of each underlying write, decline, and revocation", async () => {
+  const g = serveGateway();
+  const alice = { endpoint, token: "alice-gw-token", sessionKey: "alice:gw" };
+  const bob = { endpoint, token: "bob-gw-token", sessionKey: "bob:gw" };
+  const prompts: string[] = [];
+  const approve = (yes: boolean) => ({ onElicit: async (req: any) => { prompts.push(req.message); return yes ? { action: "accept" as const, content: { approve: true } } : { action: "decline" as const }; } });
+  try {
+    // G1: two people, same gateway, separate accounts.
+    expect((await g.transport.call(alice, "call", { action: "mail.search" })).data.text).toBe("mail.search ran as alice@example.test");
+    expect((await g.transport.call(bob, "call", { action: "mail.search" })).data.text).toBe("mail.search ran as bob@example.test");
+    // G2: each underlying write asks once, through the call that caused it.
+    expect((await g.transport.call(alice, "call", { action: "mail.send" }, undefined, approve(true))).data.text).toBe("mail.send ran as alice@example.test");
+    // G3: a declined write does not run.
+    const declined = await g.transport.call(alice, "call", { action: "mail.delete" }, undefined, approve(false));
+    expect(declined.isError).toBe(true);
+    // Without an onElicit handler (a scheduled run), the client cancels and nothing runs.
+    const unattended = await g.transport.call(bob, "call", { action: "mail.send" });
+    expect(unattended.isError).toBe(true);
+    // Two people's writes at the same time: each prompt reaches its own caller.
+    const [a, b] = await Promise.all([
+      g.transport.call(alice, "call", { action: "mail.send" }, undefined, { onElicit: async (r: any) => { prompts.push(`alice saw: ${r.message}`); return { action: "accept", content: { approve: true } }; } }),
+      g.transport.call(bob, "call", { action: "mail.send" }, undefined, { onElicit: async (r: any) => { prompts.push(`bob saw: ${r.message}`); return { action: "accept", content: { approve: true } }; } }),
+    ]);
+    expect(a.data.text).toContain("alice@");
+    expect(b.data.text).toContain("bob@");
+    // G4: revocation at the gateway stops the next call with an auth error, on a kept session.
+    g.revoked.add("alice-gw-token");
+    let revokedError: unknown;
+    try { await g.transport.call(alice, "call", { action: "mail.search" }); } catch (e) { revokedError = e; }
+    expect(revokedError).toBeInstanceOf(McpAuthRequiredError);
+    expect((await g.transport.call(bob, "call", { action: "mail.search" })).data.text).toContain("bob@");
+    console.log("G performed", JSON.stringify(g.performed));
+    console.log("G prompts", JSON.stringify(prompts));
+    expect(g.performed.filter((p) => p.action !== "mail.search")).toEqual([
+      { person: "alice", action: "mail.send", mailbox: "alice@example.test" },
+      { person: "alice", action: "mail.send", mailbox: "alice@example.test" },
+      { person: "bob", action: "mail.send", mailbox: "bob@example.test" },
+    ]);
+  } finally { await g.transport.closeAll?.(); await g.close(); }
+});
+
+test("G5 fake gateway: two calls from one person share one session, and a write prompt during both", async () => {
+  const g = serveGateway();
+  const alice = { endpoint, token: "alice-gw-token", sessionKey: "alice:gw" };
+  const seen: string[] = [];
+  try {
+    await g.transport.list(alice);
+    const results = await Promise.all(["planner", "writer"].map((agent) => g.transport.call(alice, "call", { action: "mail.send" }, undefined, {
+      onElicit: async (r: any) => { seen.push(agent); return { action: "accept", content: { approve: true } }; },
+    }).then((o) => `${agent}: ${o.isError ? "error " : ""}${o.data.text}`, (e) => `${agent}: threw ${e}`)));
+    console.log("G5 results", JSON.stringify(results), "prompts went to", JSON.stringify(seen));
+  } finally { await g.transport.closeAll?.(); await g.close(); }
+});
