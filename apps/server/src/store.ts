@@ -69,7 +69,7 @@ import {
   type UserPreferences,
 } from "@skishes/protocol";
 
-export const SCHEMA_VERSION = 52;
+export const SCHEMA_VERSION = 53;
 
 /** A route from VAULT_ROUTES with its method's types erased, as the store applies it. */
 type AnyVaultRoute =
@@ -880,6 +880,24 @@ export class Store {
     if (version < 50) this.migrateToV50();
     if (version < 51) this.migrateToV51();
     if (version < 52) this.migrateToV52();
+    if (version < 53) this.migrateToV53();
+  }
+
+  /** Lets a passkey with the PRF extension, such as Face ID or Touch ID, unwrap a person's private key. */
+  private migrateToV53(): void {
+    this.db.transaction(() => {
+      this.db.run(`
+        CREATE TABLE IF NOT EXISTS passkey_wraps (
+          person_id TEXT NOT NULL,
+          credential_id TEXT NOT NULL,
+          label TEXT NOT NULL,
+          salt TEXT NOT NULL,
+          wrap TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          PRIMARY KEY (person_id, credential_id)
+        )`);
+      this.db.run("PRAGMA user_version = 53");
+    })();
   }
 
   /**
@@ -4268,6 +4286,38 @@ export class Store {
       .run(right ? { personId } : { personId, retryAt });
   }
 
+  /** The passkeys that can unwrap a person's private key, oldest first. */
+  listPasskeyWraps(personId: string): StoredPasskeyWrap[] {
+    return this.all(
+      "SELECT * FROM passkey_wraps WHERE person_id = $personId ORDER BY created_at, credential_id",
+      { personId },
+      (row: { person_id: string; credential_id: string; label: string; salt: string; wrap: string; created_at: number }) => ({
+        personId: row.person_id,
+        credentialId: row.credential_id,
+        label: row.label,
+        salt: row.salt,
+        wrap: row.wrap,
+        createdAt: row.created_at,
+      }),
+    );
+  }
+
+  savePasskeyWrap(wrap: StoredPasskeyWrap): void {
+    this.db
+      .query(
+        `INSERT INTO passkey_wraps (person_id, credential_id, label, salt, wrap, created_at)
+         VALUES ($personId, $credentialId, $label, $salt, $wrap, $createdAt)
+         ON CONFLICT (person_id, credential_id) DO UPDATE SET label = $label, salt = $salt, wrap = $wrap`,
+      )
+      .run({ ...wrap });
+  }
+
+  deletePasskeyWrap(personId: string, credentialId: string): boolean {
+    return this.db
+      .query("DELETE FROM passkey_wraps WHERE person_id = $personId AND credential_id = $credentialId")
+      .run({ personId, credentialId }).changes > 0;
+  }
+
   // People, sessions, and invites
 
   listPeople(): StoredPerson[] {
@@ -4352,6 +4402,8 @@ export class Store {
       this.db.query("DELETE FROM push_preferences WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM auth_sessions WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM person_invites WHERE person_id = $id").run({ id });
+      this.db.query("DELETE FROM private_keys WHERE person_id = $id").run({ id });
+      this.db.query("DELETE FROM passkey_wraps WHERE person_id = $id").run({ id });
       deleted = this.db.query("DELETE FROM people WHERE id = $id").run({ id }).changes > 0;
     })();
     return deleted;
@@ -5312,6 +5364,19 @@ export function publicAttachment(attachment: StoredAttachment): Attachment {
 }
 
 /** A person's private key for locked Skishes, wrapped twice: with their passcode and with their recovery key. */
+/** A person's private key, sealed with a key from one passkey's PRF output. */
+export interface StoredPasskeyWrap {
+  personId: string;
+  /** The credential's ID, base64url, as the browser gives it. */
+  credentialId: string;
+  label: string;
+  /** The PRF input that the browser sends with this credential, base64url. */
+  salt: string;
+  /** The private key, sealed with the key from the PRF output, base64. */
+  wrap: string;
+  createdAt: number;
+}
+
 export interface StoredPrivateKey {
   personId: string;
   kind: PasscodeKind;

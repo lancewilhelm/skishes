@@ -293,4 +293,7 @@ export const HOST_ONLY_METHODS: readonly Method[] = [
   "getPrivateKey",
   "savePrivateKey",
   "recordPasscodeTry",
+  "listPasskeyWraps",
+  "savePasskeyWrap",
+  "deletePasskeyWrap",
 ];

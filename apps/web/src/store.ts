@@ -81,6 +81,7 @@ import { type AvatarGesture, gestureDurationMs } from "./avatar/engine.ts";
 import { gesturesFromEvent, phaseFromEvent, recordPhase, type ThreadSignal } from "./avatar/mood.ts";
 import { confirmAction } from "./confirm.ts";
 import { errorMessage } from "./errors.ts";
+import { createPasskey, passkeyError, readPasskey } from "./passkey.ts";
 import { listenShared } from "./events.ts";
 import { mergeNewest, withoutThreadNotices } from "./transcript.ts";
 import { hasOwnRow, newestFirst } from "./sidebar.ts";
@@ -1690,6 +1691,42 @@ export async function unlockAgent(agentId: string, passcode: string): Promise<{ 
   }
 }
 
+/**
+ * Opens a locked Skish in this session with one of the person's passkeys, such as Face ID or
+ * Touch ID. Returns an error message and when the next try may start, or null.
+ */
+export async function unlockAgentWithPasskey(agentId: string): Promise<{ error: string; retryAt: number | null } | null> {
+  try {
+    const passkeys = state.passcode?.passkeys ?? [];
+    const proof = await readPasskey(passkeys);
+    await api.unlockAgentWithPasskey(agentId, proof);
+    await loadAgents();
+    return null;
+  } catch (error) {
+    void loadPasscode().catch(() => {});
+    return { error: error instanceof SkishesApiError ? errorMessage(error) : passkeyError(error), retryAt: state.passcode?.retryAt ?? null };
+  }
+}
+
+/** Makes a passkey on this device and adds it, after the host checks the passcode. Returns an error message, or null. */
+export async function addPasskey(passcode: string, label: string): Promise<string | null> {
+  try {
+    const name = state.auth?.person?.name ? `${state.auth.person.name} (Skishes)` : "Skishes";
+    const made = await createPasskey(name);
+    set({ passcode: await api.addPasskey({ ...made, passcode, label }) });
+    return null;
+  } catch (error) {
+    void loadPasscode().catch(() => {});
+    return error instanceof SkishesApiError ? errorMessage(error) : passkeyError(error);
+  }
+}
+
+export function removePasskey(credentialId: string): Promise<boolean> {
+  return attempt(async () => {
+    set({ passcode: await api.removePasskey(credentialId) });
+  });
+}
+
 /** Keeps a locked Skish open until the host restarts, so that its scheduled tasks run while it is locked. */
 export function setRunWhileLocked(agentId: string, on: boolean): Promise<boolean> {
   return attempt(async () => {
@@ -2116,6 +2153,9 @@ async function loadAgents(options: { openView?: boolean } = {}): Promise<void> {
       ...forgetClosed(current, agents),
     };
   });
+  // Each page load has its own ID, and the page that it replaced reported itself hidden as it
+  // went, so this page says that it shows. Otherwise an unlock would end a minute after a reload.
+  reportUnlockPresence(false);
   // A Skish that this session just unlocked brings its conversations back.
   if (opened.length > 0) {
     void loadThreads().catch(() => {});
@@ -2996,7 +3036,8 @@ document.addEventListener("visibilitychange", syncPushPresence);
  */
 let lastUnlockReport = 0;
 function reportUnlockPresence(activity: boolean): void {
-  if (!state.agents.some((agent) => agent.locked && agent.unlocked)) return;
+  // A page reports even before it unlocks anything, so that the host knows it shows.
+  if (!state.agents.some((agent) => agent.locked)) return;
   const visible = document.visibilityState === "visible";
   const open = state.agents.find((agent) => agent.id === state.view.agentId);
   const agentId = visible && open?.locked && open.unlocked ? open.id : null;

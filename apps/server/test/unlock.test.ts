@@ -66,7 +66,7 @@ describe("unlocking a locked Skish", () => {
     const client = new SkishesClient(url);
     client.setToken((await client.login({ username: "owner", password: "a long account password", mode: "cli" })).token!);
     await expect(client.setPasscode("a long account password", "passphrase")).rejects.toMatchObject({ status: 400 });
-    expect(await client.getPasscode()).toEqual({ set: false, kind: null, retryAt: null });
+    expect(await client.getPasscode()).toEqual({ set: false, kind: null, retryAt: null, passkeys: [] });
   });
 
   test("sends a session no live event from a locked Skish that it has not unlocked", async () => {
@@ -149,6 +149,13 @@ describe("unlocking a locked Skish", () => {
     now += 1_000;
     expect(vaults.isUnlocked("s1", "default", agent.id)).toBe(false);
     vaults.setPageVisible("s1", "tab-2", true);
+    expect(vaults.isUnlocked("s1", "default", agent.id)).toBe(true);
+
+    // A reload hides the old page, and the new one has not reported yet. Unlocking again from it works.
+    vaults.setPageVisible("s1", "tab-2", false);
+    now += 2 * 60_000;
+    expect(vaults.isUnlocked("s1", "default", agent.id)).toBe(false);
+    await vaults.unlock("s1", "default", agent.id, PASSPHRASE);
     expect(vaults.isUnlocked("s1", "default", agent.id)).toBe(true);
 
     vaults.endSession("s1");

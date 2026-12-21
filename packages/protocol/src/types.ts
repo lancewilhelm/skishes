@@ -918,6 +918,18 @@ export interface PasscodeStatus {
   kind: PasscodeKind | null;
   /** After too many wrong tries, when the host takes the next one. */
   retryAt: number | null;
+  /** Passkeys, such as Face ID or Touch ID, that also open them. */
+  passkeys: PasskeySummary[];
+}
+
+/** A passkey that opens a person's locked Skishes through the PRF extension. */
+export interface PasskeySummary {
+  /** The credential's ID, base64url. */
+  credentialId: string;
+  label: string;
+  /** The PRF input to send with this credential, base64url. */
+  salt: string;
+  createdAt: number;
 }
 
 /** What stops a Skish that already has history from being locked, and what of it is already shared. */

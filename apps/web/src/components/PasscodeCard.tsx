@@ -1,6 +1,7 @@
 import type { PasscodeKind } from "@skishes/protocol";
 import { useEffect, useState, type FormEvent } from "react";
-import { changePasscode, loadPasscode, setPasscode, useStore } from "../store.ts";
+import { passkeysAvailable } from "../passkey.ts";
+import { addPasskey, changePasscode, loadPasscode, removePasskey, setPasscode, useStore } from "../store.ts";
 import { Field } from "./Field.tsx";
 import { Icon } from "./Icon.tsx";
 import { Segments } from "./Segments.tsx";
@@ -73,8 +74,91 @@ export function PasscodeCard() {
           </button>
         </div>
       )}
+      {status.set && !recoveryKey && !changing && <Passkeys />}
     </section>
   );
+}
+
+/** Passkeys, such as Face ID or Touch ID, that open locked Skishes in place of the passcode. */
+function Passkeys() {
+  const passkeys = useStore((s) => s.passcode?.passkeys ?? []);
+  const [adding, setAdding] = useState(false);
+  const [passcode, setValue] = useState("");
+  const [label, setLabel] = useState(() => defaultLabel());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const available = passkeysAvailable();
+
+  const add = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    const failure = await addPasskey(passcode, label);
+    setBusy(false);
+    if (failure) return setError(failure);
+    setValue("");
+    setAdding(false);
+  };
+
+  return (
+    <>
+      <div className="profile-row">
+        <div>
+          Face ID or Touch ID
+          <div className="field-note">
+            {available
+              ? "Open locked Skishes with a passkey on this device instead of typing the passcode."
+              : "This page cannot use a passkey. It needs HTTPS or localhost, and a host name rather than an IP address."}
+          </div>
+        </div>
+        {available && !adding && (
+          <button type="button" className="button passkey-add" onClick={() => setAdding(true)}>Add a passkey</button>
+        )}
+      </div>
+      {(passkeys.length > 0 || adding) && (
+        <div className="profile-card-body profile-form">
+          {passkeys.length > 0 && (
+            <ul className="lock-list passkey-list">
+              {passkeys.map((passkey) => (
+                <li key={passkey.credentialId}>
+                  <span>
+                    {passkey.label}
+                    <span className="field-note"> · added {new Date(passkey.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</span>
+                  </span>
+                  <button type="button" className="button" onClick={() => void removePasskey(passkey.credentialId)}>
+                    Remove {passkey.label}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {adding && (
+            <form className="profile-form passkey-form" onSubmit={(event) => void add(event)}>
+              <Field label="Name for this passkey" value={label} disabled={busy} maxLength={60} onChange={(event) => setLabel(event.target.value)} />
+              <Field label="Private passcode" type="password" autoComplete="current-password" value={passcode} disabled={busy} required
+                onChange={(event) => setValue(event.target.value)} />
+              {error && <p className="field-note error" role="alert">{error}</p>}
+              <div className="proposal-actions">
+                <button type="submit" className="button primary" disabled={busy || !passcode}>{busy ? "Waiting for the passkey…" : "Add passkey"}</button>
+                <button type="button" className="button" disabled={busy} onClick={() => { setAdding(false); setError(null); }}>Cancel</button>
+              </div>
+            </form>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** A name for a new passkey from the device, such as "Mac" or "iPhone". */
+function defaultLabel(): string {
+  const agent = typeof navigator === "undefined" ? "" : navigator.userAgent;
+  if (/iPhone/.test(agent)) return "iPhone";
+  if (/iPad/.test(agent)) return "iPad";
+  if (/Mac/.test(agent)) return "Mac";
+  if (/Android/.test(agent)) return "Android phone";
+  if (/Windows/.test(agent)) return "Windows Hello";
+  return "Passkey";
 }
 
 function NewPasscodeForm({ onSet }: { onSet: (recoveryKey: string) => void }) {

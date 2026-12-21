@@ -697,15 +697,44 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return json(options.vaults.status(ctx.person.id));
       }),
     },
+    // Adds a passkey, such as Face ID or Touch ID, that opens the person's locked Skishes.
+    "/api/passcode/passkeys": {
+      POST: api(async (req, server, ctx) => {
+        const body = await readJson(req);
+        if (typeof body.passcode !== "string") throw new ChatError(400, "Enter your private passcode.");
+        const fields = ["credentialId", "salt", "secret"] as const;
+        if (fields.some((field) => typeof body[field] !== "string")) throw new ChatError(400, "credentialId, salt, and secret are required.");
+        server.timeout(req, 30);
+        await options.vaults.addPasskey(ctx.person.id, body.passcode, {
+          credentialId: body.credentialId as string,
+          salt: body.salt as string,
+          secret: body.secret as string,
+          label: typeof body.label === "string" ? body.label : "",
+        });
+        return json(options.vaults.status(ctx.person.id), 201);
+      }),
+    },
+    "/api/passcode/passkeys/:id": {
+      DELETE: api((req, _server, ctx) => {
+        if (!options.vaults.removePasskey(ctx.person.id, req.params.id!)) throw new ChatError(404, "That passkey does not exist.");
+        return json(options.vaults.status(ctx.person.id));
+      }),
+    },
     "/api/agents/:id/unlock": {
       POST: api(async (req, server, ctx) => {
         const agent = agentMeta(req.params.id!, ctx);
         if (!agent.locked) throw new ChatError(400, "This Skish is not locked.");
         const body = await readJson(req);
-        if (typeof body.passcode !== "string") throw new ChatError(400, "Enter your private passcode.");
+        const passkey = body.passkey as { credentialId?: unknown; secret?: unknown } | undefined;
+        const proof = typeof body.passcode === "string"
+          ? body.passcode
+          : passkey && typeof passkey.credentialId === "string" && typeof passkey.secret === "string"
+            ? { credentialId: passkey.credentialId, secret: passkey.secret }
+            : null;
+        if (proof === null) throw new ChatError(400, "Enter your private passcode.");
         // Scrypt takes a moment, and a wrong try may wait.
         server.timeout(req, 30);
-        await options.vaults.unlock(streamScope(ctx), ctx.person.id, agent.id, body.passcode);
+        await options.vaults.unlock(streamScope(ctx), ctx.person.id, agent.id, proof);
         return new Response(null, { status: 204 });
       }),
     },

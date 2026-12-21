@@ -2687,7 +2687,7 @@ Prompts, resources as browsable files, sampling, and roots are out of scope for 
 
 ### Locked Skishes
 
-Slices 1 to 4 are built (see **Slices** below). A person can lock a Skish behind a private
+All five slices are built (see **Slices** below). A person can lock a Skish behind a private
 passcode. Its chats, memory, and
 instructions are kept in an encrypted vault file, and they open only after the person types the
 passcode. It is for private conversations that the person does not want anyone to read: not
@@ -2852,7 +2852,9 @@ locked Skish on the host, every method runs as written.
   1 minute, at sign-out, when the session's requests stop being accepted, or when the host
   restarts. Activity is a request that reads the vault, or typing, pointing, or scrolling in the
   Skish, which the page reports at most every 30 seconds with its visibility
-  (`POST /api/unlocks/presence`). The host checks every 10 seconds and tells the person's pages
+  (`POST /api/unlocks/presence`). Each page load reports that it shows, and an unlock counts the
+  session's pages as shown, because a reloaded page has a new ID and the page that it replaced
+  reported itself hidden. The host checks every 10 seconds and tells the person's pages
   with `agents.changed`, and each page then drops what it holds of the Skish. **Planned:** the idle
   time as a setting.
 - **Lock** in the Skish's header locks it in every session, and any session may press it, because
@@ -2862,9 +2864,16 @@ locked Skish on the host, every method runs as written.
   with the vault file, which stays encrypted.
 - An unlock in one session does not open the Skish in another session. A second session sees the
   passcode screen, even while the vault is open for the first.
-- **Later:** unlock with Face ID or Touch ID through a passkey. WebAuthn's PRF extension can give
-  the browser a secret that wraps the vault key, so the host still never stores a key that opens
-  the vault by itself. It needs HTTPS.
+- **Face ID and Touch ID.** On the **You** page, **Add a passkey** asks for the passcode and makes
+  a passkey on the device with WebAuthn's PRF extension (`apps/web/src/passkey.ts`). The browser
+  reads the passkey's PRF output for a random salt, and the host uses it, through HKDF, to wrap the
+  person's private key a second time (`passkey_wraps` in `skishes.db`). The passcode screen then
+  offers **Use Face ID or Touch ID**, which sends the credential's ID and its PRF output in place
+  of the passcode. The host never stores the output, so it still holds no key that opens a vault by
+  itself. The output is the proof, as the passcode is, so the host does not check the passkey's
+  signature. A wrong output counts as a wrong try. Changing the passcode keeps the passkeys,
+  because they wrap the same private key. Removing a passkey deletes its wrap. WebAuthn needs
+  HTTPS or `localhost` with a host name, not an IP address, so the button shows only there.
 
 #### How a locked Skish works with other Skishes
 
@@ -3014,7 +3023,16 @@ slice 3 moved it out.
    `/usr/bin/grep -a`). Its history came back after **Lock** and an unlock, a task that ran in it
    left no plain text, a wrong passcode could not remove the lock, and the right one brought the
    chat, the task run, and `AGENTS.md` back, which the CLI listed after a restart.
-5. **Face ID and Touch ID** (optional), with a passkey and PRF.
+5. **Face ID and Touch ID,** with a passkey and PRF. **Built.**
+   *Check:* `apps/server/test/passkey.test.ts`: a passkey that was added with the passcode opens a
+   locked Skish after the passcode changes and after a restart, a wrong output counts toward the
+   wait, and a removed passkey opens nothing. Then `verify-skishes` on 2026-12-21 at `localhost`
+   with Chrome's virtual authenticator, which acts as Touch ID with PRF: a wrong passcode could not
+   add a passkey, the right one could, **Lock** showed the passcode screen with **Use Face ID or
+   Touch ID**, the passkey opened the Skish with its chat, and after removal the screen no longer
+   offered it. The run also found that an unlock ended a minute after a reload, and that unlocking
+   again could not help until the page was hidden and shown. Both are fixed, with a unit test, and
+   the run stayed unlocked 75 seconds after its last reload.
 
 **Out of scope for now:** a workspace for locked Skishes, hiding a locked Skish's name from its own person's sidebar, a separate
 passcode for each Skish, and locking single threads.

@@ -1,7 +1,8 @@
 import type { AgentSummary } from "@skishes/protocol";
 import { useEffect, useState, type FormEvent } from "react";
 import { accentScope } from "../accent.ts";
-import { loadPasscode, unlockAgent, useStore } from "../store.ts";
+import { passkeysAvailable } from "../passkey.ts";
+import { loadPasscode, unlockAgent, unlockAgentWithPasskey, useStore } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon } from "./Icon.tsx";
 
@@ -11,6 +12,7 @@ import { Icon } from "./Icon.tsx";
  */
 export function LockScreen({ agent }: { agent: AgentSummary }) {
   const kind = useStore((s) => s.passcode?.kind ?? null);
+  const canUsePasskey = useStore((s) => (s.passcode?.passkeys.length ?? 0) > 0) && passkeysAvailable();
   const [passcode, setPasscode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,6 +31,15 @@ export function LockScreen({ agent }: { agent: AgentSummary }) {
     const failed = await unlockAgent(agent.id, passcode);
     setBusy(false);
     setPasscode("");
+    setError(failed?.error ?? null);
+    setRetryAt(failed?.retryAt ?? null);
+  };
+
+  const usePasskey = async () => {
+    if (busy || waiting) return;
+    setBusy(true);
+    const failed = await unlockAgentWithPasskey(agent.id);
+    setBusy(false);
     setError(failed?.error ?? null);
     setRetryAt(failed?.retryAt ?? null);
   };
@@ -64,6 +75,11 @@ export function LockScreen({ agent }: { agent: AgentSummary }) {
         <button type="submit" className="button primary" disabled={busy || waiting || !passcode}>
           {busy ? "Unlocking…" : "Unlock"}
         </button>
+        {canUsePasskey && (
+          <button type="button" className="button" disabled={busy || waiting} onClick={() => void usePasskey()}>
+            Use Face ID or Touch ID
+          </button>
+        )}
       </form>
     </div>
   );
