@@ -11918,3 +11918,81 @@ button.profile-row-warn:hover {
 .passcode-meter-label b[data-level="4"] {
   color: var(--ok-text);
 }
+
+/* The rows of a locked Skish's Manage dialog (ManageLock.tsx). */
+.lock-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.lock-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  font-size: 14px;
+}
+
+.lock-row + .lock-row {
+  border-top: 1px solid var(--line);
+}
+
+.lock-row > div {
+  min-width: 0;
+}
+
+.lock-row .field-note {
+  margin: 2px 0 0;
+}
+
+.lock-row .button {
+  flex: none;
+  white-space: nowrap;
+}
+
+.lock-strength {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  vertical-align: 1px;
+}
+
+.lock-strength[data-strength="weak"] {
+  background: var(--error-bg);
+  color: var(--error-text);
+}
+
+.lock-strength[data-strength="fair"] {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+.lock-strength[data-strength="strong"],
+.lock-strength[data-strength="very strong"] {
+  background: var(--ok-bg);
+  color: var(--ok-text);
+}
+
+.lock-summary-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.lock-summary-title .lock-strength {
+  margin-left: 0;
+}
+
+.lock-summary-title + .field-note {
+  margin-top: 4px;
+}
+
+.lock-card-switch {
+  align-self: center;
+  font-size: 13px;
+}

@@ -2854,9 +2854,14 @@ locked Skish on the host, every method runs as written.
   **I saved it somewhere safe**, and this device's own unlock (see **Face ID and Touch ID** below).
   The Skish is locked when the first step ends, so Escape and **Cancel** close the dialog only
   before then. The dialog renders at the end of the page, because New Skish is a form too.
-- **Planned (slice 8):** the Skish's settings show one line, and **Manage** opens a dialog with the
-  passcode, the recovery key, each passkey, and **Remove the lock**. Until then, the passkeys
-  cannot be changed after the lock.
+- **Manage** (`apps/web/src/components/ManageLock.tsx`). A locked Skish's settings show one line
+  under **Private lock**, with its passcode's strength, the date of its recovery key, and its
+  passkeys. **Manage** opens a dialog with a row for each: **Change** the passcode, with the current
+  passcode or the recovery key; **Make a new one** for the recovery key, which asks for the passcode
+  and replaces the old key; **Remove** for each passkey; a row that adds this device's unlock, or
+  says why the page cannot; and **Remove the lock**, which asks for the passcode. Escape goes back
+  to the rows and then closes the dialog, but a new recovery key stays on screen until the person
+  checks **I saved it somewhere safe**. The status comes from `GET /api/agents/:id/lock`.
 
 #### Unlocking and locking again
 
@@ -2885,8 +2890,9 @@ locked Skish on the host, every method runs as written.
   passcode and makes a passkey on the device with WebAuthn's PRF extension
   (`apps/web/src/passkey.ts`). The browser reads the passkey's PRF output for a random salt, and
   the host uses it, through HKDF, to wrap the Skish's vault key once more (`vault_passkeys` in
-  `skishes.db`). The passcode screen then offers **Use Face ID or Touch ID**, which sends the
-  credential's ID and its PRF output in place of the passcode. The host never stores the output, so
+  `skishes.db`). When the Skish has a passkey, the lock screen asks for it first, with a button named
+  for this device, such as **Unlock with Touch ID**, and **Use the passcode instead** shows the
+  passcode box. The passkey sends the credential's ID and its PRF output in place of the passcode. The host never stores the output, so
   it still holds no key that opens a vault by itself. The output is the proof, as the passcode is,
   so the host does not check the passkey's signature. A wrong output counts as a wrong try.
   Changing the passcode keeps the passkeys, because they wrap the same vault key. Removing a
@@ -3090,7 +3096,22 @@ slice 3 moved it out.
    inside New Skish's form reloaded the page, Escape after the lock closed New Skish and the
    dialog with it because focus had left the dialog, and the dialog lost the Skish's accent.
 8. **Manage,** with the summary line in settings, a new passcode, a new recovery key, passkeys,
-   and the passkey first on the lock screen. **Planned.**
+   and the passkey first on the lock screen. **Built.**
+   *Check:* `apps/web/test/lock-dialog.test.ts` tests the lock screen's button for each device.
+   Then `verify-skishes` on 2026-12-21, at `localhost` with Chrome's virtual authenticator from one
+   DevTools session: the settings line said **Weak passcode** and "No passkeys". In **Manage**, a
+   wrong current passcode was refused, the right one changed the passcode to a **Strong** one, and
+   the first recovery key changed it again. A new recovery key asked for the passcode, stayed on
+   screen through Escape until its box was checked, and the old key then failed. Escape went from
+   a form back to the rows and then closed the dialog. **Use Touch ID** added a passkey labeled
+   Mac, and the line then said "Passkeys: Mac". After a lock and a reload, the lock screen showed
+   **Unlock with Touch ID** with no passcode box, **Use the passcode instead** showed the box and
+   the passcode opened the Skish, and the passkey opened it after the next lock. **Remove Mac**
+   removed the passkey, **Remove the lock** with the passcode unlocked the Skish, and
+   `vault_locks` and `vault_passkeys` were then empty. The run found two problems, both fixed: the
+   strength pill wrapped badly in the narrow card, and a settings page opened while its Skish was
+   locked showed an error toast, because the app asked for the Skish's MCP grants before it knew
+   that the Skish was locked.
 
 **Out of scope for now:** a workspace for locked Skishes, hiding a locked Skish's name from its own
 person's sidebar, and locking single threads.

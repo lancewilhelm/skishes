@@ -1,7 +1,7 @@
 import type { AgentSummary } from "@skishes/protocol";
 import { useEffect, useState, type FormEvent } from "react";
 import { accentScope } from "../accent.ts";
-import { passkeysAvailable } from "../passkey.ts";
+import { deviceUnlock, passkeysAvailable } from "../passkey.ts";
 import { loadLockStatus, unlockAgent, unlockAgentWithPasskey, useStore } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon } from "./Icon.tsx";
@@ -12,6 +12,9 @@ import { Icon } from "./Icon.tsx";
  */
 export function LockScreen({ agent }: { agent: AgentSummary }) {
   const canUsePasskey = useStore((s) => (s.lockStatus[agent.id]?.passkeys.length ?? 0) > 0) && passkeysAvailable();
+  // With a passkey, the passkey is the first way in, and the passcode waits behind a link.
+  const [typing, setTyping] = useState(false);
+  const askPasskey = canUsePasskey && !typing;
   const [passcode, setPasscode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,30 +55,41 @@ export function LockScreen({ agent }: { agent: AgentSummary }) {
         </span>
         <h2 className="lock-card-title">{agent.name} is locked</h2>
         <p className="lock-card-text">
-          Enter {agent.name}'s passcode to open it in this browser. It locks again after 5 minutes without use.
+          {askPasskey
+            ? `Open ${agent.name} in this browser with ${deviceUnlock().name}, or with its passcode.`
+            : `Enter ${agent.name}'s passcode to open it in this browser.`}
+          {" "}It locks again after 5 minutes without use.
         </p>
-        <input
-          className="lock-card-input"
-          type="password"
-          aria-label={`${agent.name}'s passcode`}
-          autoComplete="off"
-          autoFocus
-          value={passcode}
-          disabled={busy || waiting}
-          placeholder="Passcode"
-          onChange={(event) => setPasscode(event.target.value)}
-        />
+        {!askPasskey && (
+          <input
+            className="lock-card-input"
+            type="password"
+            aria-label={`${agent.name}'s passcode`}
+            autoComplete="off"
+            autoFocus
+            value={passcode}
+            disabled={busy || waiting}
+            placeholder="Passcode"
+            onChange={(event) => setPasscode(event.target.value)}
+          />
+        )}
         {error && (
           <p className="lock-card-error" role="alert">
             {waiting ? `Too many wrong tries. Try again in ${waitText(retryAt - now)}.` : error}
           </p>
         )}
-        <button type="submit" className="button primary" disabled={busy || waiting || !passcode}>
-          {busy ? "Unlocking…" : "Unlock"}
-        </button>
-        {canUsePasskey && (
-          <button type="button" className="button" disabled={busy || waiting} onClick={() => void usePasskey()}>
-            Use Face ID or Touch ID
+        {askPasskey ? (
+          <>
+            <button type="button" className="button primary" autoFocus disabled={busy || waiting} onClick={() => void usePasskey()}>
+              {busy ? "Unlocking…" : deviceUnlock().unlock}
+            </button>
+            <button type="button" className="link lock-card-switch" onClick={() => { setError(null); setTyping(true); }}>
+              Use the passcode instead
+            </button>
+          </>
+        ) : (
+          <button type="submit" className="button primary" disabled={busy || waiting || !passcode}>
+            {busy ? "Unlocking…" : "Unlock"}
           </button>
         )}
       </form>

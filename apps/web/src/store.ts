@@ -1081,6 +1081,9 @@ export async function loadMcpGrants(agentId: string): Promise<void> {
     const grants = await api.mcpGrants(agentId);
     if (newest()) set((current) => ({ mcpGrants: { ...current.mcpGrants, [agentId]: grants } }));
   } catch (error) {
+    // The app asks before it knows that the Skish is locked, and its lock screen already says so.
+    // The Tools pane asks again once it is unlocked.
+    if (error instanceof SkishesApiError && error.status === 423) return;
     if (newest()) report(error);
   }
 }
