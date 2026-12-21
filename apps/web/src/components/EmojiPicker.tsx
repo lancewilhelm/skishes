@@ -3,8 +3,8 @@ import { customEntries, EMOJI_CATEGORIES, type EmojiEntry, searchEmoji } from ".
 import { useStore } from "../store.ts";
 import { EmojiForm } from "./EmojiForm.tsx";
 import { EmojiGlyph } from "./EmojiGlyph.tsx";
-import { Icon } from "./Icon.tsx";
 import { EmptyState } from "./EmptyState.tsx";
+import { SearchField } from "./SearchField.tsx";
 
 /**
  * Every emoji that a person can react with: this host's custom ones, then the standard ones by
@@ -97,25 +97,22 @@ export function EmojiPicker({
           </button>
         ))}
       </div>
-      <label className="emoji-search">
-        <Icon name="search" size={15} />
-        <input
-          type="search"
-          aria-label="Search emoji"
-          placeholder="Search emoji"
-          autoComplete="off"
-          autoFocus={!touch}
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-            event.preventDefault();
-            // The list can be one keystroke behind, so this looks up what the box says now.
-            const first = searchEmoji(query, custom)[0];
-            if (first) onPick(first.emoji);
-          }}
-        />
-      </label>
+      <SearchField
+        size="compact"
+        className="emoji-search"
+        aria-label="Search emoji"
+        placeholder="Search emoji"
+        autoFocus={!touch}
+        value={query}
+        onChange={setQuery}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          // The list can be one keystroke behind, so this looks up what the box says now.
+          const first = searchEmoji(query, custom)[0];
+          if (first) onPick(first.emoji);
+        }}
+      />
       <div
         className="emoji-scroll"
         ref={scroller}

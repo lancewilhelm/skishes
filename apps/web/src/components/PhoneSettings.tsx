@@ -5,6 +5,7 @@ import { personInitial } from "../person.ts";
 import { newAgentChoice } from "../providers.ts";
 import { backInSettings, closeSettings, openSettings, openYou, useAuth, useStore } from "../store.ts";
 import { Icon } from "./Icon.tsx";
+import { SearchField } from "./SearchField.tsx";
 import type { SectionGroup } from "./Settings.tsx";
 import { EmptyState } from "./EmptyState.tsx";
 
@@ -55,20 +56,17 @@ export function PhoneSettings({ dialog, section, groups, query, onQuery, childre
           <h2>Settings</h2>
           {close}
         </header>
-        <label className="phone-settings-search">
-          <Icon name="search" size={18} />
-          <input
-            type="search"
-            placeholder="Search settings"
-            aria-label="Search settings"
-            value={query}
-            onChange={(event) => onQuery(event.target.value)}
-            onKeyDown={(event) => {
-              const first = groups[0]?.items[0];
-              if (event.key === "Enter" && first) openSettings({ section: first.id });
-            }}
-          />
-        </label>
+        <SearchField
+          className="phone-settings-search"
+          placeholder="Search settings"
+          aria-label="Search settings"
+          value={query}
+          onChange={onQuery}
+          onKeyDown={(event) => {
+            const first = groups[0]?.items[0];
+            if (event.key === "Enter" && first) openSettings({ section: first.id });
+          }}
+        />
         <nav className="phone-settings-scroll" aria-label="Settings sections">
           {person && !searching && (
             <button type="button" className="phone-settings-card phone-settings-person" onClick={() => openYou()}>

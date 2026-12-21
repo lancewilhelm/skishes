@@ -2,6 +2,7 @@ import type { AgentArtifact, AgentSummary } from "@skishes/protocol";
 import { useEffect, useState } from "react";
 import { closeAgentPanel, loadAgentArtifacts, openThread, useAgentArtifacts } from "../store.ts";
 import { FileCard } from "./Attachments.tsx";
+import { SearchField } from "./SearchField.tsx";
 import { WorkspaceBrowser } from "./WorkspaceBrowser.tsx";
 import { formatDayTime } from "../dates.ts";
 import { EmptyState } from "./EmptyState.tsx";
@@ -63,11 +64,11 @@ export function ArtifactsPane({ agent }: { agent: AgentSummary }) {
         </div>
 
         <div className="artifacts-controls">
-          <input
-            type="search"
+          <SearchField
+            size="compact"
             className="artifact-filter"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={setQuery}
             placeholder={tab === "workspace" ? "Search workspace…" : "Filter files…"}
             aria-label={tab === "workspace" ? "Search the whole workspace" : "Filter files"}
           />

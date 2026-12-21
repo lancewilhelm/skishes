@@ -13,6 +13,7 @@ import {
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon } from "./Icon.tsx";
 import { ScanResult } from "./ScanResult.tsx";
+import { SearchField } from "./SearchField.tsx";
 import { SkillPermissionDefault } from "./SkillPermissionChoice.tsx";
 import { errorMessage } from "../errors.ts";
 import { formatDate } from "../dates.ts";
@@ -146,15 +147,12 @@ export function SkillsPane() {
         <label className="secret-field">
           <span className="secret-field-label">Install a skill</span>
           <div className="skill-find-row">
-            <input
-              type="text"
+            <SearchField
               value={query}
               placeholder="Search skills.sh and ClawHub, or paste a link"
               aria-label="Search skills.sh and ClawHub, or paste a link"
-              spellCheck={false}
-              autoComplete="off"
               disabled={finding}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={setQuery}
             />
             <button type="submit" className="button" disabled={finding || !query.trim()}>
               {finding ? <Icon name="spinner" size={14} /> : <Icon name="search" size={14} />}

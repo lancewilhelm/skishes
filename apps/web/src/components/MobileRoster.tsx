@@ -34,6 +34,7 @@ import { YouHeaderActions } from "./YouHeaderActions.tsx";
 import { AgentActions } from "./AgentActions.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon, RowTime, StatusDotMark } from "./Icon.tsx";
+import { SearchField } from "./SearchField.tsx";
 import { type AppReturn, MobileAgentSurface } from "./MobileAgent.tsx";
 import { PageThumbnail } from "./PageThumbnail.tsx";
 import { NewChatMenu } from "./NewChatMenu.tsx";
@@ -181,25 +182,20 @@ function MobileHome({
           <Icon name="app" size={21} />
         </button>
         <div className="mobile-search">
-          <label className="mobile-search-field">
-            <Icon name="search" size={19} />
-            <input
-              ref={input}
-              type="search"
-              aria-label="Search"
-              placeholder="Search"
-              enterKeyHint="search"
-              autoComplete="off"
-              value={searching ? surface.query : ""}
-              onFocus={() => {
-                if (!searching) onChange({ kind: "search", query: "" });
-              }}
-              onChange={(event) => onChange({ kind: "search", query: event.target.value })}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") closeSearch();
-              }}
-            />
-          </label>
+          <SearchField
+            ref={input}
+            aria-label="Search"
+            placeholder="Search"
+            enterKeyHint="search"
+            value={searching ? surface.query : ""}
+            onFocus={() => {
+              if (!searching) onChange({ kind: "search", query: "" });
+            }}
+            onChange={(query) => onChange({ kind: "search", query })}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") closeSearch();
+            }}
+          />
           {searching && (
             <button type="button" className="icon-button mobile-icon-button" aria-label="Close search" onClick={closeSearch}>
               <Icon name="close" size={16} />

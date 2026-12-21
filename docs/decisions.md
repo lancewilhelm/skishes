@@ -3,6 +3,28 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-20. One search field
+
+**Every search field in the web app is now one component, `SearchField.tsx`, which looks like the
+app's other text fields.** The interface consistency scan
+(`docs/reviews/2026-12-20-interface-consistency.md`, finding 4) found five looks: Threads, the
+Artifacts filter, Settings → Skills, the Settings sidebar, phone Settings, the phone list, and the
+emoji picker each drew their own field.
+
+- **The owner chose design G, "Like a text field".** The field has the same border, corners,
+  background, and focus ring as the other text fields, so that a search field reads as a field and
+  not as a separate kind of control. A search icon sits inside on the left.
+- **A clear button replaces the browser's own.** It is a small round × that appears only when there
+  is text. It empties the field and puts the cursor back, so a phone keeps its keyboard open. The
+  browser's cancel button looked different in each browser, so it is hidden.
+- **Two sizes.** **Page** (40 px) fills its row: Threads, Skills, the phone list, and phone Settings.
+  **Compact** (32 px) fits a sidebar or a toolbar: the Settings sidebar, the Artifacts filter, and
+  the emoji picker. On a touch screen the text is 16 px, so that Safari does not zoom in.
+- **Skills keeps its Search button**, because it searches outside the host and should not send a
+  request for every letter. Enter still searches there.
+- **The search dialog (⌘K) keeps its large input**, because that input is the head of the dialog
+  rather than a field on a page.
+
 ## 2026-12-20. One look for empty and loading messages
 
 **Every message that says that a list is empty, or that something is still loading, now comes

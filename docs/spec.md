@@ -508,8 +508,8 @@ through the host's proxy, with the person's local-network grants.
     background. Wide tables and code scroll sideways inside the answer.
   - **Colors.** Dark mode uses a black canvas, which turns off the pixels of an OLED
     screen, with dark grey bubbles for the person's messages. Light mode uses a white
-    canvas with light grey bubbles. The message box, search field, and agent sheet use
-    solid fills and thin borders. Navigation uses the same flat icon buttons as the
+    canvas with light grey bubbles. The message box and agent sheet use solid fills and thin
+    borders, and the search field looks like the other text fields. Navigation uses the same flat icon buttons as the
     desktop layout.
 - **Time on threads:** each sidebar row shows a compact time. A running thread shows how
   long it has been working (such as "3m"), and an idle thread shows how long ago it last
@@ -635,6 +635,15 @@ through the host's proxy, with the person's local-network grants.
   and the shared **About you** block. **What you have** on the right summarizes the
   person's Skishes, connections, and skills, with links to their pages. **Settings** and
   **Sign out** sit at the top.
+- **Search fields** look the same everywhere (`SearchField.tsx`). Each is a text field like the
+  app's others, with a search icon inside on the left and a round **Clear search** button that
+  appears once there is text. The clear button empties the field and leaves the cursor in it.
+  The field comes in two sizes: **page**, which fills its row (Threads, Settings → Skills, the
+  phone list, and phone Settings), and **compact**, for a sidebar or a toolbar (the Settings
+  sidebar, the Artifacts filter, and the emoji picker). On a touch screen its text is 16 px, so that
+  Safari does not zoom in. Skills keeps its own **Search** button, because it searches outside the
+  host. The other fields filter as the person types. The search dialog (⌘K) keeps its own large
+  input, because that input is the head of the dialog.
 - **Settings** is a modal about 980×720 with a search box and a **Your profile** row at the
   top of its navigation, which opens the You page. Its sections are in four groups:
   - **App**: Appearance and Voice.
