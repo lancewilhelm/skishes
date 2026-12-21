@@ -252,8 +252,8 @@ When several states apply, the first one in this table wins.
 | Your turn | A question is waiting for an answer. | Holds a head tilt with wide eyes. |
 | Needs you | A thread has an approval or secret request waiting. | Faces you, hops twice and wiggles, then waits, and repeats. |
 | Thinking | A reply is running, before text or a step, or while the model reasons. | The body splits into three drops that ripple. |
-| Working | A step such as a search or a command is running. | Looks down, half-lidded; quick hops and scans. |
-| Waiting | One step has run for more than 30 seconds. | Looks away, sways, glances back. |
+| Working | A step such as a search or a command is running. | Scans from side to side with small nods and open eyes. |
+| Waiting | One step has run for more than 30 seconds. | Tilts its head briefly, then faces forward again with open eyes. |
 | Speaking | The reply's text is streaming. | Stretches and settles with the words, with small nods. |
 | Listening | The person is typing to this agent. | Leans in with wide eyes, nods twice, and tilts its head. |
 | Error | A reply failed in the last 10 seconds. | Sinks and shakes its head, then returns to idle. |
@@ -332,7 +332,7 @@ arrive (see the spec's product backlog), it can follow the audio level instead.
   lightness, so it needs no canvas.
 - `apps/web/src/avatar/engine.ts` draws bots with SVG and no dependencies. A bot is a solid
   body projected flat with two stroked eyes. Its motion comes from short clips of keyframes
-  on six tracks: rotation, position, squash, scale, lids, and blink. A state plays a list
+  on five tracks: rotation, position, squash, scale, and blink. A state plays a list
   of clips over a base pose. Actions such as a nod play once on top. One animation loop
   draws every bot on the screen and stops while the page is hidden. A bot that is scrolled out
   of view keeps its last pose.
