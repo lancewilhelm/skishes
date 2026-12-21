@@ -6,8 +6,9 @@ import type { HarnessAdapter, TurnOutcome, TurnRequest } from "./types.ts";
  * uses it for offline work on the web app. A message that ends with `fake react <emoji>`
  * gets only that reaction, or the react tool's error as text when Skishes refuses it. One that
  * ends with `fake message_agent {...}` calls message_agent with those arguments, one that
- * ends with `fake memory {...}` calls the memory tool with those arguments, and one that ends
- * with `fake suggest_group {...}` suggests that group and says so, one that ends with
+ * ends with `fake memory {...}` calls the memory tool with those arguments and shows the call
+ * as a step, and one that ends with `fake suggest_group {...}` suggests that group and says
+ * so, one that ends with
  * `fake start_thread {...}` starts that thread and links to it, and one that ends with
  * `fake ask_questions {...}` asks the person those questions and answers with the result.
  *
@@ -80,7 +81,19 @@ export class FakeHarness implements HarnessAdapter {
       ? [mcpName!, mcpArgs!] as const
       : memory ? ["memory", memory] as const : null;
     if (direct && request.skishesTools) {
-      const result = await request.skishesTools.call(direct[0], JSON.parse(direct[1]));
+      const args = JSON.parse(direct[1]);
+      // A memory call shows as a step, as it does with a real model.
+      const step = direct[0] === "memory"
+        ? { id: "memory-1", kind: "note" as const, title: "Using memory", ...request.skishesTools.prepareActivity?.("memory", args), startedAt: Date.now() }
+        : null;
+      if (step) request.emit({ type: "activity", activity: { ...step, status: "running" } });
+      const result = await request.skishesTools.call(direct[0], args);
+      if (step) {
+        request.emit({
+          type: "activity",
+          activity: { ...step, ...result.activity, status: result.kind === "success" ? "done" : "failed", completedAt: Date.now() },
+        });
+      }
       request.emit({ type: "text", text: result.kind === "success" ? JSON.stringify(result.data) : result.message });
       return { status: "completed" };
     }

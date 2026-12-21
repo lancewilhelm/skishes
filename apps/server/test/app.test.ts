@@ -212,6 +212,21 @@ describe("chat over HTTP", () => {
     ]);
   });
 
+  test("shows a memory call from the fake as a step that names the agent's notes", async () => {
+    const { client, app } = start();
+    await client.updateAgent("default", { name: "Coach" });
+    const thread = await client.createThread();
+    const events = await collect(
+      client,
+      (event) => event.type === "message.completed",
+      () => client.sendMessage(thread.id, 'Remember this.\nfake memory {"action":"add","block":"notes","text":"Runs on Tuesdays."}'),
+    );
+    const steps = events.flatMap((event) => (event.type === "message.activity" ? [`${event.activity.status}: ${event.activity.title}`] : []));
+    expect(steps).toEqual(["running: Saving a memory to Coach's notes", "done: Saved a memory to Coach's notes"]);
+    await app.chat.idle();
+    expect((await client.getThread(thread.id)).messages[1]!.activities.map((a) => a.title)).toEqual(["Saved a memory to Coach's notes"]);
+  });
+
   test("deletes a thread and its messages", async () => {
     const { client, app } = start();
     const thread = await client.createThread();

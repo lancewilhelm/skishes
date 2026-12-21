@@ -48,7 +48,7 @@ $V up [run-id]
   `fake suggest_group {...}` takes the same arguments and a `"reason"`, and shows the suggestion
   under the answer `Here is my own answer.` A message
   that ends with `fake memory {"action":"add","block":"notes","text":"<text>"}` calls the memory
-  tool with those arguments. A message that is only `fake ask_questions {"questions":[...]}`
+  tool with those arguments and shows the call as a step, such as "Saved a memory to Skish's notes". A message that is only `fake ask_questions {"questions":[...]}`
   docks those questions on the message box and answers with the tool's result once you send
   your answers. Skishes adds a memory reminder after the person's message by
   default, which hides these commands from the fake, so first turn it off with

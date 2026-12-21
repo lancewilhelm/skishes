@@ -50,6 +50,7 @@ import type { Apps } from "./apps.ts";
 import { MAX_ATTACHMENT_BYTES } from "./attachments.ts";
 import type { EventBus } from "./bus.ts";
 import { answersInApp, MAX_DELEGATION_DEPTH, type ChatService } from "./chat.ts";
+import { describeSkishesTool } from "./harness/activities.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
 import {
   ChatGptImageGen,
@@ -1288,6 +1289,7 @@ export class SkishesTools {
   prepareActivity(run: RunContext, name: string, args: ToolArguments): Partial<Activity> | null {
     if (name.startsWith(MCP_TOOL_PREFIX)) return { kind: "tool", title: "Calling an MCP tool" };
     if (name === "computer") return { kind: "tool", title: "Using the computer" };
+    if (name === "memory") return this.memoryActivity(run, args, "running");
     if (name === "image_generate") {
       const hasSource =
         (typeof args.image_url === "string" && args.image_url.trim().length > 0) ||
@@ -1314,6 +1316,12 @@ export class SkishesTools {
         prompt: message,
       },
     };
+  }
+
+  /** A memory step's title, which names the calling agent's notes. */
+  private memoryActivity(run: RunContext, args: ToolArguments, phase: "running" | "done"): Partial<Activity> {
+    const agentName = this.deps.agents.get(run.agentId, run.personId)?.name ?? "";
+    return describeSkishesTool("memory", args, phase, agentName) ?? {};
   }
 
   list(scope: Pick<RunContext, "agentId" | "personId"> & Partial<Pick<RunContext, "threadId" | "trigger">>): readonly ToolDefinition[] {
@@ -1351,6 +1359,7 @@ export class SkishesTools {
 
   async call(run: RunContext, requestedName: string, args: ToolArguments): Promise<ToolResult> {
     const result = await this.dispatch(run, requestedName, args);
+    if (requestedName === "memory" && !result.activity) result.activity = this.memoryActivity(run, args, "done");
     const outside = outsideContentOf(requestedName);
     // An MCP server's error can carry its own text too, so any answer from one counts.
     if (outside && result.kind === "success") this.recordOutsideRead(run, outside, requestedName, resultText(result.data).join("\n"));

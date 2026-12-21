@@ -1079,6 +1079,9 @@ describe("Skishes' agent loop tools", () => {
     expect(memory({ action: "remove", block: "notes" })).toBe("Removed a memory from Skish notes");
     expect(memory({ action: "list", block: "profile" })).toBe("Checked About you");
     expect(memory({ action: "list" })).toBe("Checked saved memory");
+    // With the agent's name, the notes are that agent's.
+    expect(describeSkishesTool("memory", { action: "replace", block: "notes" }, "done", "Coach")?.title).toBe("Updated a memory in Coach's notes");
+    expect(describeSkishesTool("memory", { action: "add", block: "profile" }, "done", "Coach")?.title).toBe("Saved a memory to About you");
     // A missing or unknown block keeps the plain title.
     expect(memory({ action: "replace" })).toBe("Updated a memory");
     expect(memory({ action: "remove", block: "elsewhere" }, "running")).toBe("Removing a memory");

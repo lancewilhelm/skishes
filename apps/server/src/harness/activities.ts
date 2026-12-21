@@ -189,11 +189,15 @@ export function namedTitle([kind, , ...titles]: NamedTitles, value: string, runn
   return { kind, title: titles[(running ? 0 : 2) + (value ? 0 : 1)]!.replace("%", () => value) };
 }
 
-/** Returns a plain-English step title for a built-in Skishes tool call, or null if unknown. */
+/**
+ * Returns a plain-English step title for a built-in Skishes tool call, or null if unknown.
+ * `agentName` is the calling agent's name, which a memory step uses for its notes.
+ */
 export function describeSkishesTool(
   toolName: string,
   input: Record<string, unknown> = {},
   phase: "running" | "done" = "done",
+  agentName = "",
 ): Pick<Activity, "kind" | "title"> | null {
   const running = phase === "running";
   const str = (key: string) => (typeof input[key] === "string" ? (input[key] as string).trim() : "");
@@ -241,9 +245,10 @@ export function describeSkishesTool(
       };
     }
     case "memory": {
-      // Name the block as the Memory page does, so the step says which memory changed.
+      // Name the block, so the step says which memory changed.
       const block = str("block");
-      const where = block === "profile" ? "About you" : block === "notes" ? "Skish notes" : "";
+      const notes = agentName.trim() ? `${agentName.trim()}'s notes` : "Skish notes";
+      const where = block === "profile" ? "About you" : block === "notes" ? notes : "";
       const action = str("action");
       if (action === "list") {
         const what = where || "saved memory";
