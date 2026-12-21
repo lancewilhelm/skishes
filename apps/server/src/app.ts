@@ -280,7 +280,13 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
   // New agents use ChatGPT, or the first provider when Skishes runs on test fakes.
   const defaultHarness = () => harnesses.has("chatgpt") ? "chatgpt" : list[0]?.id ?? "chatgpt";
   const agents = new Agents(paths.people, paths.home, defaultHarness);
-  const vaults = new Vaults({ store, agents, deviceKeys: options.deviceKeys ?? hostDeviceKeys(paths.home) });
+  const vaults = new Vaults({
+    store,
+    agents,
+    deviceKeys: options.deviceKeys ?? hostDeviceKeys(paths.home),
+    home: paths.home,
+    attachmentsDir: paths.attachments,
+  });
   vaults.start(store.listPeople().map((person) => person.id));
   // Endpoints are added after the fixed providers, so the list keeps their order.
   const endpoints = new ModelEndpoints({
@@ -374,6 +380,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     skills,
   );
   vaults.isBusy = (personId, agentId) => chat.isAgentBusy(personId, agentId);
+  vaults.leaveGroups = (personId, agentId) => chat.leaveGroupsOf(agentId, personId);
   vaults.onUnlocksChanged = (personId) => bus.publish({ type: "agents.changed" }, personId);
   const scheduler = new Scheduler(store, agents, chat, bus, options.harnessOverride ?? null, {
     handleScriptTool: (token, message): ReturnType<McpServer["handleMessage"]> => mcp.handleMessage(token, message),

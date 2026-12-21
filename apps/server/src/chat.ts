@@ -750,6 +750,13 @@ export class ChatService {
     }
   }
 
+  /** Takes an agent out of each of its groups, such as before it is locked. */
+  async leaveGroupsOf(agentId: string, personId: string): Promise<void> {
+    for (const thread of this.store.listThreadsForAgent(agentId, personId)) {
+      if (thread.source === "group") await this.leaveGroup(thread, agentId);
+    }
+  }
+
   /**
    * Deletes the threads that other agents started before each pair of agents shared one
    * conversation, as `deleteThread` does, and returns how many it deleted. A thread whose

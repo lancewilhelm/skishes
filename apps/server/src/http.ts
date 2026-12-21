@@ -709,6 +709,36 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return new Response(null, { status: 204 });
       }),
     },
+    "/api/agents/:id/lock-check": {
+      GET: api(async (req, _server, ctx) => json(await options.vaults.lockCheck(ctx.person.id, ownAgent(req.params.id!, ctx).id))),
+    },
+    // Locks a Skish that already has history. This session has it open afterward.
+    "/api/agents/:id/add-lock": {
+      POST: api(async (req, server, ctx) => {
+        const agent = ownAgent(req.params.id!, ctx);
+        const body = await readJson(req);
+        if (typeof body.passcode !== "string") throw new ChatError(400, "Enter your private passcode.");
+        // Scrypt, the move, and rewriting skishes.db and the update backups take a while.
+        server.timeout(req, 300);
+        const session = streamScope(ctx);
+        const result = await options.vaults.lockExisting(ctx.person.id, agent.id, body.passcode, session);
+        return options.store.asViewer({ session, vaults: options.vaults.unlockedBy(session) }, () =>
+          json({ agent: summary(result.agent), backupsCleaned: result.backupsCleaned, backupsFailed: result.backupsFailed }),
+        );
+      }),
+    },
+    // Removes a lock. The session must have the Skish open, and the passcode is asked again.
+    "/api/agents/:id/remove-lock": {
+      POST: api(async (req, server, ctx) => {
+        const agent = ownAgent(req.params.id!, ctx);
+        if (!agent.locked) throw new ChatError(400, "This Skish is not locked.");
+        const body = await readJson(req);
+        if (typeof body.passcode !== "string") throw new ChatError(400, "Enter your private passcode.");
+        server.timeout(req, 300);
+        const unlocked = await options.vaults.removeLock(ctx.person.id, agent.id, body.passcode);
+        return json(summary(unlocked));
+      }),
+    },
     "/api/agents/:id/lock": {
       POST: noContentApi((req, ctx) => {
         const agent = agentMeta(req.params.id!, ctx);

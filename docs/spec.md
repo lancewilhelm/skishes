@@ -2687,7 +2687,7 @@ Prompts, resources as browsable files, sampling, and roots are out of scope for 
 
 ### Locked Skishes
 
-Slices 1 to 3 are built (see **Slices** below). A person can lock a Skish behind a private
+Slices 1 to 4 are built (see **Slices** below). A person can lock a Skish behind a private
 passcode. Its chats, memory, and
 instructions are kept in an encrypted vault file, and they open only after the person types the
 passcode. It is for private conversations that the person does not want anyone to read: not
@@ -2923,14 +2923,38 @@ checked or as metadata-only, or the test fails.
 
 #### Locking an existing Skish
 
-This comes last, because it is the only step that changes data that already exists. Skishes moves
-the Skish's rows into a new vault, deletes them from `skishes.db`, turns on `secure_delete`, and
-runs `VACUUM`, so that the deleted text does not stay in free pages or the write-ahead log. Its
-workspace must be empty or deleted first. Copies made before the lock still hold plain text:
-backups that the person made, the copies in `backups/before-<version>/` from earlier updates, and
-Time Machine. Skishes lists the ones under `SKISHES_HOME` and offers to delete them. It also lists
-what other Skishes already saw (its conversations with them, its groups, and the About you entries
-that it saved) and offers to delete each one.
+**Private lock** on the Skish's settings page locks a Skish that already has history
+(`PrivateLockCard.tsx`, `Vaults.lockExisting` in `apps/server/src/vault.ts`, and
+`apps/server/src/vault-move.ts`).
+
+- **What stops it.** Files in its workspace, pages, a Discord or Slack bot, script tasks, or an
+  answer that is running. Each one would leave plain text outside the vault or put text there
+  later, so the card names each one, and the person removes it first.
+- **What moves.** Its own threads (its feed, chats, task runs, and temporary chats) with their
+  messages, outside reads, saved model context, and approvals, plus its scheduled tasks with their
+  runs, its own notes, and its instructions. Its attachments are deleted, because a locked Skish
+  keeps no files, and the card says how many.
+- **The order.** The rows are copied into a new vault, which is saved to `vault.bin`. Then
+  `agent.json` marks the Skish locked and `AGENTS.md` is deleted. Only then are its rows deleted
+  from `skishes.db`, with `secure_delete` on. Skishes rebuilds both search indexes, which keep the
+  words of deleted rows until they are rebuilt, runs `VACUUM`, and empties the write-ahead log, so
+  that no deleted text stays in the file. If the host stops partway, the next start finds plain
+  rows of a locked Skish that has a vault file and deletes them in the same way.
+- **Update backups.** The copies in `backups/before-<version>/` lose the Skish's rows in the same
+  way, so that they stay useful for rolling back an update. A copy from an older Skishes that
+  lacks a table is left alone, and the card names it so that the person can delete it. Copies
+  that Skishes did not make, such as Time Machine or a copy of the data folder, still hold plain
+  text, and the card says so.
+- **What other Skishes already saw.** Its chats with other Skishes, its groups, and the About you
+  entries that it saved stay in `skishes.db`, because other Skishes read them. The card lists each
+  one with **Delete**. The Skish leaves its groups when it is locked, because a group's new
+  messages would land in `skishes.db`. A chat with one other Skish stays, and neither can write to
+  it, because a locked Skish cannot message other Skishes and they cannot see it.
+
+**Remove the lock** asks for the passcode again in a session that has the Skish open. Its rows go
+back into `skishes.db` and its instructions back into `AGENTS.md`, as plain text, before
+`agent.json` stops marking it locked. Then its vault file is deleted. A stop in between leaves a
+locked Skish whose plain rows the next start deletes again, with its vault whole.
 
 #### Slices
 
@@ -2978,7 +3002,18 @@ slice 3 moved it out.
    that it does not exist, the CLI passcode prompt with a wrong and a right passcode, the setting,
    a task form without a script field, and a task that ran while the Skish was locked.
 4. **Lock an existing Skish,** and remove a lock, which moves the data back into `skishes.db`.
-   *Check:* the canary test on a Skish that had plain history before the lock.
+   **Built.**
+   *Check:* `apps/server/test/lock-existing.test.ts`: a plain Skish with a chat, a note, a task,
+   an attachment, an About you entry, and an update backup is locked, and then no file under the
+   data folder holds its words. The test failed when the search index rebuild and `VACUUM` were
+   left out on purpose, and again when the backup was left alone. Other tests cover what stops a
+   lock, groups, removing a lock across a restart, and the cleanup at the next start. Then
+   `verify-skishes` in the browser on 2026-12-20: the card refused while the workspace had a
+   file, locked the Skish once it was empty, and left the words of its chat in no file under the
+   data folder, the update backup and the write-ahead log included (checked with
+   `/usr/bin/grep -a`). Its history came back after **Lock** and an unlock, a task that ran in it
+   left no plain text, a wrong passcode could not remove the lock, and the right one brought the
+   chat, the task run, and `AGENTS.md` back, which the CLI listed after a restart.
 5. **Face ID and Touch ID** (optional), with a passkey and PRF.
 
 **Out of scope for now:** a workspace for locked Skishes, hiding a locked Skish's name from its own person's sidebar, a separate

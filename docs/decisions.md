@@ -3,6 +3,26 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-20. Locking an existing Skish cleans the update backups instead of offering to delete them
+
+**When a Skish that already has history is locked, Skishes removes its rows from each update
+backup in `backups/before-<version>/`, in the same way as from `skishes.db`, instead of listing the
+backups and offering to delete them.** The plan offered deletion. A backup holds the whole
+household's data, and it is what rolls back a bad update, so deleting it trades one person's
+privacy for everyone's safety net, and a person who is not the host owner should not make that
+trade. Removing one Skish's rows keeps the backup useful and needs no choice. A backup that Skishes
+cannot clean, such as one from an older schema, is named in the result.
+
+- **What would leave text outside the vault stops the lock** (workspace files, pages, a Discord or
+  Slack bot, and script tasks), and the person removes it first. Moving those into the vault would
+  need the in-memory workspace that is still out of scope.
+- **Attachments are deleted, not refused,** because a chat often has one and a locked Skish
+  cannot keep files. The card says how many before the lock.
+- **The Skish leaves its groups,** because a group's messages stay in `skishes.db`. A chat with
+  one other Skish stays, because neither can write to it after the lock.
+- **The vault is saved before any plain row is deleted,** and the next start finishes a lock that
+  stopped halfway, so that a crash can leave an extra plain copy but never lose data.
+
 ## 2026-12-20. Other Skishes' turns cannot see a locked Skish at all, even by name
 
 **During another Skish's turn, `Agents.get` returns nothing for a locked Skish, so every tool that

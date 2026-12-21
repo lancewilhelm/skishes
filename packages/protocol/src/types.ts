@@ -920,6 +920,29 @@ export interface PasscodeStatus {
   retryAt: number | null;
 }
 
+/** What stops a Skish that already has history from being locked, and what of it is already shared. */
+export interface LockCheck {
+  /** Why the Skish cannot be locked yet. Empty when it can. */
+  blockers: string[];
+  /** Attachments that locking deletes, because a locked Skish keeps no files. */
+  attachments: number;
+  /** Conversations with other Skishes and groups, which stay where those Skishes read them. */
+  sharedThreads: Array<{ id: string; title: string; kind: "agent" | "group" }>;
+  /** About you entries that the Skish saved, which every Skish of the person reads. */
+  sharedMemories: Array<{ id: string; text: string }>;
+  /** Update backups under the data folder that hold a plain copy, which locking cleans. */
+  backups: number;
+}
+
+/** The result of locking a Skish that already has history. */
+export interface LockResult {
+  agent: AgentSummary;
+  /** Update backups that no longer hold the Skish's rows. */
+  backupsCleaned: number;
+  /** Update backups that Skishes could not clean, by folder name. */
+  backupsFailed: string[];
+}
+
 export interface AgentSummary {
   id: string;
   name: string;
