@@ -71,6 +71,7 @@ import { confirmAction } from "../confirm.ts";
 import { APP_TOP_PADDING_MAX, readAppTopPadding, writeAppTopPadding } from "../theme.ts";
 import { PALETTE_LABELS, PALETTES } from "../brand.ts";
 import { SkishIcon } from "./SkishIcon.tsx";
+import { AvatarGazeSetting } from "./AvatarGazeSetting.tsx";
 import { errorMessage } from "../errors.ts";
 import { copyText } from "../clipboard.ts";
 import { Field } from "./Field.tsx";
@@ -1477,6 +1478,9 @@ function AppearancePane() {
           The cursor takes the same color as buttons and other highlights. When this is off, it has the color of the text.
         </span>
       </Switch>
+
+      <h4 className="settings-group-heading">Avatars</h4>
+      <AvatarGazeSetting />
 
       <h4 className="settings-group-heading">Font</h4>
       <div className="font-options" role="radiogroup" aria-label="Font">

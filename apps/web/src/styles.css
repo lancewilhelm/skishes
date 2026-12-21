@@ -5458,6 +5458,80 @@ dl.access-rows dd {
   margin-top: 14px;
 }
 
+/* Where resting avatars look: a disk to drag on, around a preview avatar. */
+.gaze-setting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 20px;
+}
+
+.gaze-pad {
+  position: relative;
+  flex: none;
+  width: 168px;
+  height: 168px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.gaze-pad:hover {
+  background: var(--hover);
+}
+
+.gaze-pad:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Faint lines through the center mark straight ahead. */
+.gaze-pad-cross {
+  position: absolute;
+  inset: 12px;
+  background:
+    linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat,
+    linear-gradient(var(--line), var(--line)) center / 100% 1px no-repeat;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.gaze-pad-avatar {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  line-height: 0;
+  pointer-events: none;
+}
+
+.gaze-pad-dot {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--line);
+  pointer-events: none;
+}
+
+.gaze-setting-text {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.gaze-setting-text .button {
+  margin-top: 8px;
+}
+
 .labs-pane,
 .lab-settings {
   display: flex;
@@ -8204,13 +8278,19 @@ dl.access-rows dd {
   animation-delay: var(--lsk-delay, 0s);
 }
 
-/* The face moves toward a pointer that is close by. near.ts sets the pull, from -1 to 1. */
+/*
+ * At rest, the face moves toward a pointer that is close by, or else toward the resting
+ * direction from Settings → Appearance. near.ts sets the pull, from -1 to 1, and the weight
+ * that is left for the resting direction. avatar/gaze.ts sets the resting direction.
+ */
 .little-avatar .lsk-look {
   transition: translate 0.25s ease-out;
 }
 
 .lsk-near .lsk-look {
-  translate: calc(var(--near-x, 0) * 17px) calc(var(--near-y, 0) * 17px);
+  translate:
+    calc((var(--near-x, 0) + var(--rest-x, 0) * var(--rest-weight, 1)) * 17px)
+    calc((var(--near-y, 0) + var(--rest-y, 0) * var(--rest-weight, 1)) * 17px);
 }
 
 .lsk-idle .lsk-lids {

@@ -1280,6 +1280,11 @@ export interface UserPreferences {
   avatarAccent: boolean;
   /** Whether the cursor in the message box takes the accent, not the color of the text. On by default. */
   accentCursor: boolean;
+  /**
+   * Where a bot or a Little Skish looks while it rests and no pointer is close. Straight
+   * ahead by default.
+   */
+  avatarGaze: AvatarGaze;
   /** The text font of the whole app. Code keeps a monospace font. */
   font: FontPreference;
   /** Whether the sidebar lists each agent's open threads under it. Off by default. */
@@ -1319,6 +1324,15 @@ export interface UserPreferences {
    * they appear there. IDs of agents that no longer exist are ignored.
    */
   pinnedAgents: string[];
+}
+
+/**
+ * A direction to look, as a point on a disk of radius 1: `x` runs from left (-1) to right (1)
+ * and `y` from up (-1) to down (1). The center is straight ahead.
+ */
+export interface AvatarGaze {
+  x: number;
+  y: number;
 }
 
 /** A model choice for new agents, as in `AgentInput`. */
