@@ -443,6 +443,20 @@ export class SkishesClient {
     return this.request("POST", `/api/agents/${encodeURIComponent(id)}/remove-lock`, { passcode });
   }
 
+  /** Opens a locked Skish in this session with a passkey's PRF output, such as after Face ID or Touch ID. */
+  unlockAgentWithPasskey(id: string, passkey: { credentialId: string; secret: string }): Promise<void> {
+    return this.request("POST", `/api/agents/${encodeURIComponent(id)}/unlock`, { passkey });
+  }
+
+  /** Adds a passkey that opens the person's locked Skishes, after checking the passcode. */
+  addPasskey(input: { passcode: string; credentialId: string; salt: string; secret: string; label: string }): Promise<PasscodeStatus> {
+    return this.request("POST", "/api/passcode/passkeys", input);
+  }
+
+  removePasskey(credentialId: string): Promise<PasscodeStatus> {
+    return this.request("DELETE", `/api/passcode/passkeys/${encodeURIComponent(credentialId)}`);
+  }
+
   /** Locks a locked Skish in every session. */
   lockAgent(id: string): Promise<void> {
     return this.request("POST", `/api/agents/${encodeURIComponent(id)}/lock`);

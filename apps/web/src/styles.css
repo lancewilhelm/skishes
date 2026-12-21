@@ -11622,3 +11622,15 @@ button.profile-row-warn:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.passkey-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.button.passkey-add {
+  flex-shrink: 0;
+  white-space: nowrap;
+}

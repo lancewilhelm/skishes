@@ -553,6 +553,10 @@ with your private passcode. To make one:
    Claude Subscription, Skishes warns you that it writes each conversation to temporary files on
    this host, outside the vault, while it answers.
 
+To unlock with Face ID or Touch ID instead of typing the passcode, press **Add a passkey** under
+**Private passcode** on the **You** page on each device that you use. The passcode screen then
+shows **Use Face ID or Touch ID**. It needs HTTPS, or `localhost` on the host's own computer.
+
 Each browser session unlocks it on its own. It locks again after 5 minutes without use, after a
 minute with the page hidden, at sign-out, when the host restarts, or when you press the lock in its
 header, which locks it everywhere. While it is locked, the sidebar shows only its name and a lock,

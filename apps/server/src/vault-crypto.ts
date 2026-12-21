@@ -105,6 +105,14 @@ export function recoveryKeyKey(recovery: Buffer): Buffer {
   return Buffer.from(hkdfSync("sha256", recovery, Buffer.alloc(0), "skishes private key recovery", KEY_BYTES));
 }
 
+/**
+ * The key that wraps a person's private key from a passkey's PRF output, for one credential. The
+ * output is random, so it needs no stretching.
+ */
+export function passkeyKey(secret: Buffer, personId: string, credentialId: string): Buffer {
+  return Buffer.from(hkdfSync("sha256", secret, Buffer.alloc(0), `skishes private key passkey ${personId} ${credentialId}`, KEY_BYTES));
+}
+
 export function newKey(): Buffer {
   return randomBytes(KEY_BYTES);
 }

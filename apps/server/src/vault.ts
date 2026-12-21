@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import type { LockCheck } from "@skishes/protocol";
+import type { LockCheck, PasskeySummary } from "@skishes/protocol";
 import { type Agent, type AgentCreate, AgentInputError, type Agents, type VaultProfile } from "./agents.ts";
 import { deleteThreadAttachmentFiles } from "./attachments.ts";
 import { listUpdateBackups } from "./update-backups.ts";
@@ -19,6 +19,7 @@ import {
   passcodeKey,
   passcodeProblem,
   type PasscodeKind,
+  passkeyKey,
   readVaultHeader,
   recoveryKeyKey,
   seal,
@@ -47,6 +48,19 @@ export const UNLOCK_HIDDEN_MS = 60_000;
 /** How often the host ends unlocks that expired, and closes vaults that nobody has unlocked. */
 const SWEEP_MS = 10_000;
 const PRIVATE_KEY_AAD = (personId: string) => `skishes private key ${personId}`;
+const PASSKEY_AAD = (personId: string, credentialId: string) => `skishes private key ${personId} passkey ${credentialId}`;
+/** The most passkeys that one person can add. */
+const MAX_PASSKEYS = 10;
+
+/**
+ * What a passkey with the PRF extension gives the browser, such as after Face ID or Touch ID: the
+ * credential's ID and its PRF output, both base64url. The output is the proof, as a passcode is, so
+ * the host does not check the passkey's signature.
+ */
+export interface PasskeyProof {
+  credentialId: string;
+  secret: string;
+}
 
 /** A wrong passcode, a wait after too many, or a passcode that the person has not set yet. */
 export class PasscodeError extends Error {
@@ -225,10 +239,62 @@ export class Vaults implements VaultProfile {
     return this.options.store.getPrivateKey(personId)?.kind ?? null;
   }
 
-  status(personId: string): { set: boolean; kind: PasscodeKind | null; retryAt: number | null } {
+  status(personId: string): { set: boolean; kind: PasscodeKind | null; retryAt: number | null; passkeys: PasskeySummary[] } {
     const stored = this.options.store.getPrivateKey(personId);
     const retryAt = stored?.retryAt ?? null;
-    return { set: stored !== null, kind: stored?.kind ?? null, retryAt: retryAt !== null && retryAt > this.now() ? retryAt : null };
+    return {
+      set: stored !== null,
+      kind: stored?.kind ?? null,
+      retryAt: retryAt !== null && retryAt > this.now() ? retryAt : null,
+      passkeys: stored ? this.passkeys(personId) : [],
+    };
+  }
+
+  // Passkeys, which unlock with Face ID, Touch ID, or another passkey in place of the passcode
+
+  passkeys(personId: string): PasskeySummary[] {
+    return this.options.store.listPasskeyWraps(personId).map(({ credentialId, label, salt, createdAt }) => ({ credentialId, label, salt, createdAt }));
+  }
+
+  /**
+   * Adds a passkey that opens the person's locked Skishes, after checking the passcode. The browser
+   * made the credential and read its PRF output for `salt`.
+   */
+  async addPasskey(
+    personId: string,
+    passcode: string,
+    input: { credentialId: string; salt: string; secret: string; label: string },
+  ): Promise<void> {
+    const credentialId = input.credentialId.trim();
+    if (!/^[A-Za-z0-9_-]{16,1400}$/.test(credentialId)) throw new PasscodeError("That passkey has an ID that Skishes cannot read.");
+    if (fromBase64Url(input.salt)?.length !== 32 || fromBase64Url(input.secret)?.length !== 32) {
+      throw new PasscodeError("That passkey did not give Skishes a secret. It needs to support the PRF extension.");
+    }
+    const existing = this.options.store.listPasskeyWraps(personId);
+    if (existing.length >= MAX_PASSKEYS && !existing.some((wrap) => wrap.credentialId === credentialId)) {
+      throw new PasscodeError(`You can add up to ${MAX_PASSKEYS} passkeys. Remove one first.`);
+    }
+    const privateKey = await this.unlockPrivateKey(personId, passcode);
+    const secret = fromBase64Url(input.secret)!;
+    const key = passkeyKey(secret, personId, credentialId);
+    try {
+      this.options.store.savePasskeyWrap({
+        personId,
+        credentialId,
+        label: input.label.trim().slice(0, 60) || "Passkey",
+        salt: input.salt,
+        wrap: seal(key, privateKey, PASSKEY_AAD(personId, credentialId)).toString("base64"),
+        createdAt: this.now(),
+      });
+    } finally {
+      key.fill(0);
+      secret.fill(0);
+      privateKey.fill(0);
+    }
+  }
+
+  removePasskey(personId: string, credentialId: string): boolean {
+    return this.options.store.deletePasskeyWrap(personId, credentialId);
   }
 
   /**
@@ -295,22 +361,37 @@ export class Vaults implements VaultProfile {
     }
   }
 
-  /** Unwraps a person's private key with their passcode, counting wrong tries. */
-  private async unlockPrivateKey(personId: string, passcode: string): Promise<Buffer> {
+  /** Unwraps a person's private key with their passcode or a passkey, counting wrong tries. */
+  private async unlockPrivateKey(personId: string, proof: string | PasskeyProof): Promise<Buffer> {
     const stored = this.options.store.getPrivateKey(personId);
     if (!stored) throw new PasscodeError("Set a private passcode on the You page first.");
     const now = this.now();
     if (stored.retryAt !== null && stored.retryAt > now) {
       throw new PasscodeError(`Too many wrong tries. Try again in ${waitText(stored.retryAt - now)}.`, stored.retryAt);
     }
-    let device: Buffer | null = null;
-    if (stored.device) {
-      device = this.options.deviceKeys.read();
-      if (!device) throw new PasscodeError("This host does not have the device key for your six-digit code. Use your recovery key to set a new passcode.");
+    let wrapKey: Buffer;
+    let sealed: Buffer;
+    let aad: string;
+    if (typeof proof === "string") {
+      let device: Buffer | null = null;
+      if (stored.device) {
+        device = this.options.deviceKeys.read();
+        if (!device) throw new PasscodeError("This host does not have the device key for your six-digit code. Use your recovery key to set a new passcode.");
+      }
+      wrapKey = await passcodeKey(proof, stored.kdf, device);
+      sealed = Buffer.from(stored.passcodeWrap, "base64");
+      aad = PRIVATE_KEY_AAD(personId);
+    } else {
+      const wrap = this.options.store.listPasskeyWraps(personId).find((entry) => entry.credentialId === proof.credentialId);
+      if (!wrap) throw new PasscodeError("That passkey does not open your locked Skishes. Use your passcode, or add the passkey on the You page.");
+      const secret = fromBase64Url(proof.secret) ?? Buffer.alloc(0);
+      wrapKey = passkeyKey(secret, personId, wrap.credentialId);
+      secret.fill(0);
+      sealed = Buffer.from(wrap.wrap, "base64");
+      aad = PASSKEY_AAD(personId, wrap.credentialId);
     }
-    const wrapKey = await passcodeKey(passcode, stored.kdf, device);
     try {
-      const privateKey = open(wrapKey, Buffer.from(stored.passcodeWrap, "base64"), PRIVATE_KEY_AAD(personId));
+      const privateKey = open(wrapKey, sealed, aad);
       this.options.store.recordPasscodeTry(personId, true, null);
       return privateKey;
     } catch (error) {
@@ -318,10 +399,8 @@ export class Vaults implements VaultProfile {
       const failed = stored.failedTries + 1;
       const retryAt = failed >= FREE_TRIES ? now + Math.min(LONGEST_WAIT_MS, FIRST_WAIT_MS * 2 ** (failed - FREE_TRIES)) : null;
       this.options.store.recordPasscodeTry(personId, false, retryAt);
-      throw new PasscodeError(
-        retryAt ? `That passcode is wrong. Try again in ${waitText(retryAt - now)}.` : "That passcode is wrong.",
-        retryAt,
-      );
+      const what = typeof proof === "string" ? "That passcode is wrong." : "That passkey did not open your locked Skishes.";
+      throw new PasscodeError(retryAt ? `${what} Try again in ${waitText(retryAt - now)}.` : what, retryAt);
     } finally {
       wrapKey.fill(0);
     }
@@ -374,6 +453,7 @@ export class Vaults implements VaultProfile {
       const vault = vaultKey(personId, created.id);
       if (session) {
         this.unlocks.set(vault, new Map([[session, { lastActive: this.now() }]]));
+        this.shown(session);
         this.onUnlocksChanged(personId);
       }
       // The request that creates the Skish started before it existed, so it reads the vault as the Skish.
@@ -468,6 +548,7 @@ export class Vaults implements VaultProfile {
       }
       if (session) {
         this.unlocks.set(vaultKey(personId, agentId), new Map([[session, { lastActive: this.now() }]]));
+        this.shown(session);
       }
       this.onUnlocksChanged(personId);
       const locked = this.options.store.asViewer({ session: null, vaults: new Set([vaultKey(personId, agentId)]) }, () =>
@@ -512,9 +593,9 @@ export class Vaults implements VaultProfile {
     compact(host);
   }
 
-  /** Opens a locked Skish's vault with the person's passcode. Opening an open vault only checks the passcode. */
-  async openVault(personId: string, agentId: string, passcode: string): Promise<void> {
-    const privateKey = await this.unlockPrivateKey(personId, passcode);
+  /** Opens a locked Skish's vault with the person's passcode or a passkey. Opening an open vault only checks it. */
+  async openVault(personId: string, agentId: string, proof: string | PasskeyProof): Promise<void> {
+    const privateKey = await this.unlockPrivateKey(personId, proof);
     try {
       if (this.isOpen(personId, agentId)) return;
       const file = readFileSync(this.vaultPath(personId, agentId));
@@ -632,13 +713,24 @@ export class Vaults implements VaultProfile {
    * Opens a locked Skish for one session after checking the passcode. Each session needs its own
    * unlock, even while the vault is open for another.
    */
-  async unlock(session: string, personId: string, agentId: string, passcode: string): Promise<void> {
-    await this.openVault(personId, agentId, passcode);
+  async unlock(session: string, personId: string, agentId: string, proof: string | PasskeyProof): Promise<void> {
+    await this.openVault(personId, agentId, proof);
     const key = vaultKey(personId, agentId);
     let sessions = this.unlocks.get(key);
     if (!sessions) this.unlocks.set(key, (sessions = new Map()));
     sessions.set(session, { lastActive: this.now() });
+    this.shown(session);
     this.onUnlocksChanged(personId);
+  }
+
+  /**
+   * Counts the session's pages as shown, because a request to unlock comes from a page that the
+   * person sees, even before that page reports it. After a reload, the old page reported itself
+   * hidden, and the new one has not reported yet.
+   */
+  private shown(session: string): void {
+    const pages = this.pages.get(session);
+    if (pages) pages.hiddenSince = null;
   }
 
   /** Locks a Skish in every session, and closes its vault once no turn is running. */
@@ -765,6 +857,11 @@ export class Vaults implements VaultProfile {
 function splitKey(key: string): [string, string] {
   const slash = key.indexOf("/");
   return [key.slice(0, slash), key.slice(slash + 1)];
+}
+
+function fromBase64Url(text: string): Buffer | null {
+  if (typeof text !== "string" || !/^[A-Za-z0-9_-]*$/.test(text)) return null;
+  return Buffer.from(text, "base64url");
 }
 
 function plural(count: number, noun: string): string {

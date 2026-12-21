@@ -3,6 +3,23 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-21. A passkey's PRF output opens locked Skishes in place of the passcode
+
+**Face ID, Touch ID, and other passkeys open locked Skishes through WebAuthn's PRF extension: the
+passkey's output for a stored salt wraps the person's private key, and the host checks nothing
+else.** A passkey sign-in usually proves who someone is with a signed challenge, but the lock needs
+a key, not an identity: the host must not hold anything that opens a vault by itself. The PRF
+output is a secret that only the passkey can make, so it can wrap the private key as the passcode
+does, and the host never stores it. A signature check would add a server challenge and a public key
+to keep without making the lock stronger, because whoever has the output can already unwrap the
+key. A wrong output counts toward the same wait as a wrong passcode.
+
+- **Passkeys unwrap the private key, not each vault,** so that one passkey opens every locked Skish
+  and a passcode change keeps it.
+- **Adding a passkey needs the passcode,** so that a session that someone left open cannot add one.
+- **An unlock now counts the session's pages as shown.** The verification run found that a reload
+  left the session hidden, so an unlock ended a minute later and a new unlock could not help.
+
 ## 2026-12-20. Locking an existing Skish cleans the update backups instead of offering to delete them
 
 **When a Skish that already has history is locked, Skishes removes its rows from each update

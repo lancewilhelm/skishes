@@ -278,3 +278,10 @@ through every entry point that the file lists.
   has `Settings` and, once sign-in is on, `Sign out` at the top. A Skish's settings are a page at
   `/a/<id>/settings`, opened with the `<name> settings` button in its header, and they save on
   their own.
+- Passkeys need a host name, so open the run at `http://localhost:<port>` rather than
+  `127.0.0.1`. Chrome's virtual authenticator (`WebAuthn.addVirtualAuthenticator` with
+  `hasPrf: true`) stops answering after another DevTools session closes, so drive a passkey
+  journey from one CDP connection that adds the authenticator and then clicks through the page,
+  instead of across several `browser` commands.
+- The shell's `grep` can be a wrapper that skips binary files. To prove that a word is in no file
+  under the data folder, use `/usr/bin/grep -a -rl <word> "$SKISHES_VERIFY_RUN/home"`.
