@@ -71,6 +71,7 @@ import { confirmAction } from "../confirm.ts";
 import { APP_TOP_PADDING_MAX, readAppTopPadding, writeAppTopPadding } from "../theme.ts";
 import { PALETTE_LABELS, PALETTES } from "../brand.ts";
 import { SkishIcon } from "./SkishIcon.tsx";
+import { AvatarGazeSetting } from "./AvatarGazeSetting.tsx";
 import { errorMessage } from "../errors.ts";
 import { copyText } from "../clipboard.ts";
 import { Field } from "./Field.tsx";
@@ -1500,6 +1501,7 @@ function AppearancePane() {
       </div>
 
       <h4 className="settings-group-heading">Avatars</h4>
+      <AvatarGazeSetting />
       <Switch
         label="Sleep when unused"
         on={avatarSleep}

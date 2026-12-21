@@ -98,6 +98,7 @@ import { type UpdateInstallState, updateConfirmRequest } from "./updates.ts";
 import { type AgentSettingsSection, conversationId, feedView, pathForView, type View, viewFromPath } from "./view.ts";
 import { useSyncExternalStore } from "react";
 import { avatarAccent } from "./accent.ts";
+import { setRestGaze } from "./avatar/gaze.ts";
 import { type Place, placeFromPath } from "./links.ts";
 import {
   applyAvatarAccent,
@@ -1507,6 +1508,7 @@ function applyServerPreferences(preferences: UserPreferences): void {
   set({ preferences });
   writeCachedPreferences(preferences);
   applyPreferences(preferences);
+  setRestGaze(preferences.avatarGaze);
 }
 
 async function loadPreferences(): Promise<void> {

@@ -723,7 +723,8 @@ through the host's proxy, with the person's local-network grants.
     `Cache-Control: private, no-store`.
   - Editing, uploading, renaming, and moving files are **Planned**.
 - **Synced preferences** (slice 2): Appearance preferences (theme, color, font,
-  whether the cursor in the message box takes the accent, whether avatars fall asleep,
+  whether the cursor in the message box takes the accent, whether avatars fall asleep, where
+  resting avatars look,
   whether the sidebar lists open threads, and which agents are pinned) are stored on the host per person and synced
   across all devices and sessions.
 - **App icon and color palettes:** the app icon is a glossy bubble "S" in a white sticker
