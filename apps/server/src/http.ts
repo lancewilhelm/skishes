@@ -1305,8 +1305,14 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const source = readSource(body.source);
         const app = body.app;
         if (app !== undefined && typeof app !== "string") throw new ChatError(400, "The app must be its slug.");
+        if (body.temporary !== undefined && typeof body.temporary !== "boolean") throw new ChatError(400, "temporary must be true or false.");
+        const temporary = body.temporary === true;
         return json(
-          chat.createThread(agentId, { ...readChoice(body), ...(source ? { source } : {}), ...(app !== undefined ? { app } : {}) }, ctx.person.id),
+          chat.createThread(
+            agentId,
+            { ...readChoice(body), ...(source ? { source } : {}), ...(app !== undefined ? { app } : {}), ...(temporary ? { temporary } : {}) },
+            ctx.person.id,
+          ),
           201,
         );
       }),

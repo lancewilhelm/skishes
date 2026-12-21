@@ -66,7 +66,7 @@ import {
   type UserPreferences,
 } from "@skishes/protocol";
 
-export const SCHEMA_VERSION = 50;
+export const SCHEMA_VERSION = 51;
 
 /** How much of one outside read, such as a long web page, the thread keeps for comparing memory saves. */
 const MAX_OUTSIDE_READ_CHARS = 200_000;
@@ -208,6 +208,7 @@ interface ThreadRow {
   created_at: number;
   updated_at: number;
   report_draft: number;
+  temporary?: number;
   pending_proposals?: number;
   pending_requests?: number;
   pending_question?: number;
@@ -628,6 +629,16 @@ export class Store {
     if (version < 48) this.migrateToV48();
     if (version < 49) this.migrateToV49();
     if (version < 50) this.migrateToV50();
+    if (version < 51) this.migrateToV51();
+  }
+
+  /** Lets a person start a temporary chat, which Skishes deletes when they leave it. */
+  private migrateToV51(): void {
+    this.db.transaction(() => {
+      const column = this.db.query("SELECT 1 FROM pragma_table_info('threads') WHERE name = 'temporary'").get();
+      if (!column) this.db.run("ALTER TABLE threads ADD COLUMN temporary INTEGER NOT NULL DEFAULT 0");
+      this.db.run("PRAGMA user_version = 51");
+    })();
   }
 
   /**
@@ -1594,6 +1605,8 @@ export class Store {
     reportDraft?: boolean;
     /** The other agent, for a conversation between two agents. */
     peerAgentId?: string;
+    /** A temporary chat, which Skishes deletes when the person leaves it. */
+    temporary?: boolean;
   }): StoredThread {
     const now = Date.now();
     const personId = input.personId ?? DEFAULT_PERSON_ID;
@@ -1611,6 +1624,7 @@ export class Store {
       taskId: input.taskId ?? null,
       app: input.app ?? null,
       reportDraft: input.reportDraft ?? false,
+      ...(input.temporary ? { temporary: true } : {}),
       ...(input.peerAgentId ? { peerAgentId: input.peerAgentId, memberIds: [input.peerAgentId, input.agentId] } : {}),
       settledAt: null,
       pendingProposals: 0,
@@ -1624,8 +1638,8 @@ export class Store {
     };
     this.db
       .query(
-        `INSERT INTO threads (id, person_id, title, agent_id, peer_agent_id, harness, model, effort, fast, source, task_id, app, report_draft, settled_at, session_id, memory_snapshot, status, running_since, created_at, updated_at)
-         VALUES ($id, $personId, $title, $agentId, $peerAgentId, $harness, $model, $effort, $fast, $source, $taskId, $app, $reportDraft, NULL, NULL, NULL, $status, NULL, $createdAt, $updatedAt)`,
+        `INSERT INTO threads (id, person_id, title, agent_id, peer_agent_id, harness, model, effort, fast, source, task_id, app, report_draft, temporary, settled_at, session_id, memory_snapshot, status, running_since, created_at, updated_at)
+         VALUES ($id, $personId, $title, $agentId, $peerAgentId, $harness, $model, $effort, $fast, $source, $taskId, $app, $reportDraft, $temporary, NULL, NULL, NULL, $status, NULL, $createdAt, $updatedAt)`,
       )
       .run({
         id: thread.id,
@@ -1641,6 +1655,7 @@ export class Store {
         taskId: thread.taskId,
         app: thread.app,
         reportDraft: thread.reportDraft ? 1 : 0,
+        temporary: thread.temporary ? 1 : 0,
         status: thread.status,
         createdAt: thread.createdAt,
         updatedAt: thread.updatedAt,
@@ -1759,7 +1774,7 @@ export class Store {
     return this.all(
       `SELECT * FROM (
          ${THREAD_SELECT}
-         WHERE t.person_id = $personId AND ${AGENT_IN_THREAD} AND t.report_draft = 0
+         WHERE t.person_id = $personId AND ${AGENT_IN_THREAD} AND t.report_draft = 0 AND t.temporary = 0
            AND t.settled_at IS NULL AND t.source != 'feed' AND (t.peer_agent_id IS NULL OR t.replied_at IS NOT NULL)
        )
        WHERE source != 'schedule' OR pending_requests > 0 OR replied_at IS NOT NULL
@@ -1773,7 +1788,7 @@ export class Store {
   listThreads(personId = DEFAULT_PERSON_ID): StoredThread[] {
     return this.all(
       `${THREAD_SELECT}
-       WHERE t.person_id = $personId AND t.report_draft = 0
+       WHERE t.person_id = $personId AND t.report_draft = 0 AND t.temporary = 0
        ORDER BY t.updated_at DESC`,
       { personId },
       toThread,
@@ -1961,27 +1976,24 @@ export class Store {
     return this.all("SELECT * FROM threads WHERE source = 'agent' AND peer_agent_id IS NULL", {}, toThread);
   }
 
+  /**
+   * Temporary chats of every person whose latest activity is older than `idleBefore`, or every
+   * temporary chat without it.
+   */
+  listTemporaryThreads(idleBefore?: number): StoredThread[] {
+    return this.all(
+      "SELECT * FROM threads WHERE temporary = 1 AND ($idleBefore IS NULL OR updated_at < $idleBefore)",
+      { idleBefore: idleBefore ?? null },
+      toThread,
+    );
+  }
+
   listThreadsForPerson(personId: string): StoredThread[] {
     return this.all("SELECT * FROM threads WHERE person_id = $personId", { personId }, toThread);
   }
 
   deleteThread(id: string): boolean {
-    this.db
-      .query("UPDATE scheduled_tasks SET last_run_thread_id = NULL WHERE last_run_thread_id = $id")
-      .run({ id });
-    this.db
-      .query("DELETE FROM memories WHERE thread_id = $id AND status = 'proposed'")
-      .run({ id });
-    // A feed notice that only links to this thread goes with it.
-    this.db
-      .query(
-        `DELETE FROM messages
-         WHERE thread_id IN (SELECT id FROM threads WHERE source = 'feed')
-           AND role = 'card' AND json_extract(card, '$.kind') IN ('agent-message', 'thread-started')
-           AND json_extract(card, '$.threadId') = $id`,
-      )
-      .run({ id });
-    return this.db.query("DELETE FROM threads WHERE id = $id").run({ id }).changes > 0;
+    return deleteThreadRows(this.db, id);
   }
 
   /** Removes the feed's conversation in one transaction, keeping its identity and model choices. */
@@ -2541,6 +2553,7 @@ export class Store {
          AND t.person_id = $personId
          AND ($agentId IS NULL OR ${AGENT_IN_THREAD})
          AND t.report_draft = 0
+         AND t.temporary = 0
          AND m.status != 'streaming'
          AND ($excludeThreadId IS NULL OR m.thread_id != $excludeThreadId)
        ORDER BY bm25(messages_fts), m.created_at DESC
@@ -2594,6 +2607,7 @@ export class Store {
        WHERE messages_fts MATCH $ftsQuery
          AND t.person_id = $personId
          AND t.report_draft = 0
+         AND t.temporary = 0
          AND m.role != 'card'
          AND m.status != 'streaming'
        ORDER BY m.created_at DESC, m.rowid DESC
@@ -2647,6 +2661,7 @@ export class Store {
        FROM threads t
        WHERE t.person_id = $personId
          AND t.report_draft = 0
+         AND t.temporary = 0
          AND ($agentId IS NULL OR t.agent_id = $agentId)
          AND ($source IS NULL OR t.source = $source)
          AND ($sinceMs IS NULL OR t.updated_at >= $sinceMs)
@@ -3854,9 +3869,15 @@ export class Store {
     return (this.db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
   }
 
-  /** Writes a consistent copy of the database to a new file while the host keeps running. */
+  /** Writes a consistent copy of the database to `path`, without its temporary chats, while the host keeps running. */
   backupTo(path: string): void {
     this.db.query("VACUUM INTO $path").run({ path });
+    const copy = new Database(path);
+    try {
+      dropTemporaryThreads(copy);
+    } finally {
+      copy.close();
+    }
   }
 
   createPendingRequest(input: {
@@ -4541,6 +4562,7 @@ function toThread(row: ThreadRow): StoredThread {
     taskId: row.task_id,
     app: row.app ?? null,
     reportDraft: row.report_draft === 1,
+    ...(row.temporary === 1 ? { temporary: true } : {}),
     settledAt: row.settled_at,
     ...(row.pinned_at != null ? { pinnedAt: row.pinned_at } : {}),
     ...(row.replied_at != null ? { repliedAt: row.replied_at } : {}),
@@ -4823,6 +4845,45 @@ function toScheduledBatch(row: ScheduledBatchRow): ScheduledBatch {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+/**
+ * Deletes a thread's row, which cascades to its messages, attachments, sessions, and other rows.
+ * A feed notice that only links to the thread, and a memory proposal from it, go with it.
+ */
+function deleteThreadRows(db: Database, id: string): boolean {
+  db.query("UPDATE scheduled_tasks SET last_run_thread_id = NULL WHERE last_run_thread_id = $id").run({ id });
+  db.query("DELETE FROM memories WHERE thread_id = $id AND status = 'proposed'").run({ id });
+  db.query(
+    `DELETE FROM messages
+     WHERE thread_id IN (SELECT id FROM threads WHERE source = 'feed')
+       AND role = 'card' AND json_extract(card, '$.kind') IN ('agent-message', 'thread-started')
+       AND json_extract(card, '$.threadId') = $id`,
+  ).run({ id });
+  return db.query("DELETE FROM threads WHERE id = $id").run({ id }).changes > 0;
+}
+
+/**
+ * Removes every temporary chat from a copy of the database, such as a backup, and returns their
+ * IDs, so that the caller can leave out their attachment files too. Freed pages are zeroed, and
+ * the search index is rebuilt, so that no text of theirs stays in the file. A copy from before
+ * temporary chats existed has none.
+ */
+export function dropTemporaryThreads(db: Database): string[] {
+  if (!db.query("SELECT 1 FROM pragma_table_info('threads') WHERE name = 'temporary'").get()) return [];
+  const ids = (db.query("SELECT id FROM threads WHERE temporary = 1").all() as Array<{ id: string }>).map((row) => row.id);
+  if (!ids.length) return [];
+  db.run("PRAGMA foreign_keys = ON");
+  db.run("PRAGMA secure_delete = ON");
+  db.transaction(() => {
+    for (const id of ids) {
+      // Skishes' own loop keeps each session's history by session, without a link to the thread.
+      db.query("DELETE FROM loop_items WHERE session_id IN (SELECT session_id FROM harness_sessions WHERE thread_id = $id)").run({ id });
+      deleteThreadRows(db, id);
+    }
+  })();
+  db.run("INSERT INTO messages_fts(messages_fts) VALUES ('rebuild')");
+  return ids;
 }
 
 /** The public view of a thread, without harness-internal fields. */

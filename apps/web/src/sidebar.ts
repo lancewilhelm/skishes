@@ -152,11 +152,12 @@ function isSidebarThread(thread: ThreadSummary): boolean {
 }
 
 /**
- * Whether a thread can be pinned under its agent. The feed is the agent's own row, and a
- * conversation that agents share gets a row of its own once the person writes in it.
+ * Whether a thread can be pinned under its agent. The feed is the agent's own row, a
+ * conversation that agents share gets a row of its own once the person writes in it, and a
+ * temporary chat is never listed.
  */
 export function canPinThread(thread: ThreadSummary): boolean {
-  return isListedThread(thread) && !thread.memberIds;
+  return isListedThread(thread) && !thread.memberIds && !thread.temporary;
 }
 
 function pinnedThreads(threads: ThreadSummary[]): ThreadSummary[] {
@@ -242,6 +243,8 @@ export function sidebarModel(
   const byAgent = new Map<string, ThreadSummary[]>();
   const groups: GroupRow[] = [];
   for (const thread of newestFirst(threads)) {
+    // A temporary chat never shows in the sidebar, and it does not move its agent up.
+    if (thread.temporary) continue;
     if (hasOwnRow(thread)) groups.push(...groupRow(thread, agents));
     const list = byAgent.get(thread.agentId);
     if (list) list.push(thread);
@@ -265,7 +268,7 @@ export function sidebarModel(
     agents: pinnedFirst(agentRows.sort(byActivity), pinnedIds),
     groups: groups.sort(byActivity),
     openThreads: current.filter((thread) => isSidebarThread(thread) && !hasOwnRow(thread)).slice(0, SIDEBAR_THREAD_LIMIT),
-    threadCount: threads.filter((thread) => isAgentThread(thread, currentAgentId)).length,
+    threadCount: threads.filter((thread) => !thread.temporary && isAgentThread(thread, currentAgentId)).length,
   };
 }
 
@@ -317,8 +320,8 @@ export function threadGroups(
     group.threads.push(thread);
   };
   for (const thread of newestFirst(threads)) {
-    // A conversation that several agents share belongs to each of them.
-    if (!isAgentThread(thread, agentId)) continue;
+    // A conversation that several agents share belongs to each of them. A temporary chat is in no list.
+    if (thread.temporary || !isAgentThread(thread, agentId)) continue;
     if (needle && !matches(thread, needle, agentNames, agentId)) continue;
     if (thread.settledAt !== null) groups.settled.push(thread);
     else if (thread.pinnedAt !== undefined) groups.pinned.push(thread);

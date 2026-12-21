@@ -15,7 +15,7 @@ import { effectiveAccess, migrateFullAccess, readCommandAccess } from "./command
 import { RunScopes } from "./run-scope.ts";
 import type { AccessSubject } from "./skishes-tools.ts";
 import { EventBus } from "./bus.ts";
-import { ChatService } from "./chat.ts";
+import { ChatService, TEMPORARY_CHAT_IDLE_MS } from "./chat.ts";
 import {
   isLoopbackHost,
   normalizeHostEntry,
@@ -63,6 +63,9 @@ import { HostLock } from "./host-lock.ts";
 import { clearRestoredMarker, readRestoredMarker } from "./restored.ts";
 import type { HostState } from "@skishes/protocol";
 
+/** How often the sweep looks for temporary chats that were left open. */
+const TEMPORARY_SWEEP_MS = 60 * 60 * 1000;
+
 export interface AppOptions {
   paths: Paths;
   hostname: string;
@@ -105,6 +108,8 @@ export interface AppOptions {
   pushTimeoutMs?: number;
   /** How often the scheduler looks for due tasks. Tests shorten it. */
   schedulerTickMs?: number;
+  /** How often the sweep looks for temporary chats that were left open. Tests make it short. */
+  temporarySweepMs?: number;
   /** The time source for approvals that expire in scheduled runs. Tests pass a fake one. */
   approvalClock?: Clock;
   /** How long a scheduled script may run. Tests shorten it. */
@@ -447,6 +452,20 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     log: (level, message) => log.record(level, "updates", message),
     ...options.updates,
   });
+  // No browser can still be in a temporary chat from before this start, so every one goes. Later,
+  // the sweep deletes the ones that a browser left without telling Skishes. A restored copy sweeps
+  // too, because a backup never holds temporary chats, so any that it has are its own.
+  const sweepTemporaryChats = (idleBefore?: number) => {
+    void chat.deleteTemporaryThreads(idleBefore).then((deleted) => {
+      if (deleted > 0) log.record("info", "host", `Skishes deleted ${deleted} temporary ${deleted === 1 ? "chat" : "chats"} that ${deleted === 1 ? "was" : "were"} left open.`);
+    });
+  };
+  sweepTemporaryChats();
+  const temporarySweep = setInterval(
+    () => sweepTemporaryChats(Date.now() - TEMPORARY_CHAT_IDLE_MS),
+    options.temporarySweepMs ?? TEMPORARY_SWEEP_MS,
+  );
+  temporarySweep.unref?.();
   // Push and bots start before the scheduler, so that they deliver the notices of missed runs.
   const startBackgroundWork = () => {
     // Threads from before each pair of agents shared one conversation are deleted once. A
@@ -547,6 +566,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     log,
     host,
     async stop() {
+      clearInterval(temporarySweep);
       await mcpTransport.closeAll?.();
       updater.stop();
       push.stop();

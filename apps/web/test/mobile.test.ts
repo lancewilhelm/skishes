@@ -196,6 +196,18 @@ describe("search over what the tab has loaded", () => {
     expect(found[1]).toMatchObject({ thread: { id: "feed" }, agent: { id: "rio" }, snippet: "Bring your passport to the clinic" });
   });
 
+  test("leaves out a temporary chat and its messages", () => {
+    const results = localSearchResults({
+      query: "secret",
+      rows,
+      threads: [...threads, makeThread({ id: "temporary", agentId: "margo", title: "secret plans", temporary: true })],
+      messages: { temporary: [makeMessage({ id: "t1", threadId: "temporary", text: "A secret plan" })] },
+      apps: {},
+    });
+    expect(results.threads).toEqual([]);
+    expect(results.messages).toEqual([]);
+  });
+
   test("cuts a long message to the words around the match", () => {
     const long = `${"word ".repeat(40)}the passport is ready${" more".repeat(40)}`;
     const results = localSearchResults({

@@ -822,7 +822,7 @@ from `releases/latest/download/`.
   confirmation in Skishes' dialog first, with an explicit warning when the target build is
   older. Installs run only under `skishes service` (`SKISHES_SERVICE` is set), with a writable
   binary, and never to a build whose schema is older than the database. Skishes downloads to
-  `updates/`, checks size and SHA-256, backs up `skishes.db` to `backups/before-<version>/`,
+  `updates/`, checks size and SHA-256, backs up `skishes.db` without temporary chats to `backups/before-<version>/`,
   checks the new binary's `version --json`, keeps the old binary as `skishes.previous`,
   renames the new one into place, and exits so that the service manager starts it.
 - **Backups from before updates.** After an update, the new build waits until it has run for
@@ -891,7 +891,9 @@ snapshot of a running host would be consistent, but the files beside it would no
   (`apps/server/src/tar.ts`). It holds one snapshot of `skishes.db` (from `VACUUM INTO`,
   with no `-wal` or `-shm`), `people/`, and `attachments/`. `--include-credentials` adds
   `secrets.json`, `auth/`, and each agent's browser profile (`computer/`), and
-  `--include-agent-homes` adds the agents' home folders. It never holds `host.lock`,
+  `--include-agent-homes` adds the agents' home folders. It never holds temporary chats: the
+  snapshot drops their rows and rebuilds the search index, with freed pages zeroed, and their
+  `attachments/<thread id>` folders stay out. It never holds `host.lock`,
   `host.json`, `cli-session.json`, `restored.json`, logs, updates, older backups, speech
   models, or trash. Symbolic links and other special files are left out and listed.
 - **Manifest.** The last entry, `skishes-backup.json`, records the format, the creation time,
@@ -1577,6 +1579,36 @@ Inbox and the two sidebar modes.
 - **Starting a thread.** Choose **New thread** above the Threads list. Sending a message
   from the Threads list also starts a thread. A new thread starts empty and leaves nothing
   in the feed.
+- **Temporary chat.** The **Temporary** switch under the message box of a new thread makes the
+  thread a temporary chat (`temporary` on the thread). Skishes keeps nothing from it once the
+  person leaves it. Model providers may still log requests on their side.
+  - **Memory.** The Skish reads its memory as usual, so it still knows the person, but a
+    temporary chat saves nothing to memory. Skishes hides the `memory` tool there, refuses a call
+    to it, leaves out the memory reminder and the memory guidance, and tells the agent that the
+    chat is temporary. Skishes has no other memory writer: no extraction after a turn and no
+    summary of a temporary chat.
+  - **Nothing outside the chat.** The tools that would keep something after the chat ends are
+    hidden and refused there: `save_scheduled_task`, `fleet_save_task`, `message_agent`,
+    `start_thread`, `start_group`, and `suggest_group`. So a temporary chat starts no
+    conversation between agents, no delegated thread, no group, and no scheduled task. The agent
+    says that those need a normal chat. Listing and deleting scheduled tasks still work. Files that
+    the Skish writes in its workspace stay there. Skishes' own copies of the chat's uploads in the
+    workspace (`attachments-<thread id>-…`) go with the chat.
+  - **Out of sight.** It is never listed: not in the sidebar, the phone roster, the Threads
+    tab, `GET /api/threads`, message search, the agent's open threads in its feed, or the fleet
+    tools. Other conversations cannot read it with `read_thread`. It does not move its agent up in
+    the sidebar, it gets no title from the title model (its title stays "Temporary chat"), and it
+    cannot be pinned. Skishes posts no feed card about it.
+  - **Leaving.** The web app deletes the chat when the person opens anything else, starts a new
+    chat, or closes or reloads the page (a request with `keepalive`). Deleting stops a running
+    answer first, then removes the rows, the harness copies, and the attachment files, as
+    **Delete** does. Another tab or device that has the chat open goes to the agent's feed when
+    the chat is deleted.
+  - **Sweep.** The host deletes every temporary chat when it starts, because no page can still be
+    in one. Every hour it deletes those without activity for 24 hours, but never one with a
+    running answer.
+  - **Backups.** Neither the copy of the database before an update nor `skishes backup create`
+    holds temporary chats or their attachment files (see **Backups** below).
 - **An agent starts a thread.** When the person asks for a new thread, or to move something
   into one, the agent calls `start_thread` with a title and a brief, and answers with a link to
   the thread (`/t/<id>`).

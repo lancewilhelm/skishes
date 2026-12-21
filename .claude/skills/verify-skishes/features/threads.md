@@ -34,6 +34,9 @@ moves back to open, or deletes the thread. The CLI lists the same threads.
   answers. Its row always follows all the agents.
 - `threads-time-lines` shows a centered date and time above the first message, a new day, and a
   message after a pause of more than an hour.
+- `threads-temporary` starts a temporary chat from the `Temporary` button under a new thread's
+  message box. It never lists, shows `Temporary chat · deleted when you leave`, and is deleted
+  when the person leaves it.
 
 ## How to get to it (user POV)
 
@@ -183,6 +186,25 @@ Preconditions:
   `Settle`, and `Delete`. A settled group leaves the sidebar and stays in each member's
   Threads tab.
 - **A deleted agent.** Delete Atlas. The group stays, and `agentId` is now the next member.
+
+### Temporary chat (`threads-temporary`)
+
+- **Start it.** `$V browser open /a/default/new`, then `$V browser click --role button --name
+  Temporary`. The placeholder becomes `Start a temporary chat with Skish`, and a line below says
+  that the chat is deleted when you leave it. Send a message. The header reads `Temporary chat`,
+  and `StaticText: Temporary chat · deleted when you leave` shows beside the message box.
+- **Attach a file.** The driver has no file picker, so give the composer's input a file:
+  `$V browser eval 'const i = document.querySelector("input[type=file]"); const d = new
+  DataTransfer(); d.items.add(new File(["note"], "note.txt")); i.files = d.files;
+  i.dispatchEvent(new Event("change", {bubbles: true})); true'`, then send.
+- **Out of sight.** The sidebar still reads `All threads · 0` for a fresh run, the search window
+  finds none of its words, and `GET /api/threads` leaves it out. In
+  `$SKISHES_VERIFY_RUN/home/skishes.db`, `SELECT id FROM threads WHERE temporary = 1` lists it.
+- **Leave it.** Click the agent's row. The same query returns nothing, its `messages` and
+  `attachments` rows are gone, `home/attachments/<id>` is gone, and so is
+  `attachments-<id>-…` in the agent's workspace. Reloading the page in a temporary chat deletes it
+  the same way. `$V restart` deletes any that are left, and the host log says so.
+- **Phone.** After `$V browser emulate phone`, `Send` is a tap: Enter adds a new line.
 
 ## Gotchas
 

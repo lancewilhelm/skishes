@@ -46,6 +46,20 @@ describe("sidebar model", () => {
     expect(pinDropIndex([20, 60, 100], 140)).toBe(3);
   });
 
+  test("leaves out a temporary chat, which neither lists nor moves its agent up", () => {
+    const threads = [
+      makeThread({ id: "travel thread", agentId: "travel", activeAt: 10, updatedAt: 10 }),
+      makeThread({ id: "temporary", agentId: "homework", temporary: true, status: "running", activeAt: 50, updatedAt: 50 }),
+    ];
+    const model = sidebarModel(threads, AGENTS, "homework");
+    expect(model.agents.map((row) => row.agent.id)).toEqual(["travel", "skishes", "homework"]);
+    expect(model.openThreads).toEqual([]);
+    expect(model.threadCount).toBe(0);
+    expect(model.agents.find((row) => row.agent.id === "homework")?.dot).toBe(sidebarModel([], AGENTS, "homework").agents[0]!.dot);
+    expect(threadGroupsCount(threadGroups(threads, "homework"))).toBe(0);
+    expect(canPinThread(threads[1]!)).toBe(false);
+  });
+
   test("keeps the agents' own order when nothing is pinned and nothing has happened", () => {
     expect(sidebarModel([], AGENTS, "skishes").agents.map((row) => row.agent.id)).toEqual(["skishes", "travel", "homework"]);
   });

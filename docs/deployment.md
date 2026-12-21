@@ -102,10 +102,13 @@ and SHA-256.
 |---|---|
 | `skishes.db`, as one consistent copy | Conversations, records, memory, schedules, run history, app versions and records, people, password and session hashes, push subscriptions, and bot settings without their tokens |
 | `people/` | Agents, instructions, workspaces (with scripts, check state, and app pages), skills, avatars, and command grants |
-| `attachments/` | Files in conversations |
+| `attachments/` | Files in conversations, except those of temporary chats |
 | `secrets.json`, `auth/`, and each agent's `computer/` folder, **only with `--include-credentials`** | Integration and bot tokens, saved secrets, the push key, provider sign-ins and API keys, and the browser profiles of agent computers |
 | Each agent's `home/` folder, **only with `--include-agent-homes`** | Packages that agents installed. It can be large, and tools there can keep their own sign-ins. |
 | Never | `host.lock` and `host.json` (the running host's lock), `cli-session.json` (this machine's CLI sign-in), `restored.json`, logs, `updates/`, `backups/`, `speech/`, `bin/`, `trash/`, and legacy `harness/` data. Claude Code keeps its sign-in in `~/.claude`, outside the folder. |
+
+Neither a backup nor the copy before an update holds temporary chats. Skishes removes them from
+the database copy, zeroes the space that they used, and leaves out their attachment files.
 
 Treat every archive as private, even without credentials: the database and workspaces hold
 the household's messages and files. An archive with credentials equals the household's
@@ -680,7 +683,8 @@ in its tooltip, and Skishes:
 1. Reads the manifest again and checks its Ed25519 signature against the public key in the
    build. It refuses a build whose database schema is older than your database.
 2. Downloads the build for this system to `updates/` and checks its size and SHA-256.
-3. Copies `skishes.db` to `backups/before-<version>/` while the host runs.
+3. Copies `skishes.db` to `backups/before-<version>/` while the host runs. The copy leaves out
+   temporary chats.
 4. Runs the new binary with `version --json` and checks that it reports the expected
    version, channel, and commit.
 5. Keeps the old binary as `skishes.previous` next to it, renames the new one into place, and

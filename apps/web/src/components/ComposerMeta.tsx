@@ -1,21 +1,24 @@
 import type { LastModelRequestStats, MessageStats } from "@skishes/protocol";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useNow } from "../hooks.ts";
 import { useStore } from "../store.ts";
 import { ChatPill } from "./ChatPill.tsx";
 
 type Direction = "up" | "down";
 
-export function ComposerMeta({ direction, threadId, modelPicker }: {
+export function ComposerMeta({ direction, threadId, modelPicker, children }: {
   direction: Direction;
   threadId: string | null;
   modelPicker: boolean;
+  /** More controls after the model picker, such as the switch for a temporary chat. */
+  children?: ReactNode;
 }) {
   const enabled = useStore((s) => s.preferences.contextStats);
-  if (!enabled && !modelPicker) return null;
+  if (!enabled && !modelPicker && !children) return null;
   return (
     <div className="composer-meta">
       {modelPicker && <ChatPill direction={direction} />}
+      {children}
       {enabled && <ContextPill key={threadId} direction={direction} threadId={threadId} />}
     </div>
   );

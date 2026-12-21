@@ -38,6 +38,11 @@ export interface ThreadSummary {
   taskId: string | null;
   /** The slug of the personal app that this thread is about, if any. It shows beside the app. */
   app: string | null;
+  /**
+   * True for a temporary chat. Skishes deletes it when the person leaves it, keeps it out of
+   * thread lists and search, and saves nothing from it to memory. The feed is never temporary.
+   */
+  temporary?: boolean;
   /** Unix time in milliseconds when this thread was settled, or null while active. */
   settledAt: number | null;
   /**
@@ -1128,6 +1133,8 @@ export interface CreateThreadRequest {
   source?: ThreadSource;
   /** The slug of one of the agent's personal apps that the thread is about. */
   app?: string;
+  /** Starts a temporary chat, which Skishes deletes when the person leaves it. Only a plain chat can be one. */
+  temporary?: boolean;
 }
 
 export const MAX_THREAD_TITLE_LENGTH = 120;

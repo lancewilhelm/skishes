@@ -3,6 +3,36 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-20. Temporary chats keep nothing once the person leaves
+
+**A person can start a temporary chat with a Skish, and Skishes deletes it when they leave it**
+(`temporary` on a thread, schema 51). The owner accepts that model providers may log requests, so
+this is about what Skishes itself keeps.
+
+- **Memory is read, never written.** The Skish still knows the person. Skishes hides and refuses
+  the `memory` tool there, and leaves out the memory reminder and the memory guidance. Skishes has
+  no other memory writer, so there is nothing else to turn off.
+- **Nothing outside the chat starts from it.** Messages to other agents, delegated threads, new
+  threads, groups, and new scheduled tasks would outlive the chat, so their tools are hidden and
+  refused there (`message_agent`, `start_thread`, `start_group`, `suggest_group`,
+  `save_scheduled_task`, `fleet_save_task`). That was simpler and safer than deleting their traces
+  later, because a conversation between agents and a task are shared and lasting. The agent tells
+  the person to use a normal chat for them.
+- **Workspace files stay.** Files that the Skish writes are its own work. Skishes' copies of the
+  person's uploads go with the chat, because their names carry the chat's ID.
+- **Leaving deletes it.** The web app deletes the chat when the person opens anything else, starts
+  a new chat, or closes or reloads the page, with `keepalive`. Deleting reuses **Delete**, which
+  stops a running answer first.
+- **The host sweeps what a page could not delete.** It deletes every temporary chat when it starts,
+  because no page can still be in one, so a chat does not survive a restart or an update. Every hour
+  it deletes those without activity for 24 hours, but never one with a running answer.
+- **Kept out of every list and of search** by a `temporary = 0` condition on the queries. Its messages
+  still pass through the search index while it lives, because SQLite's external-content index cannot
+  safely skip rows that are later deleted by a cascade. They leave it when the chat is deleted.
+- **Backups never hold one.** The copy before an update and `skishes backup create` delete temporary
+  chats from the database copy with `secure_delete` on, rebuild its search index, and leave out their
+  attachment folders. The change lives in `Store.backupTo`, so the updater's code did not change.
+
 ## 2026-12-20. Named OpenAI-compatible endpoints replace the single Local model
 
 **The host owner can add any number of named OpenAI-compatible Chat Completions endpoints under

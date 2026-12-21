@@ -92,7 +92,7 @@ export interface MemoryToolInput {
 export interface MemoryBackend {
   getSnapshot(agentId: string, personId?: string): AgentMemorySnapshot;
   listThreadProposals(threadId: string): MemoryEntry[];
-  renderPromptBlock(agentId: string, personId?: string): string;
+  renderPromptBlock(agentId: string, personId?: string, options?: { readOnly?: boolean }): string;
   createActive(agentId: string, input: CreateMemoryRequest, source?: MemorySource, personId?: string): MemoryEntry;
   updateEntry(id: string, input: UpdateMemoryRequest, personId?: string): MemoryEntry;
   deleteEntry(id: string, personId?: string): void;
@@ -203,9 +203,10 @@ export class MemoryService implements MemoryBackend {
 
   /**
    * Builds the frozen memory snapshot placed in a thread's instructions when it starts.
-   * Flagged entries are withheld and replaced with a safe warning line.
+   * Flagged entries are withheld and replaced with a safe warning line. `readOnly` is for a
+   * conversation that cannot change memory, such as a temporary chat.
    */
-  renderPromptBlock(agentId: string, personId = DEFAULT_PERSON_ID): string {
+  renderPromptBlock(agentId: string, personId = DEFAULT_PERSON_ID, options: { readOnly?: boolean } = {}): string {
     const snapshot = this.getSnapshot(agentId, personId);
     const notes = snapshot.active.filter((e) => e.block === "notes");
     const profile = snapshot.active.filter((e) => e.block === "profile");
@@ -230,7 +231,9 @@ export class MemoryService implements MemoryBackend {
       sections.push(renderSection("Skish notes (notes, yours alone)", notes, snapshot.usage.notes.used, snapshot.usage.notes.limit));
     }
     return [
-      "Saved memory (captured when this conversation started; use the memory tool to update it for future conversations):",
+      options.readOnly
+        ? "Saved memory (captured when this conversation started; this conversation cannot change it):"
+        : "Saved memory (captured when this conversation started; use the memory tool to update it for future conversations):",
       ...sections,
     ].join("\n\n");
   }

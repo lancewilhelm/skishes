@@ -612,6 +612,8 @@ interface NavigateOptions {
  * address as it is.
  */
 function showView(view: View, options: NavigateOptions = {}): void {
+  const left = openTemporaryChat(state.view);
+  if (left && !(view.page.kind === "thread" && view.page.threadId === left)) discardTemporaryChat(left);
   const path = pathForView(view);
   if (!options.keepPath && location.pathname !== path) {
     const entryState = options.historyState ?? null;
@@ -711,6 +713,40 @@ export function startThread(agentId = state.view.agentId): void {
   navigate({ agentId, page: { kind: "new-thread" } });
 }
 
+/** The open thread when it is a temporary chat, or null. */
+function openTemporaryChat(view: View): string | null {
+  if (view.page.kind !== "thread") return null;
+  const { threadId } = view.page;
+  return state.threads.some((thread) => thread.id === threadId && thread.temporary) ? threadId : null;
+}
+
+/** Forgets a thread and what this tab loaded for it, as when the host deletes it. */
+function forgetThread(id: string): void {
+  set((current) => {
+    const { [id]: _removed, ...kept } = current.messages;
+    const messages = withoutThreadNotices(kept, id);
+    const { [id]: _removedProposals, ...proposals } = current.proposals;
+    const { [id]: _removedRequests, ...pendingRequests } = current.pendingRequests;
+    const { [id]: _removedFollowUps, ...followUps } = current.followUps;
+    return {
+      threads: current.threads.filter((thread) => thread.id !== id),
+      messages,
+      proposals,
+      pendingRequests,
+      followUps,
+    };
+  });
+}
+
+/**
+ * Deletes a temporary chat that the person left. The host stops its answer first. When the host
+ * cannot delete it now, its sweep deletes it later, so the person sees no error.
+ */
+function discardTemporaryChat(id: string): void {
+  forgetThread(id);
+  void api.deleteThread(id).catch((error: unknown) => console.warn("Skishes could not delete the temporary chat yet.", error));
+}
+
 /** Leaves a thread that is gone for the agent's feed. */
 function leaveThread(id: string): void {
   if (state.view.page.kind === "thread" && state.view.page.threadId === id) {
@@ -770,10 +806,12 @@ async function loadThreads(): Promise<void> {
   const threads = await api.listThreads();
   if (!newest()) return;
   set((current) => {
-    // Keep the feeds that this tab has loaded, in case the list leaves them out.
+    // Keep the feeds that this tab has loaded, in case the list leaves them out, and the
+    // temporary chat that it has open, which the list always leaves out.
     const listed = new Set(threads.map((thread) => thread.id));
     const feeds = new Set(Object.values(current.feeds));
-    const kept = current.threads.filter((thread) => feeds.has(thread.id) && !listed.has(thread.id));
+    const open = openTemporaryChat(current.view);
+    const kept = current.threads.filter((thread) => (feeds.has(thread.id) || thread.id === open) && !listed.has(thread.id));
     return { threads: newestFirst([...threads, ...kept]) };
   });
 }
@@ -842,8 +880,18 @@ function sortRequests(list: PendingRequest[]): PendingRequest[] {
 export async function loadThread(id: string): Promise<void> {
   const newest = startLoad(`thread:${id}`);
   const before = state.messages;
+  const temporary = state.threads.some((thread) => thread.id === id && thread.temporary);
   await attempt(async () => {
-    const detail = await api.getThread(id);
+    let detail: ThreadDetail;
+    try {
+      detail = await api.getThread(id);
+    } catch (error) {
+      // A temporary chat that the host deleted meanwhile, such as at a restart, closes quietly.
+      if (!temporary || !(error instanceof SkishesApiError && error.status === 404)) throw error;
+      forgetThread(id);
+      leaveThread(id);
+      return;
+    }
     if (!newest()) return;
     set((current) => storeDetail(current, detail, before));
     // A thread link does not name its agent, and a link to a feed opens the feed.
@@ -1913,14 +1961,19 @@ async function loadAgents(options: { openView?: boolean } = {}): Promise<void> {
  * page, it starts a thread with the current agent and opens it. With `workItOut`, a group takes
  * the message as a goal and works it out without the person.
  */
-export async function sendMessage(text: string, files: File[] = [], workItOut = false): Promise<void> {
+export async function sendMessage(
+  text: string,
+  files: File[] = [],
+  workItOut = false,
+  options: { temporary?: boolean } = {},
+): Promise<void> {
   if (!text.trim() && files.length === 0) return;
   const { view } = state;
   await attempt(async () => {
     let id = openConversation(state);
     if (!id && view.page.kind === "feed") throw new Error("The feed has not loaded yet. Try again in a moment.");
     if (!id) {
-      id = (await createThread({ agentId: view.agentId, ...state.draft })).id;
+      id = (await createThread({ agentId: view.agentId, ...state.draft, ...(options.temporary ? { temporary: true } : {}) })).id;
       set({ draft: lastChoice(view.agentId) });
       showView({ agentId: view.agentId, page: { kind: "thread", threadId: id } }, { replace: view.page.kind === "new-thread" });
     }
@@ -2164,23 +2217,12 @@ function apply(event: StreamEvent): void {
       loadEverything();
       return;
     case "thread.upserted":
+      // Another tab's temporary chat stays out of this one, unless this tab opened it too.
+      if (event.thread.temporary && !state.threads.some((thread) => thread.id === event.thread.id)) return;
       set((current) => ({ threads: upsertThread(current.threads, event.thread) }));
       return;
     case "thread.deleted":
-      set((current) => {
-        const { [event.threadId]: _removed, ...kept } = current.messages;
-        const messages = withoutThreadNotices(kept, event.threadId);
-        const { [event.threadId]: _removedProposals, ...proposals } = current.proposals;
-        const { [event.threadId]: _removedRequests, ...pendingRequests } = current.pendingRequests;
-        const { [event.threadId]: _removedFollowUps, ...followUps } = current.followUps;
-        return {
-          threads: current.threads.filter((thread) => thread.id !== event.threadId),
-          messages,
-          proposals,
-          pendingRequests,
-          followUps,
-        };
-      });
+      forgetThread(event.threadId);
       leaveThread(event.threadId);
       return;
     case "feed.cleared": {
@@ -2752,8 +2794,32 @@ function syncPushPresence(): void {
 subscribeToPhoneLayout(syncPushPresence);
 
 document.addEventListener("visibilitychange", syncPushPresence);
+
+/** The temporary chat that this page deleted as it was hidden, in case the browser shows the page again. */
+let hiddenTemporaryChat: string | null = null;
+
 window.addEventListener("pagehide", () => {
   if (lastReportedThread !== null) {
     reportPresenceNow(null, true);
   }
+  // Closing or reloading the page leaves a temporary chat too. A plain request could be cut off
+  // as the page goes, so this one is kept alive.
+  const temporary = openTemporaryChat(state.view);
+  if (temporary) {
+    hiddenTemporaryChat = temporary;
+    void fetch(`${location.origin}/api/threads/${encodeURIComponent(temporary)}`, {
+      method: "DELETE",
+      keepalive: true,
+      headers: { "x-skishes-client": "1" },
+    }).catch(() => {});
+  }
+});
+
+// A browser that kept the page in its cache shows it again as it was, so the deleted chat closes.
+window.addEventListener("pageshow", (event) => {
+  const id = hiddenTemporaryChat;
+  hiddenTemporaryChat = null;
+  if (!event.persisted || !id) return;
+  forgetThread(id);
+  leaveThread(id);
 });

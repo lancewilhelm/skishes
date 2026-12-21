@@ -90,7 +90,7 @@ export function localSearchResults(
   const agents = input.rows.filter((row) => matches(`${row.agent.name}\n${row.preview}`)).slice(0, limit);
 
   const newest = [...input.threads].sort((a, b) => b.updatedAt - a.updatedAt);
-  const threads = newest.filter((thread) => isListedThread(thread) && matches(thread.title)).slice(0, limit);
+  const threads = newest.filter((thread) => isListedThread(thread) && !thread.temporary && matches(thread.title)).slice(0, limit);
 
   const threadsById = new Map(input.threads.map((thread) => [thread.id, thread]));
   const agentsById = new Map(input.rows.map((row) => [row.agent.id, row.agent]));
@@ -102,6 +102,8 @@ export function localSearchResults(
       const hit = firstMatch(text, words);
       if (!hit) continue;
       const thread = threadsById.get(message.threadId) ?? null;
+      // Search leaves out a temporary chat, as the host's search does.
+      if (thread?.temporary) continue;
       found.push({
         message,
         thread,
