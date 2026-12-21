@@ -49,6 +49,7 @@ describe("Agents", () => {
     expect(agents.get("older")!.access).toEqual({
       hostCommands: false,
       network: DEFAULT_SETTINGS.network,
+      builtInTools: { web: true, shell: true, files: true },
       writableFolders: [],
       readOnlyFolders: [],
       readableFolders: [join(peopleRoot, "default", "skills")],

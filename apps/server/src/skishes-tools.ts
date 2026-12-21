@@ -1177,7 +1177,7 @@ interface SkishesToolsDeps {
 }
 
 /** What effective access depends on: the agent's own settings and its person's grants. */
-export type AccessSubject = Pick<Agent, "personId" | "hostAccess"> & { access: AgentAccess };
+export type AccessSubject = Pick<Agent, "personId" | "hostAccess"> & { access: Omit<AgentAccess, "builtInTools"> };
 
 type ToolArguments = Record<string, unknown>;
 type ToolName = (typeof SKISHES_TOOLS)[number]["name"];
@@ -3400,6 +3400,7 @@ export class SkishesTools {
       effort: agent.effort,
       fast: agent.fast,
       network: agent.access.network,
+      builtInTools: agent.access.builtInTools,
       commands: describeAccess(this.accessOf(agent)),
       instructions: agent.instructions,
       memory: agent.memory,
@@ -4045,6 +4046,9 @@ function parseProfileEdit(args: Record<string, unknown>): { edit: AgentEdit; cha
   }
   if (["hostAccess", "hostCommands", "fullAccess"].some((key) => args[key] !== undefined)) {
     throw new ToolInputError("Only the host owner can let an agent run commands on the host, in Settings → Access.");
+  }
+  if (args.builtInTools !== undefined) {
+    throw new ToolInputError("Only the person can turn web, shell, and file tools on or off, under Tools in the Skish's settings.");
   }
   const allowed = new Set(Object.keys(PROFILE_FIELD_PROPERTIES));
   for (const key of Object.keys(args)) {

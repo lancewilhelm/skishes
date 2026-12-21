@@ -1,6 +1,6 @@
 import { lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import type { Activity } from "@skishes/protocol";
+import type { Activity, BuiltInTools } from "@skishes/protocol";
 import { DEFAULT_MAX_SPILL_BYTES, type AgentShell } from "../../agent-shell.ts";
 import { readRealFile, writeRealFile } from "../../pinned-fs.ts";
 import { describeSkishesTool, firstLine, hostOf, namedTitle, titlesFor, truncate, type NamedTitles } from "../activities.ts";
@@ -19,6 +19,8 @@ const SKIPPED_FOLDERS = new Set([".git", "node_modules", ".venv", "venv", "__pyc
 
 export interface ToolContext {
   shell: AgentShell;
+  /** Which of the loop's web, shell, and file tools the agent may call. */
+  builtInTools: BuiltInTools;
   /** The real paths that file tools may use: the workspace first, then the home folder and granted folders. */
   roots: string[];
   /** Real paths that file tools may read but not change, such as the person's skills. */

@@ -83,7 +83,7 @@ function safeList(agents: Agents, personId: string): Agent[] {
 }
 
 /** Where an agent's commands run and what they reach, from its settings and the host's sandbox. */
-export function effectiveAccess(agent: Pick<Agent, "hostAccess"> & { access: AgentAccess }, lan: readonly string[], runner: ScriptRunner): EffectiveAccess {
+export function effectiveAccess(agent: Pick<Agent, "hostAccess"> & { access: Omit<AgentAccess, "builtInTools"> }, lan: readonly string[], runner: ScriptRunner): EffectiveAccess {
   const { hostCommands, network } = agent.access;
   const sandboxed = runner.kind === "mac-sandbox" || runner.kind === "bubblewrap";
   const base = {

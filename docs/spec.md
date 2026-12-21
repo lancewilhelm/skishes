@@ -217,6 +217,17 @@ that one thing, and `apps/server/src/schedule-approval.ts` decides conservativel
 often" means for each kind of schedule. Everything else waits for approval outside a chat.
 [automations.md](automations.md#when-an-agent-changes-its-own-tasks) has the details.
 
+The loop's own tools come in three groups that the person can turn off per agent, under
+**Built-in tools** in its **Tools** settings (`builtInTools` in `agent.json`): web search and page
+reading (`web_search`, `web_fetch`), shell commands (`terminal`), and workspace files
+(`read_file`, `write_file`, `patch`, `search_files`). All three start on. This matters most for
+models with weaker safeguards, such as a local model. Only a signed-in person changes them, the
+agent's own tools cannot, and a typo in `agent.json` stops the agent instead of turning a tool
+back on. The loop leaves a tool that is off out of the request, refuses a call to it even when the
+model names it anyway or through `use_tool`, and leaves the matching notes out of the "Your
+computer" instructions. A scheduled task's workspace script still runs in the sandbox with the
+shell off. Turning off **Scheduled tasks** stops the agent from scheduling one.
+
 An approval inside a scheduled run, directly or in a coworker's turn that the run started,
 expires at the sooner of 30 minutes or the task's next occurrence. The tool tells the agent
 that nobody answered, and the card shows **Expired**. The scheduler, not the prompt, refuses a

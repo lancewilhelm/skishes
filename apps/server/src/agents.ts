@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameS
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
+  ALL_BUILT_IN_TOOLS,
   AGENT_ID_PATTERN,
   AVATAR_IMAGE_MAX_BYTES,
   DEFAULT_MEMORY_SETTINGS,
@@ -10,6 +11,7 @@ import {
   isLocalSpeechVoice,
   isSkillPermission,
   readSkillPermission,
+  isBuiltInToolId,
   isSkishesToolId,
   MAX_MEMORY_LIMIT,
   NO_TASK_PREAUTHORIZATION,
@@ -22,6 +24,7 @@ import {
   SKISHES_TOOL_CATALOG,
   type AgentAvatar,
   type AgentMemorySettings,
+  type BuiltInTools,
   type HostAccessGrant,
   type LocalSpeechVoice,
   type SkillPermission,
@@ -58,6 +61,11 @@ interface AgentSettings {
    * Profile edits, tools, and new agents never copy or set it.
    */
   hostAccess?: HostAccessGrant;
+  /**
+   * Which of the loop's own web, shell, and file tools the agent has. Only the tools that are
+   * off are saved, and only a signed-in person changes them. Agent tools never do.
+   */
+  builtInTools: BuiltInTools;
   /** Per-agent memory limits and reminder interval. */
   memory: AgentMemorySettings;
   /** Per-agent overrides for built-in Skishes MCP tools (omitted entries use Skishes' default). */
@@ -84,6 +92,8 @@ export interface AgentAccess {
   /** Whether commands run directly on the host. Only the host owner grants this. */
   hostCommands: boolean;
   network: boolean;
+  /** Which of the loop's own web, shell, and file tools the agent may call. */
+  builtInTools: BuiltInTools;
   /** Absolute paths. */
   writableFolders: string[];
   /** The host owner's read-only grants from agent.json, as absolute paths. */
@@ -149,6 +159,7 @@ export const DEFAULT_SETTINGS: AgentSettings = {
   effort: null,
   fast: false,
   network: true,
+  builtInTools: ALL_BUILT_IN_TOOLS,
   writableFolders: [],
   readOnlyFolders: [],
   memory: { ...DEFAULT_MEMORY_SETTINGS },
@@ -177,6 +188,8 @@ export interface AgentEdit {
   tools?: Partial<Record<SkishesToolId, boolean>>;
   /** Only a signed-in person sets it, in the agent's Scheduled tasks settings. Agent tools never do. */
   taskPreauthorization?: Partial<TaskPreauthorization>;
+  /** Only a signed-in person sets it, in the agent's Tools settings. Agent tools never do. */
+  builtInTools?: Partial<BuiltInTools>;
   /** Only the person sets it, in settings or on an approval card. Null follows their preference. */
   skillPermission?: SkillPermission | null;
   /** A bot or letters. Pictures are set with `setAvatarImage`. */
@@ -401,6 +414,7 @@ export class Agents {
       access: {
         hostCommands: settings.hostAccess !== undefined,
         network: settings.network,
+        builtInTools: settings.builtInTools,
         writableFolders,
         readOnlyFolders,
         readableFolders: [this.skillsFolder(personId), ...readOnlyFolders],
@@ -680,6 +694,12 @@ function applyEditToRaw(
     if (Object.keys(on).length > 0) raw.taskPreauthorization = on;
     else delete raw.taskPreauthorization;
   }
+  if (edit.builtInTools !== undefined) {
+    const merged = { ...current.access.builtInTools, ...edit.builtInTools };
+    const off = Object.fromEntries(Object.entries(merged).filter(([, on]) => on === false));
+    if (Object.keys(off).length > 0) raw.builtInTools = off;
+    else delete raw.builtInTools;
+  }
   if (edit.skillPermission !== undefined) {
     if (edit.skillPermission) raw.skillPermission = edit.skillPermission;
     else delete raw.skillPermission;
@@ -755,6 +775,7 @@ function parseSettings(id: string, raw: unknown): AgentSettings {
     effort: field("effort", isNullableString, "a reasoning level such as \"high\", or null"),
     fast: field("fast", isBoolean, "true or false"),
     network: field("network", isBoolean, "true or false"),
+    builtInTools: parseBuiltInTools(id, value.builtInTools),
     computer: field("computer", isBoolean, "true or false"),
     writableFolders: field("writableFolders", isStringList, "a list of folder paths"),
     readOnlyFolders: field("readOnlyFolders", isStringList, "a list of folder paths"),
@@ -805,6 +826,26 @@ function parseTaskPreauthorization(id: string, raw: unknown): TaskPreauthorizati
     }
     if (typeof val !== "boolean") throw new AgentConfigError(id, `"taskPreauthorization.${key}" must be true or false.`);
     result[key as keyof TaskPreauthorization] = val;
+  }
+  return result;
+}
+
+/**
+ * Reads `builtInTools`, such as `{ "shell": false }`. A missing key leaves that tool on. Any other
+ * shape is a problem with the settings, so that a typo never turns a tool back on silently.
+ */
+function parseBuiltInTools(id: string, raw: unknown): BuiltInTools {
+  if (raw === undefined) return ALL_BUILT_IN_TOOLS;
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new AgentConfigError(id, '"builtInTools" must be a JSON object such as { "shell": false }.');
+  }
+  const result = { ...ALL_BUILT_IN_TOOLS };
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!isBuiltInToolId(key)) {
+      throw new AgentConfigError(id, `unknown tool "${key}" in "builtInTools". Use web, shell, or files.`);
+    }
+    if (typeof val !== "boolean") throw new AgentConfigError(id, `"builtInTools.${key}" must be true or false.`);
+    result[key] = val;
   }
   return result;
 }
