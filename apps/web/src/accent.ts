@@ -86,6 +86,17 @@ export function activityColors(accent: AvatarAccent): { light: string; dark: str
   return textTones(accent, ACTIVITY_BACKGROUNDS);
 }
 
+/**
+ * Props that give one working mark, such as a row's time, the activity color of the agent that
+ * is working instead of the page's. An avatar with no single color keeps the page's.
+ */
+export function activityScope(avatar: AgentAvatar | undefined): { className?: string; style?: CSSProperties } {
+  const accent = avatarAccent(avatar);
+  if (!accent) return {};
+  const { light, dark } = activityColors(accent);
+  return { className: "agent-activity", style: { "--activity-light": light, "--activity-dark": dark } as CSSProperties };
+}
+
 /** An accent's tones, deepened or brightened only as far as text on these backgrounds needs. */
 function textTones(accent: AvatarAccent, backgrounds: { light: string; dark: string }): { light: string; dark: string } {
   const { light, dark } = "palette" in accent ? PALETTE_ACCENTS[accent.palette] : accent;

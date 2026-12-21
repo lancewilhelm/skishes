@@ -32,7 +32,7 @@ import { personInitial } from "../person.ts";
 import { YouHeaderActions } from "./YouHeaderActions.tsx";
 import { AgentActions } from "./AgentActions.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
-import { Icon, RowTime, StatusDotMark } from "./Icon.tsx";
+import { Icon, RowTime, StatusDotMark, useActivityScope } from "./Icon.tsx";
 import { SearchField } from "./SearchField.tsx";
 import { type AppReturn, MobileAgentSurface } from "./MobileAgent.tsx";
 import { PageThumbnail } from "./PageThumbnail.tsx";
@@ -253,6 +253,7 @@ function RosterItem({
 }) {
   const { running, latest, dot } = row;
   const timed = running ?? latest;
+  const live = useActivityScope(running);
   const [menuOpen, setMenuOpen] = useState(false);
   const longPress = useLongPress(() => setMenuOpen(true));
   const fromRoot = { historyState: { skishesFromRoot: true } };
@@ -273,12 +274,12 @@ function RosterItem({
           <span className="roster-line">
             <span className="roster-name">{rowName(row)}</span>
             {timed && (
-              <RowTime className="roster-time" working={running !== null}>{activeTimeLabel(timed, now)}</RowTime>
+              <RowTime className="roster-time" thread={timed} working={running !== null}>{activeTimeLabel(timed, now)}</RowTime>
             )}
           </span>
           <span className="roster-line">
             {running ? (
-              <span className="roster-live">
+              <span className={`roster-live${live.className ? ` ${live.className}` : ""}`} style={live.style}>
                 <span className="mobile-spinner" aria-hidden="true">
                   <Icon name="spinner" size={13} />
                 </span>
@@ -316,7 +317,7 @@ function RosterThread({ thread, now }: { thread: ThreadSummary; now: number }) {
         <ThreadMark thread={thread} size={14} />
         <span className="roster-text">{thread.title}</span>
         <StatusDotMark dot={threadDot(thread)} />
-        <RowTime className="roster-time" working={thread.status === "running"}>{threadTimeLabel(thread, now)}</RowTime>
+        <RowTime className="roster-time" thread={thread} working={thread.status === "running"}>{threadTimeLabel(thread, now)}</RowTime>
       </button>
       <ThreadActions thread={thread} open={menuOpen} onOpenChange={setMenuOpen} />
     </div>

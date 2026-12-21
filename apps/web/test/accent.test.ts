@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { AVATAR_GLOWS, AVATAR_SOLIDS, type AvatarColor } from "@skishes/protocol";
-import { ACTIVITY_BACKGROUNDS, accentScope, activityColors, avatarAccent, contrast, mentionColors, PALETTE_ACCENTS, solidAccent } from "../src/accent.ts";
+import { ACTIVITY_BACKGROUNDS, accentScope, activityColors, activityScope, avatarAccent, contrast, mentionColors, PALETTE_ACCENTS, solidAccent } from "../src/accent.ts";
 
 const bot = (color: AvatarColor) => ({ kind: "bot" as const, shape: "block" as const, color });
 
@@ -71,6 +71,16 @@ describe("avatar accent", () => {
       const plain = "palette" in accent ? PALETTE_ACCENTS[accent.palette] : accent;
       for (const box of values("surface")) expect(contrast(isLight(box) ? plain.light : plain.dark, box)).toBeGreaterThanOrEqual(3);
     }
+  });
+
+  test("a working mark takes the working agent's own activity tones, and a picture keeps the page's", () => {
+    const lagoon = activityColors({ palette: "lagoon" });
+    expect(activityScope(bot("lagoon"))).toEqual({
+      className: "agent-activity",
+      style: { "--activity-light": lagoon.light, "--activity-dark": lagoon.dark },
+    });
+    expect(activityScope({ kind: "image", version: 1 })).toEqual({});
+    expect(activityScope(undefined)).toEqual({});
   });
 
   test("a color that is already readable keeps its value", () => {

@@ -402,7 +402,7 @@ function ChatRowItem({
               <span className="agent-row-name">{name}</span>
               <StatusDotMark dot={row.dot} />
               {latest && (
-                <RowTime working={latest.status === "running"}>{activeTimeLabel(latest, now)}</RowTime>
+                <RowTime thread={latest} working={latest.status === "running"}>{activeTimeLabel(latest, now)}</RowTime>
               )}
             </span>
             <span className="agent-row-preview">{row.preview}</span>
@@ -447,7 +447,7 @@ function ThreadRow({
         </span>
         <span className="thread-title">{title}</span>
         <StatusDotMark dot={threadDot(thread)} />
-        <RowTime working={thread.status === "running"}>{threadTimeLabel(thread, now)}</RowTime>
+        <RowTime thread={thread} working={thread.status === "running"}>{threadTimeLabel(thread, now)}</RowTime>
       </button>
       <ThreadActions thread={thread} open={menuOpen} onOpenChange={setMenuOpen} />
     </div>

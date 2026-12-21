@@ -3,6 +3,14 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-20. A working time takes the color of the agent that is working
+
+**The time on a working row, and the line on the phone's roster, use the accent of the agent that
+is working in that thread.** They used the page's accent, which follows the agent on screen, so
+Skish's running time turned pink while the person looked at a pink agent. Each mark now sets its own
+tone from that agent's avatar (`activityScope` in `accent.ts`). In a shared conversation it is the
+agent that is answering, and an avatar that is a picture keeps the page's accent.
+
 ## 2026-12-20. One search field
 
 **Every search field in the web app is now one component, `SearchField.tsx`, which looks like the

@@ -1,5 +1,7 @@
-import type { ActivityKind, ThreadSource } from "@skishes/protocol";
-import { type StatusDot, threadOriginLabel } from "../sidebar.ts";
+import type { ActivityKind, ThreadSource, ThreadSummary } from "@skishes/protocol";
+import { activityScope } from "../accent.ts";
+import { type StatusDot, threadOriginLabel, workingAgentId } from "../sidebar.ts";
+import { useStore } from "../store.ts";
 import {
   AlignLeft,
   ArrowDown,
@@ -175,10 +177,34 @@ export function StatusDotMark({ dot }: { dot: StatusDot }) {
   return <span className={`status-dot ${dot}`} role="img" title={DOT_LABELS[dot]} aria-label={DOT_LABELS[dot]} />;
 }
 
-/** A row's time: how long its thread has been working, in the accent color, or how long ago it last changed. */
-export function RowTime({ working, className = "thread-time", children }: { working: boolean; className?: string; children: string }) {
+/** Props that color a working mark of `thread` in the accent of the agent that is working in it. */
+export function useActivityScope(thread: ThreadSummary | null | undefined): ReturnType<typeof activityScope> {
+  const agent = useStore((s) => (thread ? s.agents.find((one) => one.id === workingAgentId(thread)) : undefined));
+  return activityScope(agent?.avatar);
+}
+
+/**
+ * A row's time: how long `thread` has been working, in the accent of the agent that works in it,
+ * or how long ago it last changed.
+ */
+export function RowTime({
+  thread,
+  working,
+  className = "thread-time",
+  children,
+}: {
+  thread: ThreadSummary;
+  working: boolean;
+  className?: string;
+  children: string;
+}) {
+  const scope = useActivityScope(working ? thread : null);
   return (
-    <span className={`${className}${working ? " working" : ""}`} title={working ? "Working for" : "Last activity"}>
+    <span
+      className={`${className}${working ? " working" : ""}${scope.className ? ` ${scope.className}` : ""}`}
+      style={scope.style}
+      title={working ? "Working for" : "Last activity"}
+    >
       {working && <span className="visually-hidden">Working for </span>}
       {children}
     </span>

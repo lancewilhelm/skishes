@@ -155,7 +155,7 @@ function CollapsibleThreads({ group, now, expanded }: { group: CollapsedGroup; n
           </span>
         </span>
         <StatusDotMark dot={dot} />
-        {newest && <RowTime working={newest.status === "running"}>{threadTimeLabel(newest, now)}</RowTime>}
+        {newest && <RowTime thread={newest} working={newest.status === "running"}>{threadTimeLabel(newest, now)}</RowTime>}
       </summary>
       <div className="threads-collapsible-rows">
         {threads.map((thread) => (
@@ -187,7 +187,7 @@ function ThreadsRow({ thread, now }: { thread: ThreadSummary; now: number }) {
           </span>
         </span>
         <StatusDotMark dot={threadDot(thread)} />
-        <RowTime working={thread.status === "running"}>{threadTimeLabel(thread, now)}</RowTime>
+        <RowTime thread={thread} working={thread.status === "running"}>{threadTimeLabel(thread, now)}</RowTime>
       </button>
       <ThreadActions thread={thread} open={menuOpen} onOpenChange={setMenuOpen} />
     </div>

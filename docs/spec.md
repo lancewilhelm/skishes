@@ -518,8 +518,11 @@ through the host's proxy, with the person's local-network grants.
   changed (such as "2h"). In a conversation, the status row shows the elapsed time of the
   answer while it runs, and the step summary shows it once the answer ends. The marks of a
   working agent take the accent: the time on its rows, its line on the roster, the live step
-  summary of a voice call, and a scheduled task's **Running…**. The time is also bolder, and
-  screen readers hear "Working for", so color is never the only sign.
+  summary of a voice call, and a scheduled task's **Running…**. The time on a row and the line on
+  the roster take the accent of the agent that is working, not the accent of the agent on
+  screen. In a shared conversation, that is the agent that is answering. An agent with a picture
+  for its avatar keeps the page's accent. The time is also bolder, and screen readers hear
+  "Working for", so color is never the only sign.
 - **Steps in a conversation:** while an answer runs, the status row names the running step, and
   the line above the answer names the last finished action and how many steps have finished,
   such as "Edited sidebar.ts · 5 steps". The line appears when the first step finishes. Once the

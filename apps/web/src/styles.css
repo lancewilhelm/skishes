@@ -577,6 +577,16 @@ textarea:focus-visible {
   font-weight: 600;
 }
 
+/* A working mark takes the color of the agent that is working, which can differ from the agent
+   on screen (see activityScope in accent.ts). */
+.agent-activity {
+  --activity: var(--activity-light);
+}
+
+:root[data-theme="dark"] .agent-activity {
+  --activity: var(--activity-dark);
+}
+
 /* The ⋯ button shows on hover and keyboard focus. On touch screens it always shows, and a long press also opens its menu. */
 .thread-actions {
   position: absolute;
