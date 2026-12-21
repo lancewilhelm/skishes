@@ -33,12 +33,7 @@ export function SystemPromptPane() {
     setError(null);
     setSaved(false);
     try {
-      const patch = Object.fromEntries(
-        changed.map((section) => {
-          const text = drafts[section.id] ?? "";
-          return [section.id, text.trim() === section.defaultText ? null : text];
-        }),
-      );
+      const patch = Object.fromEntries(changed.map((section) => [section.id, drafts[section.id] ?? ""]));
       show((await api.updateSystemPrompt({ sections: patch })).sections);
       setSaved(true);
       setPreviewVersion((version) => version + 1);

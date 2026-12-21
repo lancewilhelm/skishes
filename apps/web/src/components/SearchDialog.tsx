@@ -2,9 +2,9 @@ import { type CSSProperties, type KeyboardEvent, type ReactNode, useEffect, useR
 import { useNow } from "../hooks.ts";
 import { closeSearch, openSearch, useMessageSearch, useSearchOpen } from "../message-search.ts";
 import { appTileHue } from "../mobile.ts";
-import { hostMessageResults, loadedMessageResults, localSearchResults, matchParts, resultAuthor } from "../search.ts";
+import { hostMessageResults, localSearchResults, matchParts, messageResultLine, threadResultLine } from "../search.ts";
 import { GroupMark } from "./ThreadMark.tsx";
-import { formatThreadAge, membersOf, sidebarModel, threadTimeLabel } from "../sidebar.ts";
+import { formatThreadAge, membersOf, sidebarModel } from "../sidebar.ts";
 import { loadAllApps, openAgent, openMessage, openThread, useStore } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon } from "./Icon.tsx";
@@ -79,7 +79,7 @@ function SearchWindow() {
   const rows = sidebarModel(threads, agents, currentAgentId, pinnedAgents).agents;
   const agentsById = new Map(agents.map((agent) => [agent.id, agent]));
   const local = localSearchResults({ query, rows, threads, messages, apps });
-  const messageResults = host.hits ? hostMessageResults(host.hits) : loadedMessageResults(local.messages, needle);
+  const messageResults = host.hits ? hostMessageResults(host.hits) : local.messages;
 
   const items: Item[] = [
     ...local.agents.map(
@@ -96,7 +96,7 @@ function SearchWindow() {
       ({ app, agent }): Item => ({
         key: `app:${app.agentId}/${app.slug}`,
         section: "Pages",
-        lead: <PageIcon slug={app.slug} />,
+        lead: <PageSearchIcon slug={app.slug} />,
         title: <Highlight parts={matchParts(app.name, needle)} />,
         meta: `${agent.name} · ${formatThreadAge(app.updatedAt, now)}`,
         open: () => openAgent(app.agentId, { kind: "app", slug: app.slug }),
@@ -104,24 +104,23 @@ function SearchWindow() {
     ),
     ...local.threads.map((thread): Item => {
       const agent = agentsById.get(thread.agentId);
-      const state = thread.settledAt !== null ? "Settled" : threadTimeLabel(thread, now);
       return {
         key: `thread:${thread.id}`,
         section: "Threads",
         lead: thread.source === "group" ? <GroupMark members={membersOf(thread, agents)} size={24} /> : agent && <AgentAvatar agent={agent} size={22} />,
         title: <Highlight parts={matchParts(thread.title, needle)} />,
-        meta: thread.source === "group" ? `Group · ${state}` : agent ? `${agent.name} · ${state}` : state,
+        meta: threadResultLine(thread, agent, now),
         open: () => openThread(thread.id),
       };
     }),
     ...messageResults.map((result): Item => {
-      const { agent, author } = resultAuthor(result, agentsById);
+      const { agent, meta } = messageResultLine(result, agentsById, now);
       return {
         key: `message:${result.messageId}`,
         section: "Messages",
         lead: agent && <AgentAvatar agent={agent} size={22} />,
         title: <Highlight parts={result.snippet} />,
-        meta: `${author} · ${result.where} · ${formatThreadAge(result.createdAt, now)}`,
+        meta,
         quote: true,
         open: () => openMessage(result),
       };
@@ -237,7 +236,8 @@ function SearchWindow() {
   );
 }
 
-function PageIcon({ slug }: { slug: string }) {
+/** A page's tile in search results, in the hue that the page's tile has elsewhere. */
+export function PageSearchIcon({ slug }: { slug: string }) {
   const style = { "--tile-hue": appTileHue(slug) } as CSSProperties;
   return (
     <span className="page-search-icon" style={style} aria-hidden="true">

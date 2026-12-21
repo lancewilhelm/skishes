@@ -2581,7 +2581,7 @@ export class Store {
     );
   }
 
-    /**
+  /**
    * Finds messages in one person's threads for the search window, newest first. Every word
    * must match, and the last word may be partly typed (see `buildTypedFtsQuery`). Cards,
    * unfinished answers, and draft reports are left out.
@@ -3804,15 +3804,7 @@ export class Store {
 
   /** The host owner's text for system prompt sections by ID. Sections without an entry use their default. */
   getSystemPromptOverrides(): Record<string, string> {
-    const value = this.hostSetting("system_prompt");
-    if (value === null) return {};
-    try {
-      const parsed = JSON.parse(value) as unknown;
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-      return Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
-    } catch {
-      return {};
-    }
+    return this.hostSettings<Record<string, string>>("system_prompt", {});
   }
 
   saveSystemPromptOverrides(overrides: Record<string, string>): void {

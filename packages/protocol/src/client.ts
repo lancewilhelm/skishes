@@ -574,7 +574,6 @@ export class SkishesClient {
     return this.request("GET", `${workspacePath(agentId, "entries")}?${workspaceQuery({ path, hidden: options.hidden })}`);
   }
 
-  /** Finds files and folders anywhere in an agent's workspace whose names contain `query`. */
   /** Finds messages in the signed-in person's threads, newest first. The last word may be partly typed. */
   searchMessages(query: string, options: { limit?: number } = {}): Promise<MessageSearchResult> {
     const params = new URLSearchParams({ q: query });
@@ -582,6 +581,7 @@ export class SkishesClient {
     return this.request("GET", `/api/search/messages?${params}`);
   }
 
+  /** Finds files and folders anywhere in an agent's workspace whose names contain `query`. */
   searchWorkspace(agentId: string, query: string, options: { hidden?: boolean } = {}): Promise<WorkspaceSearchResult> {
     return this.request("GET", `${workspacePath(agentId, "search")}?${workspaceQuery({ q: query, hidden: options.hidden })}`);
   }

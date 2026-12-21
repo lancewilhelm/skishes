@@ -940,7 +940,7 @@ export async function loadEarlier(threadId: string, options: { through?: string 
   if (!cursor || !state.earlier[threadId] || state.loadingEarlier[threadId]) return;
   set((current) => ({ loadingEarlier: { ...current.loadingEarlier, [threadId]: true } }));
   try {
-    const page = await api.listMessages(threadId, { before: cursor, ...(options.through ? { through: options.through } : {}) });
+    const page = await api.listMessages(threadId, { before: cursor, ...options });
     set((current) => {
       const list = current.messages[threadId];
       if (list?.[0]?.id !== cursor) return {};
