@@ -1,7 +1,7 @@
 /**
  * The bot avatar's motion engine. A bot is a solid body (a shape with depth, or a round one)
  * with two stroked eyes. Its motion comes from clips: keyframes on rotation, position,
- * squash, scale, lids, and blink. A state plays a list of clips over a base pose. Actions
+ * squash, scale, and blink. A state plays a list of clips over a base pose. Actions
  * such as a nod play once on top. Both styles use the same solid in body.ts. See docs/avatars.md and
  * /avatars.
  */
@@ -29,12 +29,10 @@ export type AvatarState =
 
 type AvatarAction = "blink" | "nod" | "bounce" | "spin" | "lookL" | "lookR";
 
-const P = ["yaw", "pitch", "roll", "dx", "dy", "sx", "sy", "sc", "lids", "bl"] as const;
+const P = ["yaw", "pitch", "roll", "dx", "dy", "sx", "sy", "sc", "bl"] as const;
 type Param = (typeof P)[number];
 type Pose = Partial<Record<Param, number>>;
 type Frame = Record<Param, number>;
-/** Lids and blinks are set directly. Everything else eases toward its target. */
-const RAW = new Set<Param>(["lids", "bl"]);
 
 interface Clip {
   /** Seconds. */
@@ -95,23 +93,18 @@ const CLIPS = {
     ],
   },
   think: { d: 2.6, keys: [[0, {}], [0.5, { dy: -4 }], [1, {}]] },
-  workTap: {
-    d: 1.1,
+  workRead: {
+    d: 1.8,
     keys: [
-      [0, {}],
-      [0.15, { sy: -0.09, sx: 0.05, dy: 3 }],
-      [0.32, { sy: 0.05, dy: -6 }],
-      [0.5, {}],
-      [0.65, { sy: -0.09, sx: 0.05, dy: 3, yaw: 9 }],
-      [0.82, { sy: 0.05, dy: -6, yaw: 9 }],
-      [1, {}],
+      [0, {}], [0.04, {}], [0.18, { pitch: -6, dy: 2 }], [0.32, {}],
+      [0.34, {}], [0.47, { pitch: -4.3, dy: 1.44 }], [0.6, {}], [1, {}],
     ],
   },
-  workScan: { d: 1.8, keys: [[0, {}], [0.25, { yaw: -22 }], [0.5, { yaw: -22, pitch: -4 }], [0.75, { yaw: 22 }], [1, {}]] },
-  workShift: { d: 1.4, keys: [[0, {}], [0.3, { roll: -7, dx: -5 }], [0.6, { roll: 7, dx: 5, sy: -0.05 }], [1, {}]] },
   speak: { d: 2.6, keys: [[0, {}], [0.25, { pitch: -6, yaw: -7 }], [0.5, { pitch: 3, yaw: 2 }], [0.75, { yaw: 8, pitch: -3 }], [1, {}]] },
-  waitGlance: { d: 5.5, keys: [[0, {}], [0.15, { yaw: -30, pitch: 8 }], [0.5, { yaw: -30, pitch: 8 }], [0.62, {}], [1, {}]] },
-  waitSway: { d: 4.4, keys: [[0, {}], [0.25, { roll: -6, dx: -4 }], [0.75, { roll: 6, dx: 4 }], [1, {}]] },
+  waitTilt: {
+    d: 5.8,
+    keys: [[0, {}], [0.11, {}], [0.38, { roll: 14, yaw: -9, pitch: 6 }], [0.65, {}], [1, {}]],
+  },
   attention: {
     d: 3.0,
     keys: [
@@ -156,7 +149,6 @@ type Eye = [number, number, number, number, number, number, number];
 const FACES = {
   neutral: [0, -8, 0, 0, 0, 8, 15],
   open: [0, -11, 0, 0, 0, 11, 18],
-  focused: [0, -6, 0, 0, 0, 6, 15],
   happy: [-8, 3, 0, -12, 8, 3, 8],
   sad: [-6, 3, 0, -1, 6, -4, 9],
   sleep: [-8, -1, 0, 6, 8, -1, 10],
@@ -169,19 +161,17 @@ interface Mouth {
   c: number;
   o: number;
 }
-/** The mouth for each face: a small smile at rest, flat while focused, a frown when sad. */
+/** The mouth for each face: a small smile at rest, a frown when sad. */
 const MOUTHS: Record<Face, Mouth> = {
   neutral: { w: 1, c: 0.4, o: 0 },
   open: { w: 0.8, c: 0.6, o: 0.28 },
-  focused: { w: 0.75, c: 0, o: 0 },
   happy: { w: 1.3, c: 1, o: 0.5 },
   sad: { w: 0.9, c: -0.7, o: 0 },
   sleep: { w: 0.45, c: 0, o: 0.3 },
 };
-/** States whose mouth differs from their face's: a small "o" when the bot needs you, and nearly flat while waiting. */
+/** States whose mouth differs from their face's: a small "o" when the bot needs you. */
 const STATE_MOUTHS: Partial<Record<AvatarState, Mouth>> = {
   blocked: { w: 0.5, c: 0, o: 0.55 },
-  waiting: { w: 0.7, c: 0.1, o: 0 },
 };
 /** The smile in body units: width, curve depth, and how far it opens. */
 const SMILE = { w: 30, c: 16, o: 16 };
@@ -194,6 +184,8 @@ interface StateDef {
   clips: ClipName[];
   pose?: Pose;
   shuffle?: boolean;
+  /** A slower motion that continues across clip boundaries, with its period in seconds. */
+  wave?: { axis: "yaw" | "dy"; amplitude: number; period: number };
   /** How much the bot turns toward the pointer, from 0 to 1. */
   gaze?: number;
   /** 1 splits the body into three drops. */
@@ -214,9 +206,9 @@ const STATES: Record<AvatarState, StateDef> = {
   listening: { face: "open", pose: { sc: 0.05 }, clips: ["listenNod", "listenTilt"], gaze: 1, mic: true },
   ack: { face: "open", clips: ["ack"], next: "thinking", hold: 0 },
   thinking: { face: "neutral", morph: 1, clips: ["think"] },
-  working: { face: "focused", pose: { pitch: -12, lids: 0.3 }, clips: ["workTap", "workScan", "workTap", "workShift"], shuffle: true },
+  working: { face: "neutral", pose: { pitch: -7 }, clips: ["workRead"], wave: { axis: "yaw", amplitude: 16, period: 2.8 } },
   speaking: { face: "neutral", clips: ["speak"], amp: true, gaze: 0.8 },
-  waiting: { face: "neutral", pose: { lids: 0.38 }, clips: ["waitGlance", "waitSway"] },
+  waiting: { face: "neutral", clips: ["waitTilt"], wave: { axis: "dy", amplitude: 2, period: 4.6 } },
   question: { face: "open", pose: { roll: 18, pitch: 6, dy: -4 }, clips: ["breathe"] },
   sending: { face: "neutral", clips: ["sending"], next: "idle" },
   receiving: { face: "neutral", clips: ["receiving"], next: "idle" },
@@ -234,9 +226,9 @@ export const STATE_INFO: { state: AvatarState; label: string; trigger: string; m
   { state: "listening", label: "Listening", trigger: "The person is typing to this Skish.", motion: "Leans in with wide eyes, nods twice, and tilts its head." },
   { state: "ack", label: "Got it", trigger: "A reply starts.", motion: "One quick nod, then it moves on." },
   { state: "thinking", label: "Thinking", trigger: "Reasoning before the first text.", motion: "The body splits into three drops that ripple." },
-  { state: "working", label: "Working", trigger: "A tool or command is running.", motion: "Looks down, half-lidded; quick hops and scans." },
+  { state: "working", label: "Working", trigger: "A tool or command is running.", motion: "Scans from side to side with small nods and open eyes." },
   { state: "speaking", label: "Speaking", trigger: "The reply's text is streaming.", motion: "Stretches and settles with the words, with small nods." },
-  { state: "waiting", label: "Waiting", trigger: "One step has run for over 30 seconds.", motion: "Patient: looks away, sways, glances back." },
+  { state: "waiting", label: "Waiting", trigger: "One step has run for over 30 seconds.", motion: "Tilts its head briefly, then faces forward again with open eyes." },
   { state: "sending", label: "Pass it on", trigger: "A message reaches another Skish.", motion: "Leans toward the recipient." },
   { state: "receiving", label: "Received", trigger: "Another Skish sent a message.", motion: "Turns back and nods." },
   { state: "filed", label: "Filed away", trigger: "An edit to active memory succeeds.", motion: "Looks up, closes its eyes and nods." },
@@ -335,7 +327,7 @@ const ease = (x: number) => {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 };
 const lerp = (a: number, b: number, f: number) => a + (b - a) * f;
-const zero = (): Frame => ({ yaw: 0, pitch: 0, roll: 0, dx: 0, dy: 0, sx: 0, sy: 0, sc: 0, lids: 0, bl: 0 });
+const zero = (): Frame => ({ yaw: 0, pitch: 0, roll: 0, dx: 0, dy: 0, sx: 0, sy: 0, sc: 0, bl: 0 });
 
 /** Adds a clip's offsets at progress `u` (0 to 1) to `out`. */
 function sampleClip(clip: Clip, u: number, out: Frame, gain = 1): void {
@@ -361,6 +353,7 @@ export class Player {
   private list: ClipName[] = [];
   private index = 0;
   private start = 0;
+  private stateStart = 0;
   private holdUntil = 0;
   private next: AvatarState | undefined;
   private pokes: { clip: Clip; start: number }[] = [];
@@ -378,6 +371,7 @@ export class Player {
     if (def.shuffle) shuffle(this.list);
     // Bots side by side should not move in step, so a looping state starts partway in.
     if (this.desync && !this.next) this.start = now - Math.random() * CLIPS[this.list[0]!].d * 1000;
+    this.stateStart = this.start;
   }
 
   /** Changes the state that a one-shot state leads into, without starting it again. */
@@ -394,6 +388,10 @@ export class Player {
     const out = zero();
     for (const p of P) out[p] = def.pose?.[p] ?? 0;
     const gain = reduceMotion ? 0.3 : 1;
+    if (def.wave) {
+      const { axis, amplitude, period } = def.wave;
+      out[axis] += gain * amplitude * Math.sin((2 * Math.PI * (now - this.stateStart)) / (period * 1000));
+    }
     if (this.holdUntil) {
       if (now >= this.holdUntil && this.next) this.set(this.next, now);
     } else {
@@ -639,7 +637,7 @@ export class BotAvatar {
     target.pitch -= this.near.y * NEAR_TURN.pitch;
     const k = still ? 1 : 1 - Math.exp(-dt * 14);
     for (const p of P) {
-      if (RAW.has(p)) {
+      if (p === "bl") {
         this.cur[p] = target[p];
         continue;
       }
@@ -692,7 +690,6 @@ export class BotAvatar {
       wave: [wave(0), wave(1), wave(2)],
       face: this.face,
       blink: c.bl,
-      lids: c.lids,
       eyeLift: this.opts.mouth ? EYES_UP : 0,
       mouth: this.opts.mouth ? { d: this.mouthShape(), down: MOUTH_DOWN } : null,
     });
@@ -740,7 +737,10 @@ export function everyPose(): Pose[] {
       for (const [, key] of (CLIPS[name] as Clip).keys) {
         const extra: Pose = {};
         for (const p of P) extra[p] = (key[p] ?? 0) + ((mic as Pose)[p] ?? 0) + ((amp as Pose)[p] ?? 0);
-        add(base, extra, def.gaze ?? 0);
+        if (def.wave) {
+          const { axis, amplitude } = def.wave;
+          for (const sign of [-1, 1]) add(base, { ...extra, [axis]: (extra[axis] ?? 0) + sign * amplitude }, def.gaze ?? 0);
+        } else add(base, extra, def.gaze ?? 0);
         if (FACES_POINTER.has(state)) addNear(base, extra);
       }
     }

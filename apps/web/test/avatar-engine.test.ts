@@ -47,6 +47,22 @@ describe("bot avatar engine", () => {
     }
   });
 
+  test("working scans across nods and waiting returns to center after a tilt", () => {
+    const player = new Player(false);
+    const audio = { amp: 0, mic: 0 };
+    player.set("working", 0);
+    const start = player.target(0, audio);
+    expect(player.target(320, audio).pitch).toBeLessThan(start.pitch);
+    expect(player.target(700, audio).yaw).toBeGreaterThan(0);
+    expect(player.target(1800, audio).yaw).toBeLessThan(0);
+    expect(player.target(2100, audio).yaw).toBeLessThan(0);
+
+    player.set("waiting", 3000);
+    expect(player.target(3000, audio).roll).toBe(0);
+    expect(player.target(5200, audio).roll).toBeGreaterThan(0);
+    expect(player.target(7100, audio).roll).toBe(0);
+  });
+
   test("a nod that is playing changes where it leads without starting again", () => {
     const player = new Player(false);
     const audio = { amp: 0, mic: 0 };

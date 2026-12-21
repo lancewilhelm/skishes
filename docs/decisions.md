@@ -3,6 +3,13 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-21. Bots keep their eyes open while working and waiting
+
+**A working bot scans from side to side with small nods. After 30 seconds on one step, it tilts
+its head briefly and returns to center.** Before, both states lowered the eyelids, which made
+bots look angry. A bot holds the tilt only while it needs an answer from the person, so the two
+states stay different. Both keep the usual blinks and the optional smile.
+
 ## 2026-12-21. Releases sign and publish in their own job
 
 **The release workflow builds in a job that can only read the repository, and signs and publishes in

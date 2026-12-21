@@ -626,8 +626,10 @@ through the host's proxy, with the person's local-network grants.
   A person can change the finish of bubble letters and how two letters overlap, turn, and
   size.
   Bots turn toward each other when one messages another, nod after a saved memory edit,
-  and stretch when a scheduled task starts. A bot tilts its head while it waits for an
-  answer. Approvals and secret requests keep their separate attention cue.
+  and stretch when a scheduled task starts. A working bot scans and nods with open eyes, and
+  after 30 seconds on one step it tilts its head now and then and returns to center. A bot
+  holds the tilt while it waits for an answer. Approvals and secret requests keep their
+  separate attention cue.
   An idle bot or Little Skish turns its face toward a mouse pointer that comes close.
   Reduced motion turns off the extra bounce and that turn. The gallery at `/avatars`
   shows every state. [avatars.md](avatars.md) has the details.

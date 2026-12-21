@@ -103,7 +103,6 @@ interface BodyFrame {
   /** The left eye's curve and width, as in the engine's `FACES`. */
   face: number[];
   blink: number;
-  lids: number;
   /** How far the eyes move up to make room for a mouth. */
   eyeLift: number;
   /** The mouth's path, and how far below the eyes' usual place it sits. */
@@ -141,7 +140,6 @@ interface EyeNodes {
   inner: SVGGElement;
   path: SVGPathElement;
   lip: SVGPathElement | null;
-  lid: SVGRectElement;
 }
 
 /** One bot's drawing. The engine makes a new one when the shape, color, or mouth changes. */
@@ -246,13 +244,11 @@ export class BotBody {
     const eyeColor = tones?.eye ?? "var(--bg)";
     this.eyes = ([-1, 1] as const).map((side) => {
       const group = el("g", {}, surface);
-      const lidClip = el("clipPath", { id: `${id}lid${side}` }, defs);
-      const lid = el("rect", { x: -40, width: 80, height: 80 }, lidClip);
-      const inner = el("g", { "clip-path": `url(#${id}lid${side})`, fill: "none", "stroke-linecap": "round" }, group);
+      const inner = el("g", { fill: "none", "stroke-linecap": "round" }, group);
       // A pale copy just below each eye makes it look set into the body.
       const lip = tones ? el("path", { style: `stroke:${tones.rim}`, opacity: 0.3, transform: "translate(0 2.4)" }, inner) : null;
       const path = el("path", { style: `stroke:${eyeColor}` }, inner);
-      return { side, group, inner, path, lip, lid };
+      return { side, group, inner, path, lip };
     });
     if (options.mouth) {
       this.mouthGroup = el("g", {}, surface);
@@ -286,8 +282,6 @@ export class BotBody {
     }
 
     const face = f.face;
-    const top = Math.min(face[1]!, face[3]!, face[5]!) - face[6]! / 2;
-    const low = Math.max(face[1]!, face[3]!, face[5]!) + face[6]! / 2;
     for (const eye of this.eyes) {
       const k = -eye.side;
       const d = `M${face[0]! * k} ${face[1]} Q${face[2]! * k} ${face[3]} ${face[4]! * k} ${face[5]}`;
@@ -296,7 +290,6 @@ export class BotBody {
       eye.path.setAttribute("stroke-width", String(face[6]));
       eye.lip?.setAttribute("stroke-width", String(face[6]));
       eye.inner.setAttribute("transform", `scale(1 ${1 - 0.9 * f.blink})`);
-      eye.lid.setAttribute("y", String(top + clamp(f.lids) * (low - top)));
       this.place(eye.group, r, eye.side, -f.eyeLift, q, oy, shown);
     }
     if (this.mouthGroup && this.mouthPath && f.mouth) {
