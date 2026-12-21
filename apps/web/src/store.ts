@@ -10,8 +10,7 @@ import {
   type AgentMemorySnapshot,
   type PersonProfileSnapshot,
   type AgentSummary,
-  type PasscodeKind,
-  type PasscodeStatus,
+  type LockStatus,
   type LockCheck,
   type LockResult,
   type AppSummary,
@@ -169,8 +168,8 @@ interface State {
   agents: AgentSummary[];
   /** Whether the agent list has loaded once, so an empty list means the person has no agents. */
   agentsLoaded: boolean;
-  /** Whether the person has set the private passcode for locked Skishes, once the You page or a lock screen asks. */
-  passcode: PasscodeStatus | null;
+  /** Each locked Skish's passcode strength, recovery key date, and passkeys, once a page asks. */
+  lockStatus: Record<string, LockStatus>;
   /**
    * The first-run walkthrough's last step, after its agent is made. The walkthrough also
    * shows whenever the person has no agents.
@@ -367,7 +366,7 @@ function emptySession() {
     harnesses: null,
     agents: [],
     agentsLoaded: false,
-    passcode: null,
+    lockStatus: {},
     models: {},
     usage: {},
     tasks: {},
@@ -1637,43 +1636,27 @@ function forgetClosed(current: State, agents: readonly AgentSummary[]): Partial<
   };
 }
 
-export async function loadPasscode(): Promise<void> {
-  const passcode = await api.getPasscode();
-  set({ passcode });
+/** Reads a locked Skish's passcode strength, recovery key date, and passkeys. The lock screen reads it while locked. */
+export async function loadLockStatus(agentId: string): Promise<LockStatus> {
+  const status = await api.getLockStatus(agentId);
+  set({ lockStatus: { ...state.lockStatus, [agentId]: status } });
+  return status;
 }
 
-/** Sets the person's first private passcode. Returns the recovery key to show once, or an error. */
-export async function setPasscode(passcode: string, kind: PasscodeKind): Promise<{ recoveryKey: string } | { error: string }> {
-  try {
-    const { recoveryKey } = await api.setPasscode(passcode, kind);
-    await loadPasscode();
-    return { recoveryKey };
-  } catch (error) {
-    return { error: errorMessage(error) };
-  }
+function keepLockStatus(agentId: string, status: LockStatus): void {
+  set({ lockStatus: { ...state.lockStatus, [agentId]: status } });
 }
 
-/** Changes the private passcode with the current one or the recovery key. Returns an error message, or null. */
-export async function changePasscode(
-  proof: { currentPasscode: string } | { recoveryKey: string },
-  passcode: string,
-  kind: PasscodeKind,
-): Promise<string | null> {
+/**
+ * Makes a locked Skish with its own passcode, which this page then has open. Returns the Skish and
+ * its recovery key, which the page shows once, or an error message.
+ */
+export async function createLockedAgent(input: AgentInput, passcode: string): Promise<{ agent: AgentSummary; recoveryKey: string } | string> {
   try {
-    set({ passcode: await api.changePasscode(proof, passcode, kind) });
-    return null;
-  } catch (error) {
-    return errorMessage(error);
-  }
-}
-
-/** Makes a locked Skish, which this page then has open. Returns an error message, or the new Skish. */
-export async function createLockedAgent(input: AgentInput, passcode: string): Promise<AgentSummary | string> {
-  try {
-    const agent = await api.createLockedAgent(input, passcode);
-    rememberChoice(agent.id, null);
+    const created = await api.createLockedAgent(input, passcode);
+    rememberChoice(created.agent.id, null);
     await loadAgents();
-    return agent;
+    return created;
   } catch (error) {
     return errorMessage(error);
   }
@@ -1686,45 +1669,72 @@ export async function unlockAgent(agentId: string, passcode: string): Promise<{ 
     await loadAgents();
     return null;
   } catch (error) {
-    void loadPasscode().catch(() => {});
-    return { error: errorMessage(error), retryAt: state.passcode?.retryAt ?? null };
+    const status = await loadLockStatus(agentId).catch(() => null);
+    return { error: errorMessage(error), retryAt: status?.retryAt ?? null };
   }
 }
 
 /**
- * Opens a locked Skish in this session with one of the person's passkeys, such as Face ID or
- * Touch ID. Returns an error message and when the next try may start, or null.
+ * Opens a locked Skish in this session with one of its passkeys, such as Face ID or Touch ID.
+ * Returns an error message and when the next try may start, or null.
  */
 export async function unlockAgentWithPasskey(agentId: string): Promise<{ error: string; retryAt: number | null } | null> {
   try {
-    const passkeys = state.passcode?.passkeys ?? [];
+    const passkeys = state.lockStatus[agentId]?.passkeys ?? [];
     const proof = await readPasskey(passkeys);
     await api.unlockAgentWithPasskey(agentId, proof);
     await loadAgents();
     return null;
   } catch (error) {
-    void loadPasscode().catch(() => {});
-    return { error: error instanceof SkishesApiError ? errorMessage(error) : passkeyError(error), retryAt: state.passcode?.retryAt ?? null };
+    const status = await loadLockStatus(agentId).catch(() => null);
+    return { error: error instanceof SkishesApiError ? errorMessage(error) : passkeyError(error), retryAt: status?.retryAt ?? null };
   }
 }
 
-/** Makes a passkey on this device and adds it, after the host checks the passcode. Returns an error message, or null. */
-export async function addPasskey(passcode: string, label: string): Promise<string | null> {
+/**
+ * Makes a passkey on this device for one locked Skish and adds it, after the host checks the Skish's
+ * passcode. Returns an error message, or null.
+ */
+export async function addPasskey(agentId: string, passcode: string, label: string): Promise<string | null> {
   try {
-    const name = state.auth?.person?.name ? `${state.auth.person.name} (Skishes)` : "Skishes";
-    const made = await createPasskey(name);
-    set({ passcode: await api.addPasskey({ ...made, passcode, label }) });
+    const agent = state.agents.find((entry) => entry.id === agentId);
+    const made = await createPasskey(agent ? `${agent.name} (Skishes)` : "Skishes");
+    keepLockStatus(agentId, await api.addPasskey(agentId, { ...made, passcode, label }));
     return null;
   } catch (error) {
-    void loadPasscode().catch(() => {});
     return error instanceof SkishesApiError ? errorMessage(error) : passkeyError(error);
   }
 }
 
-export function removePasskey(credentialId: string): Promise<boolean> {
+export function removePasskey(agentId: string, credentialId: string): Promise<boolean> {
   return attempt(async () => {
-    set({ passcode: await api.removePasskey(credentialId) });
+    keepLockStatus(agentId, await api.removePasskey(agentId, credentialId));
   });
+}
+
+/** Changes a locked Skish's passcode with the current one or its recovery key. Returns an error message, or null. */
+export async function changeLockPasscode(
+  agentId: string,
+  proof: { currentPasscode: string } | { recoveryKey: string },
+  passcode: string,
+): Promise<string | null> {
+  try {
+    keepLockStatus(agentId, await api.changeLockPasscode(agentId, proof, passcode));
+    return null;
+  } catch (error) {
+    return errorMessage(error);
+  }
+}
+
+/** Makes a new recovery key for a locked Skish. Returns the key to show once, or an error message. */
+export async function newRecoveryKey(agentId: string, passcode: string): Promise<{ recoveryKey: string } | { error: string }> {
+  try {
+    const { recoveryKey, status } = await api.newRecoveryKey(agentId, passcode);
+    keepLockStatus(agentId, status);
+    return { recoveryKey };
+  } catch (error) {
+    return { error: errorMessage(error) };
+  }
 }
 
 /** Keeps a locked Skish open until the host restarts, so that its scheduled tasks run while it is locked. */
@@ -1751,7 +1761,6 @@ export async function addLock(agentId: string, passcode: string): Promise<LockRe
     await loadThreads();
     return result;
   } catch (error) {
-    void loadPasscode().catch(() => {});
     return errorMessage(error);
   }
 }
@@ -1764,7 +1773,7 @@ export async function removeLock(agentId: string, passcode: string): Promise<str
     await loadThreads();
     return null;
   } catch (error) {
-    void loadPasscode().catch(() => {});
+    void loadLockStatus(agentId).catch(() => {});
     return errorMessage(error);
   }
 }

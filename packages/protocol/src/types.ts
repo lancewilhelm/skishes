@@ -2,6 +2,7 @@
 // Keep this file free of Bun, Node, and DOM-specific imports.
 
 import type { AgentAvatar } from "./avatar.ts";
+import type { PasscodeStrength } from "./passcode.ts";
 import type { Palette } from "./palette.ts";
 import type { LocalSpeechVoice, SpeechEngine, VoiceInterruption } from "./preferences.ts";
 import type { MessageReaction } from "./reactions.ts";
@@ -909,20 +910,19 @@ export interface HostAccessEntry {
   access: EffectiveAccess;
 }
 
-/** A private passcode is a six-digit code, which is quick but weak, or a passphrase. */
-export type PasscodeKind = "code" | "passphrase";
-
-/** Whether the person has set the private passcode that opens their locked Skishes. */
-export interface PasscodeStatus {
-  set: boolean;
-  kind: PasscodeKind | null;
+/** A locked Skish's passcode, recovery key, and passkeys, without any secret. */
+export interface LockStatus {
+  /** How strong the passcode is, by the same rule as the page's meter. */
+  strength: PasscodeStrength;
+  passcodeChangedAt: number;
+  recoveryKeyMadeAt: number;
   /** After too many wrong tries, when the host takes the next one. */
   retryAt: number | null;
-  /** Passkeys, such as Face ID or Touch ID, that also open them. */
+  /** Passkeys, such as Face ID or Touch ID, that also open this Skish. */
   passkeys: PasskeySummary[];
 }
 
-/** A passkey that opens a person's locked Skishes through the PRF extension. */
+/** A passkey that opens one locked Skish through the PRF extension. */
 export interface PasskeySummary {
   /** The credential's ID, base64url. */
   credentialId: string;
@@ -930,6 +930,12 @@ export interface PasskeySummary {
   /** The PRF input to send with this credential, base64url. */
   salt: string;
   createdAt: number;
+}
+
+/** A locked Skish that was just made, with its recovery key, which Skishes shows only once. */
+export interface CreatedLockedAgent {
+  agent: AgentSummary;
+  recoveryKey: string;
 }
 
 /** What stops a Skish that already has history from being locked, and what of it is already shared. */
@@ -953,13 +959,15 @@ export interface LockResult {
   backupsCleaned: number;
   /** Update backups that Skishes could not clean, by folder name. */
   backupsFailed: string[];
+  /** The Skish's recovery key, which Skishes shows only once. */
+  recoveryKey: string;
 }
 
 export interface AgentSummary {
   id: string;
   name: string;
   /**
-   * Set for a locked Skish, whose chats and memory open only with the person's private passcode.
+   * Set for a locked Skish, whose chats and memory open only with its own passcode.
    * `unlocked` says whether this browser session has opened it.
    */
   locked?: true;

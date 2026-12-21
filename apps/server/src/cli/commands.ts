@@ -100,16 +100,16 @@ function readChoice(args: string[], i: number, choice: CliChoice): number {
 }
 
 /**
- * Opens a locked Skish for this CLI session, asking for the private passcode in the terminal.
+ * Opens a locked Skish for this CLI session, asking for its passcode in the terminal.
  * Does nothing for any other Skish. A Skish locks again after 5 idle minutes, as in the web app.
  */
 async function unlockIfLocked(api: SkishesClient, agentId: string | undefined): Promise<void> {
   if (!agentId) return;
   const agent = (await api.listAgents()).find((item) => item.id === agentId);
   if (!agent?.locked || agent.unlocked) return;
-  if (!process.stdin.isTTY) throw new CliError(`${agent.name} is locked. Run this in a terminal to type your private passcode.`);
+  if (!process.stdin.isTTY) throw new CliError(`${agent.name} is locked. Run this in a terminal to type its passcode.`);
   for (;;) {
-    const passcode = await readHidden(`Private passcode for ${agent.name}: `);
+    const passcode = await readHidden(`Passcode for ${agent.name}: `);
     try {
       await api.unlockAgent(agent.id, passcode);
       return;

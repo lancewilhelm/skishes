@@ -18,7 +18,7 @@ different folder, for example on a server's data disk.
 | `attachments/<thread-id>/` | Uploaded and agent-delivered message attachment files | Skishes |
 | `people/<person-id>/agents/<id>/agent.json` | An agent's settings (`default` is the host owner; legacy `agents/` migrates automatically) | You and Skishes |
 | `people/<person-id>/agents/<id>/AGENTS.md` | An agent's instructions. A locked Skish has none: its instructions are in its vault. | You and Skishes |
-| `people/<person-id>/agents/<id>/vault.bin` | A locked Skish's conversations, memory, and instructions: a whole SQLite database, encrypted (mode `0600`). Only the person's private passcode or recovery key opens it. See [Locked Skishes](spec.md#locked-skishes). | Skishes |
+| `people/<person-id>/agents/<id>/vault.bin` | A locked Skish's conversations, memory, and instructions: a whole SQLite database, encrypted (mode `0600`). Only its own passcode, its recovery key, or one of its passkeys opens it. See [Locked Skishes](spec.md#locked-skishes). | Skishes |
 | `people/<person-id>/agents/<id>/workspace/` | Files that the agent creates: notes, scripts, skills, reports | The agent |
 | `people/<person-id>/agents/<id>/home/` | The home folder of an agent on Skishes' own loop, where packages that it installs stay | The agent |
 | `logs/skishes.log` | Output of the host when it runs as a service (`skishes service install`) | Skishes |

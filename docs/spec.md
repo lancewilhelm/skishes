@@ -2687,11 +2687,10 @@ Prompts, resources as browsable files, sampling, and roots are out of scope for 
 
 ### Locked Skishes
 
-All five slices are built (see **Slices** below). A person can lock a Skish behind a private
-passcode. Its chats, memory, and
-instructions are kept in an encrypted vault file, and they open only after the person types the
-passcode. It is for private conversations that the person does not want anyone to read: not
-someone holding their unlocked phone, not their other Skishes, and not something that copies the
+The first five slices are built, and the passcode for each Skish is being built (see **Slices**
+below). A person can lock a Skish behind its own passcode. Its chats, memory, and instructions are
+kept in an encrypted vault file, and they open only after the person types that passcode. It is
+for private conversations that the person does not want anyone to read: not someone holding their unlocked phone, not their other Skishes, and not something that copies the
 data folder. See the
 [2026-12-20 decision](decisions.md#2026-12-20-locked-skishes-keep-their-data-in-an-encrypted-vault).
 
@@ -2731,13 +2730,15 @@ no new dependency.
 - **Outside the vault,** in `agent.json`: the name, the avatar, the default model, and
   `locked: true`, so that the sidebar can list the Skish while it is locked. `skishes.db` holds no
   rows for a locked Skish.
-- **Keys.** A random 256-bit key encrypts each vault, and the file's header holds that key,
-  sealed with the person's private key and bound to the person and the Skish. The private key is
-  one random key per person, in the `private_keys` table of `skishes.db`, sealed twice: with a key
-  from the passcode (scrypt, N = 2^16, r = 8, about 70 ms and 64 MB once per unlock, joined with
-  the device key when the passcode is a six-digit code) and with a key from the recovery key. So a
-  new passcode rewraps one key, and the vaults stay as they are. The header is also bound to the
-  sealed database, so neither can be swapped. The code is `apps/server/src/vault-crypto.ts` and
+- **Keys.** A random 256-bit key encrypts each vault. The `vault_locks` table of `skishes.db` holds
+  that key sealed twice, each bound to the person and the Skish: with a key from the Skish's
+  passcode (scrypt, N = 2^16, r = 8, about 70 ms and 64 MB once per unlock, joined with the device
+  key when the passcode is weak or fair) and with a key from its recovery key. Each of its passkeys
+  seals it once more, in `vault_passkeys`. So a new passcode rewraps one key, and the vault file
+  stays as it is. The file's header names the person and the Skish and is bound to the sealed
+  database, so neither can be swapped. Version 1 vaults, from the passcode for each person, held
+  their key in the header, sealed with the person's private key. This build does not read them.
+  Schema 54 drops that private key's tables only on a host where nobody set one. The code is `apps/server/src/vault-crypto.ts` and
   `apps/server/src/vault.ts`.
 - **Unlock.** The host decrypts the file and opens it as an in-memory SQLite database
   (`Database.deserialize`, with `temp_store = MEMORY`). Search, compaction, and turns then work
@@ -2817,29 +2818,41 @@ locked Skish on the host, every method runs as written.
 
 #### The passcode
 
-- **One passcode per person,** set on the **You** page, wraps the key of each of their vaults.
+- **Each locked Skish has its own passcode,** which the person chooses when they lock it. Nothing
+  is set on the **You** page. A passcode opens only its own Skish, so learning one opens no other.
   Each unlock still opens one Skish in one browser session.
-- **A six-digit code or a passphrase.** Setup offers both. A six-digit code is quick to type, and
-  Skishes says plainly that it is weak: "A 6-digit code is easy to type, but someone who copies
-  this computer could guess it in about a day. A passphrase of 12 characters or four words is much
-  stronger." The reason is that someone who copies a vault can guess offline, without the host's
-  delay, and at 70 ms a guess a million codes take about 20 hours on one computer. The person can
-  change from one to the other later on the **You** page. The host refuses the person's account
-  password as either one.
-- **A device key for a six-digit code.** With a code, the vault's key is wrapped with the code
+- **One box with a strength meter.** A passcode needs at least 6 characters. The meter and the host
+  rate it by one rule (`passcodeStrength` in `packages/protocol/src/passcode.ts`): digits only, or
+  fewer than 8 characters, is **Weak**; fewer than 12 characters and four words is **Fair**; 16
+  characters of two kinds or more, or five words, is **Very strong**; anything else is **Strong**.
+  A weak passcode shows the warning from before: "A 6-digit code is easy to type, but someone who
+  copies this computer could guess it in about a day. A passphrase of 12 characters or four words
+  is much stronger." (with "A short passcode" in place of "A 6-digit code" when it has letters).
+  The reason is that someone who copies a vault can guess offline, without the host's delay, and
+  at 70 ms a guess a million codes take about 20 hours on one computer. The host refuses the
+  person's account password as a passcode.
+- **A device key for a weak or fair passcode.** Its vault key is wrapped with the passcode
   together with a random device key that the host keeps outside the data folder: in the macOS
   Keychain, or on Linux in a file with mode `0600` under `~/.config/skishes/`. A copy of the data
   folder or a Skishes backup then holds nothing to guess against. A copy of the whole machine
-  still does, so the warning stays. Opening a vault on another machine, such as after a restore,
-  needs the recovery key. A passphrase needs no device key, so a restored vault opens with it.
-- **Recovery key.** When the person sets the passcode, Skishes shows a recovery key once, as six
-  groups of letters, and asks them to save it. The recovery key can set a new passcode. If the
-  person loses both, the data in their vaults cannot be recovered, and Skishes says so before the
-  first lock. The account password cannot reset the passcode, because then the host could open
-  the vault without it.
-- After five wrong tries, the host waits 30 seconds before the next try, and doubles the wait
-  after each further wrong try, up to 15 minutes. The count is kept in `skishes.db`, so a restart
-  does not reset it.
+  still does, so the warning stays. Opening such a vault on another machine, such as after a
+  restore, needs the recovery key. A strong passcode needs no device key, so a restored vault
+  opens with it.
+- **A recovery key for each Skish.** When a Skish is locked, Skishes shows its recovery key once,
+  as six groups of letters, and asks the person to save it. The recovery key can set a new
+  passcode. A new one can be made with the passcode, and the old one then stops working. If the
+  person loses both, the Skish's data cannot be recovered, and Skishes says so before the lock.
+  The account password cannot reset the passcode, because then the host could open the vault
+  without it.
+- After five wrong tries at one Skish, the host waits 30 seconds before the next try at it, and
+  doubles the wait after each further wrong try, up to 15 minutes. Each Skish keeps its own count
+  in `skishes.db`, so a restart does not reset it.
+- **Planned (slices 7 and 8):** locking opens one dialog with three steps, from **Lock this Skish**
+  in New Skish and from the **Private lock** card: the passcode with its meter, the recovery key,
+  and the device's own unlock (see **Face ID and Touch ID** below). The Skish's settings show one
+  line, and **Manage** opens a dialog with the passcode, the recovery key, each passkey, and
+  **Remove the lock**. Until then, New Skish and the card ask for the new passcode in a plain box,
+  and the passkeys cannot be changed.
 
 #### Unlocking and locking again
 
@@ -2864,16 +2877,21 @@ locked Skish on the host, every method runs as written.
   with the vault file, which stays encrypted.
 - An unlock in one session does not open the Skish in another session. A second session sees the
   passcode screen, even while the vault is open for the first.
-- **Face ID and Touch ID.** On the **You** page, **Add a passkey** asks for the passcode and makes
-  a passkey on the device with WebAuthn's PRF extension (`apps/web/src/passkey.ts`). The browser
-  reads the passkey's PRF output for a random salt, and the host uses it, through HKDF, to wrap the
-  person's private key a second time (`passkey_wraps` in `skishes.db`). The passcode screen then
-  offers **Use Face ID or Touch ID**, which sends the credential's ID and its PRF output in place
-  of the passcode. The host never stores the output, so it still holds no key that opens a vault by
-  itself. The output is the proof, as the passcode is, so the host does not check the passkey's
-  signature. A wrong output counts as a wrong try. Changing the passcode keeps the passkeys,
-  because they wrap the same private key. Removing a passkey deletes its wrap. WebAuthn needs
-  HTTPS or `localhost` with a host name, not an IP address, so the button shows only there.
+- **Face ID and Touch ID.** A passkey opens one locked Skish. Adding one asks for the Skish's
+  passcode and makes a passkey on the device with WebAuthn's PRF extension
+  (`apps/web/src/passkey.ts`). The browser reads the passkey's PRF output for a random salt, and
+  the host uses it, through HKDF, to wrap the Skish's vault key once more (`vault_passkeys` in
+  `skishes.db`). The passcode screen then offers **Use Face ID or Touch ID**, which sends the
+  credential's ID and its PRF output in place of the passcode. The host never stores the output, so
+  it still holds no key that opens a vault by itself. The output is the proof, as the passcode is,
+  so the host does not check the passkey's signature. A wrong output counts as a wrong try.
+  Changing the passcode keeps the passkeys, because they wrap the same vault key. Removing a
+  passkey deletes its wrap. WebAuthn needs HTTPS or `localhost` with a host name, not an IP
+  address, so the button shows only there. **Planned (slice 7):** the third step of the lock
+  dialog names this device's unlock (Touch ID on a Mac, "Face ID or Touch ID" on an iPhone or
+  iPad, because a page cannot tell which, Windows Hello, or fingerprint or screen lock on Android).
+  When the page is at an IP address or over HTTP, when the device has no built-in unlock, or when
+  the browser lacks PRF, the step says why and what works instead.
 
 #### How a locked Skish works with other Skishes
 
@@ -3034,8 +3052,30 @@ slice 3 moved it out.
    again could not help until the page was hidden and shown. Both are fixed, with a unit test, and
    the run stayed unlocked 75 seconds after its last reload.
 
-**Out of scope for now:** a workspace for locked Skishes, hiding a locked Skish's name from its own person's sidebar, a separate
-passcode for each Skish, and locking single threads.
+6. **A passcode for each Skish,** on the host. **Built.** Each locked Skish's own passcode,
+   recovery key, passkeys, and count of wrong tries, the strength rule shared with the page, the
+   device key for a weak or fair passcode, schema 54, and the routes under
+   `/api/agents/:id/lock`. The passcode on the **You** page is gone. New Skish and the **Private
+   lock** card ask for the new passcode in a plain box and show the recovery key after the lock.
+   *Check:* `apps/server/test/vault.test.ts` tests the strength rule, a weak passcode that needs
+   the device key, two Skishes whose passcodes and recovery keys do not open each other, a new
+   recovery key that replaces the old one, and schema 54, which keeps the old tables where someone
+   set a passcode. `apps/server/test/passkey.test.ts` adds that a passkey opens only its own Skish.
+   Then `verify-skishes` on 2026-12-21: New Skish refused a 5-character passcode, took `482915`
+   (weak, so the device key was mixed in) and showed Journal's recovery key, a wrong passcode
+   failed and the right one opened it, Diary got a strong passcode with no device key, Journal's
+   passcode did not open Diary and counted only against Diary, the **You** page had no passcode,
+   and the **Private lock** card locked the default Skish with no **You** page step. The run found
+   that the card dropped the recovery key once the Skish counted as locked, which is fixed. A
+   restart, removing the lock, and locking again worked, and no file held the chat's canary. The
+   CLI prompt needs a terminal, so the run skipped it.
+7. **The lock dialog,** with the meter, the recovery key, and a third step for this device's
+   unlock. **Planned.**
+8. **Manage,** with the summary line in settings, a new passcode, a new recovery key, passkeys,
+   and the passkey first on the lock screen. **Planned.**
+
+**Out of scope for now:** a workspace for locked Skishes, hiding a locked Skish's name from its own
+person's sidebar, and locking single threads.
 
 ### Product backlog
 

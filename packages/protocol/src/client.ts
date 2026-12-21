@@ -11,10 +11,10 @@ import type {
   PersonMemorySettings,
   PersonProfileSnapshot,
   AgentSummary,
-  PasscodeKind,
   LockCheck,
   LockResult,
-  PasscodeStatus,
+  LockStatus,
+  CreatedLockedAgent,
   HostAccessEntry,
   ApiErrorBody,
   AppSource,
@@ -418,8 +418,8 @@ export class SkishesClient {
     return this.request("POST", "/api/agents", input);
   }
 
-  /** Creates a locked Skish, after checking the private passcode. This session has it open. */
-  createLockedAgent(input: AgentInput, passcode: string): Promise<AgentSummary> {
+  /** Creates a locked Skish with its own passcode, and returns its recovery key. This session has it open. */
+  createLockedAgent(input: AgentInput, passcode: string): Promise<CreatedLockedAgent> {
     return this.request("POST", "/api/agents", { ...input, passcode });
   }
 
@@ -433,12 +433,12 @@ export class SkishesClient {
     return this.request("GET", `/api/agents/${encodeURIComponent(id)}/lock-check`);
   }
 
-  /** Locks a Skish that already has history, after checking the private passcode. This session has it open. */
+  /** Locks a Skish that already has history, with a new passcode for it. This session has it open. */
   addLock(id: string, passcode: string): Promise<LockResult> {
     return this.request("POST", `/api/agents/${encodeURIComponent(id)}/add-lock`, { passcode });
   }
 
-  /** Removes a Skish's lock, after checking the private passcode. Its data goes back into skishes.db as plain text. */
+  /** Removes a Skish's lock, after checking its passcode. Its data goes back into skishes.db as plain text. */
   removeLock(id: string, passcode: string): Promise<AgentSummary> {
     return this.request("POST", `/api/agents/${encodeURIComponent(id)}/remove-lock`, { passcode });
   }
@@ -448,13 +448,28 @@ export class SkishesClient {
     return this.request("POST", `/api/agents/${encodeURIComponent(id)}/unlock`, { passkey });
   }
 
-  /** Adds a passkey that opens the person's locked Skishes, after checking the passcode. */
-  addPasskey(input: { passcode: string; credentialId: string; salt: string; secret: string; label: string }): Promise<PasscodeStatus> {
-    return this.request("POST", "/api/passcode/passkeys", input);
+  /** A locked Skish's passcode strength, recovery key date, and passkeys. It answers while the Skish is locked. */
+  getLockStatus(id: string): Promise<LockStatus> {
+    return this.request("GET", `/api/agents/${encodeURIComponent(id)}/lock`);
   }
 
-  removePasskey(credentialId: string): Promise<PasscodeStatus> {
-    return this.request("DELETE", `/api/passcode/passkeys/${encodeURIComponent(credentialId)}`);
+  /** Changes a locked Skish's passcode, with the current one or its recovery key. */
+  changeLockPasscode(id: string, proof: { currentPasscode: string } | { recoveryKey: string }, passcode: string): Promise<LockStatus> {
+    return this.request("PUT", `/api/agents/${encodeURIComponent(id)}/lock/passcode`, { ...proof, passcode });
+  }
+
+  /** Makes a new recovery key for a locked Skish, after checking its passcode. The old one stops working. */
+  newRecoveryKey(id: string, passcode: string): Promise<{ recoveryKey: string; status: LockStatus }> {
+    return this.request("POST", `/api/agents/${encodeURIComponent(id)}/lock/recovery-key`, { passcode });
+  }
+
+  /** Adds a passkey that opens one locked Skish, after checking its passcode. */
+  addPasskey(id: string, input: { passcode: string; credentialId: string; salt: string; secret: string; label: string }): Promise<LockStatus> {
+    return this.request("POST", `/api/agents/${encodeURIComponent(id)}/lock/passkeys`, input);
+  }
+
+  removePasskey(id: string, credentialId: string): Promise<LockStatus> {
+    return this.request("DELETE", `/api/agents/${encodeURIComponent(id)}/lock/passkeys/${encodeURIComponent(credentialId)}`);
   }
 
   /** Locks a locked Skish in every session. */
@@ -465,24 +480,6 @@ export class SkishesClient {
   /** Says whether this page is visible, and which unlocked Skish the person is using, so that unlocks end when idle. */
   reportUnlockPresence(pageId: string, visible: boolean, agentId: string | null): Promise<void> {
     return this.request("POST", "/api/unlocks/presence", { pageId, visible, agentId });
-  }
-
-  getPasscode(): Promise<PasscodeStatus> {
-    return this.request("GET", "/api/passcode");
-  }
-
-  /** Sets the first private passcode, and returns the recovery key to show once. */
-  setPasscode(passcode: string, kind: PasscodeKind): Promise<{ recoveryKey: string }> {
-    return this.request("POST", "/api/passcode", { passcode, kind });
-  }
-
-  /** Changes the private passcode, with the current one or the recovery key. */
-  changePasscode(
-    proof: { currentPasscode: string } | { recoveryKey: string },
-    passcode: string,
-    kind: PasscodeKind,
-  ): Promise<PasscodeStatus> {
-    return this.request("PUT", "/api/passcode", { ...proof, passcode, kind });
   }
 
   updateAgent(id: string, input: Partial<AgentInput>): Promise<AgentSummary> {

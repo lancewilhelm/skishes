@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { passcodeStrength } from "@skishes/protocol";
 import { GateHarness, testHosts } from "./fixtures/test-app.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { HOST_ONLY_METHODS, VAULT_ROUTES } from "../src/store-vaults.ts";
@@ -62,12 +63,41 @@ describe("vault crypto", () => {
     expect(parseRecoveryKey("too short")).toBeNull();
   });
 
-  test("needs six digits for a code and a long passphrase otherwise", () => {
-    expect(passcodeProblem("123456", "code")).toBeNull();
-    expect(passcodeProblem("12345", "code")).toMatch(/six digits/);
-    expect(passcodeProblem("abcdefghijkl", "passphrase")).toBeNull();
-    expect(passcodeProblem("four short words here", "passphrase")).toBeNull();
-    expect(passcodeProblem("too short", "passphrase")).toMatch(/12 characters/);
+  test("needs six characters, and rates a passcode as the page's meter does", () => {
+    expect(passcodeProblem("12345")).toMatch(/at least 6 characters/);
+    expect(passcodeProblem("123456")).toBeNull();
+    expect(passcodeStrength("12345")).toBeNull();
+    expect(passcodeStrength("123456")).toBe("weak");
+    expect(passcodeStrength("12345678901234")).toBe("weak");
+    expect(passcodeStrength("otter#2")).toBe("weak");
+    expect(passcodeStrength("otter#22")).toBe("fair");
+    expect(passcodeStrength("abcdefghijkl")).toBe("strong");
+    expect(passcodeStrength("four short words here")).toBe("strong");
+    expect(passcodeStrength("Correct-horse-battery")).toBe("very strong");
+    expect(passcodeStrength("five words is very strong")).toBe("very strong");
+  });
+});
+
+describe("schema 54", () => {
+  test("drops the shared passcode's tables when nobody set one, and keeps them when someone did", () => {
+    const path = join(tempHome(), "skishes.db");
+    const tableNames = (db: Database) =>
+      (db.query("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map((row) => row.name);
+    new Store(path).close();
+    const db = new Database(path);
+    expect(tableNames(db)).toEqual(expect.arrayContaining(["vault_locks", "vault_passkeys"]));
+    expect(tableNames(db)).not.toContain("private_keys");
+    // A host where someone set a shared passcode before schema 54.
+    db.run("CREATE TABLE private_keys (person_id TEXT PRIMARY KEY, kind TEXT NOT NULL)");
+    db.run("CREATE TABLE passkey_wraps (person_id TEXT NOT NULL, credential_id TEXT NOT NULL)");
+    db.run("INSERT INTO private_keys VALUES ('default', 'code')");
+    db.run("PRAGMA user_version = 53");
+    db.close();
+    const store = new Store(path);
+    expect(tableNames(store.db)).toEqual(expect.arrayContaining(["private_keys", "passkey_wraps", "vault_locks"]));
+    store.deletePersonData("default");
+    expect(store.db.query("SELECT COUNT(*) AS n FROM private_keys").get()).toEqual({ n: 0 });
+    store.close();
   });
 });
 
@@ -152,9 +182,8 @@ describe("store routing for locked Skishes", () => {
 describe("vaults", () => {
   test("saves a locked Skish's chat only in its encrypted vault", async () => {
     const { app, client, home } = start();
-    const { recoveryKey } = await client.setPasscode(PASSPHRASE, "passphrase");
-    expect(recoveryKey).toMatch(/-/);
-    const agent = await client.createLockedAgent(NEW_AGENT, PASSPHRASE);
+    const { agent, recoveryKey } = await client.createLockedAgent(NEW_AGENT, PASSPHRASE);
+    expect(recoveryKey).toMatch(/^([0-9A-Z]{4}-){5}[0-9A-Z]{4}$/);
     expect(agent).toMatchObject({ locked: true, unlocked: true, instructions: "Keep my journal private." });
     expect(existsSync(join(app.agents.get(agent.id)!.dir, "AGENTS.md"))).toBe(false);
 
@@ -175,8 +204,7 @@ describe("vaults", () => {
 
   test("opens a vault again with the passcode, after a restart", async () => {
     const first = start();
-    await first.client.setPasscode(PASSPHRASE, "passphrase");
-    const agent = await first.client.createLockedAgent(NEW_AGENT, PASSPHRASE);
+    const { agent } = await first.client.createLockedAgent(NEW_AGENT, PASSPHRASE);
     const thread = await first.client.createThread({ agentId: agent.id });
     await first.client.sendMessage(thread.id, "the plan");
     await first.app.chat.idle();
@@ -198,8 +226,7 @@ describe("vaults", () => {
     const { Agents } = await import("../src/agents.ts");
     const home = tempHome();
     const vaults = new Vaults({ store, agents: new Agents(join(home, "people"), home), deviceKeys: new FileDeviceKeys(join(home, "key")), now: () => now });
-    await vaults.setPasscode("default", PASSPHRASE, "passphrase");
-    const agent = await vaults.createAgent("default", NEW_AGENT, PASSPHRASE);
+    const { agent } = await vaults.createAgent("default", NEW_AGENT, PASSPHRASE);
     vaults.closeVault("default", agent.id);
     for (let i = 0; i < 4; i++) {
       await expect(vaults.openVault("default", agent.id, "wrong passphrase here")).rejects.toThrow("That passcode is wrong.");
@@ -207,38 +234,61 @@ describe("vaults", () => {
     await expect(vaults.openVault("default", agent.id, "wrong passphrase here")).rejects.toThrow("Try again in 30 seconds.");
     // Even the right passcode waits.
     await expect(vaults.openVault("default", agent.id, PASSPHRASE)).rejects.toThrow(/Too many wrong tries/);
-    expect(store.getPrivateKey("default")).toMatchObject({ failedTries: 5, retryAt: now + 30_000 });
+    expect(store.getVaultLock("default", agent.id)).toMatchObject({ failedTries: 5, retryAt: now + 30_000 });
     now += 30_000;
     await expect(vaults.openVault("default", agent.id, "wrong passphrase here")).rejects.toThrow("Try again in 60 seconds.");
     now += 60_000;
     await vaults.openVault("default", agent.id, PASSPHRASE);
-    expect(store.getPrivateKey("default")).toMatchObject({ failedTries: 0, retryAt: null });
+    expect(store.getVaultLock("default", agent.id)).toMatchObject({ failedTries: 0, retryAt: null });
   });
 
-  test("changes the passcode with the recovery key, and a code needs the device key", async () => {
+  test("changes the passcode with the recovery key, and a weak passcode needs the device key", async () => {
     const { app, deviceKeys } = start();
-    const { recoveryKey } = await app.vaults.setPasscode("default", PASSPHRASE, "passphrase");
-    const agent = await app.vaults.createAgent("default", NEW_AGENT, PASSPHRASE);
+    const { agent, recoveryKey } = await app.vaults.createAgent("default", NEW_AGENT, PASSPHRASE);
     app.vaults.closeVault("default", agent.id);
-    await expect(app.vaults.changePasscode("default", { recoveryKey: newRecoveryKey() }, { passcode: "123456", kind: "code" }))
+    expect(app.store.getVaultLock("default", agent.id)).toMatchObject({ strength: "strong", device: false });
+    await expect(app.vaults.changePasscode("default", agent.id, { recoveryKey: newRecoveryKey() }, "123456"))
       .rejects.toThrow("That recovery key is wrong.");
-    await app.vaults.changePasscode("default", { recoveryKey: recoveryKey.toLowerCase() }, { passcode: "123456", kind: "code" });
-    expect(app.vaults.passcodeKind("default")).toBe("code");
+    await app.vaults.changePasscode("default", agent.id, { recoveryKey: recoveryKey.toLowerCase() }, "123456");
+    expect(app.store.getVaultLock("default", agent.id)).toMatchObject({ strength: "weak", device: true });
     await expect(app.vaults.openVault("default", agent.id, PASSPHRASE)).rejects.toThrow("That passcode is wrong.");
     await app.vaults.openVault("default", agent.id, "123456");
     expect(app.vaults.isOpen("default", agent.id)).toBe(true);
     app.vaults.closeVault("default", agent.id);
-    // Without the device key, the code alone opens nothing, and the recovery key still works.
+    // Without the device key, the weak passcode alone opens nothing, and the recovery key still works.
     rmSync(deviceKeys.path);
     await expect(app.vaults.openVault("default", agent.id, "123456")).rejects.toThrow(/device key/);
-    await app.vaults.changePasscode("default", { recoveryKey }, { passcode: PASSPHRASE, kind: "passphrase" });
+    await app.vaults.changePasscode("default", agent.id, { recoveryKey }, PASSPHRASE);
     await app.vaults.openVault("default", agent.id, PASSPHRASE);
+  });
+
+  test("gives each locked Skish its own passcode, recovery key, and wrong tries", async () => {
+    const { app } = start();
+    const journal = await app.vaults.createAgent("default", NEW_AGENT, PASSPHRASE);
+    const diary = await app.vaults.createAgent("default", { ...NEW_AGENT, name: "Diary" }, "another long passcode");
+    expect(journal.recoveryKey).not.toBe(diary.recoveryKey);
+    app.vaults.closeVault("default", journal.agent.id);
+    app.vaults.closeVault("default", diary.agent.id);
+    await expect(app.vaults.openVault("default", diary.agent.id, PASSPHRASE)).rejects.toThrow("That passcode is wrong.");
+    await expect(app.vaults.changePasscode("default", diary.agent.id, { recoveryKey: journal.recoveryKey }, "a third passcode"))
+      .rejects.toThrow("That recovery key is wrong.");
+    expect(app.store.getVaultLock("default", diary.agent.id)?.failedTries).toBe(1);
+    expect(app.store.getVaultLock("default", journal.agent.id)?.failedTries).toBe(0);
+    await app.vaults.openVault("default", journal.agent.id, PASSPHRASE);
+    await app.vaults.openVault("default", diary.agent.id, "another long passcode");
+    // A new recovery key replaces the old one.
+    const fresh = await app.vaults.newRecoveryKey("default", journal.agent.id, PASSPHRASE);
+    await expect(app.vaults.changePasscode("default", journal.agent.id, { recoveryKey: journal.recoveryKey }, "a third passcode"))
+      .rejects.toThrow("That recovery key is wrong.");
+    await app.vaults.changePasscode("default", journal.agent.id, { recoveryKey: fresh }, "a third passcode");
+    // Deleting a locked Skish deletes its lock.
+    app.vaults.forget("default", diary.agent.id);
+    expect(app.store.getVaultLock("default", diary.agent.id)).toBeNull();
   });
 
   test("refuses a locked Skish's instructions while its vault is closed", async () => {
     const { app } = start();
-    await app.vaults.setPasscode("default", PASSPHRASE, "passphrase");
-    const agent = await app.vaults.createAgent("default", NEW_AGENT, PASSPHRASE);
+    const { agent } = await app.vaults.createAgent("default", NEW_AGENT, PASSPHRASE);
     app.agents.update(agent.id, { instructions: "New words" });
     expect(app.agents.get(agent.id)?.instructions).toBe("New words");
     app.vaults.closeVault("default", agent.id);
@@ -249,8 +299,7 @@ describe("vaults", () => {
     const harness = new GateHarness("fake", "Fake", false);
     const deviceKeys = new FileDeviceKeys(join(tempHome(), "device-key"));
     const { app, client } = startHost({ harnessOverride: "fake", harnesses: [harness], deviceKeys });
-    await client.setPasscode(PASSPHRASE, "passphrase");
-    const agent = await client.createLockedAgent(NEW_AGENT, PASSPHRASE);
+    const { agent } = await client.createLockedAgent(NEW_AGENT, PASSPHRASE);
     expect(agent.tools).toMatchObject({ agent_messaging: false, manage_agents: false, attach_file: false, image_generation: false, app_records: false, skills: false });
 
     const thread = await client.createThread({ agentId: agent.id });

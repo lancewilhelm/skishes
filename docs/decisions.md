@@ -3,6 +3,21 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-21. Each locked Skish has its own passcode and recovery key
+
+Decided: a person chooses a passcode for each locked Skish when they lock it, and Skishes shows
+that Skish's own recovery key once. The passcode wraps the vault's key directly, and each passkey
+opens only its own Skish. The passcode on the **You** page and each person's private key are gone.
+One box with a strength meter replaces the choice between a 6-digit code and a passphrase: it
+needs 6 characters or more, keeps the warning about weak codes, and mixes in the device key when
+the meter says Weak or Fair.
+
+Why: setting a passcode on the **You** page before the first lock was an extra trip, and one
+passcode that opens every locked Skish lets one leaked passcode open them all. A separate recovery
+key for each Skish keeps that separation for recovery too. No Skish was locked on the live host, so
+nothing needed converting, and schema 54 keeps the old tables on any host where someone set a
+shared passcode.
+
 ## 2026-12-21. Sleep stays a look, and a person can turn it off
 
 **The Asleep avatar state stays cosmetic: nothing changes on the host when a Skish has been

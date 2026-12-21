@@ -2,7 +2,7 @@ import type { AgentSummary } from "@skishes/protocol";
 import { useEffect, useState, type FormEvent } from "react";
 import { accentScope } from "../accent.ts";
 import { passkeysAvailable } from "../passkey.ts";
-import { loadPasscode, unlockAgent, unlockAgentWithPasskey, useStore } from "../store.ts";
+import { loadLockStatus, unlockAgent, unlockAgentWithPasskey, useStore } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon } from "./Icon.tsx";
 
@@ -11,8 +11,7 @@ import { Icon } from "./Icon.tsx";
  * of the Skish's content until the host accepts the passcode.
  */
 export function LockScreen({ agent }: { agent: AgentSummary }) {
-  const kind = useStore((s) => s.passcode?.kind ?? null);
-  const canUsePasskey = useStore((s) => (s.passcode?.passkeys.length ?? 0) > 0) && passkeysAvailable();
+  const canUsePasskey = useStore((s) => (s.lockStatus[agent.id]?.passkeys.length ?? 0) > 0) && passkeysAvailable();
   const [passcode, setPasscode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -21,8 +20,8 @@ export function LockScreen({ agent }: { agent: AgentSummary }) {
   const waiting = retryAt !== null && retryAt > now;
 
   useEffect(() => {
-    void loadPasscode().catch(() => {});
-  }, []);
+    void loadLockStatus(agent.id).catch(() => {});
+  }, [agent.id]);
 
   const unlock = async (event: FormEvent) => {
     event.preventDefault();
@@ -53,18 +52,17 @@ export function LockScreen({ agent }: { agent: AgentSummary }) {
         </span>
         <h2 className="lock-card-title">{agent.name} is locked</h2>
         <p className="lock-card-text">
-          Enter your private passcode to open it in this browser. It locks again after 5 minutes without use.
+          Enter {agent.name}'s passcode to open it in this browser. It locks again after 5 minutes without use.
         </p>
         <input
           className="lock-card-input"
           type="password"
-          aria-label="Private passcode"
+          aria-label={`${agent.name}'s passcode`}
           autoComplete="off"
           autoFocus
           value={passcode}
           disabled={busy || waiting}
-          placeholder={kind === "code" ? "6-digit code" : "Passphrase"}
-          {...(kind === "code" ? { inputMode: "numeric" as const, maxLength: 6, pattern: "[0-9]*" } : {})}
+          placeholder="Passcode"
           onChange={(event) => setPasscode(event.target.value)}
         />
         {error && (
