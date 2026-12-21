@@ -27,8 +27,7 @@ async function twoSessions() {
   };
   const a = await signIn();
   const b = await signIn();
-  await a.client.setPasscode(PASSPHRASE, "passphrase");
-  const agent = await a.client.createLockedAgent(NEW_AGENT, PASSPHRASE);
+  const { agent } = await a.client.createLockedAgent(NEW_AGENT, PASSPHRASE);
   const canary = `canary${crypto.randomUUID().replace(/-/g, "")}`;
   const thread = await a.client.createThread({ agentId: agent.id });
   await a.client.sendMessage(thread.id, `Remember ${canary} for me`);
@@ -65,8 +64,8 @@ describe("unlocking a locked Skish", () => {
     await local.updateAccount({ newPassword: "a long account password" });
     const client = new SkishesClient(url);
     client.setToken((await client.login({ username: "owner", password: "a long account password", mode: "cli" })).token!);
-    await expect(client.setPasscode("a long account password", "passphrase")).rejects.toMatchObject({ status: 400 });
-    expect(await client.getPasscode()).toEqual({ set: false, kind: null, retryAt: null, passkeys: [] });
+    await expect(client.createLockedAgent(NEW_AGENT, "a long account password")).rejects.toMatchObject({ status: 400 });
+    expect((await client.listAgents()).map((agent) => agent.name)).not.toContain("Journal");
   });
 
   test("sends a session no live event from a locked Skish that it has not unlocked", async () => {
@@ -118,8 +117,7 @@ describe("unlocking a locked Skish", () => {
     });
     let busy = false;
     vaults.isBusy = () => busy;
-    await vaults.setPasscode("default", PASSPHRASE, "passphrase");
-    const agent = await vaults.createAgent("default", NEW_AGENT, PASSPHRASE, "s1");
+    const { agent } = await vaults.createAgent("default", NEW_AGENT, PASSPHRASE, "s1");
     expect(vaults.isUnlocked("s1", "default", agent.id)).toBe(true);
     expect(vaults.isUnlocked("s2", "default", agent.id)).toBe(false);
 

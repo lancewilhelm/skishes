@@ -23,3 +23,4 @@ export * from "./access.ts";
 export * from "./mentions.ts";
 export * from "./places.ts";
 export * from "./sites.ts";
+export * from "./passcode.ts";

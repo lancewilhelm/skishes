@@ -35,7 +35,6 @@ function start(home?: string, deviceKeys = new FileDeviceKeys(join(tempHome(), "
 /** A plain Skish with a chat, a note, a task, an attachment, and an About you entry, all holding `words`. */
 async function plainSkishWithHistory(host: ReturnType<typeof start>, words: string) {
   const { app, client } = host;
-  await client.setPasscode(PASSPHRASE, "passphrase");
   const diary = await client.createAgent({ name: "Diary", harness: "fake", model: null, effort: null, fast: false, instructions: `Rules ${words}` });
   const thread = await client.createThread({ agentId: diary.id });
   await client.sendMessage(thread.id, `Remember ${words}`);
@@ -62,11 +61,12 @@ describe("locking a Skish that already has history", () => {
     expect(check).toMatchObject({ blockers: [], attachments: 1, backups: 1, sharedThreads: [] });
     expect(check.sharedMemories.map((entry) => entry.text)).toEqual(["Likes tea"]);
 
-    await expect(client.addLock(diary.id, "wrong passphrase here")).rejects.toMatchObject({ status: 400 });
+    await expect(client.addLock(diary.id, "12345")).rejects.toMatchObject({ status: 400 });
     expect((await client.getThread(thread.id)).messages[0]?.text).toBe(`Remember ${words}`);
 
     const result = await client.addLock(diary.id, PASSPHRASE);
     expect(result).toMatchObject({ agent: { locked: true, unlocked: true }, backupsCleaned: 1, backupsFailed: [] });
+    expect(result.recoveryKey).toMatch(/^([0-9A-Z]{4}-){5}[0-9A-Z]{4}$/);
     // This session has it open, with its history, notes, tasks, and instructions.
     expect((await client.getThread(thread.id)).messages[0]?.text).toBe(`Remember ${words}`);
     expect((await client.getAgentMemory(diary.id)).active.map((entry) => entry.text)).toContain(`Note ${words}`);

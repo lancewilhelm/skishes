@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import type { LockCheck, PasskeySummary } from "@skishes/protocol";
+import { type LockCheck, type LockStatus, needsDeviceKey, type PasskeySummary, passcodeStrength, type PasscodeStrength } from "@skishes/protocol";
 import { type Agent, type AgentCreate, AgentInputError, type Agents, type VaultProfile } from "./agents.ts";
 import { deleteThreadAttachmentFiles } from "./attachments.ts";
 import { listUpdateBackups } from "./update-backups.ts";
@@ -18,9 +18,9 @@ import {
   parseRecoveryKey,
   passcodeKey,
   passcodeProblem,
-  type PasscodeKind,
   passkeyKey,
   readVaultHeader,
+  type ScryptParams,
   recoveryKeyKey,
   seal,
   type VaultHeader,
@@ -47,9 +47,7 @@ export const UNLOCK_IDLE_MS = 5 * 60_000;
 export const UNLOCK_HIDDEN_MS = 60_000;
 /** How often the host ends unlocks that expired, and closes vaults that nobody has unlocked. */
 const SWEEP_MS = 10_000;
-const PRIVATE_KEY_AAD = (personId: string) => `skishes private key ${personId}`;
-const PASSKEY_AAD = (personId: string, credentialId: string) => `skishes private key ${personId} passkey ${credentialId}`;
-/** The most passkeys that one person can add. */
+/** The most passkeys that one locked Skish can have. */
 const MAX_PASSKEYS = 10;
 
 /**
@@ -229,39 +227,34 @@ export class Vaults implements VaultProfile {
     }
   }
 
-  // The passcode
+  // Each locked Skish's lock: its passcode, recovery key, and passkeys, which each wrap the vault's key
 
-  hasPasscode(personId: string): boolean {
-    return this.options.store.getPrivateKey(personId) !== null;
-  }
-
-  passcodeKind(personId: string): PasscodeKind | null {
-    return this.options.store.getPrivateKey(personId)?.kind ?? null;
-  }
-
-  status(personId: string): { set: boolean; kind: PasscodeKind | null; retryAt: number | null; passkeys: PasskeySummary[] } {
-    const stored = this.options.store.getPrivateKey(personId);
-    const retryAt = stored?.retryAt ?? null;
+  /** A locked Skish's passcode strength, dates, wait after wrong tries, and passkeys. Null when it has no lock. */
+  status(personId: string, agentId: string): LockStatus | null {
+    const lock = this.options.store.getVaultLock(personId, agentId);
+    if (!lock) return null;
     return {
-      set: stored !== null,
-      kind: stored?.kind ?? null,
-      retryAt: retryAt !== null && retryAt > this.now() ? retryAt : null,
-      passkeys: stored ? this.passkeys(personId) : [],
+      strength: lock.strength,
+      passcodeChangedAt: lock.passcodeChangedAt,
+      recoveryKeyMadeAt: lock.recoveryMadeAt,
+      retryAt: lock.retryAt !== null && lock.retryAt > this.now() ? lock.retryAt : null,
+      passkeys: this.passkeys(personId, agentId),
     };
   }
 
-  // Passkeys, which unlock with Face ID, Touch ID, or another passkey in place of the passcode
-
-  passkeys(personId: string): PasskeySummary[] {
-    return this.options.store.listPasskeyWraps(personId).map(({ credentialId, label, salt, createdAt }) => ({ credentialId, label, salt, createdAt }));
+  passkeys(personId: string, agentId: string): PasskeySummary[] {
+    return this.options.store
+      .listVaultPasskeys(personId, agentId)
+      .map(({ credentialId, label, salt, createdAt }) => ({ credentialId, label, salt, createdAt }));
   }
 
   /**
-   * Adds a passkey that opens the person's locked Skishes, after checking the passcode. The browser
-   * made the credential and read its PRF output for `salt`.
+   * Adds a passkey that opens one locked Skish, after checking its passcode. The browser made the
+   * credential and read its PRF output for `salt`.
    */
   async addPasskey(
     personId: string,
+    agentId: string,
     passcode: string,
     input: { credentialId: string; salt: string; secret: string; label: string },
   ): Promise<void> {
@@ -270,150 +263,182 @@ export class Vaults implements VaultProfile {
     if (fromBase64Url(input.salt)?.length !== 32 || fromBase64Url(input.secret)?.length !== 32) {
       throw new PasscodeError("That passkey did not give Skishes a secret. It needs to support the PRF extension.");
     }
-    const existing = this.options.store.listPasskeyWraps(personId);
-    if (existing.length >= MAX_PASSKEYS && !existing.some((wrap) => wrap.credentialId === credentialId)) {
-      throw new PasscodeError(`You can add up to ${MAX_PASSKEYS} passkeys. Remove one first.`);
+    const existing = this.options.store.listVaultPasskeys(personId, agentId);
+    if (existing.length >= MAX_PASSKEYS && !existing.some((passkey) => passkey.credentialId === credentialId)) {
+      throw new PasscodeError(`A Skish can have up to ${MAX_PASSKEYS} passkeys. Remove one first.`);
     }
-    const privateKey = await this.unlockPrivateKey(personId, passcode);
+    const vaultSecret = await this.unwrapVaultKey(personId, agentId, passcode);
     const secret = fromBase64Url(input.secret)!;
-    const key = passkeyKey(secret, personId, credentialId);
+    const key = passkeyKey(secret, personId, agentId, credentialId);
     try {
-      this.options.store.savePasskeyWrap({
+      this.options.store.saveVaultPasskey({
         personId,
+        agentId,
         credentialId,
         label: input.label.trim().slice(0, 60) || "Passkey",
         salt: input.salt,
-        wrap: seal(key, privateKey, PASSKEY_AAD(personId, credentialId)).toString("base64"),
+        wrap: seal(key, vaultSecret, vaultKeyAad(personId, agentId, `passkey ${credentialId}`)).toString("base64"),
         createdAt: this.now(),
       });
     } finally {
       key.fill(0);
       secret.fill(0);
-      privateKey.fill(0);
+      vaultSecret.fill(0);
     }
   }
 
-  removePasskey(personId: string, credentialId: string): boolean {
-    return this.options.store.deletePasskeyWrap(personId, credentialId);
+  removePasskey(personId: string, agentId: string, credentialId: string): boolean {
+    return this.options.store.deleteVaultPasskey(personId, agentId, credentialId);
   }
 
   /**
-   * Sets a person's first passcode, makes their private key, and returns the recovery key, which
-   * Skishes shows once. Refuses when the person already has a passcode.
-   */
-  async setPasscode(personId: string, passcode: string, kind: PasscodeKind): Promise<{ recoveryKey: string }> {
-    if (this.hasPasscode(personId)) throw new PasscodeError("You already have a private passcode. Change it instead.");
-    const privateKey = newKey();
-    try {
-      const recoveryKey = newRecoveryKey();
-      await this.savePrivateKey(personId, privateKey, passcode, kind, parseRecoveryKey(recoveryKey)!);
-      return { recoveryKey };
-    } finally {
-      privateKey.fill(0);
-    }
-  }
-
-  /**
-   * Changes a person's passcode, from the current passcode or from their recovery key. Their
-   * vaults keep their own keys, so nothing else is rewritten. The recovery key stays the same.
+   * Changes a locked Skish's passcode, from the current one or from its recovery key. The vault keeps
+   * its key, so nothing else is rewritten, and the recovery key and passkeys still work.
    */
   async changePasscode(
     personId: string,
+    agentId: string,
     proof: { passcode: string } | { recoveryKey: string },
-    next: { passcode: string; kind: PasscodeKind },
+    next: string,
   ): Promise<void> {
-    const privateKey = "passcode" in proof ? await this.unlockPrivateKey(personId, proof.passcode) : this.recoverPrivateKey(personId, proof.recoveryKey);
+    const problem = passcodeProblem(next);
+    if (problem) throw new PasscodeError(problem);
+    const vaultSecret = "passcode" in proof
+      ? await this.unwrapVaultKey(personId, agentId, proof.passcode)
+      : this.recoverVaultKey(personId, agentId, proof.recoveryKey);
     try {
-      const stored = this.options.store.getPrivateKey(personId)!;
-      // The recovery key wraps the same private key, so its wrap stays as it is.
-      await this.savePrivateKey(personId, privateKey, next.passcode, next.kind, null, stored.recoveryWrap);
+      const lock = this.options.store.getVaultLock(personId, agentId)!;
+      const wrap = await this.wrapWithPasscode(personId, agentId, vaultSecret, next);
+      this.options.store.saveVaultLock({ ...lock, ...wrap, passcodeChangedAt: this.now() });
     } finally {
-      privateKey.fill(0);
+      vaultSecret.fill(0);
     }
   }
 
-  private async savePrivateKey(
-    personId: string,
-    privateKey: Buffer,
-    passcode: string,
-    kind: PasscodeKind,
-    recovery: Buffer | null,
-    keptRecoveryWrap?: string,
-  ): Promise<void> {
-    const problem = passcodeProblem(passcode, kind);
-    if (problem) throw new PasscodeError(problem);
-    const kdf = newScryptParams();
-    const device = kind === "code" ? this.options.deviceKeys.create() : null;
-    const wrapKey = await passcodeKey(passcode, kdf, device);
+  /** Makes a new recovery key for a locked Skish, after checking its passcode. The old one stops working. */
+  async newRecoveryKey(personId: string, agentId: string, passcode: string): Promise<string> {
+    const vaultSecret = await this.unwrapVaultKey(personId, agentId, passcode);
     try {
-      const recoveryWrap = keptRecoveryWrap
-        ?? seal(recoveryKeyKey(recovery!), privateKey, PRIVATE_KEY_AAD(personId)).toString("base64");
-      this.options.store.savePrivateKey({
-        personId,
-        kind,
+      const lock = this.options.store.getVaultLock(personId, agentId)!;
+      const recoveryKey = newRecoveryKey();
+      this.options.store.saveVaultLock({
+        ...lock,
+        recoveryWrap: this.wrapWithRecoveryKey(personId, agentId, vaultSecret, recoveryKey),
+        recoveryMadeAt: this.now(),
+      });
+      return recoveryKey;
+    } finally {
+      vaultSecret.fill(0);
+    }
+  }
+
+  /**
+   * Saves a new lock for a vault's key, with its passcode and a new recovery key, and returns the
+   * recovery key, which Skishes shows once.
+   */
+  private async saveNewLock(personId: string, agentId: string, vaultSecret: Buffer, passcode: string): Promise<string> {
+    const recoveryKey = newRecoveryKey();
+    const now = this.now();
+    const wrap = await this.wrapWithPasscode(personId, agentId, vaultSecret, passcode);
+    this.options.store.saveVaultLock({
+      personId,
+      agentId,
+      ...wrap,
+      recoveryWrap: this.wrapWithRecoveryKey(personId, agentId, vaultSecret, recoveryKey),
+      passcodeChangedAt: now,
+      recoveryMadeAt: now,
+    });
+    return recoveryKey;
+  }
+
+  /** Wraps a vault's key with a passcode. A weak or fair passcode also takes the host's device key. */
+  private async wrapWithPasscode(
+    personId: string,
+    agentId: string,
+    vaultSecret: Buffer,
+    passcode: string,
+  ): Promise<{ strength: PasscodeStrength; kdf: ScryptParams; device: boolean; passcodeWrap: string }> {
+    const problem = passcodeProblem(passcode);
+    const strength = passcodeStrength(passcode);
+    if (problem || !strength) throw new PasscodeError(problem ?? "The passcode is too short.");
+    const kdf = newScryptParams();
+    const device = needsDeviceKey(strength) ? this.options.deviceKeys.create() : null;
+    const key = await passcodeKey(passcode, kdf, device);
+    try {
+      return {
+        strength,
         kdf,
         device: device !== null,
-        passcodeWrap: seal(wrapKey, privateKey, PRIVATE_KEY_AAD(personId)).toString("base64"),
-        recoveryWrap,
-      }, this.now());
+        passcodeWrap: seal(key, vaultSecret, vaultKeyAad(personId, agentId, "passcode")).toString("base64"),
+      };
     } finally {
-      wrapKey.fill(0);
+      key.fill(0);
     }
   }
 
-  /** Unwraps a person's private key with their passcode or a passkey, counting wrong tries. */
-  private async unlockPrivateKey(personId: string, proof: string | PasskeyProof): Promise<Buffer> {
-    const stored = this.options.store.getPrivateKey(personId);
-    if (!stored) throw new PasscodeError("Set a private passcode on the You page first.");
-    const now = this.now();
-    if (stored.retryAt !== null && stored.retryAt > now) {
-      throw new PasscodeError(`Too many wrong tries. Try again in ${waitText(stored.retryAt - now)}.`, stored.retryAt);
+  private wrapWithRecoveryKey(personId: string, agentId: string, vaultSecret: Buffer, recoveryKey: string): string {
+    const key = recoveryKeyKey(parseRecoveryKey(recoveryKey)!);
+    try {
+      return seal(key, vaultSecret, vaultKeyAad(personId, agentId, "recovery")).toString("base64");
+    } finally {
+      key.fill(0);
     }
-    let wrapKey: Buffer;
+  }
+
+  /** Unwraps a locked Skish's vault key with its passcode or one of its passkeys, counting wrong tries. */
+  private async unwrapVaultKey(personId: string, agentId: string, proof: string | PasskeyProof): Promise<Buffer> {
+    const lock = this.options.store.getVaultLock(personId, agentId);
+    if (!lock) throw new PasscodeError("This Skish has no passcode. Remove its lock from a backup, or delete it.");
+    const now = this.now();
+    if (lock.retryAt !== null && lock.retryAt > now) {
+      throw new PasscodeError(`Too many wrong tries. Try again in ${waitText(lock.retryAt - now)}.`, lock.retryAt);
+    }
+    let key: Buffer;
     let sealed: Buffer;
     let aad: string;
     if (typeof proof === "string") {
       let device: Buffer | null = null;
-      if (stored.device) {
+      if (lock.device) {
         device = this.options.deviceKeys.read();
-        if (!device) throw new PasscodeError("This host does not have the device key for your six-digit code. Use your recovery key to set a new passcode.");
+        if (!device) throw new PasscodeError("This host does not have the device key for this passcode. Use the recovery key to set a new passcode.");
       }
-      wrapKey = await passcodeKey(proof, stored.kdf, device);
-      sealed = Buffer.from(stored.passcodeWrap, "base64");
-      aad = PRIVATE_KEY_AAD(personId);
+      key = await passcodeKey(proof, lock.kdf, device);
+      sealed = Buffer.from(lock.passcodeWrap, "base64");
+      aad = vaultKeyAad(personId, agentId, "passcode");
     } else {
-      const wrap = this.options.store.listPasskeyWraps(personId).find((entry) => entry.credentialId === proof.credentialId);
-      if (!wrap) throw new PasscodeError("That passkey does not open your locked Skishes. Use your passcode, or add the passkey on the You page.");
+      const passkey = this.options.store.listVaultPasskeys(personId, agentId).find((entry) => entry.credentialId === proof.credentialId);
+      if (!passkey) throw new PasscodeError("That passkey does not open this Skish. Use its passcode, or add the passkey in its settings.");
       const secret = fromBase64Url(proof.secret) ?? Buffer.alloc(0);
-      wrapKey = passkeyKey(secret, personId, wrap.credentialId);
+      key = passkeyKey(secret, personId, agentId, passkey.credentialId);
       secret.fill(0);
-      sealed = Buffer.from(wrap.wrap, "base64");
-      aad = PASSKEY_AAD(personId, wrap.credentialId);
+      sealed = Buffer.from(passkey.wrap, "base64");
+      aad = vaultKeyAad(personId, agentId, `passkey ${passkey.credentialId}`);
     }
     try {
-      const privateKey = open(wrapKey, sealed, aad);
-      this.options.store.recordPasscodeTry(personId, true, null);
-      return privateKey;
+      const vaultSecret = open(key, sealed, aad);
+      this.options.store.recordVaultTry(personId, agentId, true, null);
+      return vaultSecret;
     } catch (error) {
       if (!(error instanceof VaultCryptoError)) throw error;
-      const failed = stored.failedTries + 1;
+      const failed = lock.failedTries + 1;
       const retryAt = failed >= FREE_TRIES ? now + Math.min(LONGEST_WAIT_MS, FIRST_WAIT_MS * 2 ** (failed - FREE_TRIES)) : null;
-      this.options.store.recordPasscodeTry(personId, false, retryAt);
-      const what = typeof proof === "string" ? "That passcode is wrong." : "That passkey did not open your locked Skishes.";
+      this.options.store.recordVaultTry(personId, agentId, false, retryAt);
+      const what = typeof proof === "string" ? "That passcode is wrong." : "That passkey did not open this Skish.";
       throw new PasscodeError(retryAt ? `${what} Try again in ${waitText(retryAt - now)}.` : what, retryAt);
     } finally {
-      wrapKey.fill(0);
+      key.fill(0);
     }
   }
 
-  private recoverPrivateKey(personId: string, typed: string): Buffer {
-    const stored = this.options.store.getPrivateKey(personId);
-    if (!stored) throw new PasscodeError("Set a private passcode on the You page first.");
+  /** Unwraps a locked Skish's vault key with its recovery key, which is random, so its tries are not counted. */
+  private recoverVaultKey(personId: string, agentId: string, typed: string): Buffer {
+    const lock = this.options.store.getVaultLock(personId, agentId);
+    if (!lock) throw new PasscodeError("This Skish has no passcode.");
     const recovery = parseRecoveryKey(typed);
     if (!recovery) throw new PasscodeError("A recovery key has 24 letters and digits.");
     const key = recoveryKeyKey(recovery);
     try {
-      return open(key, Buffer.from(stored.recoveryWrap, "base64"), PRIVATE_KEY_AAD(personId));
+      return open(key, Buffer.from(lock.recoveryWrap, "base64"), vaultKeyAad(personId, agentId, "recovery"));
     } catch (error) {
       if (error instanceof VaultCryptoError) throw new PasscodeError("That recovery key is wrong.");
       throw error;
@@ -433,38 +458,37 @@ export class Vaults implements VaultProfile {
   }
 
   /**
-   * Creates a locked Skish with its vault, and leaves the vault open. The passcode is checked
-   * before anything is written.
+   * Creates a locked Skish with its vault and its own passcode, and leaves the vault open. Returns
+   * the Skish and its recovery key, which Skishes shows once. The passcode is checked first.
    */
-  async createAgent(personId: string, input: AgentCreate, passcode: string, session?: string): Promise<Agent> {
-    const privateKey = await this.unlockPrivateKey(personId, passcode);
-    try {
-      this.options.agents.validateCreate(input, personId);
-      const created = this.options.agents.create({ ...input, instructions: "" }, personId, undefined, { locked: true });
-      const key = newKey();
-      const header: VaultHeader = {
-        version: 1,
-        personId,
-        agentId: created.id,
-        key: seal(privateKey, key, vaultKeyAad(personId, created.id)).toString("base64"),
-      };
-      this.options.store.setLocked(personId, created.id, true);
-      this.attach(personId, created.id, new Database(":memory:", { strict: true }), key, header);
-      const vault = vaultKey(personId, created.id);
-      if (session) {
-        this.unlocks.set(vault, new Map([[session, { lastActive: this.now() }]]));
-        this.shown(session);
-        this.onUnlocksChanged(personId);
-      }
-      // The request that creates the Skish started before it existed, so it reads the vault as the Skish.
-      return this.options.store.asViewer({ session: null, vaults: new Set([vault]) }, () => {
-        this.setInstructions(personId, created.id, input.instructions);
-        this.save(personId, created.id);
-        return this.options.agents.get(created.id, personId)!;
-      });
-    } finally {
-      privateKey.fill(0);
+  async createAgent(
+    personId: string,
+    input: AgentCreate,
+    passcode: string,
+    session?: string,
+  ): Promise<{ agent: Agent; recoveryKey: string }> {
+    const problem = passcodeProblem(passcode);
+    if (problem) throw new PasscodeError(problem);
+    this.options.agents.validateCreate(input, personId);
+    const created = this.options.agents.create({ ...input, instructions: "" }, personId, undefined, { locked: true });
+    const key = newKey();
+    const recoveryKey = await this.saveNewLock(personId, created.id, key, passcode);
+    const header: VaultHeader = { version: 2, personId, agentId: created.id };
+    this.options.store.setLocked(personId, created.id, true);
+    this.attach(personId, created.id, new Database(":memory:", { strict: true }), key, header);
+    const vault = vaultKey(personId, created.id);
+    if (session) {
+      this.unlocks.set(vault, new Map([[session, { lastActive: this.now() }]]));
+      this.shown(session);
+      this.onUnlocksChanged(personId);
     }
+    // The request that creates the Skish started before it existed, so it reads the vault as the Skish.
+    const agent = this.options.store.asViewer({ session: null, vaults: new Set([vault]) }, () => {
+      this.setInstructions(personId, created.id, input.instructions);
+      this.save(personId, created.id);
+      return this.options.agents.get(created.id, personId)!;
+    });
+    return { agent, recoveryKey };
   }
 
   // Locking a Skish that already has history, and removing a lock
@@ -476,7 +500,6 @@ export class Vaults implements VaultProfile {
     if (agent.locked) throw new AgentInputError("This Skish is already locked.");
     const found = agentFootprint(this.options.store.db, { personId, agentId });
     const blockers: string[] = [];
-    if (!this.hasPasscode(personId)) blockers.push("Set a private passcode on the You page first.");
     if (existsSync(agent.workspace) && readdirSync(agent.workspace).length > 0) {
       blockers.push("Its workspace has files. A locked Skish cannot keep files yet, so delete them first.");
     }
@@ -501,19 +524,22 @@ export class Vaults implements VaultProfile {
    * anything is deleted. Then its rows leave `skishes.db`, whose file is rewritten so that no
    * deleted text stays in it, and the update backups lose their copies too. Its attachments are
    * deleted, because a locked Skish keeps no files. Conversations with other Skishes stay where
-   * they are. Returns how many update backups were cleaned, and the names of those that were not.
+   * they are. Returns how many update backups were cleaned, the names of those that were not, and
+   * the Skish's recovery key, which Skishes shows once.
    */
   async lockExisting(
     personId: string,
     agentId: string,
     passcode: string,
     session?: string,
-  ): Promise<{ agent: Agent; backupsCleaned: number; backupsFailed: string[] }> {
+  ): Promise<{ agent: Agent; backupsCleaned: number; backupsFailed: string[]; recoveryKey: string }> {
+    const problem = passcodeProblem(passcode);
+    if (problem) throw new PasscodeError(problem);
     const check = await this.lockCheck(personId, agentId);
     if (check.blockers.length) throw new AgentInputError(check.blockers[0]!);
     const backups = this.options.home ? await listUpdateBackups(this.options.home) : [];
-    const privateKey = await this.unlockPrivateKey(personId, passcode);
     const owner = { personId, agentId };
+    const key = newKey();
     try {
       await this.leaveGroups(personId, agentId);
       // The passcode check and the groups waited, so the Skish may have started an answer or been locked since.
@@ -528,15 +554,11 @@ export class Vaults implements VaultProfile {
         db.run("DELETE FROM attachments");
         db.query("INSERT INTO vault_profile (key, value) VALUES ('instructions', $text)").run({ text: agent.instructions });
       })();
-      const key = newKey();
-      const header: VaultHeader = {
-        version: 1,
-        personId,
-        agentId,
-        key: seal(privateKey, key, vaultKeyAad(personId, agentId)).toString("base64"),
-      };
+      // The lock is saved before the vault, so that a saved vault always has a passcode that opens it.
+      const recoveryKey = await this.saveNewLock(personId, agentId, key, passcode);
+      const header: VaultHeader = { version: 2, personId, agentId };
       this.options.store.setLocked(personId, agentId, true);
-      this.attach(personId, agentId, db, key, header);
+      this.attach(personId, agentId, db, Buffer.from(key), header);
       // The vault is on disk before the Skish counts as locked, and both happen before any plain row
       // is deleted. A stop in between leaves rows that `start` deletes.
       this.save(personId, agentId);
@@ -554,9 +576,9 @@ export class Vaults implements VaultProfile {
       const locked = this.options.store.asViewer({ session: null, vaults: new Set([vaultKey(personId, agentId)]) }, () =>
         this.options.agents.get(agentId, personId)!,
       );
-      return { agent: locked, backupsCleaned: backups.length - backupsFailed.length, backupsFailed };
+      return { agent: locked, backupsCleaned: backups.length - backupsFailed.length, backupsFailed, recoveryKey };
     } finally {
-      privateKey.fill(0);
+      key.fill(0);
     }
   }
 
@@ -593,21 +615,24 @@ export class Vaults implements VaultProfile {
     compact(host);
   }
 
-  /** Opens a locked Skish's vault with the person's passcode or a passkey. Opening an open vault only checks it. */
+  /** Opens a locked Skish's vault with its passcode or one of its passkeys. Opening an open vault only checks it. */
   async openVault(personId: string, agentId: string, proof: string | PasskeyProof): Promise<void> {
-    const privateKey = await this.unlockPrivateKey(personId, proof);
+    const key = await this.unwrapVaultKey(personId, agentId, proof);
+    if (this.isOpen(personId, agentId)) {
+      key.fill(0);
+      return;
+    }
     try {
-      if (this.isOpen(personId, agentId)) return;
       const file = readFileSync(this.vaultPath(personId, agentId));
       const { header, prefix, body } = readVaultHeader(file);
       if (header.personId !== personId || header.agentId !== agentId) throw new VaultCryptoError("This vault belongs to another Skish.");
-      const key = open(privateKey, Buffer.from(header.key, "base64"), vaultKeyAad(personId, agentId));
       const plain = open(key, body, prefix);
       const db = Database.deserialize(plain, { strict: true });
       plain.fill(0);
       this.attach(personId, agentId, db, key, header);
-    } finally {
-      privateKey.fill(0);
+    } catch (error) {
+      key.fill(0);
+      throw error;
     }
   }
 
@@ -705,6 +730,7 @@ export class Vaults implements VaultProfile {
     }
     this.unlocks.delete(key);
     this.options.store.setLocked(personId, agentId, false);
+    this.options.store.deleteVaultLock(personId, agentId);
   }
 
   // Unlocks, which let one browser session read one locked Skish
@@ -846,7 +872,7 @@ export class Vaults implements VaultProfile {
 
   setInstructions(personId: string, agentId: string, text: string): void {
     const vault = this.open.get(vaultKey(personId, agentId));
-    if (!vault || !this.options.store.canView(personId, agentId)) throw new PasscodeError("This Skish is locked. Unlock it with your private passcode first.");
+    if (!vault || !this.options.store.canView(personId, agentId)) throw new PasscodeError("This Skish is locked. Unlock it with its passcode first.");
     vault.db
       .query("INSERT INTO vault_profile (key, value) VALUES ('instructions', $text) ON CONFLICT (key) DO UPDATE SET value = $text")
       .run({ text });

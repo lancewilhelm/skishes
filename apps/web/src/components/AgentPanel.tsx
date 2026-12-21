@@ -1,17 +1,16 @@
-import { randomAvatar, type AgentAvatar as Avatar } from "@skishes/protocol";
+import { type AgentSummary, PASSCODE_MIN_LENGTH, randomAvatar, type AgentAvatar as Avatar } from "@skishes/protocol";
 import { useEffect, useRef, useState } from "react";
 import { accentScope } from "../accent.ts";
 import {
   type AgentPanelView,
   closeAgentPanel,
   createLockedAgent,
-  loadPasscode,
   openAgent,
-  openYou,
   saveAgent,
   useHarnesses,
   useStore,
 } from "../store.ts";
+import { RecoveryKey } from "./RecoveryKey.tsx";
 import { Switch } from "./Switch.tsx";
 import { LockedProviderNote } from "./LockedProviderNote.tsx";
 import { AvatarEditor } from "./AvatarEditor.tsx";
@@ -72,15 +71,10 @@ function NewAgentForm() {
   const [choice, setChoice] = useState<ModelPickerValue>(start);
   const [instructions, setInstructions] = useState("");
   const [busy, setBusy] = useState(false);
-  const passcodeSet = useStore((s) => s.passcode?.set ?? null);
-  const passcodeKind = useStore((s) => s.passcode?.kind ?? null);
   const [locked, setLocked] = useState(false);
   const [passcode, setPasscode] = useState("");
   const [lockError, setLockError] = useState<string | null>(null);
-
-  useEffect(() => {
-    void loadPasscode().catch(() => {});
-  }, []);
+  const [created, setCreated] = useState<{ agent: AgentSummary; recoveryKey: string } | null>(null);
 
   const create = async () => {
     setBusy(true);
@@ -95,13 +89,23 @@ function NewAgentForm() {
       setBusy(false);
       setPasscode("");
       if (typeof result === "string") setLockError(result);
-      else openAgent(result.id);
+      else setCreated(result);
       return;
     }
     const result = await saveAgent(null, input);
     setBusy(false);
     if (result) openAgent(result.id);
   };
+
+  if (created) {
+    return (
+      <div className="drawer-form" {...accentScope(avatar)}>
+        <div className="drawer-scroll">
+          <RecoveryKey agentName={created.agent.name} value={created.recoveryKey} onDone={() => openAgent(created.agent.id)} />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <form
@@ -150,27 +154,20 @@ function NewAgentForm() {
           <Switch label="Lock this Skish" on={locked} onChange={(on) => { setLocked(on); setLockError(null); }}>
             <strong>Lock this Skish</strong>
             <span className="field-note">
-              Its chats, notes, and instructions are encrypted on this host, and they open only with your private passcode.
+              Its chats, notes, and instructions are encrypted on this host, and they open only with its own passcode.
               It cannot use files, commands, or other Skishes yet.
             </span>
           </Switch>
           {locked && <LockedProviderNote harness={choice.harness} />}
-          {locked && passcodeSet === false && (
-            <p className="field-note">
-              Set your private passcode on the{" "}
-              <button type="button" className="link" onClick={() => { closeAgentPanel(); openYou(); }}>You page</button>{" "}
-              first.
-            </p>
-          )}
-          {locked && passcodeSet && (
+          {locked && (
             <label className="field">
-              <span>Your private passcode</span>
+              <span>{name.trim() || "This Skish"}'s passcode</span>
               <input
                 type="password"
-                autoComplete="off"
+                autoComplete="new-password"
                 value={passcode}
-                placeholder={passcodeKind === "code" ? "6-digit code" : "Passphrase"}
-                {...(passcodeKind === "code" ? { inputMode: "numeric" as const, maxLength: 6 } : {})}
+                minLength={PASSCODE_MIN_LENGTH}
+                placeholder={`${PASSCODE_MIN_LENGTH} characters or more`}
                 onChange={(event) => setPasscode(event.target.value)}
               />
             </label>
@@ -180,7 +177,7 @@ function NewAgentForm() {
       </div>
       <footer className="drawer-foot">
         <span className="spacer" />
-        <button type="submit" className="button primary" disabled={busy || !name.trim() || (locked && (!passcodeSet || !passcode))}>
+        <button type="submit" className="button primary" disabled={busy || !name.trim() || (locked && [...passcode].length < PASSCODE_MIN_LENGTH)}>
           {locked ? "Create locked Skish" : "Create Skish"}
         </button>
       </footer>

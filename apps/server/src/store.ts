@@ -4,7 +4,7 @@ import { claudeModelId } from "./harness/chatgpt/claude-subscription.ts";
 import type { OutsideContent } from "./mcp/tokens.ts";
 import { DEFAULT_KEEP_BACKUPS } from "./update-backups.ts";
 import { VAULT_ROUTES, type VaultOwner } from "./store-vaults.ts";
-import type { PasscodeKind, ScryptParams } from "./vault-crypto.ts";
+import type { ScryptParams } from "./vault-crypto.ts";
 import {
   type GroupSuggestion,
   type GroupWorkMark,
@@ -68,9 +68,10 @@ import {
   type UpdatePreferencesRequest,
   type UpdateSettings,
   type UserPreferences,
+  type PasscodeStrength,
 } from "@skishes/protocol";
 
-export const SCHEMA_VERSION = 53;
+export const SCHEMA_VERSION = 54;
 
 /** A route from VAULT_ROUTES with its method's types erased, as the store applies it. */
 type AnyVaultRoute =
@@ -562,7 +563,7 @@ interface MessagePatch {
 /** Raised when a call needs a locked Skish's vault, and its vault is closed. */
 export class VaultLockedError extends Error {
   constructor(readonly personId: string, readonly agentId: string) {
-    super("This Skish is locked. Unlock it with your private passcode first.");
+    super("This Skish is locked. Unlock it with its passcode first.");
   }
 }
 
@@ -882,6 +883,49 @@ export class Store {
     if (version < 51) this.migrateToV51();
     if (version < 52) this.migrateToV52();
     if (version < 53) this.migrateToV53();
+    if (version < 54) this.migrateToV54();
+  }
+
+  /**
+   * Gives each locked Skish its own passcode, recovery key, passkeys, and count of wrong tries,
+   * in place of one passcode for each person. A person's private key from schema 52 opened the
+   * vaults of that time, so its tables are dropped only when nobody set one.
+   */
+  private migrateToV54(): void {
+    this.db.transaction(() => {
+      this.db.run(`
+        CREATE TABLE IF NOT EXISTS vault_locks (
+          person_id TEXT NOT NULL,
+          agent_id TEXT NOT NULL,
+          strength TEXT NOT NULL,
+          kdf TEXT NOT NULL,
+          device INTEGER NOT NULL,
+          passcode_wrap TEXT NOT NULL,
+          recovery_wrap TEXT NOT NULL,
+          failed_tries INTEGER NOT NULL DEFAULT 0,
+          retry_at INTEGER,
+          passcode_changed_at INTEGER NOT NULL,
+          recovery_made_at INTEGER NOT NULL,
+          PRIMARY KEY (person_id, agent_id)
+        )`);
+      this.db.run(`
+        CREATE TABLE IF NOT EXISTS vault_passkeys (
+          person_id TEXT NOT NULL,
+          agent_id TEXT NOT NULL,
+          credential_id TEXT NOT NULL,
+          label TEXT NOT NULL,
+          salt TEXT NOT NULL,
+          wrap TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          PRIMARY KEY (person_id, agent_id, credential_id)
+        )`);
+      const used = this.db.query("SELECT 1 FROM private_keys LIMIT 1").get();
+      if (!used) {
+        this.db.run("DROP TABLE IF EXISTS passkey_wraps");
+        this.db.run("DROP TABLE IF EXISTS private_keys");
+      }
+      this.db.run("PRAGMA user_version = 54");
+    })();
   }
 
   /** Lets a passkey with the PRF extension, such as Face ID or Touch ID, unwrap a person's private key. */
@@ -4252,50 +4296,63 @@ export class Store {
     return this.getPendingRequest(id);
   }
 
-  // Private keys for locked Skishes
+  // The lock of each locked Skish: its passcode and recovery key, which each wrap the vault's key
 
-  getPrivateKey(personId: string): StoredPrivateKey | null {
-    return this.one("SELECT * FROM private_keys WHERE person_id = $personId", { personId }, toPrivateKey);
+  getVaultLock(personId: string, agentId: string): StoredVaultLock | null {
+    return this.one("SELECT * FROM vault_locks WHERE person_id = $personId AND agent_id = $agentId", { personId, agentId }, toVaultLock);
   }
 
-  /** Saves a person's private key, wrapped as it is now, and forgets their wrong tries. */
-  savePrivateKey(key: Omit<StoredPrivateKey, "failedTries" | "retryAt" | "createdAt" | "updatedAt">, now = Date.now()): void {
+  /** Saves a Skish's lock, wrapped as it is now, and forgets its wrong tries. */
+  saveVaultLock(lock: Omit<StoredVaultLock, "failedTries" | "retryAt">): void {
     this.db
       .query(
-        `INSERT INTO private_keys (person_id, kind, kdf, device, passcode_wrap, recovery_wrap, failed_tries, retry_at, created_at, updated_at)
-         VALUES ($personId, $kind, $kdf, $device, $passcodeWrap, $recoveryWrap, 0, NULL, $now, $now)
-         ON CONFLICT (person_id) DO UPDATE SET kind = $kind, kdf = $kdf, device = $device, passcode_wrap = $passcodeWrap,
-           recovery_wrap = $recoveryWrap, failed_tries = 0, retry_at = NULL, updated_at = $now`,
+        `INSERT INTO vault_locks (person_id, agent_id, strength, kdf, device, passcode_wrap, recovery_wrap, failed_tries, retry_at,
+           passcode_changed_at, recovery_made_at)
+         VALUES ($personId, $agentId, $strength, $kdf, $device, $passcodeWrap, $recoveryWrap, 0, NULL, $passcodeChangedAt, $recoveryMadeAt)
+         ON CONFLICT (person_id, agent_id) DO UPDATE SET strength = $strength, kdf = $kdf, device = $device,
+           passcode_wrap = $passcodeWrap, recovery_wrap = $recoveryWrap, failed_tries = 0, retry_at = NULL,
+           passcode_changed_at = $passcodeChangedAt, recovery_made_at = $recoveryMadeAt`,
       )
       .run({
-        personId: key.personId,
-        kind: key.kind,
-        kdf: JSON.stringify(key.kdf),
-        device: key.device ? 1 : 0,
-        passcodeWrap: key.passcodeWrap,
-        recoveryWrap: key.recoveryWrap,
-        now,
+        personId: lock.personId,
+        agentId: lock.agentId,
+        strength: lock.strength,
+        kdf: JSON.stringify(lock.kdf),
+        device: lock.device ? 1 : 0,
+        passcodeWrap: lock.passcodeWrap,
+        recoveryWrap: lock.recoveryWrap,
+        passcodeChangedAt: lock.passcodeChangedAt,
+        recoveryMadeAt: lock.recoveryMadeAt,
       });
   }
 
-  /** Records a try with the passcode. A wrong one counts, and a right one clears the count. */
-  recordPasscodeTry(personId: string, right: boolean, retryAt: number | null): void {
+  /** Records a try at a Skish's lock. A wrong one counts, and a right one clears the count. */
+  recordVaultTry(personId: string, agentId: string, right: boolean, retryAt: number | null): void {
     this.db
       .query(
         right
-          ? "UPDATE private_keys SET failed_tries = 0, retry_at = NULL WHERE person_id = $personId"
-          : "UPDATE private_keys SET failed_tries = failed_tries + 1, retry_at = $retryAt WHERE person_id = $personId",
+          ? "UPDATE vault_locks SET failed_tries = 0, retry_at = NULL WHERE person_id = $personId AND agent_id = $agentId"
+          : "UPDATE vault_locks SET failed_tries = failed_tries + 1, retry_at = $retryAt WHERE person_id = $personId AND agent_id = $agentId",
       )
-      .run(right ? { personId } : { personId, retryAt });
+      .run(right ? { personId, agentId } : { personId, agentId, retryAt });
   }
 
-  /** The passkeys that can unwrap a person's private key, oldest first. */
-  listPasskeyWraps(personId: string): StoredPasskeyWrap[] {
+  /** Deletes a Skish's lock and its passkeys, when the Skish is deleted or its lock removed. */
+  deleteVaultLock(personId: string, agentId: string): void {
+    this.db.transaction(() => {
+      this.db.query("DELETE FROM vault_locks WHERE person_id = $personId AND agent_id = $agentId").run({ personId, agentId });
+      this.db.query("DELETE FROM vault_passkeys WHERE person_id = $personId AND agent_id = $agentId").run({ personId, agentId });
+    })();
+  }
+
+  /** The passkeys that open a locked Skish, oldest first. */
+  listVaultPasskeys(personId: string, agentId: string): StoredVaultPasskey[] {
     return this.all(
-      "SELECT * FROM passkey_wraps WHERE person_id = $personId ORDER BY created_at, credential_id",
-      { personId },
-      (row: { person_id: string; credential_id: string; label: string; salt: string; wrap: string; created_at: number }) => ({
+      "SELECT * FROM vault_passkeys WHERE person_id = $personId AND agent_id = $agentId ORDER BY created_at, credential_id",
+      { personId, agentId },
+      (row: { person_id: string; agent_id: string; credential_id: string; label: string; salt: string; wrap: string; created_at: number }) => ({
         personId: row.person_id,
+        agentId: row.agent_id,
         credentialId: row.credential_id,
         label: row.label,
         salt: row.salt,
@@ -4305,20 +4362,20 @@ export class Store {
     );
   }
 
-  savePasskeyWrap(wrap: StoredPasskeyWrap): void {
+  saveVaultPasskey(passkey: StoredVaultPasskey): void {
     this.db
       .query(
-        `INSERT INTO passkey_wraps (person_id, credential_id, label, salt, wrap, created_at)
-         VALUES ($personId, $credentialId, $label, $salt, $wrap, $createdAt)
-         ON CONFLICT (person_id, credential_id) DO UPDATE SET label = $label, salt = $salt, wrap = $wrap`,
+        `INSERT INTO vault_passkeys (person_id, agent_id, credential_id, label, salt, wrap, created_at)
+         VALUES ($personId, $agentId, $credentialId, $label, $salt, $wrap, $createdAt)
+         ON CONFLICT (person_id, agent_id, credential_id) DO UPDATE SET label = $label, salt = $salt, wrap = $wrap`,
       )
-      .run({ ...wrap });
+      .run({ ...passkey });
   }
 
-  deletePasskeyWrap(personId: string, credentialId: string): boolean {
+  deleteVaultPasskey(personId: string, agentId: string, credentialId: string): boolean {
     return this.db
-      .query("DELETE FROM passkey_wraps WHERE person_id = $personId AND credential_id = $credentialId")
-      .run({ personId, credentialId }).changes > 0;
+      .query("DELETE FROM vault_passkeys WHERE person_id = $personId AND agent_id = $agentId AND credential_id = $credentialId")
+      .run({ personId, agentId, credentialId }).changes > 0;
   }
 
   // People, sessions, and invites
@@ -4405,8 +4462,13 @@ export class Store {
       this.db.query("DELETE FROM push_preferences WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM auth_sessions WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM person_invites WHERE person_id = $id").run({ id });
-      this.db.query("DELETE FROM private_keys WHERE person_id = $id").run({ id });
-      this.db.query("DELETE FROM passkey_wraps WHERE person_id = $id").run({ id });
+      this.db.query("DELETE FROM vault_locks WHERE person_id = $id").run({ id });
+      this.db.query("DELETE FROM vault_passkeys WHERE person_id = $id").run({ id });
+      // Schema 52's private keys stay only where someone set one before schema 54.
+      if (this.db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'private_keys'").get()) {
+        this.db.query("DELETE FROM private_keys WHERE person_id = $id").run({ id });
+        this.db.query("DELETE FROM passkey_wraps WHERE person_id = $id").run({ id });
+      }
       deleted = this.db.query("DELETE FROM people WHERE id = $id").run({ id }).changes > 0;
     })();
     return deleted;
@@ -5368,58 +5430,64 @@ export function publicAttachment(attachment: StoredAttachment): Attachment {
   return pub;
 }
 
-/** A person's private key for locked Skishes, wrapped twice: with their passcode and with their recovery key. */
-/** A person's private key, sealed with a key from one passkey's PRF output. */
-export interface StoredPasskeyWrap {
+/** A locked Skish's vault key, wrapped twice: with a key from its passcode and with one from its recovery key. */
+export interface StoredVaultLock {
   personId: string;
+  agentId: string;
+  strength: PasscodeStrength;
+  kdf: ScryptParams;
+  /** Whether the host's device key is mixed into the passcode's key, as for a weak or fair passcode. */
+  device: boolean;
+  /** The vault's key, sealed with the key from the passcode, base64. */
+  passcodeWrap: string;
+  /** The vault's key, sealed with the key from the recovery key, base64. */
+  recoveryWrap: string;
+  failedTries: number;
+  retryAt: number | null;
+  passcodeChangedAt: number;
+  recoveryMadeAt: number;
+}
+
+/** A locked Skish's vault key, sealed with a key from one passkey's PRF output. */
+export interface StoredVaultPasskey {
+  personId: string;
+  agentId: string;
   /** The credential's ID, base64url, as the browser gives it. */
   credentialId: string;
   label: string;
   /** The PRF input that the browser sends with this credential, base64url. */
   salt: string;
-  /** The private key, sealed with the key from the PRF output, base64. */
+  /** The vault's key, sealed with the key from the PRF output, base64. */
   wrap: string;
   createdAt: number;
 }
 
-export interface StoredPrivateKey {
-  personId: string;
-  kind: PasscodeKind;
-  kdf: ScryptParams;
-  /** Whether the host's device key is mixed into the passcode's key, as for a six-digit code. */
-  device: boolean;
-  /** The private key, sealed with the key from the passcode, base64. */
-  passcodeWrap: string;
-  /** The private key, sealed with the key from the recovery key, base64. */
-  recoveryWrap: string;
-  failedTries: number;
-  retryAt: number | null;
-  createdAt: number;
-  updatedAt: number;
-}
+const STRENGTHS: readonly PasscodeStrength[] = ["weak", "fair", "strong", "very strong"];
 
-function toPrivateKey(row: {
+function toVaultLock(row: {
   person_id: string;
-  kind: string;
+  agent_id: string;
+  strength: string;
   kdf: string;
   device: number;
   passcode_wrap: string;
   recovery_wrap: string;
   failed_tries: number;
   retry_at: number | null;
-  created_at: number;
-  updated_at: number;
-}): StoredPrivateKey {
+  passcode_changed_at: number;
+  recovery_made_at: number;
+}): StoredVaultLock {
   return {
     personId: row.person_id,
-    kind: row.kind === "code" ? "code" : "passphrase",
+    agentId: row.agent_id,
+    strength: STRENGTHS.find((strength) => strength === row.strength) ?? "weak",
     kdf: JSON.parse(row.kdf) as ScryptParams,
     device: row.device === 1,
     passcodeWrap: row.passcode_wrap,
     recoveryWrap: row.recovery_wrap,
     failedTries: row.failed_tries,
     retryAt: row.retry_at,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    passcodeChangedAt: row.passcode_changed_at,
+    recoveryMadeAt: row.recovery_made_at,
   };
 }

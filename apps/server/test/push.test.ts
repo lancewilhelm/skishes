@@ -307,8 +307,7 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
     const keys = makeSubscriberKeys();
     await client.subscribePush({ endpoint: "https://fcm.googleapis.com/locked", keys: { p256dh: keys.p256dh, auth: keys.auth }, label: "Phone" });
     await client.updatePushPreferences({ replies: true });
-    await client.setPasscode("correct horse battery staple", "passphrase");
-    const journal = await client.createLockedAgent(
+    const { agent: journal } = await client.createLockedAgent(
       { name: "Journal", harness: "fake", model: null, effort: null, fast: false, instructions: "" },
       "correct horse battery staple",
     );

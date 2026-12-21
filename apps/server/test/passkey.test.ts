@@ -25,16 +25,15 @@ describe("unlocking with a passkey", () => {
   test("a passkey added with the passcode opens a locked Skish, even after the passcode changes and the host restarts", async () => {
     const first = await lockedHost();
     const { app, client } = first;
-    await client.setPasscode(PASSPHRASE, "passphrase");
-    const journal = await client.createLockedAgent(NEW_AGENT, PASSPHRASE);
+    const { agent: journal } = await client.createLockedAgent(NEW_AGENT, PASSPHRASE);
     const thread = await client.createThread({ agentId: journal.id });
     await client.sendMessage(thread.id, "dear diary");
     await app.chat.idle();
     const passkey = fakePasskey();
 
-    await expect(client.addPasskey({ ...passkey, passcode: "wrong passphrase here", label: "Touch ID" })).rejects.toMatchObject({ status: 400 });
-    await expect(client.addPasskey({ ...passkey, secret: "", passcode: PASSPHRASE, label: "Touch ID" })).rejects.toMatchObject({ status: 400 });
-    const status = await client.addPasskey({ ...passkey, passcode: PASSPHRASE, label: "Touch ID" });
+    await expect(client.addPasskey(journal.id, { ...passkey, passcode: "wrong passphrase here", label: "Touch ID" })).rejects.toMatchObject({ status: 400 });
+    await expect(client.addPasskey(journal.id, { ...passkey, secret: "", passcode: PASSPHRASE, label: "Touch ID" })).rejects.toMatchObject({ status: 400 });
+    const status = await client.addPasskey(journal.id, { ...passkey, passcode: PASSPHRASE, label: "Touch ID" });
     expect(status.passkeys).toMatchObject([{ credentialId: passkey.credentialId, salt: passkey.salt, label: "Touch ID" }]);
     expect(JSON.stringify(status)).not.toContain(passkey.secret);
 
@@ -42,8 +41,13 @@ describe("unlocking with a passkey", () => {
     await client.unlockAgentWithPasskey(journal.id, passkey);
     expect((await client.getThread(thread.id)).messages[0]?.text).toBe("dear diary");
 
-    await client.changePasscode({ currentPasscode: PASSPHRASE }, "another long passphrase", "passphrase");
+    await client.changeLockPasscode(journal.id, { currentPasscode: PASSPHRASE }, "another long passphrase");
     await client.lockAgent(journal.id);
+
+    // A passkey opens only the Skish that it was added to.
+    const { agent: diary } = await client.createLockedAgent({ ...NEW_AGENT, name: "Diary" }, "a passcode for the diary");
+    await client.lockAgent(diary.id);
+    await expect(client.unlockAgentWithPasskey(diary.id, passkey)).rejects.toMatchObject({ status: 400 });
     await app.stop();
 
     const again = await lockedHost(first.home, first.deviceKeys);
@@ -53,20 +57,19 @@ describe("unlocking with a passkey", () => {
 
   test("a wrong secret counts as a wrong try, and a removed passkey opens nothing", async () => {
     const { client } = await lockedHost();
-    await client.setPasscode(PASSPHRASE, "passphrase");
-    const journal = await client.createLockedAgent(NEW_AGENT, PASSPHRASE);
+    const { agent: journal } = await client.createLockedAgent(NEW_AGENT, PASSPHRASE);
     const passkey = fakePasskey();
-    await client.addPasskey({ ...passkey, passcode: PASSPHRASE, label: "Face ID" });
+    await client.addPasskey(journal.id, { ...passkey, passcode: PASSPHRASE, label: "Face ID" });
     await client.lockAgent(journal.id);
 
     for (let i = 0; i < 5; i++) {
       await expect(client.unlockAgentWithPasskey(journal.id, { ...passkey, secret: b64url(randomBytes(32)) })).rejects.toMatchObject({ status: i < 4 ? 400 : 429 });
     }
-    expect((await client.getPasscode()).retryAt).not.toBeNull();
+    expect((await client.getLockStatus(journal.id)).retryAt).not.toBeNull();
     // The wait applies to the right passkey too.
     await expect(client.unlockAgentWithPasskey(journal.id, passkey)).rejects.toMatchObject({ status: 429 });
 
-    expect((await client.removePasskey(passkey.credentialId)).passkeys).toEqual([]);
-    await expect(client.removePasskey(passkey.credentialId)).rejects.toMatchObject({ status: 404 });
+    expect((await client.removePasskey(journal.id, passkey.credentialId)).passkeys).toEqual([]);
+    await expect(client.removePasskey(journal.id, passkey.credentialId)).rejects.toMatchObject({ status: 404 });
   });
 });

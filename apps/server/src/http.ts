@@ -51,7 +51,7 @@ import {
   type UpdateScheduledTaskRequest,
   type UpdateSettingsPatch,
   type UpdateThreadRequest,
-  type PasscodeKind,
+  type LockStatus,
 } from "@skishes/protocol";
 import { requestHeader } from "./legacy.ts";
 import { closeSync, createReadStream, fstatSync, readSync } from "node:fs";
@@ -677,50 +677,6 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         options.push.setActiveThread(ctx.person.id, clientId, threadId);
       }),
     },
-    "/api/passcode": {
-      GET: api((_req, _server, ctx) => json(options.vaults.status(ctx.person.id))),
-      // Sets the first passcode and returns the recovery key, which the page shows once.
-      POST: api(async (req, _server, ctx) => {
-        const next = await readNewPasscode(await readJson(req), ctx);
-        return json(await options.vaults.setPasscode(ctx.person.id, next.passcode, next.kind), 201);
-      }),
-      // Changes the passcode, with the current one or the recovery key.
-      PUT: api(async (req, _server, ctx) => {
-        const body = await readJson(req);
-        const next = await readNewPasscode(body, ctx);
-        const proof = typeof body.recoveryKey === "string"
-          ? { recoveryKey: body.recoveryKey }
-          : typeof body.currentPasscode === "string"
-            ? { passcode: body.currentPasscode }
-            : null;
-        if (!proof) throw new ChatError(400, "Give your current passcode or your recovery key.");
-        await options.vaults.changePasscode(ctx.person.id, proof, next);
-        return json(options.vaults.status(ctx.person.id));
-      }),
-    },
-    // Adds a passkey, such as Face ID or Touch ID, that opens the person's locked Skishes.
-    "/api/passcode/passkeys": {
-      POST: api(async (req, server, ctx) => {
-        const body = await readJson(req);
-        if (typeof body.passcode !== "string") throw new ChatError(400, "Enter your private passcode.");
-        const fields = ["credentialId", "salt", "secret"] as const;
-        if (fields.some((field) => typeof body[field] !== "string")) throw new ChatError(400, "credentialId, salt, and secret are required.");
-        server.timeout(req, 30);
-        await options.vaults.addPasskey(ctx.person.id, body.passcode, {
-          credentialId: body.credentialId as string,
-          salt: body.salt as string,
-          secret: body.secret as string,
-          label: typeof body.label === "string" ? body.label : "",
-        });
-        return json(options.vaults.status(ctx.person.id), 201);
-      }),
-    },
-    "/api/passcode/passkeys/:id": {
-      DELETE: api((req, _server, ctx) => {
-        if (!options.vaults.removePasskey(ctx.person.id, req.params.id!)) throw new ChatError(404, "That passkey does not exist.");
-        return json(options.vaults.status(ctx.person.id));
-      }),
-    },
     "/api/agents/:id/unlock": {
       POST: api(async (req, server, ctx) => {
         const agent = agentMeta(req.params.id!, ctx);
@@ -732,11 +688,74 @@ export function startHttp(options: HttpOptions): Server<undefined> {
           : passkey && typeof passkey.credentialId === "string" && typeof passkey.secret === "string"
             ? { credentialId: passkey.credentialId, secret: passkey.secret }
             : null;
-        if (proof === null) throw new ChatError(400, "Enter your private passcode.");
+        if (proof === null) throw new ChatError(400, "Enter the Skish's passcode.");
         // Scrypt takes a moment, and a wrong try may wait.
         server.timeout(req, 30);
         await options.vaults.unlock(streamScope(ctx), ctx.person.id, agent.id, proof);
         return new Response(null, { status: 204 });
+      }),
+    },
+    // A locked Skish's passcode strength, recovery key date, and passkeys. The lock screen reads the
+    // passkeys before the Skish is open, so this answers while it is locked.
+    "/api/agents/:id/lock": {
+      GET: api((req, _server, ctx) => json(lockStatus(agentMeta(req.params.id!, ctx)))),
+      // Locks a locked Skish in every session.
+      POST: noContentApi((req, ctx) => {
+        const agent = agentMeta(req.params.id!, ctx);
+        if (agent.locked) options.vaults.lock(ctx.person.id, agent.id);
+      }),
+    },
+    // Changes a locked Skish's passcode, with the current one or its recovery key.
+    "/api/agents/:id/lock/passcode": {
+      PUT: api(async (req, server, ctx) => {
+        const agent = lockedAgent(req.params.id!, ctx);
+        const body = await readJson(req);
+        const passcode = await readNewPasscode(body, ctx);
+        const proof = typeof body.recoveryKey === "string"
+          ? { recoveryKey: body.recoveryKey }
+          : typeof body.currentPasscode === "string"
+            ? { passcode: body.currentPasscode }
+            : null;
+        if (!proof) throw new ChatError(400, "Give the current passcode or the recovery key.");
+        server.timeout(req, 30);
+        await options.vaults.changePasscode(ctx.person.id, agent.id, proof, passcode);
+        return json(lockStatus(agent));
+      }),
+    },
+    // Makes a new recovery key, which the page shows once. The old one stops working.
+    "/api/agents/:id/lock/recovery-key": {
+      POST: api(async (req, server, ctx) => {
+        const agent = lockedAgent(req.params.id!, ctx);
+        const body = await readJson(req);
+        if (typeof body.passcode !== "string") throw new ChatError(400, "Enter the Skish's passcode.");
+        server.timeout(req, 30);
+        const recoveryKey = await options.vaults.newRecoveryKey(ctx.person.id, agent.id, body.passcode);
+        return json({ recoveryKey, status: lockStatus(agent) }, 201);
+      }),
+    },
+    // Adds a passkey, such as Face ID or Touch ID, that opens one locked Skish.
+    "/api/agents/:id/lock/passkeys": {
+      POST: api(async (req, server, ctx) => {
+        const agent = lockedAgent(req.params.id!, ctx);
+        const body = await readJson(req);
+        if (typeof body.passcode !== "string") throw new ChatError(400, "Enter the Skish's passcode.");
+        const fields = ["credentialId", "salt", "secret"] as const;
+        if (fields.some((field) => typeof body[field] !== "string")) throw new ChatError(400, "credentialId, salt, and secret are required.");
+        server.timeout(req, 30);
+        await options.vaults.addPasskey(ctx.person.id, agent.id, body.passcode, {
+          credentialId: body.credentialId as string,
+          salt: body.salt as string,
+          secret: body.secret as string,
+          label: typeof body.label === "string" ? body.label : "",
+        });
+        return json(lockStatus(agent), 201);
+      }),
+    },
+    "/api/agents/:id/lock/passkeys/:credential": {
+      DELETE: api((req, _server, ctx) => {
+        const agent = lockedAgent(req.params.id!, ctx);
+        if (!options.vaults.removePasskey(ctx.person.id, agent.id, req.params.credential!)) throw new ChatError(404, "That passkey does not exist.");
+        return json(lockStatus(agent));
       }),
     },
     "/api/agents/:id/lock-check": {
@@ -746,14 +765,18 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/agents/:id/add-lock": {
       POST: api(async (req, server, ctx) => {
         const agent = ownAgent(req.params.id!, ctx);
-        const body = await readJson(req);
-        if (typeof body.passcode !== "string") throw new ChatError(400, "Enter your private passcode.");
+        const passcode = await readNewPasscode(await readJson(req), ctx);
         // Scrypt, the move, and rewriting skishes.db and the update backups take a while.
         server.timeout(req, 300);
         const session = streamScope(ctx);
-        const result = await options.vaults.lockExisting(ctx.person.id, agent.id, body.passcode, session);
+        const result = await options.vaults.lockExisting(ctx.person.id, agent.id, passcode, session);
         return options.store.asViewer({ session, vaults: options.vaults.unlockedBy(session) }, () =>
-          json({ agent: summary(result.agent), backupsCleaned: result.backupsCleaned, backupsFailed: result.backupsFailed }),
+          json({
+            agent: summary(result.agent),
+            backupsCleaned: result.backupsCleaned,
+            backupsFailed: result.backupsFailed,
+            recoveryKey: result.recoveryKey,
+          }),
         );
       }),
     },
@@ -763,16 +786,10 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const agent = ownAgent(req.params.id!, ctx);
         if (!agent.locked) throw new ChatError(400, "This Skish is not locked.");
         const body = await readJson(req);
-        if (typeof body.passcode !== "string") throw new ChatError(400, "Enter your private passcode.");
+        if (typeof body.passcode !== "string") throw new ChatError(400, "Enter the Skish's passcode.");
         server.timeout(req, 300);
         const unlocked = await options.vaults.removeLock(ctx.person.id, agent.id, body.passcode);
         return json(summary(unlocked));
-      }),
-    },
-    "/api/agents/:id/lock": {
-      POST: noContentApi((req, ctx) => {
-        const agent = agentMeta(req.params.id!, ctx);
-        if (agent.locked) options.vaults.lock(ctx.person.id, agent.id);
       }),
     },
     // The page says whether it is visible and which unlocked Skish the person is using, so that unlocks end when idle.
@@ -813,12 +830,18 @@ export function startHttp(options: HttpOptions): Server<undefined> {
           ...(edit.tools ? { tools: edit.tools } : {}),
           ...(edit.voice ? { voice: edit.voice } : {}),
         };
-        // A passcode makes a locked Skish, which this session has open.
-        const agent = typeof body.passcode === "string"
-          ? await options.vaults.createAgent(ctx.person.id, input, body.passcode, streamScope(ctx))
-          : options.agents.create(input, ctx.person.id);
-        bus.publish({ type: "agents.changed" }, ctx.person.id);
         const session = streamScope(ctx);
+        // A passcode makes a locked Skish, which this session has open, and answers with its recovery key.
+        if (typeof body.passcode === "string") {
+          const passcode = await readNewPasscode(body, ctx);
+          const created = await options.vaults.createAgent(ctx.person.id, input, passcode, session);
+          bus.publish({ type: "agents.changed" }, ctx.person.id);
+          return options.store.asViewer({ session, vaults: options.vaults.unlockedBy(session) }, () =>
+            json({ agent: summary(created.agent), recoveryKey: created.recoveryKey }, 201),
+          );
+        }
+        const agent = options.agents.create(input, ctx.person.id);
+        bus.publish({ type: "agents.changed" }, ctx.person.id);
         return options.store.asViewer({ session, vaults: options.vaults.unlockedBy(session) }, () => json(summary(agent), 201));
       }),
     },
@@ -1657,14 +1680,26 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     return threadId ? options.store.asHost(() => options.store.vaultOfThread(threadId)) : null;
   }
 
-  /** Reads a new private passcode, which must not be the person's account password. */
-  async function readNewPasscode(body: Record<string, unknown>, ctx: AuthContext): Promise<{ passcode: string; kind: PasscodeKind }> {
+  /** Reads a new passcode for a locked Skish, which must not be the person's account password. */
+  async function readNewPasscode(body: Record<string, unknown>, ctx: AuthContext): Promise<string> {
     if (typeof body.passcode !== "string") throw new ChatError(400, "Enter a passcode.");
-    if (body.kind !== "code" && body.kind !== "passphrase") throw new ChatError(400, 'kind must be "code" or "passphrase".');
     if (await options.auth.isAccountPassword(ctx.person.id, body.passcode)) {
       throw new ChatError(400, "Choose a passcode that is not your account password.");
     }
-    return { passcode: body.passcode, kind: body.kind };
+    return body.passcode;
+  }
+
+  /** One of the person's locked Skishes, for a route that changes its lock. */
+  function lockedAgent(id: string, ctx: AuthContext): Agent {
+    const agent = agentMeta(id, ctx);
+    if (!agent.locked) throw new ChatError(400, "This Skish is not locked.");
+    return agent;
+  }
+
+  function lockStatus(agent: Agent): LockStatus {
+    const status = agent.locked ? options.vaults.status(agent.personId, agent.id) : null;
+    if (!status) throw new ChatError(400, "This Skish is not locked.");
+    return status;
   }
 
   /** One of the person's agents, for a route that needs only its name, avatar, and settings. */

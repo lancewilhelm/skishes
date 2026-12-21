@@ -35,8 +35,7 @@ async function hostWithLockedSkish() {
   const deviceKeys = new FileDeviceKeys(join(tempHome(), "device-key"));
   const host = startHost({ harnessOverride: "fake", harnesses: [harness], deviceKeys });
   const { app, client } = host;
-  await client.setPasscode(PASSPHRASE, "passphrase");
-  const journal = await client.createLockedAgent(NEW_AGENT, PASSPHRASE);
+  const { agent: journal } = await client.createLockedAgent(NEW_AGENT, PASSPHRASE);
   harness.scripts.set(journal.id, async (request) => {
     await callTool(request, "memory", { action: "add", block: "notes", text: `Note ${CANARY}` });
   });
