@@ -101,7 +101,7 @@ function AddLockForm({ agent, onDone }: { agent: AgentSummary; onDone: (text: st
       </p>
       <LockedProviderNote harness={agent.harness} />
       {check.blockers.length > 0 && (
-        <div className="notice warn" role="alert">
+        <div className="notice warn lock-blockers" role="alert">
           <p>{agent.name} cannot be locked yet:</p>
           <ul className="lock-list">
             {check.blockers.map((blocker) => <li key={blocker}>{blocker}</li>)}

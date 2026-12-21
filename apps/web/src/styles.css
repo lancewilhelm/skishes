@@ -11609,6 +11609,27 @@ button.profile-row-warn:hover {
   list-style: disc;
 }
 
+.notice.warn.lock-blockers {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.notice.warn.lock-blockers p {
+  margin: 0;
+  font-weight: 600;
+}
+
+.notice.warn.lock-blockers .lock-list {
+  gap: 2px;
+  margin-top: 4px;
+}
+
+.notice.warn.lock-blockers button.link {
+  margin-top: 8px;
+  font-size: 13px;
+}
+
 .lock-shared .lock-list li {
   display: flex;
   align-items: center;
