@@ -1404,6 +1404,7 @@ function AppearancePane() {
   const font = useStore((s) => s.preferences.font);
   const sidebarThreads = useStore((s) => s.preferences.sidebarThreads);
   const siteIcons = useStore((s) => s.preferences.siteIcons);
+  const avatarSleep = useStore((s) => s.preferences.avatarSleep);
   const sample = useStore((s) => s.agents.find((a) => a.id === s.view.agentId)?.name ?? "Skishes");
 
   return (
@@ -1479,9 +1480,6 @@ function AppearancePane() {
         </span>
       </Switch>
 
-      <h4 className="settings-group-heading">Avatars</h4>
-      <AvatarGazeSetting />
-
       <h4 className="settings-group-heading">Font</h4>
       <div className="font-options" role="radiogroup" aria-label="Font">
         {FONTS.map((item) => (
@@ -1501,6 +1499,20 @@ function AppearancePane() {
           </button>
         ))}
       </div>
+
+      <h4 className="settings-group-heading">Avatars</h4>
+      <AvatarGazeSetting />
+      <Switch
+        label="Sleep when unused"
+        on={avatarSleep}
+        onChange={(on) => void updatePreferences({ avatarSleep: on })}
+      >
+        <strong>Sleep when unused</strong>
+        <span className="field-note">
+          A Skish's avatar closes its eyes and dims after a day without activity. It's only a look: the Skish works the
+          same either way.
+        </span>
+      </Switch>
 
       <h4 className="settings-group-heading">Sidebar</h4>
       <Switch
@@ -1528,7 +1540,7 @@ function AppearancePane() {
       </Switch>
 
       <p className="field-note">
-        Theme, color, font, sidebar, and link choices are saved on your Skishes host and sync across your browsers and devices.
+        Theme, color, font, avatar, sidebar, and link choices are saved on your Skishes host and sync across your browsers and devices.
       </p>
 
       <h4 className="settings-group-heading">Plan usage</h4>

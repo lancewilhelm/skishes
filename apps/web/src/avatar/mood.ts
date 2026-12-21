@@ -184,7 +184,7 @@ export function agentMood(
   threads: readonly ThreadSummary[],
   signals: Readonly<Record<string, ThreadSignal>>,
   now: number,
-  options: { composing?: boolean; gesture?: AvatarGesture | undefined } = {},
+  options: { composing?: boolean; gesture?: AvatarGesture | undefined; sleep?: boolean } = {},
 ): AvatarState {
   const mine = threads.filter((thread) => workingAgentId(thread) === agentId);
   if (mine.some((thread) => thread.pendingQuestion)) return "question";
@@ -217,6 +217,6 @@ export function agentMood(
   if (ended?.phase === "done" && now - ended.at < DONE_FOR_MS) return "done";
 
   const lastActive = Math.max(0, ...mine.map((thread) => thread.updatedAt));
-  if (mine.length > 0 && now - lastActive > ASLEEP_AFTER_MS) return "asleep";
+  if (options.sleep !== false && mine.length > 0 && now - lastActive > ASLEEP_AFTER_MS) return "asleep";
   return "idle";
 }

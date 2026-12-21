@@ -16,6 +16,16 @@ turn as that pointer, so it needs no new room in the view boxes. Every other sta
 own motion. Because a resting bot now faces away more often, the view box also makes room for
 an action, such as a nod, that plays while a bot faces a pointer or its resting direction. That
 grew the full-size Block and Triangle boxes by one unit.
+## 2026-12-21. Sleep stays a look, and a person can turn it off
+
+**The Asleep avatar state stays cosmetic: nothing changes on the host when a Skish has been
+quiet for a day. Settings → Appearance → Avatars → Sleep when unused (`avatarSleep`, on by
+default) lets a person turn the look off.**
+
+- Sleep doesn't change what a Skish does, so it's a matter of taste. A person who would
+  rather not see dimmed avatars can keep every avatar awake.
+- Giving sleep real work, such as tidying memory, is in the spec's product backlog. It would
+  start model calls that no one asked for, so it waits for its own decision.
 
 ## 2026-12-21. A passkey's PRF output opens locked Skishes in place of the passcode
 

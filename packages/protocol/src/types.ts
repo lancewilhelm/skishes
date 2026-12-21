@@ -1285,6 +1285,8 @@ export interface UserPreferences {
    * ahead by default.
    */
   avatarGaze: AvatarGaze;
+  /** Whether an avatar looks asleep after a day with no activity. Only a look. On by default. */
+  avatarSleep: boolean;
   /** The text font of the whole app. Code keeps a monospace font. */
   font: FontPreference;
   /** Whether the sidebar lists each agent's open threads under it. Off by default. */

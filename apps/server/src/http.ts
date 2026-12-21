@@ -2316,6 +2316,7 @@ function readPreferencesPatch(body: Record<string, unknown>): UpdatePreferencesR
   readField(body, patch, "avatarAccent", isFlag, "avatarAccent must be true or false.");
   readField(body, patch, "accentCursor", isFlag, "accentCursor must be true or false.");
   readField(body, patch, "avatarGaze", isAvatarGaze, "avatarGaze must be { x, y }, a point on the disk of radius 1.");
+  readField(body, patch, "avatarSleep", isFlag, "avatarSleep must be true or false.");
   readField(body, patch, "font", isFontPreference, "Unknown font.");
   readField(body, patch, "sidebarThreads", isFlag, "sidebarThreads must be true or false.");
   readField(body, patch, "siteIcons", isFlag, "siteIcons must be true or false.");

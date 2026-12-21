@@ -5532,6 +5532,10 @@ dl.access-rows dd {
   margin-top: 8px;
 }
 
+.gaze-setting + .connection-switch {
+  margin-top: 18px;
+}
+
 .labs-pane,
 .lab-settings {
   display: flex;

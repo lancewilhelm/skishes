@@ -66,6 +66,12 @@ describe("agentMood", () => {
     expect(agentMood("paper", [thread({ updatedAt: NOW - ASLEEP_AFTER_MS - 1 })], {}, NOW)).toBe("asleep");
   });
 
+  test("stays idle after a quiet day when sleep is turned off", () => {
+    const quiet = [thread({ updatedAt: NOW - ASLEEP_AFTER_MS - 1 })];
+    expect(agentMood("paper", quiet, {}, NOW, { sleep: false })).toBe("idle");
+    expect(agentMood("paper", quiet, {}, NOW, { sleep: true })).toBe("asleep");
+  });
+
   test("shows the newest phase of a running reply, and waits on a long step", () => {
     const running = thread({ status: "running", runningSince: NOW - 500 });
     expect(agentMood("paper", [running], {}, NOW)).toBe("thinking");
