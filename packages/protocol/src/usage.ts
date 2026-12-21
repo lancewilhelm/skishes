@@ -15,8 +15,8 @@ export function isUsagePeriod(value: unknown): value is UsagePeriod {
 
 /**
  * How a provider charges: `plan` uses a subscription's allowance (ChatGPT, Claude Subscription),
- * `tokens` bills an API key by the token, `local` runs on a model server that the owner runs, and
- * `other` covers test and unknown providers.
+ * `tokens` bills an API key by the token, `local` runs on an OpenAI-compatible endpoint that the
+ * owner added, whose price Skishes does not know, and `other` covers test and unknown providers.
  */
 export type UsageBilling = "plan" | "tokens" | "local" | "other";
 

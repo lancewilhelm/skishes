@@ -86,7 +86,7 @@ runs commands in its sandbox.
    └─ Skishes agent loop: model requests, tool calls, and saved context
         ├─ ChatGPT subscription via HTTPS
         ├─ Claude subscription via the signed-in Claude Code CLI
-        └─ OpenAI-compatible and Anthropic APIs, including a local server
+        └─ OpenAI and Anthropic APIs, OpenRouter, and the owner's OpenAI-compatible endpoints
 ```
 
 ### Repository layout
@@ -160,9 +160,42 @@ responses. The loop saves model context in SQLite and decides which tools to off
 |---|---|
 | ChatGPT | ChatGPT's Codex Responses endpoint with a separate device-code sign-in |
 | Claude Subscription | Signed-in Claude Code in stream-JSON mode, one process per request |
-| API and local models | OpenAI Responses, Anthropic Messages, or OpenAI-compatible Chat Completions |
+| API providers | OpenAI Responses, Anthropic Messages, or OpenRouter's Chat Completions |
+| OpenAI-compatible endpoints | Chat Completions at the base URL that the host owner gave |
 
 The web app and CLI see normalized events for text, tool activity, and turn outcomes.
+
+### OpenAI-compatible endpoints
+
+The host owner can add any number of named OpenAI-compatible Chat Completions endpoints under
+**Settings → Providers**. llama-swap, vLLM, Ollama, LM Studio, Groq, and Together are examples.
+Each endpoint has a name, a base URL, an optional API key, an optional default model ID, and a
+**Supports tool calls** switch. Each endpoint is its own provider: it has its own harness ID, it
+shows under its name in every model picker and in agent settings, and usage stats label its
+answers with that name. The owner can add, edit, and remove endpoints while Skishes runs.
+
+- **IDs.** The "Local model" setting from before named endpoints keeps the ID `local` and the
+  name "Local model" until the owner renames it, so its agents and sessions keep working. A new
+  endpoint gets a stable ID such as `endpoint-3f9a1c0b2e`. Each endpoint is one record in
+  `auth/providers.json`, keyed by its ID.
+- **Network.** Skishes contacts an endpoint only at its base URL, and only for a request: opening
+  the model list (`GET {base}/models`, with a 10-second limit) or running a turn
+  (`POST {base}/chat/completions`). It does not poll endpoints or look up catalogs. A turn's
+  request has no time limit before the first byte, because a server such as llama-swap can take
+  minutes to load a model.
+- **Models.** The model list comes from `GET {base}/models`. When the list fails and a default
+  model ID is set, Skishes offers that model alone. Endpoints receive text only, with no images.
+- **Tools.** The switch applies to every model on the endpoint. With it off, Skishes sends no
+  tool definitions and the model only chats.
+- **Changes.** A new base URL forgets the saved key and starts new sessions for the endpoint's
+  conversations. A new name shows at once.
+- **Removal.** Agents, scheduled tasks, and conversations that used a removed endpoint move to the
+  default provider (ChatGPT when Skishes has it) with its default model, as when a provider
+  retires. Their next message starts a new session with the recent conversation. A turn that is
+  running finishes first. The web app names the affected Skishes before it removes the endpoint.
+  At startup, an assignment to an endpoint that no longer exists, such as a "Local model" that
+  was never set up, moves the same way. If `auth/providers.json` cannot be read, Skishes starts
+  with no endpoints and leaves their assignments alone.
 
 ## Skishes tools and approvals
 
@@ -1400,7 +1433,8 @@ Skishes runs every agent through its own loop. See [decisions.md](decisions.md).
    effective access: where commands run, what network they reach, and which folders they
    can change.
 6. **More providers.** Done. The host owner can configure OpenAI, Anthropic, and OpenRouter
-   API keys and an OpenAI-compatible local model server under **Settings → Providers**.
+   API keys and any number of OpenAI-compatible endpoints under **Settings → Providers** (see
+   [OpenAI-compatible endpoints](#openai-compatible-endpoints)).
    They use the same Skishes loop for streaming, history, and tool calls. Skishes sends keys to
    the configured provider from the host process and stores them separately from agent
    secrets. The **Claude Subscription** provider also uses this loop. It starts

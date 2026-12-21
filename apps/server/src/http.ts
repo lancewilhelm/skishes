@@ -9,6 +9,7 @@ import {
   GOOGLE_SERVICES,
   MAX_THREAD_TITLE_LENGTH,
   type GoogleServiceId,
+  isEndpointId,
   isFontPreference,
   isLocalSpeechVoice,
   isSpeechEngine,
@@ -78,6 +79,7 @@ import { readMcpToolNames, type McpConnections } from "./mcp/connections.ts";
 import { McpAuthError, type McpServer } from "./mcp/server.ts";
 import type { MemoryBackend } from "./memory.ts";
 import type { ConnectionService } from "./messaging/connections.ts";
+import type { ModelEndpoints } from "./model-endpoints.ts";
 import { isModelProviderId, ModelProviderInputError, type ModelProviderSettings } from "./model-provider-settings.ts";
 import { openRealFile } from "./pinned-fs.ts";
 import type { GoogleAccount } from "./plugins/google.ts";
@@ -102,6 +104,7 @@ import { listWorkspaceFolder, removeWorkspaceFile, resolveWorkspaceFile, searchW
 
 interface HttpOptions {
   providerSettings: ModelProviderSettings;
+  endpoints: ModelEndpoints;
   hostname: string;
   port: number;
   /** Optional canonical external origin (such as https://mac-mini.tail12345.ts.net). */
@@ -1267,9 +1270,23 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
       DELETE: noContentApi((req, ctx) => {
         const id = modelProviderForEdit(ctx, req.params.id!);
+        if (isEndpointId(id)) throw new ChatError(400, "Remove an endpoint with DELETE /api/model-endpoints/:id.");
         options.providerSettings.clear(id);
-        if (id === "local") chat.resetSessionsForHarness(id);
         bus.publish({ type: "harnesses.changed" });
+      }),
+    },
+    "/api/model-endpoints": {
+      POST: api(async (req, _server, ctx) => {
+        const body = await readJson(req);
+        ownerForModelProviders(ctx);
+        return json(options.endpoints.add(body), 201);
+      }),
+    },
+    "/api/model-endpoints/:id": {
+      DELETE: api((req, _server, ctx) => {
+        const id = modelProviderForEdit(ctx, req.params.id!);
+        if (!isEndpointId(id)) throw new ChatError(400, "Only an endpoint can be removed.");
+        return json(options.endpoints.remove(id));
       }),
     },
     "/api/search/messages": {
@@ -1531,11 +1548,15 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     };
   }
 
-  function modelProviderForEdit(ctx: AuthContext, id: string) {
+  function ownerForModelProviders(ctx: AuthContext): void {
     if (ctx.person.role !== "owner" || ctx.sessionId === null) {
       throw new AuthError(403, "Sign in as the host owner to configure model providers.");
     }
-    if (!isModelProviderId(id) || !options.harnesses.has(id)) throw new ChatError(404, "That model provider is unavailable.");
+  }
+
+  function modelProviderForEdit(ctx: AuthContext, id: string): string {
+    ownerForModelProviders(ctx);
+    if (!(isModelProviderId(id) || isEndpointId(id)) || !options.harnesses.has(id)) throw new ChatError(404, "That model provider is unavailable.");
     return id;
   }
 

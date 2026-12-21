@@ -1,5 +1,5 @@
-import type { HarnessInfo, ModelInfo, ModelProviderId } from "@skishes/protocol";
-import type { ModelProviderSettings, StoredModelProvider } from "../../model-provider-settings.ts";
+import { isEndpointId, type HarnessInfo, type ModelInfo, type ModelProviderId } from "@skishes/protocol";
+import { LEGACY_ENDPOINT_NAME, type ModelProviderSettings, type StoredModelProvider } from "../../model-provider-settings.ts";
 import { MAX_ANTHROPIC_OUTPUT_TOKENS } from "./anthropic-codec.ts";
 import type { ModelCodec } from "./model-codec.ts";
 
@@ -7,8 +7,10 @@ const PROVIDERS = {
   openai: { label: "OpenAI API", base: "https://api.openai.com/v1", path: "/responses" },
   anthropic: { label: "Anthropic API", base: "https://api.anthropic.com/v1", path: "/messages" },
   openrouter: { label: "OpenRouter", base: "https://openrouter.ai/api/v1", path: "/chat/completions" },
-  local: { label: "Local model", base: null, path: "/chat/completions" },
-} as const;
+} as const satisfies Record<ModelProviderId, { label: string; base: string; path: string }>;
+
+/** Every OpenAI-compatible endpoint takes Chat Completions at the address that the host owner gave. */
+const ENDPOINT = { base: null, path: "/chat/completions" } as const;
 
 export interface AvailableModel {
   info: ModelInfo;
@@ -34,16 +36,29 @@ const ANTHROPIC_FAST_MODELS = new Set(["claude-opus-5-5", "claude-fable-5-2", "c
 export class ApiModelProvider {
   private catalog: { key: string; models: AvailableModel[]; expires: number } | undefined;
 
-  constructor(readonly id: ModelProviderId, private readonly settings: ModelProviderSettings, private readonly fetchImpl: typeof fetch = fetch) {}
+  /** True for an OpenAI-compatible endpoint that the host owner added, rather than a named provider. */
+  readonly endpoint: boolean;
 
+  constructor(readonly id: ModelProviderId | string, private readonly settings: ModelProviderSettings, private readonly fetchImpl: typeof fetch = fetch) {
+    this.endpoint = isEndpointId(id);
+  }
+
+  /** An endpoint's label is its current name, so a rename shows everywhere at once. */
   get label(): string {
-    return PROVIDERS[this.id].label;
+    return this.endpoint ? this.settings.get(this.id).name ?? LEGACY_ENDPOINT_NAME : PROVIDERS[this.id as ModelProviderId].label;
+  }
+
+  private get spec(): { base: string | null; path: string } {
+    return this.endpoint ? ENDPOINT : PROVIDERS[this.id as ModelProviderId];
   }
 
   status(): HarnessInfo {
     const configuration = this.settings.describe(this.id);
-    const ready = this.id === "local" ? Boolean(configuration.baseUrl) : configuration.hasKey;
-    return { id: this.id, label: this.label, program: "Skishes' own agent loop", signIn: "api", ready, configuration };
+    const ready = this.endpoint ? Boolean(configuration.baseUrl) : configuration.hasKey;
+    return {
+      id: this.id, label: this.label, program: "Skishes' own agent loop", signIn: "api", ready, configuration,
+      ...(this.endpoint ? { endpoint: true } : {}),
+    };
   }
 
   configuration(): StoredModelProvider {
@@ -69,7 +84,7 @@ export class ApiModelProvider {
     }
     const preferred = config.model;
     if (preferred && !models.some(({ info }) => info.id === preferred)) {
-      models.unshift({ info: { id: preferred, name: preferred }, tools: this.id === "local" ? config.tools === true : true, images: this.id !== "local" });
+      models.unshift({ info: { id: preferred, name: preferred }, tools: this.endpoint ? config.tools === true : true, images: !this.endpoint });
     }
     if (models.length) {
       const first = models.find(({ info }) => info.id === preferred) ?? models[0]!;
@@ -86,8 +101,13 @@ export class ApiModelProvider {
     return this.id === "openrouter" ? createChatCodec({ anthropicCache: true }) : chatCodec;
   }
 
+  /**
+   * Sends a turn's request with no timeout of its own. A server such as llama-swap loads the model
+   * on the first request, which can take minutes before the first byte, and Bun's fetch sets no
+   * default timeout either (a 330-second wait succeeded on Bun 1.4.5). Only the turn's signal stops it.
+   */
   respond(config: StoredModelProvider, signal: AbortSignal, body: Record<string, unknown>): Promise<Response> {
-    return this.call(PROVIDERS[this.id].path, config, signal, body);
+    return this.call(this.spec.path, config, signal, body);
   }
 
   private model(value: unknown, config: StoredModelProvider): AvailableModel | null {
@@ -97,12 +117,12 @@ export class ApiModelProvider {
     )) return null;
     const name = "display_name" in value && typeof value.display_name === "string" ? value.display_name :
       "name" in value && typeof value.name === "string" ? value.name : value.id;
-    const tools = this.id === "local" ? config.tools === true : this.id !== "openrouter" ||
+    const tools = this.endpoint ? config.tools === true : this.id !== "openrouter" ||
       ("supported_parameters" in value && Array.isArray(value.supported_parameters) && value.supported_parameters.includes("tools"));
     const architecture = "architecture" in value ? value.architecture : null;
     const routerImages = architecture && typeof architecture === "object" && "input_modalities" in architecture &&
       Array.isArray(architecture.input_modalities) && architecture.input_modalities.includes("image");
-    const images = this.id === "openrouter" ? Boolean(routerImages) : this.id !== "local";
+    const images = this.id === "openrouter" ? Boolean(routerImages) : !this.endpoint;
     const contextWindow = contextWindowOf(value);
     const maxOutputTokens = this.id === "anthropic" ? anthropicMaxOutputTokensOf(value) : undefined;
     const efforts = this.id === "anthropic" ? anthropicEffortsOf(value) : [];
@@ -124,8 +144,8 @@ export class ApiModelProvider {
   }
 
   private call(path: string, config: StoredModelProvider, signal: AbortSignal, body?: Record<string, unknown>): Promise<Response> {
-    const base = PROVIDERS[this.id].base ?? config.baseUrl;
-    if (!base || (this.id !== "local" && !config.apiKey)) throw new Error(`Set up ${this.label} in Settings → Providers.`);
+    const base = this.spec.base ?? config.baseUrl;
+    if (!base || (!this.endpoint && !config.apiKey)) throw new Error(`Set up ${this.label} in Settings → Providers.`);
     const headers: Record<string, string> = {};
     if (this.id === "anthropic") {
       headers["x-api-key"] = config.apiKey!;

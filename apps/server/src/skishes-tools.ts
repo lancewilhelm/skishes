@@ -219,7 +219,7 @@ const TASK_FIELD_PROPERTIES = {
   harness: {
     type: ["string", "null"],
     description:
-      'Provider ID, such as "chatgpt", "claude-subscription", "openai", "anthropic", "openrouter", or "local". null uses the agent\'s default provider.',
+      'Provider ID, such as "chatgpt", "claude-subscription", "openai", "anthropic", "openrouter", or the ID of an OpenAI-compatible endpoint ("local" or "endpoint-…"), as availableProviders lists them. null uses the agent\'s default provider.',
   },
   model: { type: ["string", "null"], description: "Model ID. null uses the default." },
   effort: { type: ["string", "null"], description: 'Reasoning level, such as "low" or "high". null uses the default.' },

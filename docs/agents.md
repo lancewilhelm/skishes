@@ -155,7 +155,7 @@ a fresh conversation. You can still open earlier scheduled runs from the **Threa
 | `chatgpt` | ChatGPT | **Settings → Providers** or `skishes login chatgpt` |
 | `claude-subscription` | Claude Subscription | **Settings → Providers** or `claude auth login` on the host |
 | `openai`, `anthropic`, `openrouter` | OpenAI API, Anthropic API, OpenRouter | **Settings → Providers** |
-| `local` | OpenAI-compatible local model | **Settings → Providers** |
+| `local`, `endpoint-…` | An OpenAI-compatible endpoint, shown under its name | **Settings → Providers** |
 
 The **Tools** tab controls what Skishes can use on this agent's behalf. When a tool needs
 approval or private input, Skishes shows a card in the conversation and waits for you. In a
@@ -177,14 +177,25 @@ already chosen.
 If you upgraded from a release with Codex, Claude Code, or Antigravity, see
 [Upgrading from the old runtimes](deployment.md#upgrading-from-the-old-runtimes).
 
-The signed-in host owner can set up **OpenAI API**, **Anthropic API**, **OpenRouter**,
-and **Local model** under **Settings → Providers**. Open **Other providers** to find a
-provider that needs setup. For a local model, enter the OpenAI-compatible server URL
-as seen from the Skishes host, such as `http://127.0.0.1:11434/v1` for Ollama on that host.
-You can enter a default model ID when the server does not list models. Enable tool
-calls for a local server only when its models support them. The local provider sends
-text to the server. Skishes saves API keys on the host and uses them only for provider
-requests.
+The signed-in host owner can set up **OpenAI API**, **Anthropic API**, and **OpenRouter**
+under **Settings → Providers**. Open **Other providers** to find a provider that needs setup.
+
+Under **OpenAI-compatible endpoints** in the same pane, press **Add endpoint** to add a model
+server such as llama-swap, vLLM, Ollama, or LM Studio, or a service such as Groq or Together.
+Give it a name, which the model pickers show, and the base URL as seen from the Skishes host, such
+as `http://127.0.0.1:11434/v1` for Ollama on that host. The API key is optional. You can enter a
+default model ID when the server does not list models. Turn on **Supports tool calls** only when
+the server's models accept tools. Without it, the model only chats. Endpoints receive text, not
+images. You can add as many endpoints as you like, and each one is its own provider. A
+"Local model" that you set up before named endpoints becomes the first endpoint, and its agents
+keep using it.
+
+**Edit endpoint** changes an endpoint's name, address, key, model, or tool switch. A new address
+forgets the saved key. **Remove endpoint** moves the Skishes, conversations, and scheduled tasks
+that used it to the default provider and its default model. The confirmation names those Skishes
+first. A server that loads models on demand, such as llama-swap, can take a minute or two to
+answer the first message, and Skishes waits for it. Skishes saves API keys on the host and uses
+them only for requests to that provider.
 
 Skishes uses Exa to search the web and read public pages. Skishes sends the search
 queries and page URLs to Exa. The tools work even when the agent's command sandbox is

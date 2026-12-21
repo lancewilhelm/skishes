@@ -23,7 +23,7 @@ const GROUPINGS: { id: Grouping; label: string }[] = [
   { id: "task", label: "Scheduled task" },
 ];
 
-const BILLING: Record<UsageBilling, string> = { plan: "Plan", tokens: "API", local: "Local", other: "Other" };
+const BILLING: Record<UsageBilling, string> = { plan: "Plan", tokens: "API", local: "Endpoint", other: "Other" };
 
 const KINDS: Record<UsageConversationKind, string> = {
   feed: "Feed",
