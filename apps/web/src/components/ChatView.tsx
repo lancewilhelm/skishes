@@ -34,6 +34,7 @@ import { PendingRequestCard } from "./PendingRequestCard.tsx";
 import { useThreadTitle } from "./ThreadMark.tsx";
 import { Deferred, lazyView } from "./Deferred.tsx";
 import { VoiceTranscriptCard } from "./VoiceTranscript.tsx";
+import { Loading } from "./EmptyState.tsx";
 
 // The call code loads only for people who turned on local voice calls in Labs.
 const VoiceCall = lazyView(() => import("./VoiceCall.tsx").then((module) => module.VoiceCall));
@@ -350,8 +351,8 @@ export function Conversation({
         <div className="column">
           {/* The row keeps its height while more pages wait, so the loading text does not move the messages. */}
           {earlier && (
-            <div className="loading-earlier" role="status">
-              {loadingEarlier && "Loading earlier messages…"}
+            <div className="loading-earlier">
+              {loadingEarlier && <Loading>Loading earlier messages…</Loading>}
             </div>
           )}
           {messages.flatMap((message, index) => {

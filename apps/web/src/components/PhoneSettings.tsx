@@ -6,6 +6,7 @@ import { newAgentChoice } from "../providers.ts";
 import { backInSettings, closeSettings, openSettings, openYou, useAuth, useStore } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import type { SectionGroup } from "./Settings.tsx";
+import { EmptyState } from "./EmptyState.tsx";
 
 /**
  * Settings on a phone: a list of every section, and each section as a page of its own on top of
@@ -100,7 +101,7 @@ export function PhoneSettings({ dialog, section, groups, query, onQuery, childre
               </div>
             </div>
           ))}
-          {groups.length === 0 && <p className="phone-settings-empty">No settings match.</p>}
+          {groups.length === 0 && <EmptyState size="inline">No settings match.</EmptyState>}
         </nav>
       </div>
       {section && (

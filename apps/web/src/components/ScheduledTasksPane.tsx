@@ -26,6 +26,7 @@ import { ModelPickerField, type ModelPickerValue } from "./ModelPicker.tsx";
 import { confirmAction } from "../confirm.ts";
 import { Segments } from "./Segments.tsx";
 import { formatDayTime } from "../dates.ts";
+import { EmptyState, Loading } from "./EmptyState.tsx";
 
 const SCHEDULE_TYPES: { id: TaskSchedule["type"]; label: string }[] = [
   { id: "daily", label: "Daily / Weekly" },
@@ -61,7 +62,7 @@ export function ScheduledTasksPane({ agent, taskId }: { agent: AgentSummary; tas
     if (task === undefined) {
       return (
         <div className="drawer-scroll tasks-pane">
-          <p className="field-note">{loaded ? "This task no longer exists." : "Loading…"}</p>
+          {loaded ? <EmptyState size="inline">This task no longer exists.</EmptyState> : <Loading />}
         </div>
       );
     }
@@ -95,12 +96,14 @@ export function ScheduledTasksPane({ agent, taskId }: { agent: AgentSummary; tas
       </div>
 
       {tasks.length === 0 ? (
-        <div className="tasks-empty">
-          <p>No scheduled tasks for {agent.name} yet.</p>
-          <button type="button" className="button" onClick={() => openForm("new")}>
-            Create a scheduled task
-          </button>
-        </div>
+        <EmptyState
+          size="page"
+          icon="clock"
+          title="No scheduled tasks yet"
+          action={{ label: "Create a scheduled task", onClick: () => openForm("new") }}
+        >
+          Tasks that you schedule for {agent.name} appear here.
+        </EmptyState>
       ) : (
         <div className="task-list">
           {tasks.map((task) => {
@@ -238,8 +241,8 @@ function RunHistory({ task, openRunThread }: { task: ScheduledTask; openRunThrea
     <details className="task-history" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>Run history</summary>
       {failed ? <p role="alert">Could not load history. Close and reopen to try again.</p>
-        : !runs ? <p>Loading…</p>
-        : !runs.length ? <p>No runs recorded yet.</p>
+        : !runs ? <Loading />
+        : !runs.length ? <EmptyState size="inline">No runs recorded yet.</EmptyState>
         : <>
           <ol>
             {runs.slice(0, limit).map((run) => (

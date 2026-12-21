@@ -9,6 +9,7 @@ import { loadAllApps, openAgent, openMessage, openThread, useStore } from "../st
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon } from "./Icon.tsx";
 import { Highlight } from "./Highlight.tsx";
+import { EmptyState, Loading } from "./EmptyState.tsx";
 
 /** Whether a key press is ⌘K on a Mac or Ctrl+K elsewhere. */
 function isSearchShortcut(event: globalThis.KeyboardEvent): boolean {
@@ -192,9 +193,9 @@ function SearchWindow() {
       </div>
       <div className="search-results" id="search-results" role="listbox" aria-label="Results">
         {!needle ? (
-          <p className="search-empty">Find a Skish, a page, a thread, or any message that you or a Skish wrote.</p>
+          <EmptyState size="inline">Find a Skish, a page, a thread, or any message that you or a Skish wrote.</EmptyState>
         ) : items.length === 0 ? (
-          <p className="search-empty">{host.settled ? `Nothing matches “${needle}”.` : "Searching…"}</p>
+          host.settled ? <EmptyState size="inline">Nothing matches “{needle}”.</EmptyState> : <Loading>Searching…</Loading>
         ) : (
           SECTIONS.map((section) => {
             const inSection = items.flatMap((item, index) => (item.section === section ? [{ item, index }] : []));

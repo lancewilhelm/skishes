@@ -4,6 +4,7 @@ import { closeAgentPanel, loadAgentArtifacts, openThread, useAgentArtifacts } fr
 import { FileCard } from "./Attachments.tsx";
 import { WorkspaceBrowser } from "./WorkspaceBrowser.tsx";
 import { formatDayTime } from "../dates.ts";
+import { EmptyState } from "./EmptyState.tsx";
 
 export function ArtifactsPane({ agent }: { agent: AgentSummary }) {
   const data = useAgentArtifacts(agent.id);
@@ -83,9 +84,9 @@ export function ArtifactsPane({ agent }: { agent: AgentSummary }) {
             keeping files inside the Skish&apos;s workspace.
           </p>
           {filteredDelivered.length === 0 ? (
-            <p className="memory-empty">
+            <EmptyState size="inline">
               {delivered.length === 0 ? `No delivered artifacts from ${agent.name} yet.` : "No matching artifacts."}
-            </p>
+            </EmptyState>
           ) : (
             <div className="artifact-list">
               {filteredDelivered.map((item) => (

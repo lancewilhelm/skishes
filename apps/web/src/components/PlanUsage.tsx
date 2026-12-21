@@ -7,6 +7,7 @@ import {
 import { Switch } from "./Switch.tsx";
 import { Icon } from "./Icon.tsx";
 import { formatDayTime } from "../dates.ts";
+import { Loading } from "./EmptyState.tsx";
 
 /** Providers that report how much of a subscription plan is used. */
 export const USAGE_PROVIDERS = new Set(["chatgpt", "claude-subscription"]);
@@ -52,7 +53,7 @@ export function PlanUsage({ harness, refresh = false }: { harness: string; refre
           </button>
         )}
       </div>
-      {state.status === "loading" && <p className="plan-usage-status">Checking usage…</p>}
+      {state.status === "loading" && <Loading>Checking usage…</Loading>}
       {state.status === "error" && <p className="plan-usage-status error">{state.error}</p>}
       {usage?.windows.map((window) => <UsageRow key={window.id} window={window} now={now} view={view} />)}
     </div>

@@ -14,6 +14,7 @@ import { errorMessage } from "../errors.ts";
 import { Segments } from "./Segments.tsx";
 import { formatDayTime } from "../dates.ts";
 import { SectionActions } from "./SettingsHead.tsx";
+import { Loading } from "./EmptyState.tsx";
 
 type Grouping = "model" | "person" | "agent" | "task";
 
@@ -94,7 +95,7 @@ export function UsagePane() {
 
       {error && <p className="field-note error" role="alert">{error}</p>}
       {report === null ? (
-        !error && <p className="field-note">Loading…</p>
+        !error && <Loading />
       ) : (
         <>
           <ModelUse report={report} />
@@ -361,7 +362,7 @@ function Storage({ storage, error, measuring, onMeasure }: {
       </div>
       {error && <p className="field-note error" role="alert">{error}</p>}
       {storage === null ? (
-        !error && <p className="field-note">Measuring the data folder…</p>
+        !error && <Loading>Measuring the data folder…</Loading>
       ) : (
         <>
           <p className="usage-summary">

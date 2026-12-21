@@ -14,6 +14,7 @@ import {
 } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { PlanUsage, USAGE_PROVIDERS } from "./PlanUsage.tsx";
+import { Loading } from "./EmptyState.tsx";
 
 export interface ModelPickerValue {
   harness: string;
@@ -204,7 +205,7 @@ function ModelChoices({
       <div className="menu-column">
         <section>
           <h3>Provider</h3>
-          {choices.length === 0 && <p className="menu-status">Loading providers…</p>}
+          {choices.length === 0 && <Loading>Loading providers…</Loading>}
           {choices.map((h) => {
             return (
               <MenuItem
@@ -229,7 +230,7 @@ function ModelChoices({
           <MenuItem selected={value.model === null} onClick={() => pickModel(null)}>
             Default{defaultModel ? <span className="muted"> · {defaultModel.name}</span> : null}
           </MenuItem>
-          {list?.status === "loading" && <p className="menu-status">Loading models…</p>}
+          {list?.status === "loading" && <Loading>Loading models…</Loading>}
           {list?.status === "error" && <p className="menu-status error">{list.error}</p>}
           {list?.status === "ready" &&
             list.list.map((m) => (

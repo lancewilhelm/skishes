@@ -721,6 +721,12 @@ through the host's proxy, with the person's local-network grants.
   the last accent so that a reload draws it before the agents load. The installed app, Home Screen, and
   notification icons are fixed files in Bubblegum, which `bun scripts/icons.ts` redraws
   from the same code (`apps/web/src/brand.ts`).
+- **Empty and loading messages** share one component (`apps/web/src/components/EmptyState.tsx`) in
+  two sizes. When the message is the only content of a page or tab, such as Pages, Threads, or
+  Scheduled tasks with nothing in them, it is centered under an icon, with a short title, one
+  sentence, and sometimes a button. Inside a card, list, popup, or pane that has other content, it
+  is one line of muted text. A loading message uses the smaller size with a spinner, which stays
+  still when the device asks for reduced motion.
 - The web app is an installable PWA with per-device push notifications. A native
   Expo app can follow later and reuse `packages/protocol`.
 - The CLI covers the same chat: `skishes ask "question"` prints one answer, and `skishes chat`

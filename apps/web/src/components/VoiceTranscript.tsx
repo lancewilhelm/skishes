@@ -5,6 +5,7 @@ import { api } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { MessageView } from "./MessageView.tsx";
 import { cardTime } from "../time-dividers.ts";
+import { Loading } from "./EmptyState.tsx";
 
 export function useVoiceTranscript(threadId: string, callId: string, messages: readonly Message[], open: boolean) {
   const [stored, setStored] = useState<Message[] | null>(null);
@@ -100,7 +101,7 @@ export function VoiceTranscriptDialog({ transcript, agentName, details, onClose,
       }}>
         {transcript.error && <p className="field-note" role="alert">{transcript.error}</p>}
         {!transcript.turns.length && <p className="field-note">Your words will appear here after you speak.</p>}
-        {transcript.loading && <p className="field-note" role="status">Loading transcript…</p>}
+        {transcript.loading && <Loading>Loading transcript…</Loading>}
         {transcript.turns.map((message) => (
           <section className="voice-transcript-turn" key={message.id}>
             <span className="voice-transcript-speaker">{message.role === "user" ? "You" : agentName}</span>

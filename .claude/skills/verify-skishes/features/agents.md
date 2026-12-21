@@ -48,7 +48,7 @@ Preconditions:
 - **Reopen Profile.** Run `$V browser click --role button --name "Edit Verify Bot"`.
   The `dialog: Verify Bot settings` opens on `Profile`. Close the dialog.
 - **Empty Threads tab.** Run `$V browser click --role tab --name Threads`, then
-  `$V browser wait --text "No threads with Verify Bot yet. A message below starts one."`. The
+  `$V browser wait --text "A message below starts a thread with Verify Bot."` under the heading `No threads yet`. The
   address is `/a/verify-bot/threads`, and the header has `button: New thread`.
 - **Select another agent.** Take a snapshot and read the `Skish` row's name, such as
   `Skish No messages yet` or `Skish now You said: …`. Click it with `--role button --name "<that name>"`. The address is

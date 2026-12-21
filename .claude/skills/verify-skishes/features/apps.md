@@ -11,7 +11,7 @@ to the Pages grid when the app's folder goes away.
 
 ## Sub-features
 
-- `apps-list` shows `tab: Pages` for every agent. With no apps it says `No pages yet.`, and with
+- `apps-list` shows `tab: Pages` for every agent. With no apps it says `No pages yet`, and with
   pages it shows a thumbnail and a `button: <title>` for each one.
 - `apps-open` opens an app from the list at `/a/<agent>/pages/<slug>`, with
   `button: Back to pages`, `heading: <title>`, and the page in `Iframe: <title>`.

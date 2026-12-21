@@ -4,6 +4,7 @@ import { confirmAction } from "../confirm.ts";
 import { fetchHostAccess, openYou, saveHostAccess, useAuth, useStore } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Switch } from "./Switch.tsx";
+import { Loading } from "./EmptyState.tsx";
 
 /** The host owner's list of which Skishes may run commands directly on the host. */
 export function HostAccessPane() {
@@ -76,7 +77,7 @@ export function HostAccessPane() {
         </p>
       )}
       {failed && entries === null && <p className="field-note error" role="alert">The list did not load.</p>}
-      {entries === null && !failed && <p className="field-note">Loading…</p>}
+      {entries === null && !failed && <Loading />}
       {people.map(({ personId, personName, list }) => (
         <section key={personId} className="host-access-person">
           <h4 className="settings-group-heading">{personName}</h4>

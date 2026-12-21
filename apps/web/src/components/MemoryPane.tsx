@@ -22,6 +22,7 @@ import {
 import { Icon } from "./Icon.tsx";
 import { MemoryProposalCard, memoryAutoSaveDescription } from "./MemoryProposals.tsx";
 import { Switch } from "./Switch.tsx";
+import { EmptyState } from "./EmptyState.tsx";
 
 export interface MemoryBlockInfo {
   id: MemoryBlock;
@@ -281,7 +282,7 @@ export function MemoryBlockSection({
       )}
 
       {entries.length === 0 ? (
-        <p className="memory-empty">Nothing saved in {block.title} yet.</p>
+        <EmptyState size="inline">Nothing saved in {block.title} yet.</EmptyState>
       ) : (
         <ul className="memory-list">
           {entries.map((entry) => (

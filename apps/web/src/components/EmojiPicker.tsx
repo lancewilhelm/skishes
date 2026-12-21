@@ -4,6 +4,7 @@ import { useStore } from "../store.ts";
 import { EmojiForm } from "./EmojiForm.tsx";
 import { EmojiGlyph } from "./EmojiGlyph.tsx";
 import { Icon } from "./Icon.tsx";
+import { EmptyState } from "./EmptyState.tsx";
 
 /**
  * Every emoji that a person can react with: this host's custom ones, then the standard ones by
@@ -132,7 +133,7 @@ export function EmojiPicker({
           results.length ? (
             <EmojiGrid entries={results} picked={picked} />
           ) : (
-            <p className="emoji-none">No emoji matches “{search}”.</p>
+            <EmptyState size="inline">No emoji matches “{search}”.</EmptyState>
           )
         ) : (
           categories.map(({ label, entries }) => (

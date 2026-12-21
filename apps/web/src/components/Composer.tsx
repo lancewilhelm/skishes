@@ -31,6 +31,7 @@ import { formatFileSize } from "./Attachments.tsx";
 import { ComposerEditor } from "./ComposerEditor.tsx";
 import { Icon } from "./Icon.tsx";
 import { QuestionDock } from "./QuestionDock.tsx";
+import { EmptyState } from "./EmptyState.tsx";
 
 interface Props {
   agentId: string | null;
@@ -372,15 +373,17 @@ export function Composer({ agentId, members, running, autoFocus, placeholder = "
               ))}
             </div>
           ) : choosingSkill ? (
-            <div className="composer-mention-empty" role="status">
-              {self && !self.tools.skills ? `Skills are off for ${self.name}. ` : `No skills are on for ${self?.name ?? "this Skish"}. `}
-              <button type="button" className="link-button" onClick={() => openSettings({ section: "skills" })}>
-                Open skills
-              </button>
+            <div role="status">
+              <EmptyState size="inline">
+                {self && !self.tools.skills ? `Skills are off for ${self.name}. ` : `No skills are on for ${self?.name ?? "this Skish"}. `}
+                <button type="button" className="link-button" onClick={() => openSettings({ section: "skills" })}>
+                  Open skills
+                </button>
+              </EmptyState>
             </div>
           ) : (
-            <div className="composer-mention-empty" role="status">
-              {agents.length === 0 ? "No other Skishes" : "No matching Skishes"}
+            <div role="status">
+              <EmptyState size="inline">{agents.length === 0 ? "No other Skishes" : "No matching Skishes"}</EmptyState>
             </div>
           )}
         </div>

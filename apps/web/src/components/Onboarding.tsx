@@ -14,6 +14,7 @@ import {
 } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { AuthCard, ErrorNotice } from "./AuthScreen.tsx";
+import { Loading } from "./EmptyState.tsx";
 
 type Step = "provider" | "agent" | "google";
 
@@ -59,7 +60,7 @@ export function Onboarding() {
         ))}
       </ol>
 
-      {step === null && <p className="field-note">Checking your model providers…</p>}
+      {step === null && <Loading>Checking your model providers…</Loading>}
       {step === "provider" && <ProviderStep isOwner={auth?.person?.role !== "member"} />}
       {step === "agent" && <AgentStep choice={newAgentChoice(harnesses, preferred)} />}
       {step === "google" && made && <GoogleStep agentId={made.agentId} />}

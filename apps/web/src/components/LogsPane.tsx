@@ -7,6 +7,7 @@ import { copyText } from "../clipboard.ts";
 import { Segments } from "./Segments.tsx";
 import { formatDayTime } from "../dates.ts";
 import { SectionActions } from "./SettingsHead.tsx";
+import { EmptyState, Loading } from "./EmptyState.tsx";
 
 type Filter = NonNullable<HostLogQuery["filter"]>;
 
@@ -62,9 +63,9 @@ export function LogsPane() {
       )}
 
       {entries === null ? (
-        !error && <p className="field-note">Loading…</p>
+        !error && <Loading />
       ) : entries.length === 0 ? (
-        <p className="field-note">{filter === "problems" ? "No problems recorded." : "The log is empty."}</p>
+        <EmptyState size="inline">{filter === "problems" ? "No problems recorded." : "The log is empty."}</EmptyState>
       ) : (
         <ol className="log-list">
           {entries.map((entry, index) => (

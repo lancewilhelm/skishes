@@ -15,6 +15,7 @@ import {
 } from "../store.ts";
 import { Switch } from "./Switch.tsx";
 import { Segments } from "./Segments.tsx";
+import { Loading } from "./EmptyState.tsx";
 
 const SERVER_MODES = [{ id: "url", label: "URL" }, { id: "command", label: "Command" }] as const;
 
@@ -45,7 +46,7 @@ export function McpConnectionSettings({ isOwner }: { isOwner: boolean }) {
             <p className="field-note error" role="alert">{loadingError}</p>
             <button type="button" className="button" onClick={() => void loadMcpSettings()}>Retry</button>
           </>
-        ) : <p className="field-note">Loading MCP settings…</p>}
+        ) : <Loading>Loading MCP settings…</Loading>}
       </section>
     );
   }
@@ -509,9 +510,7 @@ export function McpHostSettings() {
         </div>
       </header>
       {!settings ? (
-        <p className={`field-note${loadingError ? " error" : ""}`} role={loadingError ? "alert" : undefined}>
-          {loadingError ?? "Loading MCP settings…"}
-        </p>
+        loadingError ? <p className="field-note error" role="alert">{loadingError}</p> : <Loading>Loading MCP settings…</Loading>
       ) : (
         <>
           <Switch
