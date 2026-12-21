@@ -1,5 +1,6 @@
 import type { ThreadSummary } from "@skishes/protocol";
 import { useLayoutEffect, useRef, useState } from "react";
+import { accentScope } from "../accent.ts";
 import { usePhoneLayout } from "../hooks.ts";
 import {
   activateRestoredCopy,
@@ -9,6 +10,7 @@ import {
   closeTaskEditor,
   openAgentSettings,
   openConversation,
+  inTemporaryChat,
   openSettings,
   pinThread,
   useAuth,
@@ -232,6 +234,7 @@ function ViewHeader({ callSlot }: { callSlot: (element: HTMLDivElement | null) =
   });
   const threadTitle = useThreadTitle(thread);
   const agents = useStore((s) => s.agents);
+  const temporary = useStore(inTemporaryChat);
   // A group belongs to all of its agents, so its header shows them and leads back to none.
   const group = thread?.source === "group" ? thread : null;
   const [menuOpen, setMenuOpen] = useState(false);
@@ -279,13 +282,17 @@ function ViewHeader({ callSlot }: { callSlot: (element: HTMLDivElement | null) =
   }
 
   return (
-    <header className="view-head view-head-detail">
+    <header
+      className={temporary ? "view-head view-head-detail temporary-head" : "view-head view-head-detail"}
+      {...(temporary && agent ? accentScope(agent.avatar) : {})}
+    >
       {page.kind === "thread" ? (
         <>
           {group ? <MemberStack members={membersOf(group, agents)} size={26} /> : back}
           {thread && !group && <ThreadMark thread={thread} size={14} avatarSize={24} />}
           <h1 className="view-head-title">{threadTitle ?? "Thread"}</h1>
           {thread?.settledAt != null && <span className="settled-tag">Settled</span>}
+          {temporary && <span className="temporary-head-detail">Deleted when you leave · nothing is saved</span>}
           {thread && canPinThread(thread) && <PinThreadButton thread={thread} />}
           {localVoice && !group && <div className="view-head-call" ref={callSlot} />}
           {group && <div className="group-head-menu"><ThreadActions thread={group} open={menuOpen} onOpenChange={setMenuOpen} /></div>}
@@ -293,7 +300,8 @@ function ViewHeader({ callSlot }: { callSlot: (element: HTMLDivElement | null) =
       ) : page.kind === "new-thread" ? (
         <>
           {back}
-          <h1 className="view-head-title">New thread with {name}</h1>
+          <h1 className="view-head-title">{temporary ? `Temporary chat with ${name}` : `New thread with ${name}`}</h1>
+          {temporary && <span className="temporary-head-detail">Nothing is saved</span>}
         </>
       ) : page.kind === "settings" ? (
         <>
