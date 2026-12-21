@@ -1697,31 +1697,42 @@ textarea:focus-visible {
   font-weight: 600;
 }
 
-/* A temporary chat says so beside its composer, in the same place as the switch that started it. */
-.temporary-marker {
-  display: inline-flex;
+/* A temporary chat says so in a band under the header, in soft stripes of the Skish's accent. */
+.temporary-banner {
+  flex-shrink: 0;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  min-width: 0;
-  padding: 3px 10px;
-  border: 1px dashed var(--line);
-  border-radius: 999px;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 30%, var(--bg));
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--accent) 16%, var(--bg)) 0 12px,
+    color-mix(in srgb, var(--accent) 7%, var(--bg)) 12px 24px
+  );
   font-size: 13px;
-  color: var(--muted);
+  font-weight: 600;
+  color: var(--accent);
 }
 
-.temporary-marker > span {
+.temporary-banner > svg {
+  flex-shrink: 0;
+}
+
+.temporary-banner-detail {
+  margin-left: auto;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-weight: 400;
+  color: var(--muted);
 }
 
-.temporary-hint {
-  margin: 10px 0 0;
-  padding: 0 6px;
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--muted);
+@media (max-width: 480px) {
+  .temporary-banner-detail {
+    display: none;
+  }
 }
 
 .composer-meta > .pill-root {
@@ -9610,6 +9621,19 @@ button.delegation-agent-chip:focus-visible {
   .app.phone .main-body > .chat.empty,
   .app.phone .main-body > .app-view {
     padding-top: var(--head-space);
+  }
+
+  /* A temporary chat's band sits just under the header, and its messages scroll beneath the band. */
+  .app.phone .main-body > .chat > .temporary-banner {
+    margin-top: var(--head-space);
+  }
+
+  .app.phone .mobile-agent .notices:not(:empty) + .chat > .temporary-banner {
+    margin-top: 0;
+  }
+
+  .app.phone .main-body > .chat > .temporary-banner + .messages {
+    padding-top: 12px;
   }
 
   /* Fade the messages behind the message box. */

@@ -145,8 +145,9 @@ says what is wrong.
 ### Temporary chats
 
 To talk with a Skish without keeping the conversation, open a new thread and turn on
-**Temporary** under the message box before you send the first message. The chat shows
-**Temporary chat · deleted when you leave** beside its message box.
+**Temporary** under the message box before you send the first message. A band of soft
+stripes in the Skish's color sits under the header and says **Temporary chat**, with
+**Deleted when you leave · nothing is saved** beside it on wider screens.
 
 - **What it knows.** The Skish reads its memory as usual, so it still knows you. It saves
   nothing new to memory, and it cannot schedule tasks, message your other Skishes, or start

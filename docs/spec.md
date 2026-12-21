@@ -1602,7 +1602,9 @@ Inbox and the two sidebar modes.
   in the feed.
 - **Temporary chat.** The **Temporary** switch under the message box of a new thread makes the
   thread a temporary chat (`temporary` on the thread). Skishes keeps nothing from it once the
-  person leaves it. Model providers may still log requests on their side.
+  person leaves it. Model providers may still log requests on their side. Under the header, a
+  band of soft diagonal stripes in the Skish's accent says **Temporary chat**, and on wider
+  screens **Deleted when you leave · nothing is saved**.
   - **Memory.** The Skish reads its memory as usual, so it still knows the person, but a
     temporary chat saves nothing to memory. Skishes hides the `memory` tool there, refuses a call
     to it, leaves out the memory reminder and the memory guidance, and tells the agent that the

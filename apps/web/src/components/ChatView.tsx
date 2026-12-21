@@ -1,6 +1,7 @@
-import { agentsAskedByAgent, GROUP_TURN_LIMIT, seededAvatar, type AgentSummary, type MemoryEntry, type Message, type PendingRequest, type QuestionPendingRequest } from "@skishes/protocol";
+import { agentsAskedByAgent, GROUP_TURN_LIMIT, seededAvatar, type AgentAvatar as AvatarSpec, type AgentSummary, type MemoryEntry, type Message, type PendingRequest, type QuestionPendingRequest } from "@skishes/protocol";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type ComposerPeer, type ComposerStatus, describeComposerStatus } from "../avatar/mood.ts";
+import { accentScope } from "../accent.ts";
 import { usePhoneLayout } from "../hooks.ts";
 import { cardsWithProposals, formatElapsedVerbose, membersOf } from "../sidebar.ts";
 import {
@@ -101,24 +102,22 @@ function NewThread({ agentId, name, isPhone }: { agentId: string; name: string; 
             <span>Temporary</span>
           </button>
         </ComposerMeta>
-        {temporary && (
-          <p className="temporary-hint">
-            {name} still knows you from memory, but saves nothing new. This chat is deleted when you leave it, and it
-            never shows in your threads or search.
-          </p>
-        )}
       </div>
     </main>
   );
 }
 
-/** Says in a temporary chat that it is deleted when the person leaves. */
-function TemporaryMarker() {
+/**
+ * Says under the header that the open chat is temporary, in stripes of the Skish's accent. The
+ * Skish still reads its memory but saves nothing, and the chat is deleted when the person leaves.
+ */
+function TemporaryBanner({ avatar }: { avatar: AvatarSpec | undefined }) {
   return (
-    <span className="temporary-marker" title="Nothing from this chat is saved to memory">
+    <div className="temporary-banner" role="note" {...(avatar ? accentScope(avatar) : {})}>
       <Icon name="clock" size={14} />
-      <span>Temporary chat · deleted when you leave</span>
-    </span>
+      <span>Temporary chat</span>
+      <span className="temporary-banner-detail">Deleted when you leave · nothing is saved</span>
+    </div>
   );
 }
 
@@ -347,6 +346,7 @@ export function Conversation({
 
   return (
     <>
+      {thread?.temporary && <TemporaryBanner avatar={agent?.avatar} />}
       <div className="messages" ref={scroller} onScroll={onScroll} hidden={emptyFeed}>
         <div className="column">
           {/* The row keeps its height while more pages wait, so the loading text does not move the messages. */}
@@ -451,9 +451,7 @@ export function Conversation({
           />
           {/* Each agent answers on its own model, so a shared conversation has no model or context to show. */}
           {!shared && (
-            <ComposerMeta direction={emptyFeed ? "down" : "up"} threadId={emptyFeed ? null : threadId} modelPicker={modelPicker && !isPhone}>
-              {thread?.temporary && <TemporaryMarker />}
-            </ComposerMeta>
+            <ComposerMeta direction={emptyFeed ? "down" : "up"} threadId={emptyFeed ? null : threadId} modelPicker={modelPicker && !isPhone} />
           )}
           {group && !isPhone && <div className="composer-meta">{canWorkItOut && workToggle}</div>}
         </div>

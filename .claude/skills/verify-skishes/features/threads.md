@@ -35,7 +35,7 @@ moves back to open, or deletes the thread. The CLI lists the same threads.
 - `threads-time-lines` shows a centered date and time above the first message, a new day, and a
   message after a pause of more than an hour.
 - `threads-temporary` starts a temporary chat from the `Temporary` button under a new thread's
-  message box. It never lists, shows `Temporary chat · deleted when you leave`, and is deleted
+  message box. It never lists, shows the striped `Temporary chat` band under the header, and is deleted
   when the person leaves it.
 
 ## How to get to it (user POV)
@@ -190,9 +190,9 @@ Preconditions:
 ### Temporary chat (`threads-temporary`)
 
 - **Start it.** `$V browser open /a/default/new`, then `$V browser click --role button --name
-  Temporary`. The placeholder becomes `Start a temporary chat with Skish`, and a line below says
-  that the chat is deleted when you leave it. Send a message. The header reads `Temporary chat`,
-  and `StaticText: Temporary chat · deleted when you leave` shows beside the message box.
+  Temporary`. The placeholder becomes `Start a temporary chat with Skish`, and no text appears
+  below the switch. Send a message. The header reads `Temporary chat`, and a `note` under it
+  says `Temporary chat` and `Deleted when you leave · nothing is saved` on a desktop width.
 - **Attach a file.** The driver has no file picker, so give the composer's input a file:
   `$V browser eval 'const i = document.querySelector("input[type=file]"); const d = new
   DataTransfer(); d.items.add(new File(["note"], "note.txt")); i.files = d.files;
