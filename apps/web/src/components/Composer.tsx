@@ -42,7 +42,7 @@ interface Props {
   placeholder?: string;
   onSend: (text: string, files: File[]) => void;
   onStop: () => void;
-  /** Shown beside the send button, such as the model picker on a phone. */
+  /** Shown beside the send button, such as the switch that gives a group a goal on a phone. */
   accessory?: ReactNode;
   /** A pending question from the agent. It docks on top, and what the person types answers it. */
   question?: QuestionPendingRequest | null;

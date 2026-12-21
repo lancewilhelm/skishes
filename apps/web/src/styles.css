@@ -9709,32 +9709,73 @@ button.delegation-agent-chip:focus-visible {
     height: 38px;
   }
 
-  /* The model menu spans the whole message box. */
-  .app.phone .composer-accessory .pill-root {
-    position: static;
-    min-width: 0;
-    max-width: 100%;
+  /* The model choices, in a sheet from the bottom of the screen */
+
+  .model-sheet {
+    inset: auto 0 0;
+    width: 100%;
+    max-width: 520px;
+    max-height: calc(100dvh - env(safe-area-inset-top) - 24px);
+    margin: 0 auto;
+    padding: 0 7px max(env(safe-area-inset-bottom), 7px);
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font-size: 16px;
+    overflow: visible;
   }
 
-  .app.phone .composer-accessory .chat-pill {
-    height: 38px;
-    padding: 0 6px 0 9px;
-    border-radius: 19px;
-    font-size: 12.5px;
+  .model-sheet[open] {
+    display: flex;
+    animation: mobile-sheet-in 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
-  .app.phone .composer-accessory .menu {
-    left: 0;
-    right: 0;
+  .model-sheet::backdrop {
+    background: rgba(0, 0, 0, 0.4);
+  }
+
+  .model-sheet .model-sheet-body {
+    position: relative;
+    inset: auto;
+    flex: 1;
     width: auto;
+    max-height: none;
+    padding: 9px 9px 7px;
+    border-radius: var(--radius);
+    box-shadow: none;
+    outline: none;
   }
 
-  .app.phone .composer-accessory .menu.up {
-    bottom: calc(100% + 8px);
+  .model-sheet-grab {
+    width: 36px;
+    height: 5px;
+    margin: 0 auto 6px;
+    border-radius: 3px;
+    background: var(--faint);
+    opacity: 0.6;
   }
 
-  .app.phone .composer-accessory .menu.down {
-    top: calc(100% + 8px);
+  .model-sheet .menu-item,
+  .model-sheet .toggle-row {
+    min-height: 44px;
+    padding: 8px 12px;
+    font-size: 16px;
+  }
+
+  .model-sheet .segments {
+    gap: 6px;
+  }
+
+  .model-sheet .segments button {
+    padding: 7px 13px;
+    font-size: 14px;
+  }
+
+  .model-sheet .menu-footer-link,
+  .model-sheet .menu-footer-done {
+    min-height: 40px;
+    padding: 0 14px;
+    font-size: 15px;
   }
 
   .app.phone .bubble {

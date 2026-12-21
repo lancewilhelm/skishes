@@ -23,7 +23,6 @@ import { sameMessageIds, type SwitchPoint, switchPoints } from "../switches.ts";
 import { formatDayTime } from "../dates.ts";
 import { timeDividers } from "../time-dividers.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
-import { ChatPill } from "./ChatPill.tsx";
 import { WatchComputer } from "./AgentComputer.tsx";
 import { ComposerMeta } from "./ComposerMeta.tsx";
 import { Composer } from "./Composer.tsx";
@@ -88,9 +87,8 @@ function NewThread({ agentId, name, isPhone }: { agentId: string; name: string; 
           placeholder={temporary ? (isPhone ? "Start a temporary chat" : `Start a temporary chat with ${name}`) : `Start a new thread with ${name}`}
           onSend={(text, files) => void sendMessage(text, files, false, { temporary })}
           onStop={() => {}}
-          accessory={isPhone ? <ChatPill direction="down" /> : undefined}
         />
-        <ComposerMeta direction="down" threadId={null} modelPicker={!isPhone}>
+        <ComposerMeta direction="down" threadId={null} modelPicker>
           <button
             type="button"
             className="chat-pill temporary-toggle"
@@ -444,12 +442,12 @@ export function Conversation({
               setGoalFor(null);
             }}
             onStop={onStop}
-            accessory={!isPhone ? undefined : canWorkItOut ? workToggle : modelPicker && !shared ? <ChatPill direction="up" /> : undefined}
+            accessory={isPhone && canWorkItOut ? workToggle : undefined}
             question={question}
           />
           {/* Each agent answers on its own model, so a shared conversation has no model or context to show. */}
           {!shared && (
-            <ComposerMeta direction={emptyFeed ? "down" : "up"} threadId={emptyFeed ? null : threadId} modelPicker={modelPicker && !isPhone} />
+            <ComposerMeta direction={emptyFeed ? "down" : "up"} threadId={emptyFeed ? null : threadId} modelPicker={modelPicker} />
           )}
           {group && !isPhone && <div className="composer-meta">{canWorkItOut && workToggle}</div>}
         </div>

@@ -1,6 +1,6 @@
 import type { ThreadSummary } from "@skishes/protocol";
 import { useEffect, useMemo, useState } from "react";
-import { useLongPress, useNow, usePhoneLayout } from "../hooks.ts";
+import { useLongPress, useNow } from "../hooks.ts";
 import {
   type CollapsedGroup,
   threadDot,
@@ -11,7 +11,6 @@ import {
   membersOf,
 } from "../sidebar.ts";
 import { loadAgentTasks, openThread, sendMessage, startThread, useAgentTasks, useStore } from "../store.ts";
-import { ChatPill } from "./ChatPill.tsx";
 import { ComposerMeta } from "./ComposerMeta.tsx";
 import { Composer } from "./Composer.tsx";
 import { Icon, RowTime, StatusDotMark } from "./Icon.tsx";
@@ -43,7 +42,6 @@ export function ThreadsView() {
   const shown = searching ? threadGroups(threads, agentId, query, taskNames, agentNames) : all;
   const total = threadGroupsCount(all);
   const now = useNow(threads.some((thread) => thread.status === "running") ? 1000 : 30_000);
-  const isPhone = usePhoneLayout();
 
   return (
     <main className="chat threads-view">
@@ -103,9 +101,8 @@ export function ThreadsView() {
             placeholder={`Start a new thread with ${name}`}
             onSend={(text, files) => void sendMessage(text, files)}
             onStop={() => {}}
-            accessory={isPhone ? <ChatPill direction="up" /> : undefined}
           />
-          <ComposerMeta direction="up" threadId={null} modelPicker={!isPhone} />
+          <ComposerMeta direction="up" threadId={null} modelPicker />
         </div>
       </div>
     </main>

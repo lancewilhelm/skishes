@@ -1,6 +1,6 @@
 import type { HarnessInfo, ModelInfo } from "@skishes/protocol";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useDismiss } from "../hooks.ts";
+import { useDismiss, usePhoneLayout } from "../hooks.ts";
 import { providerChoices } from "../providers.ts";
 import {
   effortName,
@@ -60,6 +60,8 @@ export function ModelPicker({
   const harnesses = providers ?? all;
   const models = useStore((s) => s.models);
   const [open, setOpen] = useState(false);
+  // A phone shows the choices in a sheet from the bottom of the screen instead of a menu.
+  const phone = usePhoneLayout();
   const root = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ direction: "up" | "down"; height: number } | null>(null);
   const close = () => setOpen(false);
@@ -71,7 +73,7 @@ export function ModelPicker({
   }, [value.harness, open]);
 
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open || phone) return;
     const measure = () => {
       const button = root.current?.getBoundingClientRect();
       if (!button) return;
@@ -85,7 +87,7 @@ export function ModelPicker({
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, [open, direction]);
+  }, [open, phone, direction]);
 
   useEffect(() => {
     if (!open) return;
@@ -107,6 +109,17 @@ export function ModelPicker({
     };
   }, [open]);
 
+  const choices = (
+    <ModelChoices
+      value={value}
+      harnesses={harnesses}
+      models={models}
+      modelOnly={modelOnly}
+      switching={switching}
+      onChange={onChange}
+    />
+  );
+
   return (
     <div className={pill === undefined ? "agent-model-picker" : "pill-root"} ref={root}>
       <button
@@ -127,24 +140,57 @@ export function ModelPicker({
           <Icon name="down" size={14} />
         )}
       </button>
-      {open && (
+      {open && phone && (
+        <ModelSheet close={close}>
+          {choices}
+          <ModelPickerFooter close={close} />
+        </ModelSheet>
+      )}
+      {open && !phone && (
         <div
           className={`menu wide ${place?.direction ?? direction ?? "down"}${pill === undefined ? " agent-model-menu" : ""}`}
           role="menu"
           style={place ? { maxHeight: place.height } : undefined}
         >
-          <ModelChoices
-            value={value}
-            harnesses={harnesses}
-            models={models}
-            modelOnly={modelOnly}
-            switching={switching}
-            onChange={onChange}
-          />
+          {choices}
           <ModelPickerFooter close={close} />
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * The choices in a sheet from the bottom of a phone's screen. It stays inside the picker's element,
+ * so a press in it does not count as a press outside the picker.
+ */
+function ModelSheet({ close, children }: { close: () => void; children: ReactNode }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current;
+    if (element && !element.open) element.showModal();
+    return () => {
+      if (element?.open) element.close();
+    };
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      className="model-sheet"
+      aria-label="Choose the provider and model"
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) close();
+      }}
+    >
+      <div className="menu model-sheet-body" role="menu" tabIndex={-1}>
+        <div className="model-sheet-grab" aria-hidden="true" />
+        {children}
+      </div>
+    </dialog>
   );
 }
 
