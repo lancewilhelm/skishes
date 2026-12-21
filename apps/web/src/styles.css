@@ -11587,7 +11587,8 @@ button.profile-row-warn:hover {
   margin-top: 14px;
 }
 
-.notice.warn.passcode-strength {
+.notice.warn.passcode-strength,
+.notice.warn.locked-provider-note {
   margin: 0;
   font-size: 13px;
   line-height: 1.5;

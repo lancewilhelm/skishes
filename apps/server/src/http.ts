@@ -767,6 +767,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       PATCH: api(async (req, _server, ctx) => {
         const edit = readAgentEdit(await readJson(req), ctx);
         const id = req.params.id!;
+        // Keeping a locked Skish open needs its passcode in this session, as reading it does.
+        if (edit.runWhileLocked !== undefined) ownAgent(id, ctx);
         const agent = options.agents.update(id, edit, ctx.person.id);
         if (edit.tools !== undefined || edit.builtInTools !== undefined) chat.resetSessionsForAgent(agent.id, ctx.person.id);
         if (edit.name !== undefined) chat.updateGroupNames(agent.id, ctx.person.id);
@@ -1670,7 +1672,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       access: options.accessFor(agent),
       voice: agent.voice,
       skills: agent.skills,
-      ...(agent.locked ? { locked: true as const, unlocked: isUnlocked(agent) } : {}),
+      ...(agent.locked ? { locked: true as const, unlocked: isUnlocked(agent), runWhileLocked: agent.runWhileLocked } : {}),
     };
   }
 
@@ -1710,6 +1712,10 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     if (body.builtInTools !== undefined) {
       if (ctx.sessionId === null) throw new AuthError(403, "Sign in to turn a Skish's web, shell, or file tools on or off.");
       edit.builtInTools = readBuiltInToolsPatch(body.builtInTools);
+    }
+    if (body.runWhileLocked !== undefined) {
+      if (typeof body.runWhileLocked !== "boolean") throw new ChatError(400, "runWhileLocked must be true or false.");
+      edit.runWhileLocked = body.runWhileLocked;
     }
     if (body.taskPreauthorization !== undefined) {
       if (ctx.sessionId === null) throw new AuthError(403, "Sign in to choose which schedule changes a Skish may make on its own.");
@@ -2254,7 +2260,6 @@ function readPreferencesPatch(body: Record<string, unknown>): UpdatePreferencesR
   readField(body, patch, "siteIcons", isFlag, "siteIcons must be true or false.");
   readField(body, patch, "contextStats", isFlag, "contextStats must be true or false.");
   readField(body, patch, "localVoice", isFlag, "localVoice must be true or false.");
-  readField(body, patch, "lockedSkishes", isFlag, "lockedSkishes must be true or false.");
   readField(body, patch, "voiceInterruption", isVoiceInterruption, "voiceInterruption must be \"speech\" or \"tap\".");
   readField(body, patch, "voiceProgress", isFlag, "voiceProgress must be true or false.");
   readField(body, patch, "confetti", isFlag, "confetti must be true or false.");

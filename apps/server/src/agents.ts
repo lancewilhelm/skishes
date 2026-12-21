@@ -90,6 +90,11 @@ interface AgentSettings {
    * encrypted vault. Only Skishes sets it, when the person creates a locked Skish.
    */
   locked?: true;
+  /**
+   * For a locked Skish: keep its vault open from the first unlock until the host restarts, so that
+   * its scheduled tasks run while it is locked. Only a signed-in person sets it.
+   */
+  runWhileLocked?: true;
 }
 
 /**
@@ -110,6 +115,8 @@ export interface VaultProfile {
   instructions(personId: string, agentId: string): string | null;
   /** Saves the instructions. Throws while the vault is closed. */
   setInstructions(personId: string, agentId: string, text: string): void;
+  /** Whether a locked Skish is hidden from the current reader, which is another Skish's turn. */
+  hidden(personId: string, agentId: string): boolean;
 }
 
 /** What an agent may reach while it runs. */
@@ -163,6 +170,8 @@ export interface Agent {
   skills: string[];
   /** Whether the agent is a locked Skish. See "Locked Skishes" in docs/spec.md. */
   locked: boolean;
+  /** For a locked Skish: whether its scheduled tasks run while it is locked. */
+  runWhileLocked: boolean;
 }
 
 export class AgentNotFoundError extends Error {
@@ -217,6 +226,8 @@ export interface AgentEdit {
   taskPreauthorization?: Partial<TaskPreauthorization>;
   /** Only a signed-in person sets it, in the agent's Tools settings. Agent tools never do. */
   builtInTools?: Partial<BuiltInTools>;
+  /** Only a signed-in person sets it, for a locked Skish. Agent tools never do. */
+  runWhileLocked?: boolean;
   /** Only the person sets it, in settings or on an approval card. Null follows their preference. */
   skillPermission?: SkillPermission | null;
   /** A bot or letters. Pictures are set with `setAvatarImage`. */
@@ -389,9 +400,15 @@ export class Agents {
 
   /**
    * Loads one person's agent. Returns null if it does not exist, and throws AgentConfigError if its
-   * settings are not valid.
+   * settings are not valid. Another Skish's turn finds no locked Skish but itself, so that the tools
+   * that list, message, or change Skishes answer as if it did not exist.
    */
   get(id: string, personId = DEFAULT_PERSON_ID): Agent | null {
+    const agent = this.read(id, personId);
+    return agent?.locked && this.vaultProfile?.hidden(personId, id) ? null : agent;
+  }
+
+  private read(id: string, personId: string): Agent | null {
     if (!AGENT_ID.test(id) || !PERSON_ID_RE.test(personId)) return null;
     const root = this.personAgentsRoot(personId);
     const dir = join(root, id);
@@ -462,6 +479,7 @@ export class Agents {
       voice: settings.voice ?? DEFAULT_SPEECH_VOICE,
       skills: settings.skills,
       locked: settings.locked === true,
+      runWhileLocked: settings.locked === true && settings.runWhileLocked === true,
     };
   }
 
@@ -751,6 +769,11 @@ function applyEditToRaw(
     if (edit.skillPermission) raw.skillPermission = edit.skillPermission;
     else delete raw.skillPermission;
   }
+  if (edit.runWhileLocked !== undefined) {
+    if (!current.locked) throw new AgentInputError("Only a locked Skish can run its scheduled tasks while it is locked.");
+    if (edit.runWhileLocked) raw.runWhileLocked = true;
+    else delete raw.runWhileLocked;
+  }
   if (edit.avatar !== undefined) {
     if (edit.avatar.kind === "image" && current.avatar.kind !== "image") {
       throw new AgentInputError("Upload a picture to use one.");
@@ -839,6 +862,7 @@ function parseSettings(id: string, raw: unknown): AgentSettings {
     // So does an unknown voice, such as one that a later Skishes removed. The agent uses Alba.
     ...(isLocalSpeechVoice(value.voice) ? { voice: value.voice } : {}),
     ...(field("locked" as keyof AgentSettings, isBoolean, "true or false") === true ? { locked: true as const } : {}),
+    ...(field("runWhileLocked" as keyof AgentSettings, isBoolean, "true or false") === true ? { runWhileLocked: true as const } : {}),
   };
 }
 

@@ -17,11 +17,13 @@ import {
   removeScheduledTask,
   runScheduledTaskNow,
   saveScheduledTask,
+  setRunWhileLocked,
   toggleScheduledTask,
   useAgentTasks,
   useStore,
 } from "../store.ts";
 import { Icon } from "./Icon.tsx";
+import { Switch } from "./Switch.tsx";
 import { ModelPickerField, type ModelPickerValue } from "./ModelPicker.tsx";
 import { confirmAction } from "../confirm.ts";
 import { Segments } from "./Segments.tsx";
@@ -94,6 +96,20 @@ export function ScheduledTasksPane({ agent, taskId }: { agent: AgentSummary; tas
           New task
         </button>
       </div>
+      {agent.locked && (
+        <Switch
+          label="Run scheduled tasks while locked"
+          on={agent.runWhileLocked === true}
+          onChange={(on) => void setRunWhileLocked(agent.id, on)}
+        >
+          <strong>Run scheduled tasks while locked</strong>
+          <span className="field-note">
+            {agent.name} stays open on this host from your first unlock until the host restarts, so that its tasks run on
+            time. Each browser still needs your passcode, and a copy of the data folder still holds only encrypted text.
+            When this is off, its tasks wait until you unlock it.
+          </span>
+        </Switch>
+      )}
 
       {tasks.length === 0 ? (
         <EmptyState
@@ -459,7 +475,7 @@ function TaskForm({
           )}
         </div>
 
-        <label className="field">
+        {!agent.locked && <label className="field">
           <span>Workspace script (optional)</span>
           <input
             type="text"
@@ -472,7 +488,7 @@ function TaskForm({
             Command that runs inside {agent.name}'s workspace with access to <code>skishes tool</code>. Leave Prompt empty
             to run only the script, or include a Prompt to wake the Skish only when the script prints output.
           </p>
-        </label>
+        </label>}
 
         <label className="field">
           <span>{hasScript ? "Prompt (optional when a script is set)" : "Prompt"}</span>

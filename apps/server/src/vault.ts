@@ -583,12 +583,18 @@ export class Vaults implements VaultProfile {
 
   private closeIfIdle(personId: string, agentId: string): void {
     if (this.unlocks.get(vaultKey(personId, agentId))?.size) return;
+    // Run scheduled tasks while locked keeps the vault open until the host restarts.
+    if (this.options.store.asHost(() => this.options.agents.get(agentId, personId)?.runWhileLocked)) return;
     if (this.options.store.asHost(() => this.isBusy(personId, agentId))) return;
     try {
       this.closeVault(personId, agentId);
     } catch (error) {
       console.error(`Skishes could not close the vault of ${vaultKey(personId, agentId)}: ${error instanceof Error ? error.message : String(error)}`);
     }
+  }
+
+  hidden(personId: string, agentId: string): boolean {
+    return this.options.store.hidesAgent(personId, agentId);
   }
 
   // Instructions, which a locked Skish keeps in its vault

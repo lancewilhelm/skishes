@@ -573,6 +573,8 @@ export class VaultLockedError extends Error {
 export interface Viewer {
   /** The session, as `streamScope` names it, or null for a turn. */
   session: string | null;
+  /** Set for a Skish's turn, which does not see other locked Skishes at all, not even their names. */
+  turn?: true;
   /** The keys (`vaultKey`) of the vaults that the viewer may read. */
   vaults: ReadonlySet<string>;
 }
@@ -678,6 +680,12 @@ export class Store {
   canView(personId: string, agentId: string): boolean {
     const viewer = this.viewers.getStore();
     return !viewer || viewer.vaults.has(vaultKey(personId, agentId));
+  }
+
+  /** Whether the current reader is another Skish's turn, from which a locked Skish is hidden. */
+  hidesAgent(personId: string, agentId: string): boolean {
+    const viewer = this.viewers.getStore();
+    return viewer?.turn === true && !viewer.vaults.has(vaultKey(personId, agentId));
   }
 
   /** The key of the open vault that holds a thread, or null when the thread is in `skishes.db` or nowhere. */
@@ -3944,7 +3952,6 @@ export class Store {
       siteIcons: patch.siteIcons ?? current.siteIcons,
       contextStats: patch.contextStats ?? current.contextStats,
       localVoice: patch.localVoice ?? current.localVoice,
-      lockedSkishes: patch.lockedSkishes ?? current.lockedSkishes,
       voiceInterruption: patch.voiceInterruption ?? current.voiceInterruption,
       voiceProgress: patch.voiceProgress ?? current.voiceProgress,
       confetti: patch.confetti ?? current.confetti,
@@ -4717,7 +4724,6 @@ function normalizePreferences(value: unknown): UserPreferences {
     siteIcons: typeof data.siteIcons === "boolean" ? data.siteIcons : DEFAULT_PREFERENCES.siteIcons,
     contextStats: typeof data.contextStats === "boolean" ? data.contextStats : DEFAULT_PREFERENCES.contextStats,
     localVoice: typeof data.localVoice === "boolean" ? data.localVoice : DEFAULT_PREFERENCES.localVoice,
-    lockedSkishes: typeof data.lockedSkishes === "boolean" ? data.lockedSkishes : DEFAULT_PREFERENCES.lockedSkishes,
     voiceInterruption: isVoiceInterruption(data.voiceInterruption) ? data.voiceInterruption : DEFAULT_PREFERENCES.voiceInterruption,
     voiceProgress: typeof data.voiceProgress === "boolean" ? data.voiceProgress : DEFAULT_PREFERENCES.voiceProgress,
     confetti: typeof data.confetti === "boolean" ? data.confetti : DEFAULT_PREFERENCES.confetti,

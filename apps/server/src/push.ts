@@ -42,11 +42,15 @@ const PUSH_SERVICE_DOMAINS = ["fcm.googleapis.com", "push.services.mozilla.com",
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
+const LOCKED_ALERT = "A locked Skish sent a message";
+
 type PushNotificationKind = "scheduled" | "approval" | "reply" | "test";
 
 interface PushNotificationPayload {
   title: string;
   body: string;
+  /** The agent that the alert is about. A locked Skish's alert says only that one sent a message. */
+  agentId?: string;
   url: string;
   threadId?: string;
   tag?: string;
@@ -334,6 +338,7 @@ export class PushService {
     await this.notify(personId, "approval", {
       title,
       body,
+      agentId: request.agentId,
       url: `/t/${encodeURIComponent(request.threadId)}`,
       threadId: request.threadId,
       tag: `skishes-request-${request.id}`,
@@ -363,9 +368,11 @@ export class PushService {
     const vapid = this.ensureVapidKeys();
     const publicUrl = this.options.getPublicUrl();
     const subject = publicUrl && publicUrl.startsWith("https://") ? publicUrl : "mailto:skishes@skishes.local";
+    // A push service and a lock screen can show the alert, so a locked Skish's alert has no name and no text.
+    const locked = payload.agentId !== undefined && this.options.store.isLocked(personId, payload.agentId);
     const jsonPayload = JSON.stringify({
-      title: truncate(payload.title, 100),
-      body: truncate(payload.body, MAX_BODY_CHARS),
+      title: locked ? "Skishes" : truncate(payload.title, 100),
+      body: locked ? LOCKED_ALERT : truncate(payload.body, MAX_BODY_CHARS),
       url: payload.url,
       ...(payload.threadId ? { threadId: payload.threadId } : {}),
       ...(payload.tag ? { tag: payload.tag } : {}),
@@ -442,6 +449,7 @@ export class PushService {
     await this.notify(personId, kind, {
       title,
       body,
+      agentId: message.fromAgentId ?? thread.agentId,
       url: `/t/${encodeURIComponent(thread.id)}`,
       threadId: thread.id,
       tag: message.card?.kind === "task-notice" ? `skishes-task-${message.card.taskId}` : `skishes-thread-${thread.id}`,

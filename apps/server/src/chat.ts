@@ -317,7 +317,7 @@ export class ChatService {
     return this.store.listThreads(personId).map(publicThread);
   }
 
-  /** Starts a thread with an agent. Without an agent ID, it uses the person's first agent. */
+  /** Starts a thread with an agent. Without an agent ID, it uses the person's first agent that is not locked. */
   createThread(
     agentId: string | undefined,
     choice: ThreadChoice & {
@@ -356,7 +356,9 @@ export class ChatService {
   /** The title, agent, harness, and model choices of a new thread, from the agent's settings. */
   private newThreadSettings(agentId: string | undefined, choice: ThreadChoice, personId: string) {
     if (agentId === undefined) {
-      agentId = this.agents.list(personId)[0]?.id;
+      // A locked Skish is never the default, unless it is the person's only one.
+      const agents = this.agents.list(personId);
+      agentId = (agents.find((agent) => !agent.locked) ?? agents[0])?.id;
       if (!agentId) throw new ChatError(409, "Create an agent first.");
     }
     const agent = this.loadAgent(agentId, personId);
@@ -2139,7 +2141,7 @@ export class ChatService {
       else parentSignal.addEventListener("abort", onParentAbort, { once: true });
     }
     // The turn reads as its own Skish, so it sees its own vault and no other, whoever started it.
-    const viewer = { session: null, vaults: new Set([vaultKey(thread.personId, agent.id)]) };
+    const viewer = { session: null, turn: true as const, vaults: new Set([vaultKey(thread.personId, agent.id)]) };
     const done = this.store.asViewer(viewer, () => this.runTurn({
       personId: thread.personId,
       agentId: agent.id,

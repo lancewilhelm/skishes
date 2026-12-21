@@ -929,6 +929,8 @@ export interface AgentSummary {
    */
   locked?: true;
   unlocked?: boolean;
+  /** For a locked Skish: whether its vault stays open until the host restarts, so that its scheduled tasks run while it is locked. */
+  runWhileLocked?: boolean;
   /** How the agent looks: an animated bot, letters, or a picture. */
   avatar: AgentAvatar;
   /** The default provider ID for new conversations, such as "chatgpt". */
@@ -987,6 +989,8 @@ export interface AgentInput {
   taskPreauthorization?: Partial<TaskPreauthorization>;
   /** Requires a signed-in session. The agent's own tools cannot change it, and a new agent has all of them. */
   builtInTools?: Partial<BuiltInTools>;
+  /** For a locked Skish: keep it open until the host restarts, so that its scheduled tasks run while it is locked. Needs it unlocked. */
+  runWhileLocked?: boolean;
   /** The agent's own tools cannot change it. Null follows the person's preference. */
   skillPermission?: SkillPermission | null;
   /** The voice for local voice calls. A new agent without one uses Alba. */
@@ -1254,8 +1258,6 @@ export interface UserPreferences {
   contextStats: boolean;
   /** Whether this person can start a local voice call. Off by default. */
   localVoice: boolean;
-  /** Whether this person can make locked Skishes, which Labs offers while they are new. Off by default. */
-  lockedSkishes: boolean;
   /** Whether talking over the agent stops it ("speech"), or only the Stop button does ("tap"). */
   voiceInterruption: VoiceInterruption;
   /** Whether a call plays a soft tone and short spoken updates while the agent works. On by default. */
