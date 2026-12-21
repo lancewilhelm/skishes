@@ -544,15 +544,21 @@ Skishes creates the `workspace/` folder the first time the agent runs. Changes t
 ### Locked Skishes
 
 A locked Skish keeps its chats, notes, and instructions in an encrypted file, and they open only
-with its own passcode. To make one, turn on **Lock this Skish** in **New Skish** and choose a
-passcode for it: 6 characters or more. A passcode of 12 characters or four words is much stronger
-than a short one, and Skishes warns you when yours is weak. Save the recovery key that Skishes
-shows once. It can set a new passcode for that Skish, and nothing else can. If the Skish uses
-Claude Subscription, Skishes warns you that it writes each conversation to temporary files on this
-host, outside the vault, while it answers.
+with its own passcode. To make one, turn on **Lock this Skish** in **New Skish** and press **Create
+locked Skish**. If the Skish uses Claude Subscription, Skishes first warns you that it writes each
+conversation to temporary files on this host, outside the vault, while it answers. A short dialog
+then takes three steps:
 
-**Planned:** adding Face ID or Touch ID for a Skish while you lock it, and later in its settings.
-It needs HTTPS, or `localhost` on the host's own computer.
+1. **Passcode:** 6 characters or more, typed twice. The meter shows how strong it is. A passcode
+   of 12 characters or four words is much stronger than a short one, and Skishes warns you when
+   yours is weak.
+2. **Recovery key:** save it somewhere safe, such as a password manager. Skishes shows it only
+   once. It can set a new passcode for that Skish, and nothing else can.
+3. **Face ID, Touch ID, or Windows Hello,** named for your device: turn it on to open the Skish
+   without typing, or skip it. It needs HTTPS, or `localhost` on the host's own computer, and
+   the step says so when the page cannot use it.
+
+**Planned:** adding or removing a passkey later, in the Skish's settings.
 
 Each browser session unlocks it on its own. It locks again after 5 minutes without use, after a
 minute with the page hidden, at sign-out, when the host restarts, or when you press the lock in its
@@ -561,12 +567,13 @@ and its pages show the passcode screen. For now, a locked Skish cannot use files
 attachments, skills, or other Skishes, and it cannot have a Discord or Slack bot.
 
 To lock a Skish that you already have, open its settings and press **Lock <name>** under
-**Private lock**, then choose its passcode. Skishes first lists what stops the lock (files in its workspace, pages, a
+**Private lock**. Skishes first lists what stops the lock (files in its workspace, pages, a
 Discord or Slack bot, or script tasks) and what other Skishes already read (its chats with them,
 its groups, and the About you entries that it saved), with a **Delete** button for each. Locking
 moves its chats, notes, tasks, and instructions into the vault, deletes its attachments, takes it
 out of its groups, and removes its plain copy from `skishes.db` and from the update backups.
-Copies that Skishes did not make, such as Time Machine, still hold plain text. **Remove the lock**
+Copies that Skishes did not make, such as Time Machine, still hold plain text. **Lock <name>**
+then opens the same three steps. **Remove the lock**
 in the same place moves everything back as plain text.
 
 Other Skishes cannot see a locked Skish at all, even while you have it open: they cannot list it,

@@ -8,10 +8,59 @@ import type { PasskeySummary } from "@skishes/protocol";
 
 /** Whether this browser can use a passkey here. WebAuthn needs HTTPS or localhost, and a host name, not an IP address. */
 export function passkeysAvailable(): boolean {
-  return typeof window !== "undefined"
-    && window.isSecureContext
-    && typeof window.PublicKeyCredential === "function"
-    && !/^\d+\.\d+\.\d+\.\d+$|^\[/.test(location.hostname);
+  return pageAllowsPasskeys() && typeof window.PublicKeyCredential === "function";
+}
+
+function pageAllowsPasskeys(): boolean {
+  return typeof window !== "undefined" && window.isSecureContext && !/^\d+\.\d+\.\d+\.\d+$|^\[/.test(location.hostname);
+}
+
+/**
+ * Whether a passkey can open a locked Skish from this page: `ready`; `address` when the page is at
+ * an IP address or over HTTP; `browser` when the browser has no WebAuthn or says that it lacks the
+ * PRF extension; or `device` when the device has no built-in unlock, so only a phone or a security
+ * key can be used. A browser that does not say whether it has PRF finds out when the passkey is made.
+ */
+export async function passkeySupport(): Promise<"ready" | "address" | "browser" | "device"> {
+  if (!pageAllowsPasskeys()) return "address";
+  const credential = window.PublicKeyCredential as (typeof PublicKeyCredential & {
+    getClientCapabilities?: () => Promise<Record<string, boolean | undefined>>;
+  }) | undefined;
+  if (typeof credential !== "function") return "browser";
+  const capabilities = await credential.getClientCapabilities?.().catch(() => undefined);
+  if (capabilities?.["extension:prf"] === false) return "browser";
+  const builtIn = await credential.isUserVerifyingPlatformAuthenticatorAvailable().catch(() => false);
+  return builtIn ? "ready" : "device";
+}
+
+/** The built-in unlock on this device, as a person knows it, for the words around adding a passkey. */
+export interface DeviceUnlock {
+  /** The unlock's name, such as "Touch ID". */
+  name: string;
+  /** The step's short label. */
+  step: string;
+  /** The device, such as "this Mac". */
+  device: string;
+  /** The passkey's label in the Skish's settings. */
+  label: string;
+  /** The button that adds it. */
+  button: string;
+}
+
+/**
+ * Names this device's unlock from the browser's description of it. An iPhone or iPad gets "Face ID
+ * or Touch ID", because a page cannot tell which one it has.
+ */
+export function deviceUnlock(agent = typeof navigator === "undefined" ? "" : navigator.userAgent, touch = typeof navigator === "undefined" ? 0 : navigator.maxTouchPoints): DeviceUnlock {
+  if (/iPhone/.test(agent)) return { name: "Face ID or Touch ID", step: "Face ID", device: "this iPhone", label: "iPhone", button: "Turn it on" };
+  // iPadOS describes itself as a Mac, but a Mac has no touch screen.
+  if (/iPad/.test(agent) || (/Macintosh/.test(agent) && touch > 1)) {
+    return { name: "Face ID or Touch ID", step: "Face ID", device: "this iPad", label: "iPad", button: "Turn it on" };
+  }
+  if (/Android/.test(agent)) return { name: "your fingerprint or screen lock", step: "Fingerprint", device: "this phone", label: "Android phone", button: "Turn it on" };
+  if (/Mac/.test(agent)) return { name: "Touch ID", step: "Touch ID", device: "this Mac", label: "Mac", button: "Use Touch ID" };
+  if (/Windows/.test(agent)) return { name: "Windows Hello", step: "Windows Hello", device: "this PC", label: "Windows Hello", button: "Use Windows Hello" };
+  return { name: "a passkey", step: "Passkey", device: "this device", label: "Passkey", button: "Add a passkey" };
 }
 
 /** Makes a passkey for Skishes and reads its secret. Throws an error with a message for the person. */

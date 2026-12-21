@@ -1,11 +1,11 @@
-import { type AgentSummary, type LockCheck, PASSCODE_MIN_LENGTH } from "@skishes/protocol";
-import { type FormEvent, useEffect, useState } from "react";
+import type { AgentSummary, LockCheck } from "@skishes/protocol";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { confirmAction } from "../confirm.ts";
 import { errorMessage } from "../errors.ts";
 import { addLock, checkLock, deleteProfileEntry, deleteSharedThread, removeLock } from "../store.ts";
 import { Field } from "./Field.tsx";
 import { LockedProviderNote } from "./LockedProviderNote.tsx";
-import { RecoveryKey } from "./RecoveryKey.tsx";
+import { LockDialog, type LockOutcome } from "./LockDialog.tsx";
 
 /**
  * Locks a Skish that already has history, or removes a lock, on the Skish's settings page. Before
@@ -14,18 +14,28 @@ import { RecoveryKey } from "./RecoveryKey.tsx";
 export function PrivateLockCard({ agent }: { agent: AgentSummary }) {
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState<string | null>(null);
-  // The card holds the new recovery key, because the Skish counts as locked as soon as the lock ends.
-  const [locked, setLocked] = useState<{ recoveryKey: string; text: string } | null>(null);
+  // The card holds the lock dialog, because the Skish counts as locked as soon as its first step ends.
+  const [locking, setLocking] = useState(false);
+  const outcome = useRef<string | null>(null);
+
+  const lock = async (passcode: string): Promise<LockOutcome> => {
+    const result = await addLock(agent.id, passcode);
+    if (typeof result === "string") return result;
+    const failed = result.backupsFailed.length
+      ? ` Skishes could not clean ${result.backupsFailed.length === 1 ? "one update backup" : `${result.backupsFailed.length} update backups`} (${result.backupsFailed.join(", ")}), so delete ${result.backupsFailed.length === 1 ? "it" : "them"} from the backups folder.`
+      : "";
+    outcome.current = `${agent.name} is locked, and its plain copy is gone from skishes.db${result.backupsCleaned ? " and the update backups" : ""}.${failed}`;
+    return { agentId: agent.id, recoveryKey: result.recoveryKey };
+  };
+
   return (
     <section className="profile-card" aria-labelledby="private-lock-heading">
       <div className="profile-card-head"><h3 id="private-lock-heading">Private lock</h3></div>
-      {locked ? (
-        <RecoveryKey agentName={agent.name} value={locked.recoveryKey} onDone={() => { setDone(locked.text); setLocked(null); }} />
-      ) : open ? (
+      {open && !locking ? (
         agent.locked ? (
           <RemoveLockForm agent={agent} onDone={(text) => { setOpen(false); setDone(text); }} />
         ) : (
-          <AddLockForm agent={agent} onLocked={(result) => { setOpen(false); setLocked(result); }} onDone={(text) => { setOpen(false); setDone(text); }} />
+          <AddLockForm agent={agent} onLock={() => setLocking(true)} onDone={(text) => { setOpen(false); setDone(text); }} />
         )
       ) : (
         <div className="profile-row">
@@ -42,44 +52,34 @@ export function PrivateLockCard({ agent }: { agent: AgentSummary }) {
           </button>
         </div>
       )}
+      {locking && (
+        <LockDialog
+          agent={agent}
+          lock={lock}
+          onClose={(agentId) => {
+            setLocking(false);
+            if (!agentId) return;
+            setOpen(false);
+            setDone(outcome.current);
+          }}
+        />
+      )}
     </section>
   );
 }
 
-function AddLockForm({ agent, onLocked, onDone }: {
+function AddLockForm({ agent, onLock, onDone }: {
   agent: AgentSummary;
-  onLocked: (result: { recoveryKey: string; text: string }) => void;
+  onLock: () => void;
   onDone: (text: string | null) => void;
 }) {
   const [check, setCheck] = useState<LockCheck | null>(null);
-  const [passcode, setPasscode] = useState("");
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const reload = () => {
     checkLock(agent.id).then(setCheck, (failure: unknown) => setError(errorMessage(failure)));
   };
   useEffect(reload, [agent.id]);
-
-  const lock = async (event: FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    setError(null);
-    const result = await addLock(agent.id, passcode);
-    setBusy(false);
-    if (typeof result === "string") {
-      setError(result);
-      return;
-    }
-    setPasscode("");
-    const failed = result.backupsFailed.length
-      ? ` Skishes could not clean ${result.backupsFailed.length === 1 ? "one update backup" : `${result.backupsFailed.length} update backups`} (${result.backupsFailed.join(", ")}), so delete ${result.backupsFailed.length === 1 ? "it" : "them"} from the backups folder.`
-      : "";
-    onLocked({
-      recoveryKey: result.recoveryKey,
-      text: `${agent.name} is locked, and its plain copy is gone from skishes.db${result.backupsCleaned ? " and the update backups" : ""}.${failed}`,
-    });
-  };
 
   const removeThread = async (thread: LockCheck["sharedThreads"][number]) => {
     const ok = await confirmAction({
@@ -104,7 +104,7 @@ function AddLockForm({ agent, onLocked, onDone }: {
   }
   const shared = check.sharedThreads.length + check.sharedMemories.length;
   return (
-    <form className="profile-card-body profile-form" onSubmit={(event) => void lock(event)}>
+    <div className="profile-card-body profile-form">
       <p className="field-note">
         Skishes moves {agent.name}'s chats, notes, scheduled tasks, and instructions into an encrypted vault, then rewrites skishes.db
         and the update backups so that no plain copy stays in them.
@@ -148,18 +148,14 @@ function AddLockForm({ agent, onLocked, onDone }: {
           : ""}
         Copies that Skishes did not make, such as Time Machine or a backup of the data folder, still hold plain text.
       </p>
-      {check.blockers.length === 0 && (
-        <Field label={`New passcode for ${agent.name}`} type="password" autoComplete="new-password" value={passcode} disabled={busy} required
-          minLength={PASSCODE_MIN_LENGTH} onChange={(event) => setPasscode(event.target.value)} />
-      )}
       {error && <p className="field-note error" role="alert">{error}</p>}
       <div className="proposal-actions">
         {check.blockers.length === 0 && (
-          <button type="submit" className="button primary" disabled={busy || [...passcode].length < PASSCODE_MIN_LENGTH}>{busy ? "Locking…" : `Lock ${agent.name}`}</button>
+          <button type="button" className="button primary" onClick={onLock}>{`Lock ${agent.name}`}</button>
         )}
-        <button type="button" className="button" disabled={busy} onClick={() => onDone(null)}>Cancel</button>
+        <button type="button" className="button" onClick={() => onDone(null)}>Cancel</button>
       </div>
-    </form>
+    </div>
   );
 }
 

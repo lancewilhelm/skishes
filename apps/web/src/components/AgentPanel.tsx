@@ -1,4 +1,4 @@
-import { type AgentSummary, PASSCODE_MIN_LENGTH, randomAvatar, type AgentAvatar as Avatar } from "@skishes/protocol";
+import { randomAvatar, type AgentAvatar as Avatar } from "@skishes/protocol";
 import { useEffect, useRef, useState } from "react";
 import { accentScope } from "../accent.ts";
 import {
@@ -10,7 +10,7 @@ import {
   useHarnesses,
   useStore,
 } from "../store.ts";
-import { RecoveryKey } from "./RecoveryKey.tsx";
+import { LockDialog, type LockOutcome } from "./LockDialog.tsx";
 import { Switch } from "./Switch.tsx";
 import { LockedProviderNote } from "./LockedProviderNote.tsx";
 import { AvatarEditor } from "./AvatarEditor.tsx";
@@ -72,40 +72,27 @@ function NewAgentForm() {
   const [instructions, setInstructions] = useState("");
   const [busy, setBusy] = useState(false);
   const [locked, setLocked] = useState(false);
-  const [passcode, setPasscode] = useState("");
-  const [lockError, setLockError] = useState<string | null>(null);
-  const [created, setCreated] = useState<{ agent: AgentSummary; recoveryKey: string } | null>(null);
+  // A locked Skish is made by the lock dialog, which asks for its passcode and shows its recovery key.
+  const [locking, setLocking] = useState(false);
+  const input = {
+    name,
+    ...choice,
+    instructions,
+    ...(avatar.kind !== "image" ? { avatar } : {}),
+  };
 
   const create = async () => {
+    if (locked) return setLocking(true);
     setBusy(true);
-    const input = {
-      name,
-      ...choice,
-      instructions,
-      ...(avatar.kind !== "image" ? { avatar } : {}),
-    };
-    if (locked) {
-      const result = await createLockedAgent(input, passcode);
-      setBusy(false);
-      setPasscode("");
-      if (typeof result === "string") setLockError(result);
-      else setCreated(result);
-      return;
-    }
     const result = await saveAgent(null, input);
     setBusy(false);
     if (result) openAgent(result.id);
   };
 
-  if (created) {
-    return (
-      <div className="drawer-form" {...accentScope(avatar)}>
-        <div className="drawer-scroll">
-          <RecoveryKey agentName={created.agent.name} value={created.recoveryKey} onDone={() => openAgent(created.agent.id)} />
-        </div>
-      </div>
-    );
-  }
+  const lock = async (passcode: string): Promise<LockOutcome> => {
+    const result = await createLockedAgent(input, passcode);
+    return typeof result === "string" ? result : { agentId: result.agent.id, recoveryKey: result.recoveryKey };
+  };
 
   return (
     <form
@@ -151,7 +138,7 @@ function NewAgentForm() {
           />
         </label>
         <div className="new-agent-lock">
-          <Switch label="Lock this Skish" on={locked} onChange={(on) => { setLocked(on); setLockError(null); }}>
+          <Switch label="Lock this Skish" on={locked} onChange={setLocked}>
             <strong>Lock this Skish</strong>
             <span className="field-note">
               Its chats, notes, and instructions are encrypted on this host, and they open only with its own passcode.
@@ -159,25 +146,21 @@ function NewAgentForm() {
             </span>
           </Switch>
           {locked && <LockedProviderNote harness={choice.harness} />}
-          {locked && (
-            <label className="field">
-              <span>{name.trim() || "This Skish"}'s passcode</span>
-              <input
-                type="password"
-                autoComplete="new-password"
-                value={passcode}
-                minLength={PASSCODE_MIN_LENGTH}
-                placeholder={`${PASSCODE_MIN_LENGTH} characters or more`}
-                onChange={(event) => setPasscode(event.target.value)}
-              />
-            </label>
-          )}
-          {lockError && <p className="field-note error" role="alert">{lockError}</p>}
         </div>
+        {locking && (
+          <LockDialog
+            agent={{ id: "new", name: name.trim(), avatar }}
+            lock={lock}
+            onClose={(agentId) => {
+              setLocking(false);
+              if (agentId) openAgent(agentId);
+            }}
+          />
+        )}
       </div>
       <footer className="drawer-foot">
         <span className="spacer" />
-        <button type="submit" className="button primary" disabled={busy || !name.trim() || (locked && [...passcode].length < PASSCODE_MIN_LENGTH)}>
+        <button type="submit" className="button primary" disabled={busy || locking || !name.trim()}>
           {locked ? "Create locked Skish" : "Create Skish"}
         </button>
       </footer>

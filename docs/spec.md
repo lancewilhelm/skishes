@@ -2848,12 +2848,15 @@ locked Skish on the host, every method runs as written.
 - After five wrong tries at one Skish, the host waits 30 seconds before the next try at it, and
   doubles the wait after each further wrong try, up to 15 minutes. Each Skish keeps its own count
   in `skishes.db`, so a restart does not reset it.
-- **Planned (slices 7 and 8):** locking opens one dialog with three steps, from **Lock this Skish**
-  in New Skish and from the **Private lock** card: the passcode with its meter, the recovery key,
-  and the device's own unlock (see **Face ID and Touch ID** below). The Skish's settings show one
-  line, and **Manage** opens a dialog with the passcode, the recovery key, each passkey, and
-  **Remove the lock**. Until then, New Skish and the card ask for the new passcode in a plain box,
-  and the passkeys cannot be changed.
+- **The lock dialog** (`apps/web/src/components/LockDialog.tsx`) opens from **Create locked Skish**
+  in New Skish and from **Lock <name>** on the **Private lock** card, in three steps: the passcode
+  with its meter and a second box to type it again, the recovery key, whose **Next** waits for
+  **I saved it somewhere safe**, and this device's own unlock (see **Face ID and Touch ID** below).
+  The Skish is locked when the first step ends, so Escape and **Cancel** close the dialog only
+  before then. The dialog renders at the end of the page, because New Skish is a form too.
+- **Planned (slice 8):** the Skish's settings show one line, and **Manage** opens a dialog with the
+  passcode, the recovery key, each passkey, and **Remove the lock**. Until then, the passkeys
+  cannot be changed after the lock.
 
 #### Unlocking and locking again
 
@@ -2888,11 +2891,14 @@ locked Skish on the host, every method runs as written.
   so the host does not check the passkey's signature. A wrong output counts as a wrong try.
   Changing the passcode keeps the passkeys, because they wrap the same vault key. Removing a
   passkey deletes its wrap. WebAuthn needs HTTPS or `localhost` with a host name, not an IP
-  address, so the button shows only there. **Planned (slice 7):** the third step of the lock
-  dialog names this device's unlock (Touch ID on a Mac, "Face ID or Touch ID" on an iPhone or
-  iPad, because a page cannot tell which, Windows Hello, or fingerprint or screen lock on Android).
-  When the page is at an IP address or over HTTP, when the device has no built-in unlock, or when
-  the browser lacks PRF, the step says why and what works instead.
+  address, so the button shows only there. The third step of the lock dialog names this device's
+  unlock from the browser's description of it (`deviceUnlock` in `apps/web/src/passkey.ts`):
+  Touch ID on a Mac, "Face ID or Touch ID" on an iPhone or iPad, because a page cannot tell which,
+  Windows Hello, or fingerprint or screen lock on Android. `passkeySupport` checks first: when the
+  page is at an IP address or over HTTP, or when the browser says that it lacks PRF, the step says
+  why and what works instead, and its button is **Finish**. When the device has no built-in unlock,
+  it offers a phone or a security key. A browser that does not say whether it has PRF finds out
+  when the passkey is made, and the step then shows the same words.
 
 #### How a locked Skish works with other Skishes
 
@@ -3071,7 +3077,18 @@ slice 3 moved it out.
    restart, removing the lock, and locking again worked, and no file held the chat's canary. The
    CLI prompt needs a terminal, so the run skipped it.
 7. **The lock dialog,** with the meter, the recovery key, and a third step for this device's
-   unlock. **Planned.**
+   unlock. **Built.**
+   *Check:* `apps/web/test/lock-dialog.test.ts` tests the name of each device's unlock and the
+   checks of a new passcode. Then `verify-skishes` on 2026-12-21, at `localhost` with Chrome's
+   virtual authenticator from one DevTools session: the meter said "2 more characters" and then
+   **Weak** with the warning, a second copy that did not match was refused, **Next** on the
+   recovery key waited for the box, Escape did nothing after the lock, the third step asked
+   "Open Journal with Touch ID on this Mac?", **Use Touch ID** added a passkey labeled Mac, and
+   after a reload the passkey opened the Skish. At `127.0.0.1`, the **Private lock** card's dialog
+   rated a four-word passcode **Strong**, with no device key, and its third step said that Face ID
+   and Touch ID need the HTTPS address. The run found three bugs, all fixed: the dialog's form
+   inside New Skish's form reloaded the page, Escape after the lock closed New Skish and the
+   dialog with it because focus had left the dialog, and the dialog lost the Skish's accent.
 8. **Manage,** with the summary line in settings, a new passcode, a new recovery key, passkeys,
    and the passkey first on the lock screen. **Planned.**
 
