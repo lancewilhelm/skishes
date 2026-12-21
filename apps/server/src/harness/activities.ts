@@ -241,11 +241,21 @@ export function describeSkishesTool(
       };
     }
     case "memory": {
+      // Name the block as the Memory page does, so the step says which memory changed.
+      const block = str("block");
+      const where = block === "profile" ? "About you" : block === "notes" ? "Skish notes" : "";
       const action = str("action");
-      if (action === "list") return { kind: "note", title: running ? "Checking saved memory" : "Checked saved memory" };
-      if (action === "add") return { kind: "note", title: running ? "Saving a memory" : "Saved a memory" };
-      if (action === "replace") return { kind: "note", title: running ? "Updating a memory" : "Updated a memory" };
-      if (action === "remove") return { kind: "note", title: running ? "Removing a memory" : "Removed a memory" };
+      if (action === "list") {
+        const what = where || "saved memory";
+        return { kind: "note", title: running ? `Checking ${what}` : `Checked ${what}` };
+      }
+      const titles: Record<string, [string, string, string]> = {
+        add: ["Saving", "Saved", "to"],
+        replace: ["Updating", "Updated", "in"],
+        remove: ["Removing", "Removed", "from"],
+      };
+      const verbs = titlesFor(titles, action);
+      if (verbs) return { kind: "note", title: `${verbs[running ? 0 : 1]} a memory${where ? ` ${verbs[2]} ${where}` : ""}` };
       return { kind: "note", title: running ? "Using memory" : "Used memory" };
     }
     case "save_scheduled_task": {

@@ -1070,6 +1070,20 @@ describe("Skishes' agent loop tools", () => {
     expect(describeSkishesTool("app_records_delete", {}, "done")).toEqual({ kind: "tool", title: "Removed app data" });
   });
 
+  test("names the memory block that a memory step reads or changes", () => {
+    const memory = (input: Record<string, unknown>, phase: "running" | "done" = "done") => describeSkishesTool("memory", input, phase)?.title;
+    expect(memory({ action: "add", block: "notes" })).toBe("Saved a memory to Skish notes");
+    expect(memory({ action: "add", block: "profile" }, "running")).toBe("Saving a memory to About you");
+    expect(memory({ action: "replace", block: "profile" })).toBe("Updated a memory in About you");
+    expect(memory({ action: "replace", block: "notes" }, "running")).toBe("Updating a memory in Skish notes");
+    expect(memory({ action: "remove", block: "notes" })).toBe("Removed a memory from Skish notes");
+    expect(memory({ action: "list", block: "profile" })).toBe("Checked About you");
+    expect(memory({ action: "list" })).toBe("Checked saved memory");
+    // A missing or unknown block keeps the plain title.
+    expect(memory({ action: "replace" })).toBe("Updated a memory");
+    expect(memory({ action: "remove", block: "elsewhere" }, "running")).toBe("Removing a memory");
+  });
+
   test("retries a burst rate limit from ChatGPT, and fails at once on the plan's usage limit", async () => {
     const instantSleep = async () => {};
     const burst = setup(
