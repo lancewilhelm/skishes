@@ -51,6 +51,7 @@ import {
   useStore,
 } from "../store.ts";
 import { Icon, type IconName } from "./Icon.tsx";
+import { SearchField } from "./SearchField.tsx";
 import { Switch } from "./Switch.tsx";
 import { ConversationsPane } from "./ConversationsPane.tsx";
 import { ComputersLabSettings } from "./ComputersLabSettings.tsx";
@@ -224,20 +225,17 @@ export function Settings({ view }: { view: SettingsView }) {
         </header>
         <div className="modal-body">
           <nav className="settings-nav grouped" aria-label="Settings sections">
-            <label className="settings-search">
-              <Icon name="search" size={14} />
-              <input
-                type="search"
-                placeholder="Search settings"
-                aria-label="Search settings"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                onKeyDown={(event) => {
-                  const first = groups[0]?.items[0];
-                  if (event.key === "Enter" && first) openSettings({ section: first.id });
-                }}
-              />
-            </label>
+            <SearchField
+              size="compact"
+              placeholder="Search settings"
+              aria-label="Search settings"
+              value={query}
+              onChange={setQuery}
+              onKeyDown={(event) => {
+                const first = groups[0]?.items[0];
+                if (event.key === "Enter" && first) openSettings({ section: first.id });
+              }}
+            />
             {person && (
               <button type="button" className="settings-profile-row" onClick={() => openYou()}>
                 <span className="person-avatar" aria-hidden="true">{personInitial(person.name)}</span>

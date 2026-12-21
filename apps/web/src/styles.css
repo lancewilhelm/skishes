@@ -1545,31 +1545,6 @@ textarea:focus-visible {
 
 .threads-search {
   flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
-  color: var(--faint);
-}
-
-.threads-search:focus-within {
-  outline: 2px solid var(--link);
-  outline-offset: 1px;
-}
-
-.threads-search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: none;
-  font: inherit;
-  font-size: 15px;
-  color: var(--text);
 }
 
 .threads-new {
@@ -2597,33 +2572,7 @@ textarea:focus-visible {
 }
 
 .emoji-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 36px;
   margin: 10px 10px 4px;
-  padding: 0 11px;
-  border-radius: 10px;
-  background: var(--hover);
-  color: var(--faint);
-}
-
-.emoji-search:focus-within {
-  outline: 2px solid var(--link);
-  outline-offset: -1px;
-}
-
-.emoji-search input {
-  flex: 1;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  font-size: 14px;
-  outline: none;
-  appearance: none;
 }
 
 .emoji-scroll {
@@ -4955,6 +4904,81 @@ button.link {
   margin: 24px 20px 0;
 }
 
+/* The one search field (SearchField.tsx) looks like the text fields above. The selectors are a
+   little more specific than usual so that the rules for fields and buttons around it do not win. */
+
+.search-field {
+  --search-height: 40px;
+  --search-font: 14px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.search-field.compact {
+  --search-height: 32px;
+  --search-font: 13px;
+}
+
+.search-field > svg {
+  position: absolute;
+  left: 10px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.search-field .search-field-input {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  height: var(--search-height);
+  padding: 0 34px 0 33px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--search-font);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.search-field .search-field-input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.search-field .search-field-input:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 1px;
+}
+
+.search-field > .search-field-clear[type="button"] {
+  position: absolute;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--hover);
+  color: var(--muted);
+}
+
+.search-field > .search-field-clear[type="button"]:hover {
+  background: var(--active);
+  color: var(--text);
+}
+
+/* A smaller text size makes Safari zoom the page when the field takes the cursor. */
+@media (pointer: coarse) {
+  .search-field,
+  .search-field.compact {
+    --search-font: 16px;
+  }
+}
+
 .field-note {
   margin: -6px 0 0;
   font-size: 12.5px;
@@ -6685,18 +6709,6 @@ dl.access-rows dd {
 
 .artifact-filter {
   width: 170px;
-  padding: 6px 10px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--bg);
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-}
-
-.artifact-filter:focus {
-  outline: none;
-  border-color: var(--accent);
 }
 
 .artifact-list {
@@ -9044,49 +9056,11 @@ button.delegation-agent-chip:focus-visible {
     min-width: 0;
     display: flex;
     align-items: center;
-    height: 48px;
-    padding: 0 1px 0 15px;
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    background: var(--surface);
+    gap: 4px;
   }
 
-  .mobile-search:focus-within {
-    outline: 2px solid var(--link);
-    outline-offset: 2px;
-  }
-
-  .mobile-search-field {
+  .mobile-search > .search-field {
     flex: 1;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    height: 100%;
-    color: var(--faint);
-    cursor: text;
-  }
-
-  .mobile-search input {
-    flex: 1;
-    min-width: 0;
-    height: 100%;
-    border: 0;
-    outline: 0;
-    background: none;
-    color: var(--text);
-    font: inherit;
-    font-size: 16px;
-    -webkit-appearance: none;
-    appearance: none;
-  }
-
-  .mobile-search input::placeholder {
-    color: var(--faint);
-  }
-
-  .mobile-search input::-webkit-search-cancel-button {
-    display: none;
   }
 
   .mobile-account {
@@ -9636,13 +9610,6 @@ button.delegation-agent-chip:focus-visible {
   .app.phone .main-body > .chat.empty,
   .app.phone .main-body > .app-view {
     padding-top: var(--head-space);
-  }
-
-  .app.phone .threads-search {
-    min-height: 44px;
-    border-color: transparent;
-    border-radius: 14px;
-    background: var(--m-fill);
   }
 
   /* Fade the messages behind the message box. */
@@ -10324,9 +10291,8 @@ button.delegation-agent-chip:focus-visible {
   gap: 8px;
 }
 
-.skill-find-row input {
+.skill-find-row .search-field {
   flex: 1;
-  min-width: 0;
 }
 
 .skill-find-row .button {
@@ -10809,34 +10775,6 @@ button.delegation-agent-chip:focus-visible {
   font-size: 13.5px;
 }
 
-.settings-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--surface);
-  color: var(--muted);
-}
-
-.settings-search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  padding: 0;
-  background: none;
-  font: inherit;
-  font-size: 13px;
-  color: var(--text);
-}
-
-.settings-search:focus-within {
-  border-color: var(--accent);
-}
-
 .settings-nav.grouped .settings-profile-row {
   margin-top: 10px;
   padding: 7px 10px;
@@ -11302,33 +11240,8 @@ button.profile-row-warn:hover {
 }
 
 .phone-settings-search {
-  display: flex;
-  align-items: center;
-  gap: 9px;
   flex-shrink: 0;
-  height: 46px;
   margin: 4px 14px 8px;
-  padding: 0 14px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--surface);
-  color: var(--muted);
-}
-
-.phone-settings-search:focus-within {
-  border-color: var(--accent);
-}
-
-.phone-settings-search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  padding: 0;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  font-size: 16px; /* iOS zooms in on a smaller field. */
 }
 
 .phone-settings-scroll {

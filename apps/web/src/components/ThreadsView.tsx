@@ -15,6 +15,7 @@ import { ChatPill } from "./ChatPill.tsx";
 import { ComposerMeta } from "./ComposerMeta.tsx";
 import { Composer } from "./Composer.tsx";
 import { Icon, RowTime, StatusDotMark } from "./Icon.tsx";
+import { SearchField } from "./SearchField.tsx";
 import { ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
 import { EmptyState } from "./EmptyState.tsx";
@@ -48,16 +49,13 @@ export function ThreadsView() {
     <main className="chat threads-view">
       <div className="column threads-toolbar">
         {total > 0 && (
-          <label className="threads-search">
-            <Icon name="search" size={16} />
-            <input
-              type="search"
-              value={query}
-              placeholder={`Search ${name}'s threads`}
-              aria-label={`Search ${name}'s threads`}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </label>
+          <SearchField
+            className="threads-search"
+            value={query}
+            placeholder={`Search ${name}'s threads`}
+            aria-label={`Search ${name}'s threads`}
+            onChange={setQuery}
+          />
         )}
         <button type="button" className="button threads-new" onClick={() => startThread(agentId)}>
           <Icon name="compose" size={16} />
