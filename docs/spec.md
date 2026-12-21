@@ -2717,7 +2717,8 @@ no new dependency.
   rows for a locked Skish.
 - **Keys.** A random 256-bit key encrypts the vault. The file's header stores that key twice:
   once wrapped with a key from the passcode (scrypt, N = 2^16, r = 8, about 70 ms and 64 MB once
-  per unlock), and once wrapped with a recovery key.
+  per unlock), joined with the device key when the passcode is a six-digit code, and once wrapped
+  with a recovery key.
 - **Unlock.** The host decrypts the file and opens it as an in-memory SQLite database
   (`Database.deserialize`, with `temp_store = MEMORY`). Search, compaction, and turns then work
   as they do for any Skish.
@@ -2764,9 +2765,19 @@ on the fake provider, so it checks Skishes' own storage, not a provider's.
 
 - **One passcode per person,** set on the **You** page, wraps the key of each of their vaults.
   Each unlock still opens one Skish in one browser session.
-- **A passphrase, not a PIN.** Someone who copies a vault can guess offline, without the host's
-  delay. At 70 ms a guess, a six-digit PIN falls within a day on one computer. The passcode needs
-  at least 12 characters or four words, and the host refuses the person's account password.
+- **A six-digit code or a passphrase.** Setup offers both. A six-digit code is quick to type, and
+  Skishes says plainly that it is weak: "A 6-digit code is easy to type, but someone who copies
+  this computer could guess it in about a day. A passphrase of 12 characters or four words is much
+  stronger." The reason is that someone who copies a vault can guess offline, without the host's
+  delay, and at 70 ms a guess a million codes take about 20 hours on one computer. The person can
+  change from one to the other later on the **You** page. The host refuses the person's account
+  password as either one.
+- **A device key for a six-digit code.** With a code, the vault's key is wrapped with the code
+  together with a random device key that the host keeps outside the data folder: in the macOS
+  Keychain, or on Linux in a file with mode `0600` under `~/.config/skishes/`. A copy of the data
+  folder or a Skishes backup then holds nothing to guess against. A copy of the whole machine
+  still does, so the warning stays. Opening a vault on another machine, such as after a restore,
+  needs the recovery key. A passphrase needs no device key, so a restored vault opens with it.
 - **Recovery key.** When the person sets the passcode, Skishes shows a recovery key once, as six
   groups of letters, and asks them to save it. The recovery key can set a new passcode. If the
   person loses both, the data in their vaults cannot be recovered, and Skishes says so before the

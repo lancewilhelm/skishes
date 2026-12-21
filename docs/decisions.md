@@ -15,9 +15,13 @@ usual and no dependency is added. The plan and its slices are in
 
 - **Not a second host.** A second `SKISHES_HOME` keeps a database that is just as readable unless it
   sits on an encrypted volume, and it needs its own sign-in, address, and provider sign-ins.
-- **One passcode per person, as a passphrase,** because someone who copies a vault can guess a short
-  PIN offline. A recovery key is shown once. Losing both loses the vault's data, because a reset
-  with the account password would let the host open the vault without the passcode.
+- **One passcode per person: a six-digit code or a passphrase.** A code makes the lock easy to use,
+  and Skishes says plainly that it is weak, because someone who copies a vault can guess a million
+  codes offline in about a day. With a code, a device key that the host keeps outside the data
+  folder (the macOS Keychain, or a `0600` file on Linux) also wraps the vault's key, so a copy of
+  the data folder or a backup holds nothing to guess against. A recovery key is shown once. Losing
+  both loses the vault's data, because a reset with the account password would let the host open
+  the vault without the passcode.
 - **Scheduled tasks wait while it is locked,** unless the person turns on **Run scheduled tasks
   while locked** for that Skish, which keeps the key in memory from the first unlock until the host
   restarts. A private journaling Skish with a nightly prompt is the case for it.
