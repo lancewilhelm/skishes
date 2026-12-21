@@ -723,7 +723,7 @@ through the host's proxy, with the person's local-network grants.
     `Cache-Control: private, no-store`.
   - Editing, uploading, renaming, and moving files are **Planned**.
 - **Synced preferences** (slice 2): Appearance preferences (theme, color, font,
-  whether the cursor in the message box takes the accent,
+  whether the cursor in the message box takes the accent, whether avatars fall asleep,
   whether the sidebar lists open threads, and which agents are pinned) are stored on the host per person and synced
   across all devices and sessions.
 - **App icon and color palettes:** the app icon is a glossy bubble "S" in a white sticker
@@ -3049,6 +3049,10 @@ These ideas have no assigned slice or release date.
   group threads in both thread mode and single-stream mode).
 - **Custom agent voices** made from a short recording, with Pocket TTS's voice copying.
   See the [open question](open-questions.md#how-should-people-make-a-custom-voice-from-their-own-recording).
+- **Tidying while asleep**: give the **Asleep** avatar state real work, such as tidying an
+  agent's memory or summarizing old threads the first time it falls asleep, so that the look
+  matches something true. Today it is only a look (see [avatars.md](avatars.md)). It would run
+  model calls that no one asked for, so it needs the same care as other background work.
 - **Memory v2 and consolidation** (a larger memory system with benchmarks, periodic
   consolidation and review of older memories, and importing memories from other assistants;
   see [memory.md](memory.md)).

@@ -3,6 +3,17 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-21. Sleep stays a look, and a person can turn it off
+
+**The Asleep avatar state stays cosmetic: nothing changes on the host when a Skish has been
+quiet for a day. Settings → Appearance → Avatars → Sleep when unused (`avatarSleep`, on by
+default) lets a person turn the look off.**
+
+- Sleep doesn't change what a Skish does, so it's a matter of taste. A person who would
+  rather not see dimmed avatars can keep every avatar awake.
+- Giving sleep real work, such as tidying memory, is in the spec's product backlog. It would
+  start model calls that no one asked for, so it waits for its own decision.
+
 ## 2026-12-21. A passkey's PRF output opens locked Skishes in place of the passcode
 
 **Face ID, Touch ID, and other passkeys open locked Skishes through WebAuthn's PRF extension: the

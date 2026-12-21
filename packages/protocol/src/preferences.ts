@@ -62,6 +62,7 @@ export const DEFAULT_PREFERENCES: Readonly<UserPreferences> = {
   palette: DEFAULT_PALETTE,
   avatarAccent: true,
   accentCursor: true,
+  avatarSleep: true,
   font: "sans",
   sidebarThreads: false,
   siteIcons: true,

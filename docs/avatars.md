@@ -258,12 +258,17 @@ When several states apply, the first one in this table wins.
 | Listening | The person is typing to this agent. | Leans in with wide eyes, nods twice, and tilts its head. |
 | Error | A reply failed in the last 10 seconds. | Sinks and shakes its head, then returns to idle. |
 | Done | A reply finished in the last 4 seconds. | Happy eyes, a hop with one spin, then idle. |
-| Asleep | No thread has changed for a day. | Thick curved eyelids, dimmed, slow deep breaths. |
+| Asleep | No thread has changed for a day, and **Sleep when unused** is on. | Thick curved eyelids, dimmed, slow deep breaths. |
 | Idle | Anything else. | Breathes, blinks, and glances a little. |
 
 The status row above the message box uses the busy states for the open conversation.
 Running steps move to **Waiting** after 30 seconds. The row clears as soon as the reply
 ends, and any failure appears in the conversation.
+
+**Asleep** is only a look. The host has no sleep state, and an asleep Skish answers as fast
+as an idle one. **Settings → Appearance → Avatars → Sleep when unused** turns it off for the
+person, and then a quiet Skish stays **Idle**. It is on by default and syncs like the other
+appearance choices.
 
 Moving from a calm state into a busy one plays one quick nod first. Idle is the most common
 state, so it stays very small: no spins and no hops. Bots respect the system's reduced-motion

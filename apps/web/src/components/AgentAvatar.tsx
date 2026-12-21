@@ -81,6 +81,7 @@ function useLiveMood(agentId: string): AvatarState {
     agentMood(agentId, s.threads, s.avatarSignals, Math.max(now, Date.now()), {
       composing: s.composingTo === agentId,
       gesture: s.avatarGestures[agentId]?.gesture,
+      sleep: s.preferences.avatarSleep,
     }),
   );
 }
