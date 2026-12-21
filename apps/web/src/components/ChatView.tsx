@@ -224,6 +224,15 @@ export function Conversation({
   const listHeight = useRef(0);
   const shown = useRef<{ threadId: string | null; firstId: string | undefined; scrollHeight: number } | null>(null);
 
+  // The list fades out at its bottom edge by up to 56px, by how much of it is still below the view.
+  const edgeFade = useRef(-1);
+  const updateEdge = (el: HTMLElement) => {
+    const fade = Math.round(Math.min(56, Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight)));
+    if (fade === edgeFade.current) return;
+    edgeFade.current = fade;
+    el.style.setProperty("--edge-fade", `${fade}px`);
+  };
+
   useLayoutEffect(() => {
     pinned.current = true;
   }, [threadId]);
@@ -231,7 +240,9 @@ export function Conversation({
   // Follow the answer while the reader is at the bottom, even when the dock changes height.
   useLayoutEffect(() => {
     const el = scroller.current;
-    if (el && pinned.current) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    if (pinned.current) el.scrollTop = el.scrollHeight;
+    updateEdge(el);
   }, [threadId, messages, pendingRequests, showStatus, activeCallId]);
 
   // The dock and the list change height without a new message, such as when questions dock on
@@ -244,6 +255,7 @@ export function Conversation({
     const observer = new ResizeObserver(() => {
       if (pinned.current) el.scrollTop = el.scrollHeight;
       listHeight.current = el.clientHeight;
+      updateEdge(el);
     });
     observer.observe(docked);
     observer.observe(el);
@@ -298,6 +310,7 @@ export function Conversation({
     } else {
       pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     }
+    updateEdge(el);
     if (threadId && earlier && el.scrollTop < LOAD_EARLIER_WITHIN) void loadEarlier(threadId);
   };
 

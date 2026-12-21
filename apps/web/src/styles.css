@@ -2188,6 +2188,14 @@ textarea:focus-visible {
   padding: 32px 0 24px;
 }
 
+/* The conversation fades out over its last 56px while there is more below, so a message that
+   passes under the status row and the composer does not end at a hard edge. ChatView sets
+   --edge-fade from how far the reader is from the bottom, and it is 0 at the bottom. */
+.chat > .messages {
+  -webkit-mask-image: linear-gradient(#000 calc(100% - var(--edge-fade, 0px)), transparent);
+  mask-image: linear-gradient(#000 calc(100% - var(--edge-fade, 0px)), transparent);
+}
+
 .loading-earlier {
   height: 20px;
   margin-bottom: 20px;
@@ -2198,7 +2206,6 @@ textarea:focus-visible {
 
 .dock {
   padding: 8px 0 max(20px, env(safe-area-inset-bottom));
-  background: linear-gradient(to bottom, transparent, var(--bg) 30%);
 }
 
 .reply-status {
@@ -2210,8 +2217,23 @@ textarea:focus-visible {
   line-height: 1.3;
 }
 
+/* The row slides open when the status appears, so the messages above it move up smoothly. */
 .reply-status:not(:empty) {
   padding: 0 12px 8px;
+  animation: reply-status-open 0.2s ease-out;
+}
+
+@keyframes reply-status-open {
+  from {
+    margin-top: -40px;
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reply-status:not(:empty) {
+    animation: none;
+  }
 }
 
 .reply-status-avatar {
@@ -9607,6 +9629,9 @@ button.delegation-agent-chip:focus-visible {
     padding-top: calc(var(--head-space) + 12px);
     padding-bottom: 56px;
     scrollbar-width: none;
+    /* The dock below draws its own fade over the messages. */
+    -webkit-mask-image: none;
+    mask-image: none;
   }
 
   .app.phone .main-body > .chat > .threads-toolbar {
