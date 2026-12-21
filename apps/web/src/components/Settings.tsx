@@ -1564,9 +1564,16 @@ function AppTopPadding() {
   };
 
   return (
-    <div className="top-padding-setting">
-      <label className="top-padding-row">
+    <div className="connection-switch top-padding-setting">
+      <div className="connection-switch-text">
         <strong>Extra top padding</strong>
+        <span className="field-note">
+          Moves the top bar down when Skishes runs from the Home Screen. Recent iOS versions blur a band
+          below the status bar, so raise this until the top bar is sharp. It is saved on this device
+          only and has no effect in a browser tab.
+        </span>
+      </div>
+      <div className="top-padding-control">
         <input
           type="range"
           aria-label="Extra top padding"
@@ -1577,12 +1584,7 @@ function AppTopPadding() {
           onChange={(event) => change(Number(event.target.value))}
         />
         <span className="top-padding-value">{padding} px</span>
-      </label>
-      <span className="field-note">
-        Moves the top bar down when Skishes runs from the Home Screen. Recent iOS versions blur a band
-        below the status bar, so raise this until the top bar is sharp. It is saved on this device
-        only and has no effect in a browser tab.
-      </span>
+      </div>
     </div>
   );
 }
