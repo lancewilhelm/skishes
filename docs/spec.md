@@ -86,7 +86,7 @@ runs commands in its sandbox.
    └─ Skishes agent loop: model requests, tool calls, and saved context
         ├─ ChatGPT subscription via HTTPS
         ├─ Claude subscription via the signed-in Claude Code CLI
-        └─ OpenAI-compatible and Anthropic APIs, including a local server
+        └─ OpenAI and Anthropic APIs, OpenRouter, and the owner's OpenAI-compatible endpoints
 ```
 
 ### Repository layout
@@ -135,7 +135,7 @@ scripts, so the split does not change offline behavior.
 ├─ attachments/<thread-id>/ files attached to messages
 ├─ bin/skishes                 the `skishes` command on PATH during scheduled script runs
 ├─ updates/                 a downloaded update while it installs
-├─ backups/before-<version>/ the database as it was before each update
+├─ backups/before-<version>/ the database as it was before each update; the newest 5 stay by default
 ├─ auth/                    ChatGPT sign-in and API provider settings
 ├─ logs/                    the host log (host.jsonl) and the service's output (skishes.log)
 ├─ runs/                    marker files that tie each running command to its processes
@@ -160,9 +160,42 @@ responses. The loop saves model context in SQLite and decides which tools to off
 |---|---|
 | ChatGPT | ChatGPT's Codex Responses endpoint with a separate device-code sign-in |
 | Claude Subscription | Signed-in Claude Code in stream-JSON mode, one process per request |
-| API and local models | OpenAI Responses, Anthropic Messages, or OpenAI-compatible Chat Completions |
+| API providers | OpenAI Responses, Anthropic Messages, or OpenRouter's Chat Completions |
+| OpenAI-compatible endpoints | Chat Completions at the base URL that the host owner gave |
 
 The web app and CLI see normalized events for text, tool activity, and turn outcomes.
+
+### OpenAI-compatible endpoints
+
+The host owner can add any number of named OpenAI-compatible Chat Completions endpoints under
+**Settings → Providers**. llama-swap, vLLM, Ollama, LM Studio, Groq, and Together are examples.
+Each endpoint has a name, a base URL, an optional API key, an optional default model ID, and a
+**Supports tool calls** switch. Each endpoint is its own provider: it has its own harness ID, it
+shows under its name in every model picker and in agent settings, and usage stats label its
+answers with that name. The owner can add, edit, and remove endpoints while Skishes runs.
+
+- **IDs.** The "Local model" setting from before named endpoints keeps the ID `local` and the
+  name "Local model" until the owner renames it, so its agents and sessions keep working. A new
+  endpoint gets a stable ID such as `endpoint-3f9a1c0b2e`. Each endpoint is one record in
+  `auth/providers.json`, keyed by its ID.
+- **Network.** Skishes contacts an endpoint only at its base URL, and only for a request: opening
+  the model list (`GET {base}/models`, with a 10-second limit) or running a turn
+  (`POST {base}/chat/completions`). It does not poll endpoints or look up catalogs. A turn's
+  request has no time limit before the first byte, because a server such as llama-swap can take
+  minutes to load a model.
+- **Models.** The model list comes from `GET {base}/models`. When the list fails and a default
+  model ID is set, Skishes offers that model alone. Endpoints receive text only, with no images.
+- **Tools.** The switch applies to every model on the endpoint. With it off, Skishes sends no
+  tool definitions and the model only chats.
+- **Changes.** A new base URL forgets the saved key and starts new sessions for the endpoint's
+  conversations. A new name shows at once.
+- **Removal.** Agents, scheduled tasks, and conversations that used a removed endpoint move to the
+  default provider (ChatGPT when Skishes has it) with its default model, as when a provider
+  retires. Their next message starts a new session with the recent conversation. A turn that is
+  running finishes first. The web app names the affected Skishes before it removes the endpoint.
+  At startup, an assignment to an endpoint that no longer exists, such as a "Local model" that
+  was never set up, moves the same way. If `auth/providers.json` cannot be read, Skishes starts
+  with no endpoints and leaves their assignments alone.
 
 ## Skishes tools and approvals
 
@@ -324,6 +357,19 @@ through the host's proxy, with the person's local-network grants.
   address under `/settings` opens the Settings window over the current page, and it also works
   when it is opened in a new tab. Discord and Slack messages keep only the words of these
   links, because the addresses have no host.
+- **Shared looks for the same job.** Skishes keeps one look for each kind of control:
+  - **Dates and times** come from `apps/web/src/dates.ts` in three formats: a time
+    ("6:17 PM"), a day with a time ("Today 6:17 PM", "Yesterday 5:28 AM", "Tomorrow 9:00 AM",
+    or "Mon, Dec 7 8:31 AM"), and a date ("Dec 7"). Each adds the year for another year. In
+    the middle of a sentence, the day with a time reads "today at 6:17 PM" or "on Mon, Dec 7
+    at 8:31 AM". The log adds seconds.
+  - **Errors** use `field-note error`: 12.5 px in the error color, with `role="alert"` when
+    they appear after an action.
+  - **On and off:** a switch (`Switch.tsx`) for a setting that takes effect at once, and a
+    checkbox in a form that saves with a button or in a list of items.
+  - **Buttons that add something,** such as **New task** or **Add secret**, are plain. The
+    accent marks the step that finishes a form.
+  - **Text fields** in a `.field` or `.secret-field` label share one style.
 - **Web addresses in the person's messages** are links. Skishes links only addresses that start
   with `http://` or `https://`, and shows the rest of the message as it was typed.
 - **Website icons on links.** **Settings → Appearance → Show website icons on links** puts a
@@ -574,7 +620,9 @@ through the host's proxy, with the person's local-network grants.
   - **What the Skish keeps** on the right: summaries of **Memory** (the first notes and any
     waiting proposals), **Scheduled tasks**, and **Artifacts**, each with a link to its full
     page (`/a/:id/settings/memory`, `tasks`, or `artifacts`), and a **Danger zone** with
-    **Clear feed** and **Delete**.
+    **Clear feed** and **Delete**. The form for a scheduled task is a page of its own under
+    Scheduled tasks (`/a/:id/settings/tasks/new`, or the task's ID), so that the page's one top
+    row, and a phone's back gesture, return to the list of tasks.
   The hero at the top holds the avatar, the name, and the harness, model, and thread count.
   Changes save on their own: text saves 700 ms after the person stops typing, and other
   changes save at once. A status beside the name says **Saving…**, **Saved**, or the error.
@@ -777,6 +825,20 @@ from `releases/latest/download/`.
   `updates/`, checks size and SHA-256, backs up `skishes.db` without temporary chats to `backups/before-<version>/`,
   checks the new binary's `version --json`, keeps the old binary as `skishes.previous`,
   renames the new one into place, and exits so that the service manager starts it.
+- **Backups from before updates.** After an update, the new build waits until it has run for
+  a minute, then keeps the newest `backups/before-*` folders (5 by default) and deletes the
+  rest, once per update. A build that fails to start never prunes, so a failed update keeps
+  every backup. "Newest" is the order of the updates, which is the modification time of each
+  `skishes.db` copy, with the version (compared by its parts) as a tie-break. Version order
+  alone is wrong, because a switch from Dev to Stable installs an older version. The backup
+  named for the running build always stays, because `update rollback` names it. Pruning
+  deletes only `before-*` folders that hold a `skishes.db` copy and nothing that the updater
+  did not write. It renames each folder to `.deleting-before-*` before it deletes it, so a
+  rerun after a crash finishes the job. A folder that cannot be deleted is logged and left.
+  **Settings → Updates** shows the number and total size of these backups, the number to keep
+  (from 1 to 50 in the menu, or **Keep every backup**, which is 0), and **Delete old backups**.
+  `skishes backup prune --keep <n> [--dry-run]` does the same on the folder directly, whether
+  or not the host runs.
 - **Running build.** **Settings → Updates** shows the running version with a link to its
   GitHub release for a stable build, or to its commit for a dev build, because each new dev
   build replaces the dev release. The link opens in the owner's browser, so the host makes
@@ -1373,7 +1435,8 @@ Skishes runs every agent through its own loop. See [decisions.md](decisions.md).
    effective access: where commands run, what network they reach, and which folders they
    can change.
 6. **More providers.** Done. The host owner can configure OpenAI, Anthropic, and OpenRouter
-   API keys and an OpenAI-compatible local model server under **Settings → Providers**.
+   API keys and any number of OpenAI-compatible endpoints under **Settings → Providers** (see
+   [OpenAI-compatible endpoints](#openai-compatible-endpoints)).
    They use the same Skishes loop for streaming, history, and tool calls. Skishes sends keys to
    the configured provider from the host process and stores them separately from agent
    secrets. The **Claude Subscription** provider also uses this loop. It starts
@@ -1481,8 +1544,8 @@ Inbox and the two sidebar modes.
   - it was sent on a different local day than the message before it;
   - it came more than one hour after the message before it (`TIME_GAP_MS`).
 
-  The line reads "Today 6:17 PM", "Yesterday 5:28 AM", or "Mon, Dec 7 8:31 AM", with the
-  year for a message from another year. The web app works the lines out from the messages'
+  The line uses the app's day with a time ("Today 6:17 PM", "Yesterday 5:28 AM", or
+  "Mon, Dec 7 8:31 AM", with the year for a message from another year). The web app works the lines out from the messages'
   times in the person's time zone, and nothing is stored.
 - **Agent header.** On desktop, the avatar and name align with the left edge of the chat,
   and the **Feed**, **Threads**, and **Apps** tabs align with the right edge. On phones,

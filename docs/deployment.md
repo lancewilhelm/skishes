@@ -24,10 +24,10 @@ different folder, for example on a server's data disk.
 | `logs/host.jsonl` and `logs/host.1.jsonl` | The host log, which the owner reads under **Settings → Logs**. Skishes keeps about the last 2 MB. | Skishes |
 | `speech/` | Installed local speech models, Python environment, and setup log | Skishes |
 | `updates/` | A downloaded update while Skishes installs it | Skishes |
-| `backups/before-<version>/skishes.db` | A copy of the database made just before updating to that version | Skishes |
+| `backups/before-<version>/skishes.db` | A copy of the database made just before updating to that version. Skishes keeps the newest 5 by default. See [Backups from before updates](#backups-from-before-updates). | Skishes |
 | `bin/skishes` | Executable shim placed on `PATH` during scheduled workspace script runs | Skishes |
 | `auth/chatgpt.json` | The ChatGPT sign-in of Skishes' own agent loop (mode `0600`) | Skishes |
-| `auth/providers.json` | API keys and settings for Skishes' model providers (mode `0600`) | Skishes |
+| `auth/providers.json` | API keys and settings for Skishes' model providers and OpenAI-compatible endpoints (mode `0600`) | Skishes |
 | `people/<person-id>/command-access.json` | Optional LAN grants for commands in Skishes' own loop | You |
 | `trash/agents/` and `trash/people/` | Folders of deleted agents and removed household members. Delete them by hand when you no longer need them. | Skishes |
 
@@ -180,8 +180,9 @@ fills the data folder. Pick the last 24 hours, 7 days, or 30 days.
 - **Storage** shows the data folder by category, such as the database, attachments,
   workspaces, home folders, backups, the trash, and logs, and what fills the database. Skishes
   measures it on this machine and keeps the answer for 5 minutes. Press **Measure again** after
-  you clean up. Skishes never deletes old `backups/before-*` folders or the trash by itself, so
-  those are the usual places to free space.
+  you clean up. Skishes never deletes the trash by itself, so it is the usual place to free
+  space. After each update, Skishes keeps only the newest backups from before updates (5 by
+  default). See [Backups from before updates](#backups-from-before-updates).
 
 Nothing on this page leaves the host. Other household members don't see it.
 
@@ -688,6 +689,8 @@ in its tooltip, and Skishes:
    version, channel, and commit.
 5. Keeps the old binary as `skishes.previous` next to it, renames the new one into place, and
    exits. launchd or systemd starts the new build.
+6. Once the new build has run for a minute, deletes old `backups/before-*` folders and keeps
+   the newest 5. See [Backups from before updates](#backups-from-before-updates).
 
 The page follows each step, waits for the host to come back, reloads, and shows "Updated to
 <version>" in **Settings → Updates** when that pane was open. Clicks during an install join
@@ -738,6 +741,37 @@ Skishes service, but its own `service` and `update` commands look for the Staf s
   `systemctl --user disable --now skishes.service`.
 
 Do not delete the `staf` links while a Staf build might run.
+
+### Backups from before updates
+
+Before each update, Skishes copies the database to `backups/before-<version>/skishes.db`.
+After the update, Skishes keeps the newest 5 of these copies and deletes the rest. It
+waits until the new build has started and run for a minute, so an update that fails, or a
+build that does not start, keeps every backup. It prunes once for each update.
+
+- **Newest** means the order of the updates, which is when each copy was made. It is not
+  the order of the version numbers, because switching from Dev to Stable installs an older
+  version.
+- The copy from before the running build always stays, even when it is not among the
+  newest, because a rollback may need it.
+- Skishes deletes only `before-*` folders that hold a `skishes.db` copy. It never deletes
+  archives from `skishes backup create`, the trash, or other files. A folder with files that
+  Skishes did not write stays in place, and the host log names it.
+
+In **Settings → Updates**, the host owner sees how many backups there are and their total
+size. **Backups to keep** sets the number, from 1 to 50, or **Keep every backup**, which
+turns the automatic deletion off. **Delete old backups** deletes all but the newest backups
+now.
+
+From a shell on the host, whether or not Skishes runs:
+
+```sh
+skishes backup prune --keep 5 --dry-run   # list what would go, and the space it would free
+skishes backup prune --keep 5             # delete it, and print what went and the space freed
+```
+
+If a prune stops halfway, run it again. Each folder is renamed to `.deleting-before-*`
+before it is deleted, and the next prune removes what is left.
 
 ### Cutting a stable release
 

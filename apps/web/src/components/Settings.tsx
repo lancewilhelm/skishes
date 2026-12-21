@@ -74,6 +74,7 @@ import { errorMessage } from "../errors.ts";
 import { copyText } from "../clipboard.ts";
 import { Field } from "./Field.tsx";
 import { PhoneSettings } from "./PhoneSettings.tsx";
+import { formatDate } from "../dates.ts";
 
 const UsagePane = lazyView(() => import("./UsagePane.tsx").then((module) => module.UsagePane));
 
@@ -128,7 +129,7 @@ const GROUPS: SectionGroup[] = [
       { id: "access", icon: "shield", keywords: "host access commands mcp local command servers" },
       { id: "systemPrompt", icon: "edit", keywords: "instructions prompt guidance model behavior" },
       { id: "hostFeatures", icon: "tool", keywords: "skish computers browser speech install cuda gpu" },
-      { id: "updates", icon: "download", keywords: "version channel stable dev install" },
+      { id: "updates", icon: "download", keywords: "version channel stable dev install backups" },
       { id: "usage", icon: "chart", keywords: "tokens turns storage" },
       { id: "logs", icon: "logs", keywords: "errors log" },
     ],
@@ -277,12 +278,23 @@ function ProvidersPane() {
   // Ready providers and the two sign-ins come first. API providers that need a key wait below.
   const primary = new Set(providerChoices(harnesses).map((harness) => harness.id));
   primary.add("chatgpt").add("claude-subscription");
-  const other = harnesses.filter((harness) => !primary.has(harness.id));
+  const fixed = harnesses.filter((harness) => !harness.endpoint);
+  const endpoints = harnesses.filter((harness) => harness.endpoint);
+  const other = fixed.filter((harness) => !primary.has(harness.id));
   return (
     <div className="providers-pane">
-      {harnesses.filter((harness) => primary.has(harness.id)).map((h) => (
+      {fixed.filter((harness) => primary.has(harness.id)).map((h) => (
         <ProviderCard key={h.id} harness={h} />
       ))}
+      <div className="endpoints-heading">
+        <h3>OpenAI-compatible endpoints</h3>
+        <p className="field-note">
+          Model servers such as llama-swap, vLLM, Ollama, or LM Studio, and services such as Groq or Together.
+          Each endpoint is its own provider in the model pickers.
+        </p>
+      </div>
+      {endpoints.map((harness) => <ProviderCard key={harness.id} harness={harness} />)}
+      <AddEndpoint first={endpoints.length === 0} />
       {other.length > 0 && (
         <details className="access other-providers">
           <summary>Other providers</summary>
@@ -310,7 +322,9 @@ function ProviderCard({ harness }: { harness: HarnessInfo }) {
       <header>
         <div>
           <h3>{harness.label}</h3>
-          <p className="provider-sub">Runs through {harness.program}</p>
+          <p className="provider-sub">
+            {harness.endpoint ? harness.configuration?.baseUrl : `Runs through ${harness.program}`}
+          </p>
         </div>
         <span className={`status ${status.tone}`}>{status.label}</span>
       </header>
@@ -396,26 +410,38 @@ function PasteCodeForm({ harness, login, onRestart, onCancel }: {
   );
 }
 
-function ModelProviderFields({ harness }: { harness: HarnessInfo }) {
-  const auth = useAuth();
-  const configuration = harness.configuration;
-  const local = harness.id === "local";
-  const [open, setOpen] = useState(false);
-  const [apiKey, setApiKey] = useState("");
-  const [baseUrl, setBaseUrl] = useState("");
-  const [model, setModel] = useState("");
-  const [tools, setTools] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-
-  if (!configuration) return null;
-  if (!auth?.authRequired) return (
+/** The note that stands in for provider settings until the host owner has a password. */
+function ProviderPasswordNote() {
+  return (
     <p className="field-note">
       Set a password on{" "}
       <button type="button" className="link" onClick={() => openYou()}>your profile</button>
       {" "}to configure providers.
     </p>
   );
+}
+
+function ModelProviderFields({ harness }: { harness: HarnessInfo }) {
+  const auth = useAuth();
+  const configuration = harness.configuration;
+  const [open, setOpen] = useState(false);
+  const [apiKey, setApiKey] = useState("");
+  const [model, setModel] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+
+  if (!configuration) return null;
+  if (!auth?.authRequired) return <ProviderPasswordNote />;
+
+  const openForm = () => {
+    setModel(configuration.model ?? "");
+    setOpen(true);
+  };
+  if (harness.endpoint) return open
+    ? <EndpointForm harness={harness} onDone={() => setOpen(false)} />
+    : <div className="provider-actions">
+      <button type="button" className="button" onClick={openForm}>Edit endpoint</button>
+    </div>;
 
   const close = () => {
     setOpen(false);
@@ -427,11 +453,7 @@ function ModelProviderFields({ harness }: { harness: HarnessInfo }) {
     setBusy(true);
     setError(undefined);
     try {
-      await api.configureModelProvider(harness.id, {
-        ...(apiKey ? { apiKey } : {}),
-        ...(local ? { baseUrl, tools } : {}),
-        model,
-      });
+      await api.configureModelProvider(harness.id, { ...(apiKey ? { apiKey } : {}), model });
       await loadHarnesses();
       close();
     } catch (failure) {
@@ -456,25 +478,16 @@ function ModelProviderFields({ harness }: { harness: HarnessInfo }) {
 
   if (!open) return (
     <div className="provider-actions">
-      <button type="button" className="button" onClick={() => {
-        setBaseUrl(configuration.baseUrl ?? "");
-        setModel(configuration.model ?? "");
-        setTools(configuration.tools ?? false);
-        setOpen(true);
-      }}>{harness.ready ? "Edit configuration" : "Set up"}</button>
+      <button type="button" className="button" onClick={openForm}>{harness.ready ? "Edit configuration" : "Set up"}</button>
     </div>
   );
 
   return (
     <form className="fields" onSubmit={submit}>
-      {local && <label className="field">
-        <span>Server URL</span>
-        <input required type="url" placeholder="http://127.0.0.1:11434/v1" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
-      </label>}
       <label className="field">
-        <span>{local ? "API key (optional)" : "API key"}</span>
+        <span>API key</span>
         <input
-          type="password" autoComplete="off" spellCheck={false} required={!local && !configuration.hasKey}
+          type="password" autoComplete="off" spellCheck={false} required={!configuration.hasKey}
           placeholder={configuration.hasKey ? "Key saved" : undefined} value={apiKey}
           onChange={(e) => setApiKey(e.target.value)}
         />
@@ -483,10 +496,6 @@ function ModelProviderFields({ harness }: { harness: HarnessInfo }) {
         <span>Default model ID (optional)</span>
         <input spellCheck={false} value={model} onChange={(e) => setModel(e.target.value)} />
       </label>
-      {local && <label className="push-toggle-row">
-        <input type="checkbox" checked={tools} onChange={(e) => setTools(e.target.checked)} />
-        <span>Local models support tool calls</span>
-      </label>}
       {error && <p className="field-note error" role="alert">{error}</p>}
       <div className="provider-actions">
         <button type="submit" className="button primary" disabled={busy}>Save provider</button>
@@ -495,6 +504,124 @@ function ModelProviderFields({ harness }: { harness: HarnessInfo }) {
       </div>
     </form>
   );
+}
+
+/** The button that opens a form for a new endpoint, in its own card while the form is open. */
+function AddEndpoint({ first }: { first: boolean }) {
+  const auth = useAuth();
+  const [open, setOpen] = useState(false);
+  if (!auth?.authRequired) return first ? <ProviderPasswordNote /> : null;
+  if (!open) return (
+    <div className="provider-actions">
+      <button type="button" className="button" onClick={() => setOpen(true)}>
+        <Icon name="plus" size={14} />
+        Add endpoint
+      </button>
+    </div>
+  );
+  return (
+    <section className="provider">
+      <header><h3>New endpoint</h3></header>
+      <EndpointForm onDone={() => setOpen(false)} />
+    </section>
+  );
+}
+
+/**
+ * Adds an endpoint, or edits `harness` when it is given. Removing an endpoint moves the Skishes
+ * that use it to the default provider, so the confirmation names them first.
+ */
+function EndpointForm({ harness, onDone }: { harness?: HarnessInfo; onDone: () => void }) {
+  const configuration = harness?.configuration;
+  const agents = useStore((s) => s.agents);
+  const [name, setName] = useState(configuration?.name ?? "");
+  const [baseUrl, setBaseUrl] = useState(configuration?.baseUrl ?? "");
+  const [apiKey, setApiKey] = useState("");
+  const [model, setModel] = useState(configuration?.model ?? "");
+  const [tools, setTools] = useState(configuration?.tools ?? false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    try {
+      const input = { name, baseUrl, model, tools, ...(apiKey ? { apiKey } : {}) };
+      if (harness) await api.configureModelProvider(harness.id, input);
+      else await api.addModelEndpoint(input);
+      await loadHarnesses();
+      onDone();
+    } catch (failure) {
+      setError(errorMessage(failure, "Skishes could not save the endpoint."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async () => {
+    if (!harness) return;
+    const users = agents.filter((agent) => agent.harness === harness.id).map((agent) => agent.name);
+    const ok = await confirmAction({
+      title: `Remove ${harness.label}?`,
+      body: users.length
+        ? `${listNames(users)} ${users.length === 1 ? "uses this endpoint. Skishes moves it, with its" : "use this endpoint. Skishes moves them, with their"} conversations and scheduled tasks, to the default provider and its default model.`
+        : "Conversations and scheduled tasks that use this endpoint move to the default provider and its default model.",
+      confirmLabel: "Remove endpoint",
+      danger: true,
+    });
+    if (!ok) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await api.removeModelEndpoint(harness.id);
+      await loadHarnesses();
+      onDone();
+    } catch (failure) {
+      setError(errorMessage(failure, "Skishes could not remove the endpoint."));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form className="fields" onSubmit={submit}>
+      <label className="field">
+        <span>Name</span>
+        <input required maxLength={60} placeholder="Workstation" value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <label className="field">
+        <span>Base URL</span>
+        <input required type="url" spellCheck={false} placeholder="http://127.0.0.1:11434/v1" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
+      </label>
+      <label className="field">
+        <span>API key (optional)</span>
+        <input
+          type="password" autoComplete="off" spellCheck={false}
+          placeholder={configuration?.hasKey ? "Key saved" : undefined} value={apiKey}
+          onChange={(e) => setApiKey(e.target.value)}
+        />
+      </label>
+      <label className="field">
+        <span>Default model ID (optional)</span>
+        <input spellCheck={false} value={model} onChange={(e) => setModel(e.target.value)} />
+      </label>
+      <Switch label="Supports tool calls" on={tools} onChange={setTools}>
+        <strong>Supports tool calls</strong>
+        <span className="field-note">Turn this on when the server&apos;s models accept tools. Without it, Skishes only chats.</span>
+      </Switch>
+      {error && <p className="field-note error" role="alert">{error}</p>}
+      <div className="provider-actions">
+        <button type="submit" className="button primary" disabled={busy}>{harness ? "Save" : "Add endpoint"}</button>
+        <button type="button" className="button" onClick={onDone} disabled={busy}>Cancel</button>
+        {harness && <button type="button" className="button danger" onClick={() => void remove()} disabled={busy}>Remove</button>}
+      </div>
+    </form>
+  );
+}
+
+/** "Ada", "Ada and Bo", or "Ada, Bo, and Cy". */
+function listNames(names: string[]): string {
+  if (names.length < 3) return names.join(" and ");
+  return `${names.slice(0, -1).join(", ")}, and ${names.at(-1)}`;
 }
 
 // Google
@@ -919,7 +1046,7 @@ function SecretsPane() {
                   <span>·</span>
                   <span>{SECRET_SOURCE_LABEL[item.source]}</span>
                   <span>·</span>
-                  <span>Updated {new Date(item.updatedAt).toLocaleDateString()}</span>
+                  <span>Updated {formatDate(item.updatedAt)}</span>
                 </div>
               </div>
               <button

@@ -12,6 +12,7 @@ import { api, openAgent, openAgentSettings, openSettings } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { errorMessage } from "../errors.ts";
 import { Segments } from "./Segments.tsx";
+import { formatDayTime } from "../dates.ts";
 
 type Grouping = "model" | "person" | "agent" | "task";
 
@@ -22,7 +23,7 @@ const GROUPINGS: { id: Grouping; label: string }[] = [
   { id: "task", label: "Scheduled task" },
 ];
 
-const BILLING: Record<UsageBilling, string> = { plan: "Plan", tokens: "API", local: "Local", other: "Other" };
+const BILLING: Record<UsageBilling, string> = { plan: "Plan", tokens: "API", local: "Endpoint", other: "Other" };
 
 const KINDS: Record<UsageConversationKind, string> = {
   feed: "Feed",
@@ -97,7 +98,7 @@ export function UsagePane() {
         onChange={setPeriod}
       />
 
-      {error && <p className="secret-error" role="alert">{error}</p>}
+      {error && <p className="field-note error" role="alert">{error}</p>}
       {report === null ? (
         !error && <p className="field-note">Loading…</p>
       ) : (
@@ -333,7 +334,7 @@ function Schedules({ report }: { report: UsageReport }) {
                   <td className={row.failed > 0 ? "usage-failed" : ""}>{count(row.failed)}</td>
                   <td>{tokens(row.tokens)}</td>
                   <td className="usage-error">
-                    {row.lastFailureAt !== null && <time dateTime={new Date(row.lastFailureAt).toISOString()}>{when(row.lastFailureAt)}</time>}
+                    {row.lastFailureAt !== null && <time dateTime={new Date(row.lastFailureAt).toISOString()}>{formatDayTime(row.lastFailureAt)}</time>}
                     {row.lastFailureError && <span title={row.lastFailureError}>{row.lastFailureError}</span>}
                     {row.lastFailureAt === null && !row.lastFailureError && "—"}
                   </td>
@@ -364,13 +365,13 @@ function Storage({ storage, error, measuring, onMeasure }: {
           {measuring ? "Measuring…" : "Measure again"}
         </button>
       </div>
-      {error && <p className="secret-error" role="alert">{error}</p>}
+      {error && <p className="field-note error" role="alert">{error}</p>}
       {storage === null ? (
         !error && <p className="field-note">Measuring the data folder…</p>
       ) : (
         <>
           <p className="usage-summary">
-            <strong>{bytes(storage.totalBytes)}</strong> in the data folder · measured {when(storage.measuredAt)} in{" "}
+            <strong>{bytes(storage.totalBytes)}</strong> in the data folder · measured {formatDayTime(storage.measuredAt, { inSentence: true })} in{" "}
             {(storage.durationMs / 1000).toFixed(1)} s
           </p>
           {storage.partial && <p className="field-note error">{storage.partial} The sizes are at least this large.</p>}
@@ -382,8 +383,8 @@ function Storage({ storage, error, measuring, onMeasure }: {
             </>
           )}
           <p className="field-note">
-            {count(storage.threads.total)} conversations, {count(storage.threads.scheduled)} of them scheduled runs. Old
-            backups and the trash stay until you delete them by hand.
+            {count(storage.threads.total)} conversations, {count(storage.threads.scheduled)} of them scheduled runs. The
+            trash stays until you delete it by hand. Settings → Updates sets how many backups from before updates to keep.
           </p>
         </>
       )}
@@ -444,6 +445,3 @@ function bytes(value: number): string {
   return `${unit === 0 ? size : size.toFixed(size < 10 ? 1 : 0)} ${units[unit]}`;
 }
 
-function when(time: number): string {
-  return new Date(time).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-}

@@ -995,10 +995,21 @@ export interface HarnessInfo {
   configuration?: ModelProviderConfiguration;
   /** Whether the provider can write thread titles, in Settings → Defaults. */
   writesTitles?: boolean;
+  /** True for an OpenAI-compatible endpoint that the host owner added, which can be renamed and removed. */
+  endpoint?: boolean;
 }
 
-export const MODEL_PROVIDER_IDS = ["openai", "anthropic", "openrouter", "local"] as const;
+/** The API providers that Skishes knows by name. Endpoints that the host owner adds have their own IDs. */
+export const MODEL_PROVIDER_IDS = ["openai", "anthropic", "openrouter"] as const;
 export type ModelProviderId = (typeof MODEL_PROVIDER_IDS)[number];
+
+/**
+ * Whether an ID names an OpenAI-compatible endpoint. The endpoint from before named endpoints
+ * keeps the ID "local", and each new one gets "endpoint-" and a random suffix.
+ */
+export function isEndpointId(id: string): boolean {
+  return id === "local" || /^endpoint-[a-z0-9]{6,32}$/.test(id);
+}
 
 /** Provider IDs that replace an older Skishes runtime. Saved assignments use these on upgrade. */
 export function retiredProviderReplacement(id: string): string | undefined {
@@ -1013,6 +1024,8 @@ export function retiredProviderReplacement(id: string): string | undefined {
 
 export interface ModelProviderConfiguration {
   hasKey: boolean;
+  /** An endpoint's name, which the pickers show. */
+  name?: string;
   baseUrl?: string;
   model?: string;
   tools?: boolean;
@@ -1020,9 +1033,19 @@ export interface ModelProviderConfiguration {
 
 export interface ConfigureModelProvider {
   apiKey?: string;
+  /** Only for endpoints. A new endpoint needs one. */
+  name?: string;
   baseUrl?: string;
   model?: string;
   tools?: boolean;
+}
+
+/** What removing an endpoint changed. Agents, tasks, and conversations that used it move to `movedTo`. */
+export interface RemovedModelEndpoint {
+  movedTo: string | null;
+  agents: number;
+  tasks: number;
+  threads: number;
 }
 
 export interface ModelInfo {

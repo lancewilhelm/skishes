@@ -129,7 +129,7 @@ test("a provider's model list gives the context window, and complete() sends one
   expect(bodies[1]!.tools).toBeUndefined();
 });
 
-function wireAnswer(id: ModelProviderId): () => Response {
+function wireAnswer(id: ModelProviderId | "local"): () => Response {
   if (id === "openai") return () => events([
     { type: "response.output_text.delta", delta: "Ready." },
     { type: "response.output_item.done", item: outputItem },
@@ -255,42 +255,133 @@ test("the host owner signs in to Claude Subscription with the code from its page
   expect(await client.listHarnesses()).toMatchObject([{ ready: true, signedIn: true }]);
 });
 
-test("a host owner configures a local provider and an agent uses it through Skishes HTTP", async () => {
-  const root = tempHome();
-  let posted = 0;
-  const endpoint = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(req) {
+/** A fake OpenAI-compatible server that lists `models` in llama-swap's shape and answers with `reply`. */
+function fakeEndpoint(models: string[], reply: string, check?: (body: Record<string, unknown>, req: Request) => void) {
+  const posted: Array<Record<string, unknown>> = [];
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(req) {
     const path = new URL(req.url).pathname;
-    if (path === "/v1/models") return Response.json({ data: [{ id: "fixture" }] });
-    expect(path).toBe("/v1/chat/completions");
-    expect(req.headers.get("authorization")).toBe("Bearer local-fixture-key");
-    const body = await req.json();
-    expect(body).toMatchObject({ model: "fixture" });
-    if (!body || typeof body !== "object" || !("messages" in body) || !Array.isArray(body.messages)) {
-      throw new Error("The local provider request is missing its messages.");
+    if (path === "/v1/models") {
+      return Response.json({
+        object: "list",
+        data: models.map((id) => ({ id, object: "model", created: 1766188800, owned_by: "llama-swap", meta: {}, status: "ready" })),
+      });
     }
-    expect(body.messages.at(-1)).toMatchObject({
-      content: [{ type: "text", text: "Hello local model" }, { type: "text", text: expect.stringMatching(/^\[Skishes: sent on /) }],
-    });
-    posted++;
-    return chatStream("Local model replied.");
+    expect(path).toBe("/v1/chat/completions");
+    const body = await req.json() as Record<string, unknown>;
+    check?.(body, req);
+    posted.push(body);
+    return chatStream(reply);
   } });
-  defer(() => endpoint.stop(true));
+  return { server, posted, baseUrl: `${server.url.origin}/v1` };
+}
+
+test("a host owner adds, renames, and removes OpenAI-compatible endpoints through Skishes HTTP", async () => {
+  const root = tempHome();
+  const first = fakeEndpoint(["qwen3-coder", "gemma-4"], "First endpoint replied.", (body, req) => {
+    expect(req.headers.get("authorization")).toBe("Bearer first-fixture-key");
+    expect(body).toMatchObject({ model: "gemma-4" });
+    expect(JSON.stringify(body.messages)).toContain("Hello first endpoint");
+  });
+  const second = fakeEndpoint(["llama-4"], "Second endpoint replied.", (_body, req) => {
+    expect(req.headers.get("authorization")).toBeNull();
+  });
+  defer(() => first.server.stop(true));
+  defer(() => second.server.stop(true));
   const { app, paths, client: api } = start({}, root);
-  const config = { baseUrl: `${endpoint.url.origin}/v1`, apiKey: "local-fixture-key", tools: false };
-  await expect(api.configureModelProvider("local", config)).rejects.toMatchObject({ status: 403 });
+  const input = { name: "Workstation", baseUrl: first.baseUrl, apiKey: "first-fixture-key", tools: false };
+  await expect(api.addModelEndpoint(input)).rejects.toMatchObject({ status: 403 });
   await api.updateAccount({ newPassword: "fixture-password" });
   const { token } = await api.login({ username: "owner", password: "fixture-password", mode: "cli" });
   api.setToken(token!);
-  expect(await api.configureModelProvider("local", config)).toEqual({ baseUrl: config.baseUrl, hasKey: true, tools: false });
+
+  // A fresh host has no endpoints, and a name is required.
+  expect((await api.listHarnesses()).some((harness) => harness.endpoint)).toBe(false);
+  await expect(api.addModelEndpoint({ baseUrl: first.baseUrl })).rejects.toMatchObject({ status: 400 });
+  const one = await api.addModelEndpoint(input);
+  expect(one.id).toMatch(/^endpoint-[a-z0-9]+$/);
+  expect(one.configuration).toEqual({ name: "Workstation", baseUrl: first.baseUrl, hasKey: true, tools: false });
+  await expect(api.addModelEndpoint({ name: "workstation", baseUrl: second.baseUrl })).rejects.toMatchObject({ status: 400 });
+  const two = await api.addModelEndpoint({ name: "Groq-like", baseUrl: second.baseUrl, tools: true });
   expect(existsSync(paths.secrets)).toBe(false);
-  expect(await api.listModels("local")).toEqual([{ id: "fixture", name: "fixture", isDefault: true }]);
+
+  const endpoints = (await api.listHarnesses()).filter((harness) => harness.endpoint);
+  expect(endpoints.map(({ id, label, ready }) => ({ id, label, ready }))).toEqual([
+    { id: one.id, label: "Workstation", ready: true },
+    { id: two.id, label: "Groq-like", ready: true },
+  ]);
+  expect(await api.listModels(one.id)).toEqual([
+    { id: "qwen3-coder", name: "qwen3-coder", isDefault: true },
+    { id: "gemma-4", name: "gemma-4" },
+  ]);
+  expect(await api.listModels(two.id)).toEqual([{ id: "llama-4", name: "llama-4", isDefault: true }]);
+
+  // An agent on the first endpoint chats with it.
+  await api.updateAgent("default", { harness: one.id, model: "gemma-4" });
+  const thread = await api.createThread({});
+  await api.sendMessage(thread.id, "Hello first endpoint");
+  await app.chat.idle();
+  expect(first.posted).toHaveLength(1);
+  expect((await api.getThread(thread.id)).messages[1]).toMatchObject({ harness: one.id, text: "First endpoint replied.", status: "complete" });
+
+  // A rename shows at once, and the key stays while the address stays.
+  expect(await api.configureModelProvider(one.id, { name: "GPU box" })).toEqual({ name: "GPU box", baseUrl: first.baseUrl, hasKey: true, tools: false });
+  expect((await api.listHarnesses()).find((harness) => harness.id === one.id)?.label).toBe("GPU box");
+  await expect(api.clearModelProvider(one.id)).rejects.toMatchObject({ status: 400 });
+  await expect(api.configureModelProvider("openai", { name: "Mine", apiKey: "fixture" })).rejects.toMatchObject({ status: 400 });
+
+  // Removing it moves the agent and its conversation to the default provider with its default model.
+  expect(await api.removeModelEndpoint(one.id)).toEqual({ movedTo: "chatgpt", agents: 1, tasks: 0, threads: 1 });
+  expect((await api.listHarnesses()).some((harness) => harness.id === one.id)).toBe(false);
+  expect((await api.listAgents()).find((agent) => agent.id === "default")).toMatchObject({ harness: "chatgpt", model: null });
+  expect((await api.getThread(thread.id)).thread).toMatchObject({ harness: "chatgpt", model: null });
+  await expect(api.listModels(one.id)).rejects.toMatchObject({ status: 404 });
+  await expect(api.removeModelEndpoint(one.id)).rejects.toMatchObject({ status: 404 });
+  await expect(api.removeModelEndpoint("openai")).rejects.toMatchObject({ status: 400 });
+
+  // The other endpoint survives a restart.
+  await app.stop();
+  const again = start({}, root);
+  again.client.setToken(token!);
+  expect((await again.client.listHarnesses()).filter((harness) => harness.endpoint).map(({ id, label }) => ({ id, label })))
+    .toEqual([{ id: two.id, label: "Groq-like" }]);
+});
+
+test("a saved Local model becomes the first endpoint and keeps its ID, agents, and sessions", async () => {
+  const root = tempHome();
+  const local = fakeEndpoint(["fixture"], "Local model replied.");
+  defer(() => local.server.stop(true));
+  // providers.json as an older Skishes wrote it, with one "local" record.
+  const old = new ModelProviderSettings(join(root, "auth", "providers.json"));
+  old.configure("local", { baseUrl: local.baseUrl, apiKey: "local-fixture-key", tools: false });
+  const { app, client: api } = start({}, root);
+  await api.updateAccount({ newPassword: "fixture-password" });
+  const { token } = await api.login({ username: "owner", password: "fixture-password", mode: "cli" });
+  api.setToken(token!);
+  const added = await api.addModelEndpoint({ name: "Second", baseUrl: local.baseUrl });
+
+  const endpoints = (await api.listHarnesses()).filter((harness) => harness.endpoint);
+  expect(endpoints.map(({ id, label, configuration }) => ({ id, label, name: configuration?.name }))).toEqual([
+    { id: "local", label: "Local model", name: "Local model" },
+    { id: added.id, label: "Second", name: "Second" },
+  ]);
   const thread = await api.createThread({ harness: "local" });
   await api.sendMessage(thread.id, "Hello local model");
   await app.chat.idle();
-  expect(posted).toBe(1);
+  expect(local.posted).toHaveLength(1);
   expect((await api.getThread(thread.id)).messages[1]).toMatchObject({ harness: "local", text: "Local model replied.", status: "complete" });
-  await api.clearModelProvider("local");
-  expect((await api.listHarnesses()).find((harness) => harness.id === "local")?.ready).toBe(false);
+  expect(await api.configureModelProvider("local", { name: "Ollama" })).toMatchObject({ name: "Ollama", hasKey: true });
+  expect((await api.listHarnesses()).find((harness) => harness.id === "local")?.label).toBe("Ollama");
+});
+
+test("an agent on a Local model that was never set up moves to the default provider at startup", async () => {
+  const root = tempHome();
+  const first = start({}, root);
+  await first.client.updateAgent("default", { harness: "chatgpt" });
+  first.app.agents.update("default", { harness: "local", model: "fixture" });
+  await first.app.stop();
+  const { client } = start({}, root);
+  expect((await client.listAgents()).find((agent) => agent.id === "default")).toMatchObject({ harness: "chatgpt", model: null });
+  expect((await client.listHarnesses()).some((harness) => harness.id === "local")).toBe(false);
 });
 
 test("Anthropic sends cache_control and max_tokens from /v1/models (clamped to 64,000, defaulting to 16,384)", async () => {

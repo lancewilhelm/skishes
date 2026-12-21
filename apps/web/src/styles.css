@@ -4721,33 +4721,6 @@ button.link {
   margin-left: auto;
 }
 
-.task-editor-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.task-editor-head h3 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.task-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px 4px 4px;
-  border-radius: 8px;
-  font-size: 13px;
-  color: var(--muted);
-}
-
-.task-back:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
 .schedule-type-tabs {
   padding: 0;
 }
@@ -4838,9 +4811,11 @@ button.link {
   color: var(--muted);
 }
 
+/* Every text field in a form, labeled with `.field` or with `.secret-field` (the `Field` component). */
 .field input,
 .field select,
-.field textarea {
+.field textarea,
+.secret-field input {
   width: 100%;
   padding: 8px 10px;
   border: 1px solid var(--line);
@@ -4859,7 +4834,8 @@ button.link {
 
 .field input:focus-visible,
 .field select:focus-visible,
-.field textarea:focus-visible {
+.field textarea:focus-visible,
+.secret-field input:focus-visible {
   outline: 2px solid var(--link);
   outline-offset: 1px;
 }
@@ -5280,6 +5256,34 @@ dl.access-rows dd {
 
 .other-providers .provider {
   margin-top: 12px;
+}
+
+.endpoints-heading {
+  margin-top: 10px;
+}
+
+.endpoints-heading h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.endpoints-heading .field-note {
+  margin: 4px 0 0;
+}
+
+.providers-pane > .provider-actions {
+  margin: 0;
+}
+
+.providers-pane > .provider-actions .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.providers-pane .provider .fields .connection-switch {
+  margin-top: 2px;
 }
 
 /* Appearance */
@@ -6921,22 +6925,6 @@ dl.access-rows dd {
   color: var(--text);
 }
 
-.secret-field input {
-  width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--bg);
-  color: var(--text);
-  font: inherit;
-  font-size: 13.5px;
-}
-
-.secret-field input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
 .secret-field-dest {
   font-size: 12px;
   color: var(--muted);
@@ -7146,20 +7134,6 @@ dl.access-rows dd {
 .mcp-tool-always {
   margin-left: 22px;
   font-size: 12px;
-}
-
-.memory-auto-save .integration-check {
-  align-items: flex-start;
-}
-
-.memory-auto-save .integration-check input {
-  flex-shrink: 0;
-  margin-top: 3px;
-}
-
-.memory-auto-save .tool-card-desc {
-  display: block;
-  margin-top: 2px;
 }
 
 .task-preauthorization {
@@ -7687,6 +7661,28 @@ dl.access-rows dd {
   margin: 12px 0 0;
   font-size: 14px;
   font-weight: 600;
+}
+
+.update-backups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.update-backups h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.update-backups .field-note {
+  margin: 0;
+}
+
+.update-backups .field {
+  max-width: 320px;
 }
 
 @media (max-width: 640px) {

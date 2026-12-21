@@ -6,6 +6,7 @@ import type { Dirent } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  isEndpointId,
   retiredProviderReplacement,
   USAGE_PERIODS,
   USAGE_TOP_CONVERSATIONS,
@@ -39,7 +40,7 @@ export function billingOf(harness: string): UsageBilling {
   const id = retiredProviderReplacement(harness) ?? harness;
   if (PLAN_PROVIDERS.has(id)) return "plan";
   if (TOKEN_PROVIDERS.has(id)) return "tokens";
-  if (id === "local") return "local";
+  if (isEndpointId(id)) return "local";
   return "other";
 }
 

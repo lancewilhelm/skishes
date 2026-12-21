@@ -13,6 +13,8 @@ describe("views", () => {
       { agentId: "skishes", page: { kind: "settings", section: "memory" } },
       { agentId: "skishes", page: { kind: "settings", section: "tasks" } },
       { agentId: "skishes", page: { kind: "settings", section: "artifacts" } },
+      { agentId: "skishes", page: { kind: "settings", section: "tasks", task: "new" } },
+      { agentId: "skishes", page: { kind: "settings", section: "tasks", task: "task 1" } },
     ];
     for (const view of views) expect(viewFromPath(pathForView(view), "default")).toEqual(view);
   });
@@ -46,6 +48,9 @@ describe("views", () => {
     expect(pathForView({ agentId: "my agent", page: { kind: "settings", section: null } })).toBe("/a/my%20agent/settings");
     expect(pathForView({ agentId: "rio", page: { kind: "settings", section: "tasks" } })).toBe("/a/rio/settings/tasks");
     expect(viewFromPath("/a/rio/settings/unknown", "")).toEqual({ agentId: "rio", page: { kind: "settings", section: null } });
+    // Only Scheduled tasks has a page under it: the form for one task.
+    expect(pathForView({ agentId: "rio", page: { kind: "settings", section: "tasks", task: "new" } })).toBe("/a/rio/settings/tasks/new");
+    expect(viewFromPath("/a/rio/settings/memory/x", "")).toEqual({ agentId: "rio", page: { kind: "settings", section: "memory" } });
   });
 
   test("the You page keeps the fallback agent for the sidebar", () => {

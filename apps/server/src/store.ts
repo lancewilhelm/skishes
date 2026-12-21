@@ -1,6 +1,7 @@
 import { Database, type SQLQueryBindings } from "bun:sqlite";
 import { claudeModelId } from "./harness/chatgpt/claude-subscription.ts";
 import type { OutsideContent } from "./mcp/tokens.ts";
+import { DEFAULT_KEEP_BACKUPS } from "./update-backups.ts";
 import {
   type GroupSuggestion,
   type GroupWorkMark,
@@ -71,6 +72,7 @@ export const SCHEMA_VERSION = 51;
 const MAX_OUTSIDE_READ_CHARS = 200_000;
 /** The host setting that keeps MCP calls whose outcome is unknown. */
 const MCP_UNKNOWN_OUTCOMES = "mcp-unknown-outcomes";
+const UPDATE_BACKUPS_KEEP = "update-backups-keep";
 
 /** The model to save, with an old Claude Code alias replaced by the numbered model. */
 function savedModel(harness: string | null, model: string | null): string | null {
@@ -3817,16 +3819,27 @@ export class Store {
     this.saveHostSetting("system_prompt", overrides);
   }
 
-  /** The update settings, or the defaults (the given channel, checks off) when the owner never saved any. */
+  /** The update settings, or the defaults (the given channel, checks off, 5 backups) when the owner never saved any. */
   getUpdateSettings(defaultChannel: ReleaseChannel): UpdateSettings {
     const row = this.db.query("SELECT channel, auto_check FROM update_settings WHERE id = 1").get() as {
       channel: ReleaseChannel;
       auto_check: number;
     } | null;
-    return row ? { channel: row.channel, autoCheck: row.auto_check === 1 } : { channel: defaultChannel, autoCheck: false };
+    const keepBackups = this.updateBackupsToKeep();
+    return row
+      ? { channel: row.channel, autoCheck: row.auto_check === 1, keepBackups }
+      : { channel: defaultChannel, autoCheck: false, keepBackups };
+  }
+
+  /** How many backups from before updates to keep. It lives in host_settings, so that it needs no new column. */
+  private updateBackupsToKeep(): number {
+    const value = this.hostSetting(UPDATE_BACKUPS_KEEP);
+    const parsed = value === null ? null : Number(JSON.parse(value));
+    return parsed !== null && Number.isInteger(parsed) && parsed >= 0 ? parsed : DEFAULT_KEEP_BACKUPS;
   }
 
   saveUpdateSettings(settings: UpdateSettings): void {
+    if (settings.keepBackups !== this.updateBackupsToKeep()) this.saveHostSetting(UPDATE_BACKUPS_KEEP, settings.keepBackups);
     this.db
       .query(
         `INSERT INTO update_settings (id, channel, auto_check, updated_at) VALUES (1, $channel, $autoCheck, $now)
@@ -3856,8 +3869,7 @@ export class Store {
     return (this.db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
   }
 
-  /** Writes a consistent copy of the database to a new file while the host keeps running. */
-  /** Copies the database to `path`, without its temporary chats. */
+  /** Writes a consistent copy of the database to `path`, without its temporary chats, while the host keeps running. */
   backupTo(path: string): void {
     this.db.query("VACUUM INTO $path").run({ path });
     const copy = new Database(path);

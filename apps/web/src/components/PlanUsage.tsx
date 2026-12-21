@@ -6,6 +6,7 @@ import {
 } from "../usage.ts";
 import { Switch } from "./Switch.tsx";
 import { Icon } from "./Icon.tsx";
+import { formatDayTime } from "../dates.ts";
 
 /** Providers that report how much of a subscription plan is used. */
 export const USAGE_PROVIDERS = new Set(["chatgpt", "claude-subscription"]);
@@ -65,7 +66,7 @@ function UsageRow({ window, now, view }: { window: UsageWindow; now: number; vie
   const pace = paceOf(window, now);
   const { fill, mark } = barShares(window, now, view);
   const resetsIn = formatResetsIn(window, now);
-  const resetsAt = window.resetsAt === undefined ? null : formatResetTime(window.resetsAt, now);
+  const resetsAt = window.resetsAt === undefined ? null : formatDayTime(window.resetsAt, { now, inSentence: true });
   const amount = view === "used" ? `${used}% used` : `${left}% left`;
   const summary = [
     `${window.label}: ${amount}.`,
@@ -102,14 +103,6 @@ function UsageRow({ window, now, view }: { window: UsageWindow; now: number; vie
 function planName(plan: string): string {
   const names: Record<string, string> = { prolite: "Pro Lite", pro: "Pro", plus: "Plus", max: "Max", team: "Team" };
   return names[plan] ?? plan.charAt(0).toUpperCase() + plan.slice(1);
-}
-
-/** The reset time, with the weekday when it is not today. */
-function formatResetTime(at: number, now: number): string {
-  const date = new Date(at);
-  const time = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  if (date.toDateString() === new Date(now).toDateString()) return `at ${time}`;
-  return `${date.toLocaleDateString([], { weekday: "short" })} at ${time}`;
 }
 
 /** The one switch, in Settings → Appearance, that makes every usage bar on this device show what is left. */

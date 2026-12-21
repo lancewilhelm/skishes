@@ -5,6 +5,7 @@ import { Icon } from "./Icon.tsx";
 import { errorMessage } from "../errors.ts";
 import { copyText } from "../clipboard.ts";
 import { Segments } from "./Segments.tsx";
+import { formatDayTime } from "../dates.ts";
 
 type Filter = NonNullable<HostLogQuery["filter"]>;
 
@@ -61,7 +62,7 @@ export function LogsPane() {
       <Segments className="logs-filter" label="Show" options={FILTERS} value={filter} onChange={setFilter} />
 
       {error && (
-        <p className="secret-error" role="alert">
+        <p className="field-note error" role="alert">
           {error}
         </p>
       )}
@@ -102,7 +103,7 @@ function LogEntry({ entry }: { entry: HostLogEntry }) {
         <span className={`log-level ${entry.level}`}>{LEVEL_LABELS[entry.level]}</span>
         <span className="log-source">{entry.source}</span>
         <time className="log-time" dateTime={new Date(entry.time).toISOString()}>
-          {new Date(entry.time).toLocaleString()}
+          {formatDayTime(entry.time, { seconds: true })}
         </time>
         <button type="button" className="icon-button log-copy" onClick={copy} aria-label="Copy this entry" title="Copy">
           <Icon name={copied ? "check" : "copy"} size={14} />

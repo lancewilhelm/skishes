@@ -1,8 +1,10 @@
-import { MODEL_PROVIDER_IDS, type ModelProviderConfiguration, type ModelProviderId } from "@skishes/protocol";
+import { isEndpointId, MODEL_PROVIDER_IDS, type ModelProviderConfiguration, type ModelProviderId } from "@skishes/protocol";
 import { SecretStore } from "./secrets.ts";
 
 export interface StoredModelProvider {
   apiKey?: string;
+  /** An endpoint's name. The endpoint from before named endpoints has none and shows as "Local model". */
+  name?: string;
   baseUrl?: string;
   model?: string;
   tools?: boolean;
@@ -10,11 +12,17 @@ export interface StoredModelProvider {
 
 export class ModelProviderInputError extends Error {}
 
+/** The name of the endpoint from before named endpoints, which providers.json saved as "local". */
+export const LEGACY_ENDPOINT_NAME = "Local model";
+
 export function isModelProviderId(id: string): id is ModelProviderId {
   return MODEL_PROVIDER_IDS.some((provider) => provider === id);
 }
 
-/** Provider credentials are kept apart from the secret store that agents can use. */
+/**
+ * Provider credentials are kept apart from the secret store that agents can use. Each provider
+ * and each OpenAI-compatible endpoint is one record in providers.json, keyed by its harness ID.
+ */
 export class ModelProviderSettings {
   private readonly records: SecretStore;
 
@@ -22,43 +30,77 @@ export class ModelProviderSettings {
     this.records = new SecretStore(file);
   }
 
-  get(id: ModelProviderId): StoredModelProvider {
+  get(id: string): StoredModelProvider {
     const stored = this.records.getValue(id);
     return stored ? JSON.parse(stored) : {};
   }
 
-  describe(id: ModelProviderId): ModelProviderConfiguration {
-    const { apiKey, baseUrl, model, tools } = this.get(id);
+  /** The saved endpoints' IDs: "local" first, then the others in the order that they were added. */
+  endpointIds(): string[] {
+    return this.records.listSummaries()
+      .filter(({ key }) => isEndpointId(key))
+      .sort((a, b) => Number(b.key === "local") - Number(a.key === "local") || a.createdAt - b.createdAt)
+      .map(({ key }) => key);
+  }
+
+  describe(id: string): ModelProviderConfiguration {
+    const { apiKey, name, baseUrl, model, tools } = this.get(id);
+    const endpointName = isEndpointId(id) ? name ?? LEGACY_ENDPOINT_NAME : undefined;
     return {
       hasKey: Boolean(apiKey),
+      ...(endpointName === undefined ? {} : { name: endpointName }),
       ...(baseUrl === undefined ? {} : { baseUrl }),
       ...(model === undefined ? {} : { model }),
       ...(tools === undefined ? {} : { tools }),
     };
   }
 
-  configure(id: ModelProviderId, input: Record<string, unknown>): ModelProviderConfiguration {
+  /** Saves a new endpoint and returns its ID. */
+  addEndpoint(input: Record<string, unknown>): string {
+    if (input.name === undefined) throw new ModelProviderInputError("Enter a name for the endpoint.");
+    const taken = new Set(this.records.listSummaries().map(({ key }) => key));
+    let id: string;
+    do id = `endpoint-${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`; while (taken.has(id));
+    this.configure(id, input);
+    return id;
+  }
+
+  configure(id: string, input: Record<string, unknown>): ModelProviderConfiguration {
+    const endpoint = isEndpointId(id);
+    if (!endpoint && !isModelProviderId(id)) throw new ModelProviderInputError("That model provider is unavailable.");
     const current = this.get(id);
     const model = optionalString(input.model, "Model ID", 240) ?? current.model;
-    const local = id === "local";
-    if (input.tools !== undefined && (!local || typeof input.tools !== "boolean")) {
-      throw new ModelProviderInputError("Tool support can be configured for the local provider.");
+    if (input.tools !== undefined && (!endpoint || typeof input.tools !== "boolean")) {
+      throw new ModelProviderInputError("Tool support can be configured for endpoints.");
     }
-    if (input.baseUrl !== undefined && !local) throw new ModelProviderInputError("Only the local provider uses a custom base URL.");
-    const baseUrl = local ? localBaseUrl(input.baseUrl ?? current.baseUrl) : undefined;
+    if (input.baseUrl !== undefined && !endpoint) throw new ModelProviderInputError("Only endpoints use a custom base URL.");
+    if (input.name !== undefined && !endpoint) throw new ModelProviderInputError("Only endpoints have a name.");
+    const name = endpoint ? this.endpointName(id, input.name, current.name) : undefined;
+    const baseUrl = endpoint ? endpointBaseUrl(input.baseUrl ?? current.baseUrl) : undefined;
+    // A key belongs to its server, so a new address forgets the old key.
     const apiKey = optionalString(input.apiKey, "API key", 4096) ?? (baseUrl === current.baseUrl ? current.apiKey : undefined);
-    if (!local && !apiKey) throw new ModelProviderInputError("Enter the provider's API key.");
+    if (!endpoint && !apiKey) throw new ModelProviderInputError("Enter the provider's API key.");
     if (apiKey && !/^[\x21-\x7e]+$/.test(apiKey)) throw new ModelProviderInputError("An API key must contain printable characters with no spaces.");
     const next: StoredModelProvider = {
-      ...(apiKey ? { apiKey } : {}), ...(baseUrl ? { baseUrl } : {}), ...(model ? { model } : {}),
-      ...(local ? { tools: input.tools === true || (input.tools === undefined && current.tools === true) } : {}),
+      ...(apiKey ? { apiKey } : {}), ...(name ? { name } : {}), ...(baseUrl ? { baseUrl } : {}), ...(model ? { model } : {}),
+      ...(endpoint ? { tools: input.tools === true || (input.tools === undefined && current.tools === true) } : {}),
     };
     this.records.set({ key: id, value: JSON.stringify(next) });
     return this.describe(id);
   }
 
-  clear(id: ModelProviderId): void {
+  clear(id: string): void {
     this.records.delete(id);
+  }
+
+  /** The endpoint's checked name, which must differ from the other endpoints' names. */
+  private endpointName(id: string, value: unknown, current: string | undefined): string | undefined {
+    if (value === undefined) return current;
+    const name = optionalString(value, "Name", 60)?.replace(/\s+/g, " ");
+    if (!name) throw new ModelProviderInputError("Enter a name for the endpoint.");
+    const clash = this.endpointIds().some((other) => other !== id && this.describe(other).name?.toLowerCase() === name.toLowerCase());
+    if (clash) throw new ModelProviderInputError(`Another endpoint is named "${name}".`);
+    return name;
   }
 }
 
@@ -68,7 +110,7 @@ function optionalString(value: unknown, label: string, limit: number): string | 
   return value.trim();
 }
 
-function localBaseUrl(value: unknown): string {
+function endpointBaseUrl(value: unknown): string {
   const text = optionalString(value, "Base URL", 2048);
   const url = text ? URL.parse(text) : null;
   if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {

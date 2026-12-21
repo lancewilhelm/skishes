@@ -1421,6 +1421,21 @@ export function openAgentSettings(agentId: string, section: AgentSettingsSection
   navigate({ agentId, page: { kind: "settings", section } });
 }
 
+/** Opens the form for a scheduled task, or for a new one with "new", as a page under Scheduled tasks. */
+export function openTaskEditor(agentId: string, task: string): void {
+  navigate({ agentId, page: { kind: "settings", section: "tasks", task } }, { historyState: { skishesTaskForm: true } });
+}
+
+/**
+ * Returns from a task form to the list of tasks. When the list opened the form, this steps back,
+ * so that the form leaves no entry in the browser's history.
+ */
+export function closeTaskEditor(agentId: string): void {
+  const entry = history.state as { skishesTaskForm?: unknown } | null;
+  if (entry?.skishesTaskForm === true) history.back();
+  else navigate({ agentId, page: { kind: "settings", section: "tasks" } }, { replace: true });
+}
+
 /** Opens a place that a link names. A link to an agent that is gone says so and stays here. */
 export function openPlace(place: Place): void {
   if (place.kind === "settings") return openSettings({ section: place.section });

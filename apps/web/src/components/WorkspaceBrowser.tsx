@@ -21,17 +21,9 @@ import { DownloadLink, fileTypeLabel, formatFileSize } from "./Attachments.tsx";
 import { Icon } from "./Icon.tsx";
 import { MarkdownBody } from "./MarkdownBody.tsx";
 import { errorMessage } from "../errors.ts";
+import { formatDayTime } from "../dates.ts";
 
 const SEARCH_DELAY_MS = 200;
-
-export function formatDate(ms: number): string {
-  return new Date(ms).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
 
 type PreviewKind = "markdown" | "text" | "image" | "html" | "pdf" | "none";
 
@@ -302,8 +294,8 @@ function EntryRow({
   const folder = showFolder ? parentFolder(entry.path) : "";
   const meta =
     entry.kind === "folder"
-      ? `Folder · ${formatDate(entry.modifiedAt)}`
-      : `${fileTypeLabel(entry.mimeType, entry.name)} · ${formatFileSize(entry.sizeBytes)} · ${formatDate(entry.modifiedAt)}`;
+      ? `Folder · ${formatDayTime(entry.modifiedAt)}`
+      : `${fileTypeLabel(entry.mimeType, entry.name)} · ${formatFileSize(entry.sizeBytes)} · ${formatDayTime(entry.modifiedAt)}`;
   return (
     <button type="button" className="workspace-row" onClick={() => onOpen(entry)} title={entry.path}>
       <span className={`workspace-row-icon${entry.kind === "folder" ? " folder" : ""}`} aria-hidden="true">
@@ -362,7 +354,7 @@ function FilePreview({
         <div className="workspace-preview-title">
           <span className="workspace-row-name">{file.name}</span>
           <span className="workspace-row-meta">
-            {fileTypeLabel(file.mimeType, file.name)} · {formatFileSize(file.sizeBytes)} · {formatDate(file.modifiedAt)}
+            {fileTypeLabel(file.mimeType, file.name)} · {formatFileSize(file.sizeBytes)} · {formatDayTime(file.modifiedAt)}
           </span>
         </div>
         <div className="attachment-actions">

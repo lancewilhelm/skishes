@@ -2,7 +2,7 @@ import { ComputerService } from "./computers/service.ts";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { HTMLBundle } from "bun";
-import { MODEL_PROVIDER_IDS } from "@skishes/protocol";
+import { isEndpointId, MODEL_PROVIDER_IDS } from "@skishes/protocol";
 import { Agents, migrateLegacyAgentsLayout, legacyProfileLimits, migrateMemoryDefaults } from "./agents.ts";
 import { SiteIcons, type SiteIconFetch } from "./site-icons.ts";
 import { EmojiLibrary } from "./emoji.ts";
@@ -42,6 +42,7 @@ import { McpServer } from "./mcp/server.ts";
 import { RunTokenStore } from "./mcp/tokens.ts";
 import { MemoryService } from "./memory.ts";
 import { ConnectionService } from "./messaging/connections.ts";
+import { ModelEndpoints } from "./model-endpoints.ts";
 import { ModelProviderSettings } from "./model-provider-settings.ts";
 import { Calendar } from "./plugins/calendar.ts";
 import { Gmail } from "./plugins/gmail.ts";
@@ -227,6 +228,11 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     web: new ExaWeb({ apiKey: () => secrets.getValue("exa.api_key", DEFAULT_PERSON_ID), testEndpoint: options.exaTestEndpoint }),
     sandbox: scriptRunner,
   };
+  /** The harness for a named API provider or an OpenAI-compatible endpoint. */
+  const apiAdapter = (id: string) => new ChatGptLoopAdapter({
+    ...loopOptions,
+    provider: new ApiModelProvider(id, providerSettings),
+  });
 
   const publicUrl =
     options.publicUrl !== undefined
@@ -259,10 +265,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
         subscription: new ClaudeSubscription(),
         onStatusChange: () => bus.publish({ type: "harnesses.changed" }),
       }),
-      ...MODEL_PROVIDER_IDS.map((id) => new ChatGptLoopAdapter({
-        ...loopOptions,
-        provider: new ApiModelProvider(id, providerSettings),
-      })),
+      ...MODEL_PROVIDER_IDS.map(apiAdapter),
       // SKISHES_FAKE_FAIL makes every fake turn fail with that error, so a check can force a failed summary.
       ...(options.harnessOverride === "fake"
         ? [new FakeHarness({ delayMs: 40, ...(process.env.SKISHES_FAKE_FAIL ? { fail: process.env.SKISHES_FAKE_FAIL } : {}) })]
@@ -270,8 +273,37 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     ];
   const harnesses = new Map(list.map((harness) => [harness.id, harness]));
   // New agents use ChatGPT, or the first provider when Skishes runs on test fakes.
-  const agents = new Agents(paths.people, paths.home, () => harnesses.has("chatgpt") ? "chatgpt" : list[0]?.id ?? "chatgpt");
-  moveRetiredAssignments({ store, agents, available: new Set(harnesses.keys()) });
+  const defaultHarness = () => harnesses.has("chatgpt") ? "chatgpt" : list[0]?.id ?? "chatgpt";
+  const agents = new Agents(paths.people, paths.home, defaultHarness);
+  // Endpoints are added after the fixed providers, so the list keeps their order.
+  const endpoints = new ModelEndpoints({
+    settings: providerSettings,
+    harnesses,
+    create: apiAdapter,
+    store,
+    agents,
+    bus,
+    fallback: defaultHarness,
+    resetSessions: (harness) => chat.resetSessionsForHarness(harness),
+  });
+  // An unreadable providers.json must not stop the host, and it leaves endpoint assignments alone.
+  let endpointsLoaded = false;
+  if (!options.harnesses) {
+    try {
+      endpoints.load();
+      endpointsLoaded = true;
+    } catch (error) {
+      log.record("warn", "host", `Skishes could not read its model provider settings, so it loaded no endpoints. ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  // An endpoint that is gone, such as a "Local model" that was never set up, hands its
+  // assignments to the default provider.
+  moveRetiredAssignments({
+    store,
+    agents,
+    available: new Set(harnesses.keys()),
+    fallback: (harness) => endpointsLoaded && isEndpointId(harness) ? defaultHarness() : null,
+  });
   agents.assignMissingAvatars();
   for (const { personId, agentIds } of migrateFullAccess(paths.people, agents)) {
     log.record(
@@ -417,6 +449,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     restart: () => setTimeout(() => process.kill(process.pid, "SIGTERM"), 500),
     // Only the host owner (the default person) sees updates.
     onChange: () => bus.publish({ type: "updates.changed" }, DEFAULT_PERSON_ID),
+    log: (level, message) => log.record(level, "updates", message),
     ...options.updates,
   });
   // No browser can still be in a temporary chat from before this start, so every one goes. Later,
@@ -472,6 +505,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
 
   const server = startHttp({
     providerSettings,
+    endpoints,
     hostname: options.hostname,
     port: options.port,
     publicUrl,
@@ -499,7 +533,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
       store,
       agents,
       home: paths.home,
-      providerLabel: (harness) => harnesses.get(harness)?.label ?? harness,
+      providerLabel: (harness) => harnesses.get(harness)?.label ?? (isEndpointId(harness) ? "Removed endpoint" : harness),
     }),
     host,
     skills,

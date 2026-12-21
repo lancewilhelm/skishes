@@ -33,6 +33,106 @@ this is about what Skishes itself keeps.
   chats from the database copy with `secure_delete` on, rebuild its search index, and leave out their
   attachment folders. The change lives in `Store.backupTo`, so the updater's code did not change.
 
+## 2026-12-20. Named OpenAI-compatible endpoints replace the single Local model
+
+**The host owner can add any number of named OpenAI-compatible Chat Completions endpoints under
+Settings → Providers, and each one is its own provider.** Before, Skishes had one "Local model"
+slot, so a household with llama-swap on a workstation and a hosted service such as Groq could use
+only one of them. OpenAI, Anthropic, and OpenRouter stay as they were. Only the Chat Completions
+format is supported, because every server that the owner named speaks it.
+
+- **The existing setting migrates in place.** The `local` record in `auth/providers.json` is the
+  first endpoint, named "Local model" until the owner renames it. It keeps the harness ID `local`,
+  so agents, conversations, and saved sessions that use it keep working, and nothing rewrites the
+  file. A new endpoint gets a random ID such as `endpoint-3f9a1c0b2e` that never changes, so a
+  rename does not move anything.
+- **The harness registry stays one shared map.** Skishes already passed the same `harnesses` map
+  to chat, the scheduler, the HTTP routes, the usage stats, and the Skishes tools, and none of them
+  copies it. `ModelEndpoints` (`apps/server/src/model-endpoints.ts`) adds and deletes entries in
+  that map, so every reader sees an added or removed endpoint at once without a restart. An
+  adapter reads its label each time, so a rename shows everywhere.
+- **Removing an endpoint moves its assignments instead of blocking.** Agents, scheduled tasks, and
+  conversations that used it move to the default provider (ChatGPT when Skishes has it) with its
+  default model. This reuses `moveRetiredAssignments`, which now takes a fallback, so removal and
+  provider retirement behave the same way. Blocking the removal would leave the owner to edit each
+  agent first, and keeping a dead harness around would leave agents failing on every message. The
+  web app names the affected Skishes in the confirmation. A running turn finishes, and the
+  conversation starts a new session on its next message. A title setting that named the endpoint
+  is cleared. At startup, an assignment to an endpoint that no longer exists moves the same way,
+  which also covers agents on a "Local model" that was never set up. If `auth/providers.json`
+  cannot be read, Skishes starts with no endpoints and moves nothing.
+- **Tool support is one switch for each endpoint.** A switch for each model would need a list of
+  models in settings and a second control in every picker, and servers report tool support in no
+  standard way. One switch covers the common case of one server with one family of models. The
+  owner can add the same server twice under two names, with the switch on for one of them.
+- **A turn waits as long as the server needs before the first byte.** llama-swap loads a model on
+  the first request, which can take 30 to 120 seconds. The turn's request has no time limit of its
+  own, and Bun's fetch sets none either: a test request that waited 330 seconds for headers
+  succeeded on Bun 1.4.5. So no change was needed. The model list keeps its 10-second limit, and
+  a title request keeps its 30-second limit, so a cold load can cost a thread its generated title.
+- **Usage stats label each endpoint by name** and count it under the `local` billing kind, which
+  the Usage pane now shows as "Endpoint", because Skishes does not know an endpoint's price.
+  Answers from a removed endpoint show as "Removed endpoint".
+- **No new network traffic.** Skishes contacts an endpoint only at the address that the owner gave,
+  and only to open the model list or run a turn.
+
+## 2026-12-20. Skishes deletes old backups from before updates, and keeps the newest 5
+
+**After each update that works, Skishes keeps the newest 5 `backups/before-<version>/` folders and
+deletes the rest** (`apps/server/src/update-backups.ts`). Before, Skishes never deleted them, and the
+docs said so. The owner's host had 134 of them, about 532 MB, and each new one is about 13 MB.
+
+- **An update works when the new build starts and runs for a minute.** The build that the update
+  installed prunes once, when the update that the store recorded names it. A build that crashes
+  at start never prunes, a failed install records no update, and a rollback runs another build,
+  so none of those delete anything.
+- **"Newest" is the order of the updates, not of the versions.** It is the modification time of
+  each `skishes.db` copy, with the version, compared by its parts, as a tie-break. Version order
+  is wrong after a switch from Dev to an older Stable build, and folder names do not sort:
+  `dev.100` sorts before `dev.99` as text, and the first folder, `before-0.2.0-dev.1`, has no commit.
+- **The backup from before the running build always stays**, on top of the newest ones, because
+  `update rollback` names it when it refuses.
+- **Only the updater's own folders go.** A folder must be named `before-*` and hold `skishes.db`,
+  and Skishes leaves one with any other file in place and logs it. It never touches archives from
+  `skishes backup create` or the trash.
+- **A crash halfway is safe.** Each folder is renamed to `.deleting-before-*` first, so that it
+  stops counting as a backup at once, and the next prune removes what is left. Deletion runs on
+  the async file API, eight folders at a time, so 130 folders take well under a second and do not
+  hold up the host.
+- **The owner sets the number in Settings → Updates.** The menu offers 1 to 50, and **Keep every
+  backup** (0) turns automatic deletion off. The number lives in `host_settings`, so that it needs
+  no schema change. The pane shows the count and the total size, and **Delete old backups** prunes
+  now. `skishes backup prune --keep <n> [--dry-run]` works on the folder directly, so it runs even
+  when the host does not, and needs at least 1.
+
+## 2026-12-20. One date format module, one error style, and the plain fixes from the consistency scan
+
+These carry out findings 1 and 5 to 8 of the
+[interface consistency scan](reviews/2026-12-20-interface-consistency.md), as the host owner
+approved them.
+
+**Dates and times come from one module** (`apps/web/src/dates.ts`) in three formats: a time, a day
+with a time, and a date. Before, the web app had six formats, including the browser's full default
+("12/7/2026, 6:17:42 PM") in Logs and Updates and its bare date ("12/7/2026") in Secrets and Skills.
+The day with a time is the format that the chat's time lines already used, and it now also says
+"Tomorrow", for a time such as a plan's reset or a task's next run. A sentence form ("measured today
+at 6:17 PM", "Resets on Wed, Dec 23 at 9:00 AM") lets the format sit inside text without "on Today".
+The log keeps seconds, because two entries can come in the same minute. Counts keep their own number
+formatting.
+
+**Every error message uses `field-note error`.** Ten errors used the classes `secret-error` and
+`auth-error`, which never had a style, so they showed as ordinary 16 px text. They now match the
+other errors: 12.5 px in the error color.
+
+**The task form is a page** (`/a/:id/settings/tasks/new` or `/tasks/<id>`). The page's top row leads
+back to the list, so the form no longer adds its own "‹ Tasks" row, and a phone's back gesture closes
+the form instead of leaving Scheduled tasks. Saving or cancelling steps back in the browser's history,
+so the form leaves no entry behind.
+
+**Smaller changes.** **Save memory without asking** is a switch, because it saves at once. **New task**
+is a plain button like the other buttons that add something. Fields in a `.secret-field` label (the
+`Field` component) take the `.field` style (14 px text, 10 px corners), which more fields used.
+
 ## 2026-12-20. On a phone, Settings is a list that opens into pages
 
 **Settings on a phone opens on a list of every section, and each section is a page with a way back**

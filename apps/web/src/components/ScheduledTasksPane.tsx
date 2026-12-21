@@ -10,18 +10,22 @@ import { useEffect, useState } from "react";
 import {
   api,
   closeAgentPanel,
+  closeTaskEditor,
   loadAgentTasks,
+  openTaskEditor,
   openThread,
   removeScheduledTask,
   runScheduledTaskNow,
   saveScheduledTask,
   toggleScheduledTask,
   useAgentTasks,
+  useStore,
 } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { ModelPickerField, type ModelPickerValue } from "./ModelPicker.tsx";
 import { confirmAction } from "../confirm.ts";
 import { Segments } from "./Segments.tsx";
+import { formatDayTime } from "../dates.ts";
 
 const SCHEDULE_TYPES: { id: TaskSchedule["type"]; label: string }[] = [
   { id: "daily", label: "Daily / Weekly" },
@@ -39,27 +43,32 @@ const WEEKDAYS: Array<{ id: number; short: string; full: string }> = [
   { id: 6, short: "S", full: "Saturday" },
 ];
 
-type EditorState = null | { mode: "create" } | { mode: "edit"; task: ScheduledTask };
-
-export function ScheduledTasksPane({ agent }: { agent: AgentSummary }) {
+/**
+ * An agent's scheduled tasks, or, when `taskId` names one (or is "new"), the form for that task.
+ * The form is a page of its own, so that the page's top row leads back to the list.
+ */
+export function ScheduledTasksPane({ agent, taskId }: { agent: AgentSummary; taskId?: string }) {
   const tasks = useAgentTasks(agent.id);
-  const [editor, setEditor] = useState<EditorState>(null);
+  const loaded = useStore((s) => s.tasks[agent.id] !== undefined);
   const [runningId, setRunningId] = useState<string | null>(null);
 
   useEffect(() => {
     void loadAgentTasks(agent.id);
   }, [agent.id]);
 
-  if (editor) {
-    return (
-      <TaskForm
-        key={editor.mode === "edit" ? editor.task.id : "new"}
-        agent={agent}
-        task={editor.mode === "edit" ? editor.task : null}
-        onClose={() => setEditor(null)}
-      />
-    );
+  if (taskId) {
+    const task = taskId === "new" ? null : tasks.find((item) => item.id === taskId);
+    if (task === undefined) {
+      return (
+        <div className="drawer-scroll tasks-pane">
+          <p className="field-note">{loaded ? "This task no longer exists." : "Loading…"}</p>
+        </div>
+      );
+    }
+    return <TaskForm key={taskId} agent={agent} task={task} onClose={() => closeTaskEditor(agent.id)} />;
   }
+
+  const openForm = (id: string) => openTaskEditor(agent.id, id);
 
   const openRunThread = (threadId: string) => {
     closeAgentPanel();
@@ -79,7 +88,7 @@ export function ScheduledTasksPane({ agent }: { agent: AgentSummary }) {
         <p className="tasks-intro">
           Recurring or one-time runs for {agent.name}. Reports that need your attention appear in its feed.
         </p>
-        <button type="button" className="button primary tasks-new-btn" onClick={() => setEditor({ mode: "create" })}>
+        <button type="button" className="button tasks-new-btn" onClick={() => openForm("new")}>
           <Icon name="plus" size={14} />
           New task
         </button>
@@ -88,7 +97,7 @@ export function ScheduledTasksPane({ agent }: { agent: AgentSummary }) {
       {tasks.length === 0 ? (
         <div className="tasks-empty">
           <p>No scheduled tasks for {agent.name} yet.</p>
-          <button type="button" className="button" onClick={() => setEditor({ mode: "create" })}>
+          <button type="button" className="button" onClick={() => openForm("new")}>
             Create a scheduled task
           </button>
         </div>
@@ -130,7 +139,7 @@ export function ScheduledTasksPane({ agent }: { agent: AgentSummary }) {
                 <div className="task-meta">
                   {task.enabled ? (
                     task.nextRunAt ? (
-                      <span>Next: {formatTimestamp(task.nextRunAt)}</span>
+                      <span>Next: {formatDayTime(task.nextRunAt)}</span>
                     ) : (
                       <span>Active</span>
                     )
@@ -141,12 +150,12 @@ export function ScheduledTasksPane({ agent }: { agent: AgentSummary }) {
                   {task.lastRunStatus === "running" && <span className="task-status live">Running…</span>}
                   {task.lastRunStatus && task.lastRunStatus !== "running" && task.lastRunAt && (
                     <span>
-                      Last run: {formatTimestamp(task.lastRunAt)}
+                      Last run: {formatDayTime(task.lastRunAt)}
                       {task.recentStatus === "retrying" ? " (retry pending)" : task.lastRunStatus === "failed" ? " (failed)" : task.lastRunStatus === "interrupted" ? " (stopped)" : ""}
                     </span>
                   )}
                   {task.lastSuccessAt && task.lastRunStatus !== "complete" && (
-                    <span>Last success: {formatTimestamp(task.lastSuccessAt)}</span>
+                    <span>Last success: {formatDayTime(task.lastSuccessAt)}</span>
                   )}
                   {task.lastRunThreadId && (
                     <button
@@ -175,7 +184,7 @@ export function ScheduledTasksPane({ agent }: { agent: AgentSummary }) {
                   <button
                     type="button"
                     className="task-btn"
-                    onClick={() => setEditor({ mode: "edit", task })}
+                    onClick={() => openForm(task.id)}
                   >
                     Edit
                   </button>
@@ -239,7 +248,7 @@ function RunHistory({ task, openRunThread }: { task: ScheduledTask; openRunThrea
                   {RUN_LABEL[run.status]}{run.missedCount > 1 ? ` × ${run.missedCount}` : ""}
                 </span>
                 <span>
-                  {formatTimestamp(run.occurrenceAt)}
+                  {formatDayTime(run.occurrenceAt)}
                   {run.trigger === "manual" && " · Manual"}
                   {run.attempts > 1 && ` · ${run.attempts} attempts`}
                 </span>
@@ -356,14 +365,6 @@ function TaskForm({
       }}
     >
       <div className="drawer-scroll">
-        <div className="task-editor-head">
-          <button type="button" className="task-back" onClick={onClose}>
-            <Icon name="back" size={15} />
-            Tasks
-          </button>
-          <h3>{task ? "Edit scheduled task" : "New scheduled task"}</h3>
-        </div>
-
         <label className="field">
           <span>Name</span>
           <input
@@ -536,16 +537,6 @@ function TaskForm({
       </footer>
     </form>
   );
-}
-
-function formatTimestamp(ms: number): string {
-  return new Date(ms).toLocaleString(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
 }
 
 function toLocalDateTimeInput(ms: number): string {
