@@ -3,6 +3,28 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-20. Every Settings section starts with its name and one sentence
+
+**Each section in Settings opens with its name from the navigation and one sentence about it**
+(`apps/web/src/components/SettingsHead.tsx`). The Settings window draws this head once for every
+section, from one list of sentences, so that a new section gets one too. Before, about half of the
+sections had a title and an introduction of their own, and the rest started straight into their first
+group or card. Some titles did not match the names in the navigation: "Saved secrets", "Household
+people", "Host access", and "Custom emoji" are now Secrets, People, Access, and Emoji. The interface
+consistency scan of the same day found the difference (finding 3).
+
+- **One sentence, not a paragraph.** A longer introduction that mattered moved into the section as an
+  ordinary note, such as where Secrets keeps its file, or what host access allows.
+- **The main action sits on the right of the head**, such as **Add secret**, **Add emoji**, or
+  **Refresh** in Usage and Logs. The section still owns the button and its state, and the head only
+  gives it a place.
+- **On a phone, the page header already shows the name**, so the head there shows only the sentence.
+- **Two heading styles inside a section.** A group heading (14 px, weight 600, in the text color) marks
+  parts such as Theme, Color, New Skishes, and Thread titles, and a card keeps its own title, such as
+  a provider's name. Before, the headings came in four sizes and two colors, depending on which
+  component drew them. The MCP servers section lost its card title, which only repeated the name of
+  the section.
+
 ## 2026-12-20. Temporary chats keep nothing once the person leaves
 
 **A person can start a temporary chat with a Skish, and Skishes deletes it when they leave it**

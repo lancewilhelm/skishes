@@ -6,6 +6,7 @@ import { errorMessage } from "../errors.ts";
 import { copyText } from "../clipboard.ts";
 import { Segments } from "./Segments.tsx";
 import { formatDayTime } from "../dates.ts";
+import { SectionActions } from "./SettingsHead.tsx";
 
 type Filter = NonNullable<HostLogQuery["filter"]>;
 
@@ -45,19 +46,12 @@ export function LogsPane() {
 
   return (
     <div className="secrets-pane logs-pane">
-      <div className="secrets-head">
-        <div className="secrets-intro">
-          <h3>Logs</h3>
-          <p className="field-note">
-            Failed answers and other problems on this host, newest first. The log stays on this machine and holds
-            errors, not conversations.
-          </p>
-        </div>
+      <SectionActions>
         <button type="button" className="button" disabled={loading} onClick={() => void load(filter)}>
           <Icon name="refresh" size={14} />
           {loading ? "Loading…" : "Refresh"}
         </button>
-      </div>
+      </SectionActions>
 
       <Segments className="logs-filter" label="Show" options={FILTERS} value={filter} onChange={setFilter} />
 

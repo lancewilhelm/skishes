@@ -45,9 +45,6 @@ export function UpdatesPane() {
   if (!status) {
     return (
       <div className="secrets-pane updates-pane">
-        <div className="updates-header">
-          <h3>Updates</h3>
-        </div>
         {error ? <p className="field-note error">{error}</p> : <p className="field-note">Loading…</p>}
       </div>
     );
@@ -67,7 +64,6 @@ export function UpdatesPane() {
   return (
     <div className="secrets-pane updates-pane">
       <div className="updates-header">
-        <h3>Updates</h3>
         <p className="update-version">
           Version <code>{formatBuildVersion(build)}</code>
           {status.buildUrl && (
@@ -222,7 +218,7 @@ function BackupsSection({ keep, locked }: { keep: number; locked: boolean }) {
 
   return (
     <section className="update-backups" aria-labelledby="update-backups-title">
-      <h4 id="update-backups-title">Backups</h4>
+      <h4 id="update-backups-title" className="settings-group-heading">Backups</h4>
       <p className="field-note">
         Before each update, Skishes copies the database into the backups folder, so that you can go back.{" "}
         {backups ? backupsSummary(backups) : "Measuring…"}

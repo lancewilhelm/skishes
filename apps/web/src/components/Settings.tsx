@@ -75,6 +75,7 @@ import { copyText } from "../clipboard.ts";
 import { Field } from "./Field.tsx";
 import { PhoneSettings } from "./PhoneSettings.tsx";
 import { formatDate } from "../dates.ts";
+import { SectionActions, SettingsHead } from "./SettingsHead.tsx";
 
 const UsagePane = lazyView(() => import("./UsagePane.tsx").then((module) => module.UsagePane));
 
@@ -174,8 +175,9 @@ export function Settings({ view }: { view: SettingsView }) {
     }))
     .filter((group) => group.items.length > 0);
 
-  const pane = (
-    <>
+  // Voice has nothing to show, not even its head, until local voice calls are on in Labs.
+  const pane = !(activeSection === "voice" && !localVoice) && (
+    <SettingsHead section={activeSection} title={!isPhone}>
       {activeSection === "appearance" && <AppearancePane />}
       {activeSection === "voice" && localVoice && <VoicePane isOwner={isOwner} />}
       {activeSection === "defaults" && <DefaultsPane isOwner={isOwner} />}
@@ -193,7 +195,7 @@ export function Settings({ view }: { view: SettingsView }) {
       {activeSection === "updates" && isOwner && <UpdatesPane />}
       {activeSection === "usage" && isOwner && <Deferred><UsagePane /></Deferred>}
       {activeSection === "logs" && isOwner && <LogsPane />}
-    </>
+    </SettingsHead>
   );
 
   if (isPhone) {
@@ -287,7 +289,7 @@ function ProvidersPane() {
         <ProviderCard key={h.id} harness={h} />
       ))}
       <div className="endpoints-heading">
-        <h3>OpenAI-compatible endpoints</h3>
+        <h4 className="settings-group-heading">OpenAI-compatible endpoints</h4>
         <p className="field-note">
           Model servers such as llama-swap, vLLM, Ollama, or LM Studio, and services such as Groq or Together.
           Each endpoint is its own provider in the model pickers.
@@ -717,14 +719,6 @@ function GooglePane() {
 
   return (
     <div className="integrations-pane">
-      <div className="integrations-intro">
-        <h3>Google</h3>
-        <p className="field-note">
-          Connect Google once for your account, then turn on Gmail or Google Calendar for each Skish under{" "}
-          <strong>Tools</strong> in its settings. You can also ask a Skish in chat to guide you through Google setup.
-        </p>
-      </div>
-
       <section className="provider integration-card">
         <header>
           <div>
@@ -904,6 +898,7 @@ function GooglePane() {
           )
         )}
       </section>
+      <p className="field-note">You can also ask a Skish in chat to guide you through Google setup.</p>
     </div>
   );
 }
@@ -961,21 +956,14 @@ function SecretsPane() {
 
   return (
     <div className="secrets-pane">
-      <div className="secrets-head">
-        <div>
-          <h3>Saved secrets</h3>
-          <p className="field-note">
-            Stored only on this Skishes host (<code>~/.skishes/secrets.json</code>, never in Skish workspaces or chat
-            transcripts). Integrations that you set up once can be shared across any of your Skishes.
-          </p>
-        </div>
-        {!adding && (
+      {!adding && (
+        <SectionActions>
           <button type="button" className="button" onClick={() => setAdding(true)}>
             <Icon name="plus" size={14} />
             Add secret
           </button>
-        )}
-      </div>
+        </SectionActions>
+      )}
 
       {adding && (
         <form className="secret-add-form" onSubmit={(event) => void submit(event)}>
@@ -1063,6 +1051,10 @@ function SecretsPane() {
           ))}
         </div>
       )}
+      <p className="field-note">
+        Skishes keeps secrets in <code>~/.skishes/secrets.json</code>. An integration that you set up once can work with any
+        of your Skishes.
+      </p>
     </div>
   );
 }
@@ -1072,7 +1064,6 @@ function LabsPane() {
   const localVoice = useStore((s) => s.preferences.localVoice);
   return (
     <div className="appearance-pane labs-pane">
-      <h3>Labs</h3>
       <div className="lab-settings">
         <Switch
           label="Local voice calls"
@@ -1111,7 +1102,6 @@ function VoicePane({ isOwner }: { isOwner: boolean }) {
   const voiceProgress = useStore((s) => s.preferences.voiceProgress);
   return (
     <div className="appearance-pane labs-pane">
-      <h3>Voice</h3>
       {isOwner ? (
         <p className="field-note">
           Calls use speech that runs on this host. Set it up in{" "}
@@ -1122,7 +1112,7 @@ function VoicePane({ isOwner }: { isOwner: boolean }) {
       )}
       <p className="field-note">Each Skish has its own voice. Choose it under Voice in the Skish&apos;s settings.</p>
 
-      <h3 className="appearance-heading">During a call</h3>
+      <h4 className="settings-group-heading">During a call</h4>
       <div className="theme-options voice-interruptions" role="radiogroup" aria-label="Interrupting the Skish">
         {INTERRUPTIONS.map((option) => (
           <button
@@ -1362,11 +1352,9 @@ function AccessPane() {
 function HostFeaturesPane() {
   return (
     <div className="appearance-pane labs-pane">
-      <h3>Host features</h3>
-      <p className="field-note">Software that Skishes installs on this host for everyone who uses it.</p>
-      <h3 className="appearance-heading">Skish computers</h3>
+      <h4 className="settings-group-heading">Skish computers</h4>
       <ComputersLabSettings />
-      <h3 className="appearance-heading">Local speech</h3>
+      <h4 className="settings-group-heading">Local speech</h4>
       <p className="field-note">Voice calls use it. Each person turns calls on in Settings → Labs.</p>
       <LocalSpeechSetup />
     </div>
@@ -1384,7 +1372,7 @@ function NewSkishModel() {
 
   return (
     <div className="appearance-pane agents-pane">
-      <h3>New Skishes</h3>
+      <h4 className="settings-group-heading">New Skishes</h4>
       <div className="field">
         <span>Default model</span>
         <ModelPickerField
@@ -1420,7 +1408,7 @@ function AppearancePane() {
 
   return (
     <div className="appearance-pane">
-      <h3>Theme</h3>
+      <h4 className="settings-group-heading">Theme</h4>
       <div className="theme-options" role="radiogroup" aria-label="Theme">
         {THEMES.map((theme) => (
           <button
@@ -1447,7 +1435,7 @@ function AppearancePane() {
         ))}
       </div>
 
-      <h3 className="appearance-heading">Color</h3>
+      <h4 className="settings-group-heading">Color</h4>
       <div className="palette-options" role="radiogroup" aria-label="Color">
         {PALETTES.map((item) => (
           <button
@@ -1491,7 +1479,7 @@ function AppearancePane() {
         </span>
       </Switch>
 
-      <h3 className="appearance-heading">Font</h3>
+      <h4 className="settings-group-heading">Font</h4>
       <div className="font-options" role="radiogroup" aria-label="Font">
         {FONTS.map((item) => (
           <button
@@ -1511,7 +1499,7 @@ function AppearancePane() {
         ))}
       </div>
 
-      <h3 className="appearance-heading">Sidebar</h3>
+      <h4 className="settings-group-heading">Sidebar</h4>
       <Switch
         label="Show open threads in the sidebar"
         on={sidebarThreads}
@@ -1523,7 +1511,7 @@ function AppearancePane() {
         </span>
       </Switch>
 
-      <h3 className="appearance-heading">Links</h3>
+      <h4 className="settings-group-heading">Links</h4>
       <Switch
         label="Show website icons on links"
         on={siteIcons}
@@ -1540,10 +1528,10 @@ function AppearancePane() {
         Theme, color, font, sidebar, and link choices are saved on your Skishes host and sync across your browsers and devices.
       </p>
 
-      <h3 className="appearance-heading">Plan usage</h3>
+      <h4 className="settings-group-heading">Plan usage</h4>
       <UsageViewSetting />
 
-      <h3 className="appearance-heading">Installed app</h3>
+      <h4 className="settings-group-heading">Installed app</h4>
       <AppTopPadding />
     </div>
   );
@@ -1775,15 +1763,6 @@ function PeoplePane() {
 
   return (
     <div className="secrets-pane">
-      <div className="secrets-intro">
-        <h3>Household people</h3>
-        <p className="field-note">
-          Each person gets their own private Skishes, conversations, scheduled tasks, memory, secrets, and Gmail
-          connection while sharing the host&apos;s AI providers. Only the host owner&apos;s Skishes may allow harness
-          apps.
-        </p>
-      </div>
-
       {!ownerHasPassword && (
         <div className="notice warn people-notice">
           <Icon name="alert" size={16} />
@@ -1944,6 +1923,10 @@ function PeoplePane() {
           </div>
         ))}
       </div>
+      <p className="field-note">
+        Each person gets their own private Skishes, conversations, scheduled tasks, memory, secrets, and Gmail connection
+        while sharing the host&apos;s AI providers. Only the host owner&apos;s Skishes may allow harness apps.
+      </p>
     </div>
   );
 }

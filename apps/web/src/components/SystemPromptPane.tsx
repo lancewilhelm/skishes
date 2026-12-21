@@ -50,14 +50,11 @@ export function SystemPromptPane() {
 
   return (
     <div className="secrets-pane system-prompt-pane">
-      <div className="secrets-intro">
-        <h3>System prompt</h3>
-        <p className="field-note">
-          Skishes builds each Skish&apos;s system prompt from these sections, in this order. Then it adds the Skish&apos;s own
-          instructions, its skills, and the memory saved for the conversation. Changes apply to every Skish in the household from
-          its next message. Empty a section to leave it out.
-        </p>
-      </div>
+      <p className="field-note">
+        Skishes uses these sections in this order. Then it adds the Skish&apos;s own instructions, its skills, and the memory
+        saved for the conversation. Changes apply to every Skish in the household from its next message. Empty a section to
+        leave it out.
+      </p>
 
       <SystemPromptPreview version={previewVersion} />
 
@@ -76,7 +73,7 @@ export function SystemPromptPane() {
             return (
               <section key={section.id} className="system-prompt-section" aria-labelledby={`prompt-${section.id}`}>
                 <div className="system-prompt-section-head">
-                  <h4 id={`prompt-${section.id}`}>
+                  <h4 id={`prompt-${section.id}`} className="settings-group-heading">
                     {section.label}
                     {section.edited && <span className="tag">Edited</span>}
                     {!draft.trim() && <span className="tag">Left out</span>}

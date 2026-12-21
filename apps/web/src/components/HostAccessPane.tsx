@@ -58,17 +58,14 @@ export function HostAccessPane() {
   const people = groupByPerson(entries ?? []);
   return (
     <div className="secrets-pane host-access-pane">
-      <div className="secrets-intro">
-        <h3>Host access</h3>
-        <p className="field-note">
-          Each Skish runs its commands in Skishes&apos; sandbox, which can change only its own folders. Host access lets
-          a Skish run commands directly on this computer as the host user instead. Only you can turn it on, in this
-          list. A Skish cannot turn it on in chat, give it to a Skish that it creates, or pass it to a coworker.
-        </p>
-        <p className="field-note">
-          Internet for commands is a separate setting on each Skish. With it off, host commands still run offline.
-        </p>
-      </div>
+      <p className="field-note">
+        Each Skish runs its commands in Skishes&apos; sandbox, which can change only its own folders. Host access lets a
+        Skish run commands directly on this computer as the host user instead. Only you can turn it on, in this list. A
+        Skish cannot turn it on in chat, give it to a Skish that it creates, or pass it to a coworker.
+      </p>
+      <p className="field-note">
+        Internet for commands is a separate setting on each Skish. With it off, host commands still run offline.
+      </p>
       {needsPassword && (
         <p className="field-note">
           Set a password on{" "}
@@ -82,7 +79,7 @@ export function HostAccessPane() {
       {entries === null && !failed && <p className="field-note">Loading…</p>}
       {people.map(({ personId, personName, list }) => (
         <section key={personId} className="host-access-person">
-          <h4>{personName}</h4>
+          <h4 className="settings-group-heading">{personName}</h4>
           <div className="secret-list">
             {list.map((entry) => {
               const key = `${entry.personId}/${entry.agentId}`;

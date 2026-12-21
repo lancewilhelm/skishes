@@ -13,6 +13,7 @@ import { Icon } from "./Icon.tsx";
 import { errorMessage } from "../errors.ts";
 import { Segments } from "./Segments.tsx";
 import { formatDayTime } from "../dates.ts";
+import { SectionActions } from "./SettingsHead.tsx";
 
 type Grouping = "model" | "person" | "agent" | "task";
 
@@ -76,19 +77,12 @@ export function UsagePane() {
 
   return (
     <div className="secrets-pane usage-pane">
-      <div className="secrets-head">
-        <div className="secrets-intro">
-          <h3>Usage</h3>
-          <p className="field-note">
-            What the household&apos;s Skishes use, what keeps failing, and what fills this host&apos;s disk. Skishes
-            counts all of it on this machine.
-          </p>
-        </div>
+      <SectionActions>
         <button type="button" className="button" disabled={loading} onClick={() => void load(period)}>
           <Icon name="refresh" size={14} />
           {loading ? "Loading…" : "Refresh"}
         </button>
-      </div>
+      </SectionActions>
 
       <Segments
         className="usage-segments"
@@ -117,7 +111,7 @@ export function UsagePane() {
 function Section({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) {
   return (
     <section className="usage-section">
-      <h4>{title}</h4>
+      <h4 className="settings-group-heading">{title}</h4>
       {note && <p className="field-note">{note}</p>}
       {children}
     </section>
@@ -359,7 +353,7 @@ function Storage({ storage, error, measuring, onMeasure }: {
   return (
     <section className="usage-section">
       <div className="usage-section-head">
-        <h4>Storage</h4>
+        <h4 className="settings-group-heading">Storage</h4>
         <button type="button" className="button" disabled={measuring} onClick={onMeasure}>
           <Icon name="refresh" size={14} />
           {measuring ? "Measuring…" : "Measure again"}
@@ -378,7 +372,7 @@ function Storage({ storage, error, measuring, onMeasure }: {
           <SizeList items={storage.categories.map((item) => ({ ...item, detail: `${count(item.files)} ${item.files === 1 ? "file" : "files"}` }))} total={storage.totalBytes} />
           {storage.tables && (
             <>
-              <h5>Inside the database</h5>
+              <h5 className="settings-group-heading">Inside the database</h5>
               <SizeList items={storage.tables} total={storage.tables.reduce((sum, item) => sum + item.bytes, 0)} />
             </>
           )}
