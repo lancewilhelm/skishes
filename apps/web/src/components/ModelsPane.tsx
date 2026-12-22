@@ -2,7 +2,8 @@ import type { AgentModelInput, AgentSummary } from "@skishes/protocol";
 import { useRef, useState } from "react";
 import { saveAgentModels, setDefaultModel, useDefaultModel, useHarnesses, useStore } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
-import { LockedProviderNote } from "./LockedProviderNote.tsx";
+import { LockedAvatar } from "./LockedAvatar.tsx";
+import { LockedProviderTip } from "./LockedProviderNote.tsx";
 import { AgentModelPicker, ModelPickerField } from "./ModelPicker.tsx";
 
 /** What an agent has now, in the form that saves it again. */
@@ -50,7 +51,6 @@ export function ModelsPane() {
         {provider && !provider.ready && (
           <p className="notice warn">{provider.label} is not ready, so the Skishes that use it cannot answer yet.</p>
         )}
-        {followers.some((agent) => agent.locked) && <LockedProviderNote harness={value.harness} />}
         <div className="models-followers">
           {followers.length > 0 && (
             <span className="models-faces" aria-hidden="true">
@@ -78,7 +78,7 @@ export function ModelsPane() {
             </p>
           )}
           <ul className="models-list">
-            {rows.map((agent) => <SkishModel key={agent.id} agent={agent} onChanged={() => setMoved([])} />)}
+            {rows.map((agent) => <SkishModel key={agent.id} agent={agent} defaultHarness={value.harness} onChanged={() => setMoved([])} />)}
           </ul>
           <p className="field-note">
             Feeds and new threads switch from the next message. Open threads keep their model.
@@ -95,7 +95,7 @@ function followersText(followers: number, all: number): string {
   return `${followers} of ${all} Skishes ${followers === 1 ? "uses" : "use"} it, and new ones will too.`;
 }
 
-function SkishModel({ agent, onChanged }: { agent: AgentSummary; onChanged: () => void }) {
+function SkishModel({ agent, defaultHarness, onChanged }: { agent: AgentSummary; defaultHarness: string; onChanged: () => void }) {
   // The choice that is still saving, so that a second change starts from it.
   const [pending, setPending] = useState<AgentModelInput | null>(null);
   const latest = useRef<AgentModelInput | null>(null);
@@ -111,15 +111,15 @@ function SkishModel({ agent, onChanged }: { agent: AgentSummary; onChanged: () =
 
   return (
     <li className="models-row">
-      <AgentAvatar agent={agent} size={30} state="idle" />
+      <LockedAvatar agent={agent} size={30} state="idle" />
       <span className="models-name">{agent.name}</span>
+      <LockedProviderTip agent={agent} harness={value.followsDefaultModel ? defaultHarness : value.harness} />
       <AgentModelPicker
         value={value}
         onChange={(model) => void change(model)}
         short
         ariaLabel={`Model of ${agent.name}`}
       />
-      {agent.locked && !value.followsDefaultModel && <LockedProviderNote harness={value.harness} />}
     </li>
   );
 }

@@ -5561,7 +5561,6 @@ dl.access-rows dd {
   gap: 26px;
 }
 
-.models-pane .locked-provider-note,
 .models-pane .notice {
   margin-top: 10px;
 }
@@ -5662,8 +5661,7 @@ dl.access-rows dd {
   width: min(480px, 80vw);
 }
 
-.models-row .model-note,
-.models-row .locked-provider-note {
+.models-row .model-note {
   flex-basis: 100%;
 }
 
@@ -5671,7 +5669,7 @@ dl.access-rows dd {
 @media (max-width: 560px) {
   .models-row {
     display: grid;
-    grid-template-columns: 30px minmax(0, 1fr);
+    grid-template-columns: 30px minmax(0, 1fr) auto;
     padding: 9px 14px;
   }
 
@@ -5688,7 +5686,13 @@ dl.access-rows dd {
     padding: 4px 0;
   }
 
-  .models-row :is(.model-note, .locked-provider-note) {
+  .models-row .info-tip {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    align-self: center;
+  }
+
+  .models-row .model-note {
     grid-column: 1 / -1;
   }
 }
@@ -10886,6 +10890,15 @@ button.delegation-agent-chip:focus-visible {
 .info-tip-trigger:hover,
 .info-tip-trigger:focus-visible {
   color: var(--text);
+}
+
+.info-tip.warn .info-tip-trigger {
+  color: var(--warn-text);
+}
+
+.info-tip.warn .info-tip-trigger:is(:hover, :focus-visible),
+.info-tip.warn.open .info-tip-trigger {
+  background: var(--warn-bg);
 }
 
 /* Hidden until the icon is hovered, focused, or tapped, so the card stays short. */

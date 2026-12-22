@@ -499,7 +499,8 @@ The list below it shows every agent. Pick a model there, or in the agent's setti
 its own. To take it back, choose **Default model** at the top of the same menu. **Move all to the
 default model** does that for every agent at once, and **Undo** returns their own models.
 Agents that you made before this setting existed keep their own model, unless it already
-matched your default.
+matched your default. A warning triangle in a locked Skish's row means that its model writes its
+conversations outside the vault. Hover it or tap it to read more.
 
 Click or tap the avatar beside **Name** to open the avatar editor. See
 [Choosing a look](avatars.md#choosing-a-look) for the available options.
