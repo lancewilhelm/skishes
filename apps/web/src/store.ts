@@ -1024,14 +1024,19 @@ export function loadPagesForLink(agentId: string): void {
   void loadApps(agentId);
 }
 
-/** Loads an agent's apps. An open app that is gone leaves for the agent's Pages tab. */
+/**
+ * Loads an agent's apps. An open app that is gone leaves for the agent's Pages tab. A private Skish
+ * that is closed keeps its apps to itself, so this asks for nothing until it is unlocked.
+ */
 async function loadApps(agentId: string): Promise<void> {
+  const closed = () => isClosed(state.agents.find((agent) => agent.id === agentId));
+  if (closed()) return;
   const newest = startLoad(`apps:${agentId}`);
   const token = Symbol(agentId);
   loadingAppLists.set(agentId, token);
   try {
     const list = await api.listApps(agentId);
-    if (!newest()) return;
+    if (!newest() || closed()) return;
     set((current) => ({ apps: { ...current.apps, [agentId]: list } }));
     const { agentId: openAgentId, page } = state.view;
     const onPhoneRoot = isPhoneViewport() && initialMobileSurface(location.pathname).kind !== "agent";
@@ -1039,6 +1044,8 @@ async function loadApps(agentId: string): Promise<void> {
       navigate({ agentId, page: { kind: "apps" } }, { replace: true });
     }
   } catch (error) {
+    // The Skish can lock before this page hears of it. Its lock screen says so, and other Skishes' pages must not.
+    if (error instanceof SkishesApiError && error.status === 423) return;
     if (newest()) report(error);
   } finally {
     if (loadingAppLists.get(agentId) === token) loadingAppLists.delete(agentId);
@@ -1670,13 +1677,13 @@ export function isClosed(agent: AgentSummary | null | undefined): boolean {
 
 /**
  * Drops what this page holds of each private Skish that is closed now, such as after it locked
- * itself when idle: its threads, their messages, and its memory and tasks.
+ * itself when idle: its threads, their messages, its apps, and its memory and tasks.
  */
 function forgetClosed(current: State, agents: readonly AgentSummary[]): Partial<State> {
   const closed = new Set(agents.filter(isClosed).map((agent) => agent.id));
   if (closed.size === 0) return {};
   const gone = new Set(current.threads.filter((thread) => closed.has(thread.agentId)).map((thread) => thread.id));
-  if (gone.size === 0 && ![...closed].some((id) => id in current.feeds || id in current.memories || id in current.tasks)) return {};
+  if (gone.size === 0 && ![...closed].some((id) => id in current.feeds || id in current.apps || id in current.memories || id in current.tasks)) return {};
   const keep = <T,>(record: Record<string, T>, byThread: boolean): Record<string, T> =>
     Object.fromEntries(Object.entries(record).filter(([key]) => !(byThread ? gone.has(key) : closed.has(key))));
   return {
@@ -1687,6 +1694,7 @@ function forgetClosed(current: State, agents: readonly AgentSummary[]): Partial<
     pendingRequests: keep(current.pendingRequests, true),
     followUps: keep(current.followUps, true),
     feeds: keep(current.feeds, false),
+    apps: keep(current.apps, false),
     memories: keep(current.memories, false),
     tasks: keep(current.tasks, false),
     artifacts: keep(current.artifacts, false),
@@ -2216,7 +2224,7 @@ async function loadAgents(options: { openView?: boolean } = {}): Promise<void> {
       agents,
       agentsLoaded: true,
       apps,
-      ...forgetClosed(current, agents),
+      ...forgetClosed({ ...current, apps }, agents),
     };
   });
   // Each page load has its own ID, and the page that it replaced reported itself hidden as it

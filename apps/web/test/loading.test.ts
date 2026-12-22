@@ -7,13 +7,15 @@ interface Outcome {
   messages: string[] | null;
   connection: string;
   error: string | null;
+  appsBefore: string[];
+  apps: string[];
   authenticated: boolean;
   mcpSettings: unknown;
   mcpGrants: unknown;
 }
 
 /** Runs the store in its own process against a scripted host. See fixtures/store-in-browser.ts. */
-async function run(scenario: "startup" | "stale" | "arrived" | "streaming" | "mcp-signout"): Promise<Outcome> {
+async function run(scenario: "startup" | "stale" | "arrived" | "streaming" | "mcp-signout" | "private" | "private-relock"): Promise<Outcome> {
   const proc = Bun.spawn([process.execPath, join(import.meta.dir, "fixtures", "store-in-browser.ts"), scenario], {
     cwd: join(import.meta.dir, ".."),
     stdout: "pipe",
@@ -64,6 +66,19 @@ describe("loading the web app's state", () => {
   test("an answer that streams in pieces holds each piece once when the thread loads in the middle", async () => {
     const outcome = await run("streaming");
     expect(outcome.messages).toEqual(["newer text", "One two three four"]);
+  });
+
+  test("loading every Skish's apps leaves out a closed private Skish and shows no error", async () => {
+    const outcome = await run("private");
+    expect(outcome.requests["GET /api/agents/closed/apps"]).toBeUndefined();
+    expect(outcome.requests["GET /api/agents/relocked/apps"]).toBe(1);
+    expect(outcome).toMatchObject({ apps: ["default"], error: null });
+  });
+
+  test("a private Skish that locks itself takes its apps off the page", async () => {
+    const outcome = await run("private-relock");
+    expect(outcome.appsBefore).toEqual(["default", "relocked"]);
+    expect(outcome).toMatchObject({ apps: ["default"], error: null });
   });
 
   test("an account change discards MCP settings and grants from the old session", async () => {
