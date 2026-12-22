@@ -2540,8 +2540,9 @@ textarea:focus-visible {
   object-fit: contain;
 }
 
-/* A custom emoji in an answer. The fixed height keeps the line as tall as its text. */
-.prose img.inline-emoji {
+/* A custom emoji in a message. The fixed height keeps the line as tall as its text. */
+.prose img.inline-emoji,
+.bubble .inline-emoji {
   display: inline-block;
   width: 1.3em;
   height: 1.3em;
@@ -2549,6 +2550,25 @@ textarea:focus-visible {
   border-radius: 0;
   object-fit: contain;
   vertical-align: -0.25em;
+}
+
+/* An emoji that is alone on its line. A standard one is a little smaller than its font size. */
+.lone-emoji {
+  font-size: 41px;
+  line-height: 48px;
+}
+
+.bubble.lone-emoji {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.prose .lone-emoji img.inline-emoji,
+.bubble.lone-emoji .inline-emoji {
+  display: block;
+  width: 48px;
+  height: 48px;
 }
 
 /* The name of a custom emoji that someone deleted. */
@@ -10134,7 +10154,7 @@ button.delegation-agent-chip:focus-visible {
     font-size: 15px;
   }
 
-  .app.phone .bubble {
+  .app.phone .bubble:not(.lone-emoji) {
     padding: 9px 15px;
     border-radius: 22px;
   }

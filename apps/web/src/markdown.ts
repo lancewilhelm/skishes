@@ -1,6 +1,6 @@
 import DOMPurify from "dompurify";
 import { marked } from "marked";
-import { type AgentSummary, type CustomEmoji, customEmojiPath, siteDomain, siteIconPath, splitCustomEmoji, splitMentions } from "@skishes/protocol";
+import { type AgentSummary, type CustomEmoji, customEmojiPath, isLoneEmoji, siteDomain, siteIconPath, splitCustomEmoji, splitMentions } from "@skishes/protocol";
 import { mentionColors } from "./accent.ts";
 import { placeFromHref } from "./links.ts";
 import { feedView, pageFromLink, pathForView } from "./view.ts";
@@ -37,16 +37,20 @@ const NO_IMAGES: ReadonlySet<string> = new Set();
  * network address and when they read it. An external image becomes a button that loads it,
  * unless its URL is in `loadedImages`. Images that Skishes serves itself load as usual. Other
  * passive resources (styles, `srcset`, media, and `background`) are removed. The name of an
- * emoji in `emoji`, such as ":party-parrot:", becomes its picture.
+ * emoji in `emoji`, such as ":party-parrot:", becomes its picture. With `emoji`, an emoji that is
+ * alone on its line is also large.
  */
 export function renderMarkdown(
   text: string,
   loadedImages: ReadonlySet<string> = NO_IMAGES,
   siteIcons = false,
-  emoji: readonly InlineEmoji[] = [],
+  emoji?: readonly InlineEmoji[],
 ): string {
   const body = markdownBody(text, loadedImages);
-  if (emoji.length) drawEmoji(body, emoji);
+  if (emoji) {
+    enlargeLoneEmoji(body, emoji, true);
+    drawEmoji(body, emoji);
+  }
   if (siteIcons) addSiteIcons(body);
   return body.innerHTML;
 }
@@ -72,7 +76,7 @@ type ReplyBlock =
 /**
  * A paragraph that contains only a Skishes page link can be displayed as a card. Each @name of an
  * agent in `agents` becomes a link to that agent, with a place for its avatar. The name of an
- * emoji in `emoji` becomes its picture.
+ * emoji in `emoji` becomes its picture, and an emoji that is alone on its line is large.
  */
 export function renderReply(
   text: string,
@@ -83,7 +87,8 @@ export function renderReply(
   emoji: readonly InlineEmoji[] = [],
 ): ReplyBlock[] {
   const body = markdownBody(text, loadedImages);
-  if (emoji.length) drawEmoji(body, emoji);
+  enlargeLoneEmoji(body, emoji, complete);
+  drawEmoji(body, emoji);
   if (agents.length && text.includes("@")) linkMentions(body, agents);
   if (siteIcons) addSiteIcons(body);
   if (!complete) return [{ kind: "markdown", html: body.innerHTML }];
@@ -118,6 +123,60 @@ function plainTextNodes(body: HTMLElement): Text[] {
   const nodes: Text[] = [];
   while (walker.nextNode()) nodes.push(walker.currentNode as Text);
   return nodes.filter((node) => !node.parentElement?.closest("code, pre, a"));
+}
+
+/**
+ * Moves each emoji that is alone on its line of a paragraph into a paragraph of its own, which the
+ * styles make large. Markdown would otherwise join that line to the one before it. While an answer
+ * is still arriving, its last line stays as it is, because more text may follow the emoji.
+ */
+function enlargeLoneEmoji(body: HTMLElement, emoji: readonly InlineEmoji[], complete: boolean): void {
+  const last = body.lastElementChild;
+  for (const paragraph of body.querySelectorAll(":scope > p")) {
+    const lines = paragraphLines(paragraph);
+    const alone = lines.map(({ nodes }, index) =>
+      (complete || paragraph !== last || index < lines.length - 1) &&
+      nodes.every((node) => node.nodeName === "#text") &&
+      isLoneEmoji(nodes.map((node) => node.textContent).join(""), emoji));
+    if (!alone.includes(true)) continue;
+
+    const paragraphs: Element[] = [];
+    lines.forEach(({ start, nodes }, index) => {
+      if (index === 0 || alone[index] || alone[index - 1]) {
+        const next = body.ownerDocument.createElement("p");
+        if (alone[index]) next.className = "lone-emoji";
+        next.append(...nodes);
+        paragraphs.push(next);
+      } else {
+        paragraphs.at(-1)!.append(start!, ...nodes);
+      }
+    });
+    paragraph.replaceWith(...paragraphs);
+  }
+}
+
+/** The lines of a paragraph as they were written, each with the line break in front of it. */
+function paragraphLines(paragraph: Element): { start: Node | null; nodes: Node[] }[] {
+  const lines: { start: Node | null; nodes: Node[] }[] = [{ start: null, nodes: [] }];
+  for (const node of paragraph.childNodes) {
+    if (node.nodeName === "BR") {
+      lines.push({ start: node, nodes: [] });
+    } else if (node.nodeName === "#text") {
+      for (const text of node.textContent!.split(/(\n)/)) {
+        const line = lines.at(-1)!;
+        const part = paragraph.ownerDocument.createTextNode(text);
+        if (text !== "\n") {
+          if (text) line.nodes.push(part);
+        } else if (line.start?.nodeName !== "BR" || line.nodes.length) {
+          // A <br> is already the line break, so a newline right after it does not count.
+          lines.push({ start: part, nodes: [] });
+        }
+      }
+    } else {
+      lines.at(-1)!.nodes.push(node);
+    }
+  }
+  return lines;
 }
 
 /** Turns the name of each custom emoji in the rendered text into its picture. */

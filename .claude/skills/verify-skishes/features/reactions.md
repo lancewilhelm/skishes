@@ -41,6 +41,8 @@ Preconditions: a run with the browser started, the memory reminder off
   `image: Skish reacted :<name>: — <meaning>`.
 - **See it in an answer.** Send `Done :<name>: at 10:30:45`. The fake echoes it, and the answer shows
   the picture. Send the name in backticks, and it stays text.
+  Send only `🎉` or `:<name>:`, and your message is 48 px high without a bubble. For an emoji alone on a
+  line of an answer, send several lines with `$V cli ask`, because `browser fill` removes line breaks.
 - **Change and delete it.** Open `/settings/emoji`. Click `Change what :<name>: means`, fill the box,
   and click `Save`. Click `Delete :<name>:`, then `Delete`. The old messages show `:<name>:` as text.
 - **Touch.** Run `$V browser emulate phone`, and long-press the answer. The sheet shows the quick row.
