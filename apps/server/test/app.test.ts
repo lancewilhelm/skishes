@@ -147,9 +147,13 @@ describe("chat over HTTP", () => {
       lastModelRequest: {
         usage: { inputTokens: 2, cachedInputTokens: 0, cacheCreationTokens: 2, reasoningTokens: 0 },
         contextWindow: 2_048,
-        bodyBytes: { turnInput: 4, conversation: 0 },
+        bodyBytes: { turnInput: expect.any(Number), conversation: 0 },
+        composition: { scaled: true },
       },
     });
+    const parts = answer.stats!.lastModelRequest!.composition!.parts;
+    expect(parts.map((part) => part.kind)).toEqual(expect.arrayContaining(["instructions", "tools", "message"]));
+    expect(parts.reduce((sum, part) => sum + part.tokens, 0)).toBe(2);
     expect(answer.stats!.firstActivityMs).toBeGreaterThanOrEqual(0);
     expect(answer.stats!.durationMs).toBeGreaterThanOrEqual(answer.stats!.firstTokenMs!);
     expect(answer.stats).not.toHaveProperty("providerMeta");

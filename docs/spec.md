@@ -578,10 +578,24 @@ through the host's proxy, with the person's local-network grants.
   the last completed reply's context use, with a percentage when the model's limit is
   known. Open it to see the last model request's input, cache reads and writes, cache
   hit rate, output, reasoning, and total tokens, when reported. The cache hit rate is
-  the share of input tokens read from cache. The request body shows the UTF-8 JSON
-  sizes of the instructions, turn input, other conversation items, and tool definitions
-  before provider formatting and inline image data. Turn input can include context
-  that Skishes added for a handoff. Older replies can show their available turn totals.
+  the share of input tokens read from cache. Older replies can show their available turn totals.
+  **What filled the request** splits the last request's input into four groups, as a bar and a
+  table with each part's tokens and share of the request:
+  - **Instructions**: Skishes' and the agent's own text, the memory block, and the skills list.
+  - **Tool definitions**: the ones that every request sends, and the groups that the model loaded
+    with `load_tools`, which stay in the conversation as tool results.
+  - **Conversation**: Skishes' summary, messages and reasoning, and tool calls with their
+    results. The tool calls of the current turn count here too. When a new session or a group
+    chat puts earlier messages into its first message, those count here.
+  - **New message**: what Skishes sent for this turn, which is the person's words and any context
+    that Skishes added, such as a feed's updates.
+
+  The counts are estimates. Skishes measures each part's bytes, at about four bytes a token and
+  1,000 tokens an image, and scales the parts so that they add up to the input tokens that the
+  provider reported. Anything that a provider adds on its own is spread across the parts.
+  Clients get the parts as `lastModelRequest.composition`, and the benchmark reads the plain
+  JSON sizes in `lastModelRequest.bodyBytes`.
+
   The panel estimates prompt cache warmth from reported reads or writes for the
   current model settings. A blue dot means that the latest reply reported cache
   activity and started less than five minutes ago. An orange-red dot means there is

@@ -370,6 +370,27 @@ describe("Skishes' agent loop on ChatGPT", () => {
     });
   });
 
+  test("shows tool definitions that the model loaded apart from other tool results", async () => {
+    const { adapter } = setup({
+      "/backend-api/codex/responses": (_body, call) =>
+        sse(call === 1 ? callTool("load_tools", { groups: ["images"] }) : call === 2 ? callTool("list_files", { path: "." }) : answer("Done.")),
+    });
+    const memory = "## Memory\n- Prefers metric units.";
+    const outcome = await adapter.runTurn(turn({
+      instructions: `Be brief.\n\n${memory}`,
+      instructionParts: { memory: Buffer.byteLength(memory), skills: 0 },
+      skishesTools: {
+        run: { personId: "default", agentId: "default", threadId: "t1", messageId: "m1", trigger: "chat", taskId: null },
+        list: () => [{ name: "image_generate", description: "Draws.", inputSchema: { type: "object", properties: {} } }],
+        call: async () => ({ kind: "success", data: {} }),
+      },
+    }).request);
+    if (outcome.status !== "completed") throw new Error("Expected a completed turn.");
+    const composition = outcome.report!.lastModelRequest!.composition!;
+    expect(composition.parts.map((part) => part.kind)).toEqual(["instructions", "memory", "tools", "loadedTools", "messages", "toolResults", "message"]);
+    expect(composition.parts.reduce((sum, part) => sum + part.tokens, 0)).toBe(10);
+  });
+
   test("keeps final request counts absent when only an earlier tool round reported them", async () => {
     const { adapter } = setup({
       "/backend-api/codex/responses": (_body, call) => sse(call === 1 ? callTool("list_files", { path: "." }) : [

@@ -753,8 +753,11 @@ The prompt cache dot is blue when the last reply used the current model settings
 reported a cache read or write, and started less than five minutes ago. The dot
 is orange-red when there is no recent evidence of a warm cache.
 The panel shows the latest model request's token counts and cache hit rate when the
-provider reports the data. It also shows the size of each part of the request body
-before Skishes formats it for the provider. Body sizes exclude image file contents.
+provider reports the data. **What filled the request** shows where its input tokens went:
+the instructions (with memory and skills), the tool definitions, the conversation so far
+(with summaries and tool results), and your new message. The parts are estimates that add
+up to the provider's own count. If **Tool calls and results** is the largest part, a new
+thread is the simplest way to make the next messages cheaper.
 
 A new thread starts with the provider, model, and level that were last picked for the agent
 in this browser, or with the agent's defaults before anything is picked. Fast mode does

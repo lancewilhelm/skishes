@@ -400,6 +400,40 @@ export interface LastModelRequestStats {
     conversation: number;
     tools: number;
   };
+  /** What filled the request, part by part. Absent on replies from before Skishes measured it. */
+  composition?: ContextComposition;
+}
+
+/**
+ * One part of a model request. The parts group into the instructions (`instructions`, `memory`,
+ * `skills`), tool definitions (`tools`, and `loadedTools` for groups that the model loaded on
+ * request), the conversation so far (`summary`, `messages`, `toolResults`), and the new
+ * `message`.
+ */
+export type ContextPartKind =
+  | "instructions"
+  | "memory"
+  | "skills"
+  | "tools"
+  | "loadedTools"
+  | "summary"
+  | "messages"
+  | "toolResults"
+  | "message";
+
+export interface ContextPart {
+  kind: ContextPartKind;
+  /** UTF-8 bytes of the text or JSON, without image data. */
+  bytes: number;
+  /** Estimated tokens. When `scaled` is true, the parts add up to the provider's input tokens. */
+  tokens: number;
+}
+
+/** What filled one model request. Parts keep the order of `ContextPartKind`, and empty ones are left out. */
+export interface ContextComposition {
+  parts: ContextPart[];
+  /** True when the estimates were scaled to the input tokens that the provider reported. */
+  scaled: boolean;
 }
 
 /** How a turn obtained its harness session. */

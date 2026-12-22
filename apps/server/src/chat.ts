@@ -38,6 +38,7 @@ import type { EventBus } from "./bus.ts";
 import { SHARED_SUMMARY_INSTRUCTIONS, SUMMARY_INSTRUCTIONS, SUMMARY_TIMEOUT_MS, summaryInput, summaryParts } from "./compaction.ts";
 import { customEmojiInstructions, explainReaction } from "./emoji.ts";
 import { prepareProviderSwitchHistory } from "./harness/chatgpt/adapter.ts";
+import type { InstructionParts } from "./context-composition.ts";
 import type { HarnessAdapter, HarnessEvent, SteeringInput, TurnOutcome } from "./harness/types.ts";
 import type { OutsideContent, RunContext, RunTrigger } from "./mcp/tokens.ts";
 import type { MemoryBackend } from "./memory.ts";
@@ -2162,6 +2163,8 @@ export class ChatService {
     }
     // The turn reads as its own Skish, so it sees its own vault and no other, whoever started it.
     const viewer = { session: null, turn: true as const, vaults: new Set([vaultKey(thread.personId, agent.id)]) };
+    // A temporary chat reads memory, but its guidance leaves out the tools that it hides.
+    const base = this.measuredInstructions(thread.temporary ? { ...agent, tools: { ...agent.tools, memory: false, agent_messaging: false } } : agent, memorySnapshot ?? "");
     const done = this.store.asViewer(viewer, () => this.runTurn({
       personId: thread.personId,
       agentId: agent.id,
@@ -2175,8 +2178,7 @@ export class ChatService {
       ...(agent.locked ? { files: false as const } : {}),
       access: agent.access,
       instructions: [
-        // A temporary chat reads memory, but its guidance leaves out the tools that it hides.
-        this.baseInstructions(thread.temporary ? { ...agent, tools: { ...agent.tools, memory: false, agent_messaging: false } } : agent, memorySnapshot ?? ""),
+        base.text,
         ...(thread.reportDraft ? [SCHEDULED_REPORT_INSTRUCTIONS] : []),
         ...(isMcpToolEnabled("react", agent.tools) && answersInApp(thread.source, trigger)
           ? [REACTION_INSTRUCTIONS, customEmojiInstructions(this.store.listEmoji())].filter(Boolean)
@@ -2193,6 +2195,7 @@ export class ChatService {
           ? [appThreadInstructions(thread.app, appName, isMcpToolEnabled("app_records_put", agent.tools))]
           : []),
       ].join("\n\n"),
+      instructionParts: base.parts,
       reportDraft: thread.reportDraft,
       feed: thread.source === "feed",
       ...(compaction?.enabled ? { compaction } : {}),
@@ -2266,13 +2269,22 @@ export class ChatService {
    * and its skills: the part of the system prompt that every turn of this agent shares.
    */
   baseInstructions(agent: Agent, memoryBlock = ""): string {
-    return [
-      chatInstructions(agent, memoryBlock, {
-        imageGenerationAvailable: this.getSkishesTools?.().isImageGenerationAvailable() ?? false,
-        overrides: this.store.getSystemPromptOverrides(),
-      }),
-      ...(this.skills && agent.tools.skills ? [skillsInstructions(this.agentSkills(agent), (agent.skillPermission ?? this.store.getPreferences(agent.personId).skillPermission) !== "use")] : []),
-    ].join("\n\n");
+    return this.measuredInstructions(agent, memoryBlock).text;
+  }
+
+  /** The base instructions, with the sizes of the parts that the context stats show on their own. */
+  private measuredInstructions(agent: Agent, memoryBlock: string): { text: string; parts: InstructionParts } {
+    const skills = this.skills && agent.tools.skills
+      ? skillsInstructions(this.agentSkills(agent), (agent.skillPermission ?? this.store.getPreferences(agent.personId).skillPermission) !== "use")
+      : "";
+    const chat = chatInstructions(agent, memoryBlock, {
+      imageGenerationAvailable: this.getSkishesTools?.().isImageGenerationAvailable() ?? false,
+      overrides: this.store.getSystemPromptOverrides(),
+    });
+    return {
+      text: skills ? `${chat}\n\n${skills}` : chat,
+      parts: { memory: Buffer.byteLength(memoryBlock.trim()), skills: Buffer.byteLength(skills) },
+    };
   }
 
   /** The skills in the person's library that are turned on for an agent. */
@@ -2337,6 +2349,7 @@ export class ChatService {
     files?: false;
     access: AgentAccess;
     instructions: string;
+    instructionParts: InstructionParts;
     reportDraft: boolean;
     /** Whether the thread is the agent's feed, which Skishes compacts when its context fills up. */
     feed: boolean;
@@ -2498,6 +2511,7 @@ export class ChatService {
             ...(input.files === false ? { files: false as const } : {}),
             access: input.access,
             instructions: input.instructions,
+            instructionParts: input.instructionParts,
             model: input.model,
             effort: input.effort,
             fast: input.fast,

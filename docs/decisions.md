@@ -3,6 +3,21 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-22. The context stats show what filled the last request
+
+**The Context panel splits the last model request into instructions, tool definitions, the
+conversation so far, and the new message, in tokens.** Before, it listed four sizes in bytes,
+which did not show whether memory, tool results, or a summary made a chat large.
+
+- **Estimated, then scaled.** Skishes estimates each part from its size and scales the parts to
+  the provider's reported input tokens. A tokenizer would be a new dependency and differs for each
+  provider. The shares are rough, but the total is real.
+- **Shares are of the request, not of the model's window.** The meter above already shows how full
+  the window is. In a large window, most parts of a normal chat would round to a percent or less.
+- **No row for each MCP server.** A prototype from 2026-12-13 had one, and it suggested another way
+  to offer tools when definitions cost too much. MCP tools now load on request, so their
+  definitions cost nothing until the model needs them, and they show as **Loaded on request**.
+
 ## 2026-12-22. The lock sits on a locked Skish's avatar
 
 **In the sidebar and the phone roster, a Skish with a lock shows it on the bottom edge of its

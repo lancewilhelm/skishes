@@ -1751,12 +1751,21 @@ textarea:focus-visible {
 .context-root {
   --context-accent: var(--link);
   --context-cache-warm: #bc4324;
+  /* Checked in this order for color blindness and for contrast with the panel. */
+  --context-instructions: #257de0;
+  --context-tools: #e8641f;
+  --context-conversation: #0a9f80;
+  --context-message: #8a5cd6;
   flex: none;
   margin-inline-start: auto;
 }
 
 :root[data-theme="dark"] .context-root {
   --context-cache-warm: #ff8b69;
+  --context-instructions: #338ced;
+  --context-tools: #e76624;
+  --context-conversation: #00a888;
+  --context-message: #9166e0;
 }
 
 .context-pill {
@@ -1893,6 +1902,81 @@ textarea:focus-visible {
 
 .context-missing {
   color: var(--muted);
+}
+
+.context-bar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  margin-top: 8px;
+}
+
+.context-bar > span {
+  flex: 0 1 0;
+  min-width: 2px;
+}
+
+.context-bar > span:first-child {
+  border-start-start-radius: 4px;
+  border-end-start-radius: 4px;
+}
+
+.context-bar > span:last-child {
+  border-start-end-radius: 4px;
+  border-end-end-radius: 4px;
+}
+
+.context-root [data-group="instructions"] {
+  background: var(--context-instructions);
+}
+
+.context-root [data-group="tools"] {
+  background: var(--context-tools);
+}
+
+.context-root [data-group="conversation"] {
+  background: var(--context-conversation);
+}
+
+.context-root [data-group="message"] {
+  background: var(--context-message);
+}
+
+.context-parts {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.context-parts th,
+.context-parts td {
+  padding: 2px 0 2px 10px;
+  font-weight: normal;
+  text-align: end;
+}
+
+.context-parts th:first-child {
+  padding-inline-start: 0;
+  text-align: start;
+}
+
+.context-parts thead th,
+.context-subpart > * {
+  color: var(--muted);
+}
+
+.context-parts .context-subpart th {
+  padding-inline-start: 15px;
+}
+
+.context-swatch {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 7px;
+  border-radius: 2px;
 }
 
 .context-body {
