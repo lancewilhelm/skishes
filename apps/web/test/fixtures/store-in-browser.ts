@@ -10,6 +10,9 @@
 //   and finishes. The response was made before the answer, so it leaves the answer out.
 // - streaming: an answer streams in pieces, the thread loads again in the middle, and more follows.
 // - mcp-signout: the owner session changes while previous MCP requests are still in flight.
+// - private: one of three Skishes is private and closed, and another locks on the host before the
+//   page hears of it. The page asks for every Skish's apps, and then the second one shows as closed.
+// - private-relock: a private Skish that is open locks itself after its apps have loaded.
 
 import { DEFAULT_PREFERENCES } from "@skishes/protocol";
 
@@ -112,7 +115,17 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     case "/api/harnesses":
       return json([]);
     case "/api/agents":
+      if (scenario === "private") {
+        return json([{ id: "default" }, { id: "closed", locked: true, unlocked: false }, { id: "relocked", locked: true, unlocked: count === 1 }]);
+      }
+      if (scenario === "private-relock") return json([{ id: "default" }, { id: "relocked", locked: true, unlocked: count === 1 }]);
       return json([]);
+    case "/api/agents/default/apps":
+      return json([]);
+    case "/api/agents/closed/apps":
+    case "/api/agents/relocked/apps":
+      if (scenario === "private-relock") return json([]);
+      return Response.json({ error: "This Skish is locked. Unlock it with its passcode first.", locked: true }, { status: 423 });
     case "/api/skills":
     case "/api/emoji":
       return json([]);
@@ -137,7 +150,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   return Response.json({ error: `No route for ${key}` }, { status: 404 });
 }) as typeof fetch;
 
-const { getState, loadMcpGrants, loadMcpSettings, loadPeople, loadThread, saveMcpHostAccess } = await import("../../src/store.ts");
+const { getState, loadAllApps, loadMcpGrants, loadMcpSettings, loadPeople, loadThread, saveMcpHostAccess } = await import("../../src/store.ts");
 
 if (scenario === "stale") {
   await sleep(SLOW_MS / 3);
@@ -174,6 +187,15 @@ if (scenario === "mcp-signout") {
   releaseMcp.resolve();
   await Promise.all(delayed);
 }
+let appsBefore: string[] = [];
+if (scenario === "private" || scenario === "private-relock") {
+  await sleep(SLOW_MS / 3);
+  await loadAllApps();
+  appsBefore = Object.keys(getState().apps);
+  sendEvent({ type: "agents.changed" });
+  await sleep(SLOW_MS / 3);
+  await loadAllApps();
+}
 await sleep(SLOW_MS * 2);
 
 const state = getState();
@@ -184,6 +206,8 @@ console.log(
     messages: state.messages.t1?.map((m) => m.text) ?? null,
     connection: state.connection,
     error: state.error,
+    appsBefore,
+    apps: Object.keys(state.apps),
     authenticated: state.auth?.authenticated,
     mcpSettings: state.mcpSettings,
     mcpGrants: state.mcpGrants,
