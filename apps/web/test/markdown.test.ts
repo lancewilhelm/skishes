@@ -134,6 +134,20 @@ describe("custom emoji in an answer", () => {
     expect(names(draw("**Nice** (:party_parrot:):elmo-fire::elmo-fire:!"))).toEqual([":party_parrot:", ":elmo-fire:", ":elmo-fire:"]);
   });
 
+  test("an emoji alone on its line gets its own large paragraph", () => {
+    const shape = (text: string, complete = true) => renderReply(text, new Set(), complete, [], false, emoji)
+      .flatMap((block) => (block.kind === "markdown" ? [...parse(block.html).children] : []))
+      .map((el) => (el.className === "lone-emoji" ? "LONE " : "") + (el.querySelector("img")?.alt ?? el.textContent));
+    expect(shape("You're\nconnected.\n:elmo-fire:")).toEqual(["You're\nconnected.", "LONE :elmo-fire:"]);
+    expect(shape("One **bold**  \n🎉  \nTwo\n\n👋🏽")).toEqual(["One bold", "LONE 🎉", "Two", "LONE 👋🏽"]);
+    expect(shape("🎉🎉\n\nNice 🎉\n\n:nobody:\n\n7")).toEqual(["🎉🎉", "Nice 🎉", ":nobody:", "7"]);
+    // More text can still follow the last line of an answer that is arriving.
+    expect(shape("Done.\n🎉", false)).toEqual(["Done.\n🎉"]);
+    expect(shape("🎉\nDone.", false)).toEqual(["LONE 🎉", "Done."]);
+    // Other Markdown, such as a file or a skill, keeps its layout.
+    expect(renderMarkdown("🎉")).not.toContain("lone-emoji");
+  });
+
   test("times, unknown names, code, and links stay as they are", () => {
     const text = "At 10:30:45, :nobody: ran `:elmo-fire:` in [:elmo-fire:](https://example.com)";
     expect(names(draw(text))).toEqual([]);

@@ -77,6 +77,13 @@ export function isReaction(value: unknown): value is string {
   return EMOJI.test(value) || KEYCAP.test(value);
 }
 
+/** Whether a line of text is exactly one emoji: a standard one, or a custom one from `emoji`. */
+export function isLoneEmoji(line: string, emoji: readonly Pick<CustomEmoji, "name">[]): boolean {
+  const text = line.trim();
+  const name = customEmojiName(text);
+  return name ? emoji.some((item) => item.name === name) : isReaction(text);
+}
+
 /**
  * A name for a picture, from its file name: "7421-Thumbs Up Kid.png" becomes "thumbs-up-kid".
  * Emoji sites often put their own number in front, which says nothing about the emoji.

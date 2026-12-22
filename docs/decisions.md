@@ -3,6 +3,17 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-22. One emoji on its own line is large
+
+**An emoji that is alone on its line is 48 px high, and a person's message that is only one emoji has
+no bubble.** The owner asked for the way that Apple's Messages does it, and chose 48 px over 32 px,
+which looked like a small icon, and 80 px, which drew more attention than the answer.
+
+- **Also at the end of a longer answer.** Messages enlarges emoji only when they are the whole
+  message. Agents often close an answer with one, so the line decides and not the message.
+- **People's own messages draw custom emoji too,** because a large 🎉 next to a plain `:party-parrot:`
+  would look broken.
+
 ## 2026-12-22. An answer shows custom emoji as pictures
 
 **When an agent writes the name of a custom emoji in an answer, such as `:party-parrot:`, the web app

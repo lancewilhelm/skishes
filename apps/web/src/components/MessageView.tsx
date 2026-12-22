@@ -1,9 +1,11 @@
 import {
   SKILL_COMMAND_PATTERN,
+  isLoneEmoji,
   seededAvatar,
   mentionTargets,
   siteDomain,
   siteIconPath,
+  splitCustomEmoji,
   splitMentions,
   type AgentSummary,
   type MemoryEntry,
@@ -22,6 +24,7 @@ import { AgentAvatar } from "./AgentAvatar.tsx";
 import { AgentDelegations, ReceivedAgentMessage, StartedGroupNotice } from "./AgentDelegations.tsx";
 import { AgentLink, followPlace } from "./AgentLink.tsx";
 import { Attachments } from "./Attachments.tsx";
+import { EmojiGlyph } from "./EmojiGlyph.tsx";
 import { ErrorNotice } from "./AuthScreen.tsx";
 import { FeedCard } from "./FeedCard.tsx";
 import { GroupSuggestionCard } from "./GroupSuggestionCard.tsx";
@@ -142,6 +145,7 @@ function QuietAnswer({ agentId }: { agentId: string }) {
 function UserMessage({ message, agentId, agentChat }: { message: Message; agentId?: string; agentChat: boolean }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const longPress = useLongPress(() => setMenuOpen(true));
+  const loneEmoji = useStore((s) => isLoneEmoji(message.text, s.emoji));
   const attachments = message.attachments.length > 0 && (
     <Attachments attachments={message.attachments} align={agentId ? "left" : "right"} />
   );
@@ -152,7 +156,7 @@ function UserMessage({ message, agentId, agentChat }: { message: Message; agentI
       <div className={agentId ? "agent-sent-content" : "user-content"}>
         {!agentId && attachments}
         {message.text && (
-          <div className="bubble">
+          <div className={loneEmoji ? "bubble lone-emoji" : "bubble"}>
             <MessageText text={message.text} everyone={agentChat} />
           </div>
         )}
@@ -195,7 +199,7 @@ function Mention({ agent }: { agent: MentionAgent }) {
 function WithLinks({ text }: { text: string }) {
   const siteIcons = useStore((s) => s.preferences.siteIcons);
   return splitLinks(text).map((part, index) => {
-    if (typeof part === "string") return <WithSkills key={index} text={part} />;
+    if (typeof part === "string") return <WithEmoji key={index} text={part} />;
     const newTab = placeFromHref(part.href) ? {} : { target: "_blank", rel: "noopener noreferrer" };
     const domain = siteIcons ? siteDomain(part.href) : null;
     return (
@@ -211,6 +215,14 @@ function WithLinks({ text }: { text: string }) {
       </a>
     );
   });
+}
+
+/** A message's text, with each custom emoji as its picture. */
+function WithEmoji({ text }: { text: string }) {
+  const emoji = useStore((state) => state.emoji);
+  return splitCustomEmoji(text, emoji).map((part, index) =>
+    typeof part === "string" ? <WithSkills key={index} text={part} /> : <EmojiGlyph key={index} emoji={`:${part.name}:`} inline />,
+  );
 }
 
 /** A message's text, with each /name of a skill in the person's library in bold. */
