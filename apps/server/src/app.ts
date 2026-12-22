@@ -293,6 +293,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     deviceKeys: options.deviceKeys ?? hostDeviceKeys(paths.home),
     home: paths.home,
     log,
+    mcp: mcpConnections,
     attachmentsDir: paths.attachments,
   });
   vaults.start(store.listPeople().map((person) => person.id));

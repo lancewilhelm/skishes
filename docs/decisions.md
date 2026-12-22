@@ -3,6 +3,21 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-22. Private Skishes need sign-in and start with no connections
+
+**A private Skish can be made or opened only by someone who is signed in.** With sign-in off, a plain
+`curl` to the host's own address read the chat and instructions of a private Skish that was open, so a
+command of another Skish with host access could do the same. Setting a password is one step, and the pages that need
+it link there. Private Skishes made without sign-in stay closed until the owner sets one.
+
+**A Skish that becomes private loses its connections, and the person turns them on again one by one.** The
+vault protects what is stored, not what the Skish sends to Gmail, a calendar, or an MCP server. New
+Skishes already started without these. One that is made private later kept them, so the card now
+names them and turns them off. Existing private Skishes keep what they have.
+
+**Claude Subscription keeps its warning and nothing more.** It writes each request to temporary files
+as plain text. The owner accepts that, because the model picker and the lock setup say so.
+
 ## 2026-12-22. Four places where a private Skish leaked are closed
 
 **A check of private Skishes found four leaks, and each is closed at its source.** The tests in

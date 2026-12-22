@@ -725,6 +725,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
             ? { credentialId: passkey.credentialId, secret: passkey.secret }
             : null;
         if (proof === null) throw new ChatError(400, "Enter the Skish's passcode.");
+        requirePrivateSignIn(ctx);
         // Scrypt takes a moment, and a wrong try may wait.
         server.timeout(req, 30);
         await options.vaults.unlock(streamScope(ctx), ctx.person.id, agent.id, proof);
@@ -801,6 +802,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/agents/:id/add-lock": {
       POST: api(async (req, server, ctx) => {
         const agent = ownAgent(req.params.id!, ctx);
+        requirePrivateSignIn(ctx);
         const passcode = await readNewPasscode(await readJson(req), ctx);
         // Scrypt, the move, and rewriting skishes.db and the update backups take a while.
         server.timeout(req, 300);
@@ -846,6 +848,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const body = await readJson(req);
         const edit = readAgentEdit(body, ctx);
         if (body.passcode !== undefined && typeof body.passcode !== "string") throw new ChatError(400, "passcode must be a string.");
+        if (typeof body.passcode === "string") requirePrivateSignIn(ctx);
         if (edit.name === undefined) throw new ChatError(400, "Give the agent a name.");
         if (edit.followsDefaultModel && editsModel(edit)) {
           throw new ChatError(400, "Choose the default model or a model of its own, not both.");
@@ -1721,6 +1724,14 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     if (agentId) return options.store.isVaultOpen(personId, agentId) ? vaultKey(personId, agentId) : null;
     const threadId = "threadId" in event ? event.threadId : "message" in event ? event.message.threadId : null;
     return threadId ? options.store.asHost(() => options.store.vaultOfThread(threadId)) : null;
+  }
+
+  /**
+   * Refuses to make or open a private Skish while sign-in is off. Every program on this computer
+   * then shares one session, so a command of another Skish could read what the person opened.
+   */
+  function requirePrivateSignIn(ctx: AuthContext): void {
+    if (ctx.sessionId === null) throw new AuthError(403, "Private Skishes need sign-in. Set a password on your You page first.");
   }
 
   /** Reads a new passcode for a private Skish, which must not be the person's account password. */

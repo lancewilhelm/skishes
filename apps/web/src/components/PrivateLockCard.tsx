@@ -2,9 +2,10 @@ import type { AgentSummary, LockCheck } from "@skishes/protocol";
 import { useEffect, useRef, useState } from "react";
 import { confirmAction } from "../confirm.ts";
 import { errorMessage } from "../errors.ts";
-import { addLock, checkLock, deleteProfileEntry, deleteSharedThread, loadLockStatus, useStore } from "../store.ts";
+import { addLock, checkLock, deleteProfileEntry, deleteSharedThread, loadLockStatus, useAuth, useStore } from "../store.ts";
 import { LockedProviderNote } from "./LockedProviderNote.tsx";
 import { LockDialog, type LockOutcome } from "./LockDialog.tsx";
+import { PrivateNeedsSignIn } from "./PrivateNeedsSignIn.tsx";
 import { ManageLock, shortDate, StrengthPill } from "./ManageLock.tsx";
 
 /**
@@ -12,6 +13,7 @@ import { ManageLock, shortDate, StrengthPill } from "./ManageLock.tsx";
  * a lock, it lists what stops it and what other Skishes and old copies already hold.
  */
 export function PrivateLockCard({ agent }: { agent: AgentSummary }) {
+  const signInOff = useAuth()?.authRequired === false;
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   // The card holds the lock dialog, because the Skish counts as locked as soon as its first step ends.
@@ -34,6 +36,8 @@ export function PrivateLockCard({ agent }: { agent: AgentSummary }) {
       <div className="profile-card-head"><h3 id="private-lock-heading">Private Skish</h3></div>
       {agent.locked ? (
         <LockedSummary agent={agent} done={done} onManage={() => { setDone(null); setManaging(true); }} />
+      ) : signInOff ? (
+        <div className="profile-card-body"><PrivateNeedsSignIn /></div>
       ) : open && !locking ? (
         <AddLockForm agent={agent} onLock={() => setLocking(true)} onDone={(text) => { setOpen(false); setDone(text); }} />
       ) : (
@@ -107,6 +111,12 @@ function AddLockForm({ agent, onLock, onDone }: {
         {check.attachments > 0 && ` Its ${check.attachments === 1 ? "attachment is" : `${check.attachments} attachments are`} deleted, because a private Skish keeps no files.`}
         {" "}Once it is private, it cannot use files, commands, skills, or other Skishes.
       </p>
+      {check.connections.length > 0 && (
+        <p className="field-note">
+          A private Skish starts with no connections, so this turns off {listNames(check.connections)}. You can turn on the
+          ones that you want again under Tools in its settings. What it sends to them leaves the vault.
+        </p>
+      )}
       <LockedProviderNote harness={agent.harness} />
       {check.blockers.length > 0 && (
         <div className="notice warn lock-blockers" role="alert">
@@ -153,6 +163,11 @@ function AddLockForm({ agent, onLock, onDone }: {
       </div>
     </div>
   );
+}
+
+/** Names in a sentence, such as "Gmail, Notes, and Home". */
+function listNames(names: string[]): string {
+  return new Intl.ListFormat("en", { type: "conjunction" }).format(names);
 }
 
 /** One line for a private Skish: how strong its passcode is, its recovery key's date, and its passkeys. */

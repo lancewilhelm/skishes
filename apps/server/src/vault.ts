@@ -3,10 +3,11 @@ import { createHash, randomBytes } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { type LockCheck, type LockStatus, needsDeviceKey, type PasskeySummary, passcodeStrength, type PasscodeStrength } from "@skishes/protocol";
+import { GOOGLE_SERVICES, type LockCheck, type LockStatus, needsDeviceKey, type PasskeySummary, passcodeStrength, type PasscodeStrength, SKISHES_TOOL_CATALOG } from "@skishes/protocol";
 import { type Agent, type AgentCreate, AgentInputError, type Agents, type VaultProfile } from "./agents.ts";
 import { deleteThreadAttachmentFiles } from "./attachments.ts";
 import type { HostLog } from "./host-log.ts";
+import type { McpConnections } from "./mcp/connections.ts";
 import { listUpdateBackups } from "./update-backups.ts";
 import { agentFootprint, compact, copyAgentRows, deleteAgentRows, copyStrayMcpOutcomes, deleteStrayMcpOutcomes, hasAgentRows, scrubCopy, scrubMcpOutcomes } from "./vault-move.ts";
 import { type Store, vaultKey } from "./store.ts";
@@ -161,6 +162,8 @@ export interface VaultsOptions {
   home?: string;
   /** The host log, which loses the entries about a Skish when it becomes private. */
   log?: HostLog;
+  /** The person's MCP servers, whose tools a Skish loses when it becomes private. */
+  mcp?: Pick<McpConnections, "grantedServers" | "removeAgent">;
   /** Where attachment files live, which locking an existing Skish deletes. */
   attachmentsDir?: string;
   now?: () => number;
@@ -520,6 +523,10 @@ export class Vaults implements VaultProfile {
       attachments: found.attachments,
       sharedThreads: found.sharedThreads,
       sharedMemories: found.sharedMemories,
+      connections: [
+        ...GOOGLE_SERVICES.filter(({ id }) => SKISHES_TOOL_CATALOG.some((tool) => tool.integration === id && agent.tools[tool.id])).map(({ name }) => name),
+        ...(this.options.mcp?.grantedServers(personId, agentId) ?? []),
+      ],
       backups,
     };
   }
@@ -528,7 +535,7 @@ export class Vaults implements VaultProfile {
    * Locks a Skish that already has history. Its rows go into a new vault, which is saved before
    * anything is deleted. Then its rows leave `skishes.db`, whose file is rewritten so that no
    * deleted text stays in it, and the update backups lose their copies too. Its attachments are
-   * deleted, because a private Skish keeps no files. Conversations with other Skishes stay where
+   * deleted, because a private Skish keeps no files, and its connections are turned off. Conversations with other Skishes stay where
    * they are. Returns how many update backups were cleaned, the names of those that were not, and
    * the Skish's recovery key, which Skishes shows once.
    */
@@ -568,6 +575,7 @@ export class Vaults implements VaultProfile {
       // is deleted. A stop in between leaves rows that `start` deletes.
       this.save(personId, agentId);
       this.options.agents.setLocked(agentId, personId, true);
+      this.options.mcp?.removeAgent(personId, agentId);
       this.deleteHostRows(owner);
       const backupsFailed: string[] = [];
       for (const backup of backups) {

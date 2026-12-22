@@ -11,7 +11,7 @@ import { FileDeviceKeys } from "../src/vault.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const { apps, start } = testHosts();
+const { apps, start, startSignedIn } = testHosts();
 
 /** Starts a host on the fake model, in `home` or in a new folder. */
 function startPushApp(options: Partial<AppOptions> = {}, home?: string) {
@@ -300,7 +300,9 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
 
   test("says only that a private Skish sent a message, with no name and no text", async () => {
     const sent: CapturedPush[] = [];
-    const { client } = startPushApp({
+    const { client } = await startSignedIn({
+      harnesses: [new FakeHarness()],
+      harnessOverride: "fake",
       pushFetch: capturePushes(sent),
       deviceKeys: new FileDeviceKeys(join(tmpdir(), `skishes-push-key-${crypto.randomUUID()}`)),
     });

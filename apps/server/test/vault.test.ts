@@ -10,7 +10,7 @@ import { Store, VaultLockedError } from "../src/store.ts";
 import { FileDeviceKeys } from "../src/vault.ts";
 import { newKey, newRecoveryKey, open, parseRecoveryKey, passcodeProblem, seal, VaultCryptoError } from "../src/vault-crypto.ts";
 
-const { defer, start: startHost, tempHome } = testHosts();
+const { defer, startSignedIn, tempHome } = testHosts();
 const PASSPHRASE = "correct horse battery staple";
 
 function tempStore(): Store {
@@ -38,9 +38,9 @@ function filesContaining(root: string, word: string): string[] {
   return found;
 }
 
-function start() {
+async function start() {
   const deviceKeys = new FileDeviceKeys(join(tempHome(), "device-key"));
-  return { deviceKeys, ...startHost({ harnessOverride: "fake", harnesses: [new FakeHarness()], deviceKeys }) };
+  return { deviceKeys, ...(await startSignedIn({ harnessOverride: "fake", harnesses: [new FakeHarness()], deviceKeys })) };
 }
 
 const NEW_AGENT = { name: "Journal", harness: "fake", model: null, effort: null, fast: false, instructions: "Keep my journal private." };
@@ -181,7 +181,7 @@ describe("store routing for private Skishes", () => {
 
 describe("vaults", () => {
   test("saves a private Skish's chat only in its encrypted vault", async () => {
-    const { app, client, home } = start();
+    const { app, client, home } = await start();
     const { agent, recoveryKey } = await client.createLockedAgent(NEW_AGENT, PASSPHRASE);
     expect(recoveryKey).toMatch(/^([0-9A-Z]{4}-){5}[0-9A-Z]{4}$/);
     expect(agent).toMatchObject({ locked: true, unlocked: true, instructions: "Keep my journal private." });
@@ -203,14 +203,14 @@ describe("vaults", () => {
   });
 
   test("opens a vault again with the passcode, after a restart", async () => {
-    const first = start();
+    const first = await start();
     const { agent } = await first.client.createLockedAgent(NEW_AGENT, PASSPHRASE);
     const thread = await first.client.createThread({ agentId: agent.id });
     await first.client.sendMessage(thread.id, "the plan");
     await first.app.chat.idle();
     await first.app.stop();
 
-    const again = startHost({ harnessOverride: "fake", harnesses: [new FakeHarness()], deviceKeys: first.deviceKeys }, first.home);
+    const again = await startSignedIn({ harnessOverride: "fake", harnesses: [new FakeHarness()], deviceKeys: first.deviceKeys }, first.home);
     expect(again.app.agents.get(agent.id)).toMatchObject({ locked: true, instructions: "" });
     await expect(again.client.getThread(thread.id)).rejects.toMatchObject({ status: 404 });
     await expect(again.client.unlockAgent(agent.id, "wrong passphrase here")).rejects.toMatchObject({ status: 400 });
@@ -243,7 +243,7 @@ describe("vaults", () => {
   });
 
   test("changes the passcode with the recovery key, and a weak passcode needs the device key", async () => {
-    const { app, deviceKeys } = start();
+    const { app, deviceKeys } = await start();
     const { agent, recoveryKey } = await app.vaults.createAgent("default", NEW_AGENT, PASSPHRASE);
     app.vaults.closeVault("default", agent.id);
     expect(app.store.getVaultLock("default", agent.id)).toMatchObject({ strength: "strong", device: false });
@@ -263,7 +263,7 @@ describe("vaults", () => {
   });
 
   test("gives each private Skish its own passcode, recovery key, and wrong tries", async () => {
-    const { app } = start();
+    const { app } = await start();
     const journal = await app.vaults.createAgent("default", NEW_AGENT, PASSPHRASE);
     const diary = await app.vaults.createAgent("default", { ...NEW_AGENT, name: "Diary" }, "another long passcode");
     expect(journal.recoveryKey).not.toBe(diary.recoveryKey);
@@ -287,7 +287,7 @@ describe("vaults", () => {
   });
 
   test("refuses a private Skish's instructions while its vault is closed", async () => {
-    const { app } = start();
+    const { app } = await start();
     const { agent } = await app.vaults.createAgent("default", NEW_AGENT, PASSPHRASE);
     app.agents.update(agent.id, { instructions: "New words" });
     expect(app.agents.get(agent.id)?.instructions).toBe("New words");
@@ -298,7 +298,7 @@ describe("vaults", () => {
   test("gives a private Skish no files, no attachments, no About you, and no tools that reach other Skishes", async () => {
     const harness = new GateHarness("fake", "Fake", false);
     const deviceKeys = new FileDeviceKeys(join(tempHome(), "device-key"));
-    const { app, client } = startHost({ harnessOverride: "fake", harnesses: [harness], deviceKeys });
+    const { app, client } = await startSignedIn({ harnessOverride: "fake", harnesses: [harness], deviceKeys });
     const { agent } = await client.createLockedAgent(NEW_AGENT, PASSPHRASE);
     expect(agent.tools).toMatchObject({ agent_messaging: false, manage_agents: false, attach_file: false, image_generation: false, app_records: false, skills: false });
 

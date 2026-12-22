@@ -553,7 +553,10 @@ Skishes creates the `workspace/` folder the first time the agent runs. Changes t
 ### Private Skishes
 
 A private Skish keeps its chats, notes, and instructions in an encrypted file, and they open only
-with its own passcode. To make one, turn on **Make this Skish private** in **New Skish** and press **Create
+with its own passcode. Private Skishes need sign-in, so first set a password on your You page. Without
+it, any program on the computer could read one while it is open. A private Skish starts with no
+connections, such as Gmail or MCP servers, and you turn on the ones that you want under **Tools** in its settings.
+To make one, turn on **Make this Skish private** in **New Skish** and press **Create
 private Skish**. If the Skish uses Claude Subscription, Skishes first warns you that it writes each
 conversation to temporary files on this host, outside the vault, while it answers. A short dialog
 then takes three steps:
@@ -581,7 +584,7 @@ While it is locked, its pages show the passcode screen. For now, a private Skish
 commands, attachments, skills, or other Skishes, and it cannot have a Discord or Slack bot.
 
 To make a Skish that you already have private, open its settings and press **Make private** under
-**Private Skish**. Skishes first lists what stops it (files in its workspace, pages, a
+**Private Skish**. This turns off its connections, and the page names them. Skishes first lists what stops it (files in its workspace, pages, a
 Discord or Slack bot, or script tasks) and what other Skishes already read (its chats with them,
 its groups, and the About you entries that it saved), with a **Delete** button for each. This
 moves its chats, notes, tasks, and instructions into the vault, deletes its attachments, takes it

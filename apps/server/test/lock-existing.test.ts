@@ -6,7 +6,7 @@ import { testHosts } from "./fixtures/test-app.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { FileDeviceKeys } from "../src/vault.ts";
 
-const { start: startHost, tempHome } = testHosts();
+const { startSignedIn, tempHome } = testHosts();
 const PASSPHRASE = "correct horse battery staple";
 
 /** Every file under `root` whose bytes contain `word`, so that a test can prove that a word is nowhere on disk. */
@@ -28,12 +28,12 @@ function canary(): string {
   return `canary${crypto.randomUUID().replace(/-/g, "")}`;
 }
 
-function start(home?: string, deviceKeys = new FileDeviceKeys(join(tempHome(), "device-key"))) {
-  return { deviceKeys, ...startHost({ harnessOverride: "fake", harnesses: [new FakeHarness()], deviceKeys }, home) };
+async function start(home?: string, deviceKeys = new FileDeviceKeys(join(tempHome(), "device-key"))) {
+  return { deviceKeys, ...(await startSignedIn({ harnessOverride: "fake", harnesses: [new FakeHarness()], deviceKeys }, home)) };
 }
 
 /** A plain Skish with a chat, a note, a task, an attachment, and an About you entry, all holding `words`. */
-async function plainSkishWithHistory(host: ReturnType<typeof start>, words: string) {
+async function plainSkishWithHistory(host: Awaited<ReturnType<typeof start>>, words: string) {
   const { app, client } = host;
   const diary = await client.createAgent({ name: "Diary", harness: "fake", model: null, effort: null, fast: false, instructions: `Rules ${words}` });
   const thread = await client.createThread({ agentId: diary.id });
@@ -49,7 +49,7 @@ async function plainSkishWithHistory(host: ReturnType<typeof start>, words: stri
 describe("locking a Skish that already has history", () => {
   test("moves its history into the vault, and leaves none of its words in skishes.db, the backups, or the files", async () => {
     const words = canary();
-    const host = start();
+    const host = await start();
     const { app, client, home } = host;
     const { diary, thread } = await plainSkishWithHistory(host, words);
     const backup = join(home, "backups", "before-0.0.1");
@@ -82,7 +82,7 @@ describe("locking a Skish that already has history", () => {
   });
 
   test("lists its groups and chats with other Skishes, and leaves its groups when it is locked", async () => {
-    const host = start();
+    const host = await start();
     const { app, client } = host;
     const { diary } = await plainSkishWithHistory(host, canary());
     const fern = await client.createAgent({ name: "Fern", harness: "fake", model: null, effort: null, fast: false, instructions: "" });
@@ -98,8 +98,26 @@ describe("locking a Skish that already has history", () => {
     expect(app.store.getThread(pair.id)).not.toBeNull();
   });
 
+  test("starts with no connections, whether it is new or had some before", async () => {
+    const { app, client } = await start();
+    const model = { harness: "fake", model: null, effort: null, fast: false, instructions: "" };
+    const google = { gmail_read: true, calendar_read: true };
+    const created = await client.createLockedAgent({ ...model, name: "Journal", tools: google }, PASSPHRASE);
+    expect(created.agent.tools).toMatchObject({ gmail_read: false, calendar_read: false });
+
+    const diary = await client.createAgent({ ...model, name: "Diary", tools: { ...google, threads: false } });
+    app.store.db.run("INSERT INTO mcp_connections (id, person_id, name, endpoint, authenticated, tools) VALUES ('notes', 'default', 'Notes', 'https://notes.example', 0, '[]')");
+    app.store.db.run("INSERT INTO mcp_grants (person_id, agent_id, connection_id, tool_name, fingerprint) VALUES ('default', ?, 'notes', 'save', 'f'), ('default', 'default', 'notes', 'save', 'f')", [diary.id]);
+    expect((await client.getLockCheck(diary.id)).connections).toEqual(["Gmail", "Google Calendar", "Notes"]);
+    const { agent } = await client.addLock(diary.id, PASSPHRASE);
+    expect(agent.tools).toMatchObject({ gmail_read: false, calendar_read: false, threads: false });
+    expect(app.store.db.query("SELECT agent_id FROM mcp_grants").all()).toEqual([{ agent_id: "default" }]);
+    // The person can turn one on again.
+    expect((await client.updateAgent(diary.id, { tools: { gmail_read: true } })).tools.gmail_read).toBe(true);
+  });
+
   test("refuses while its workspace has files or it has a script task", async () => {
-    const host = start();
+    const host = await start();
     const { app, client } = host;
     const { diary } = await plainSkishWithHistory(host, canary());
     writeFileSync(join(app.agents.get(diary.id)!.workspace, "draft.md"), "draft");
@@ -115,7 +133,7 @@ describe("locking a Skish that already has history", () => {
 
   test("removing a lock brings its history back as plain text, and it stays after a restart", async () => {
     const words = canary();
-    const host = start();
+    const host = await start();
     const { app, client, home, deviceKeys } = host;
     const { diary, thread } = await plainSkishWithHistory(host, words);
     await client.addLock(diary.id, PASSPHRASE);
@@ -129,7 +147,7 @@ describe("locking a Skish that already has history", () => {
     expect(readFileSync(join(app.agents.personAgentsRoot("default"), diary.id, "AGENTS.md"), "utf8")).toBe(`Rules ${words}`);
     await app.stop();
 
-    const again = start(home, deviceKeys);
+    const again = await start(home, deviceKeys);
     const texts = (await again.client.getThread(thread.id)).messages.map((message) => message.text);
     expect(texts).toContain(`Remember ${words}`);
     expect(texts).toContain("Written while locked");
@@ -138,7 +156,7 @@ describe("locking a Skish that already has history", () => {
   });
 
   test("the next start deletes plain rows that a lock left behind when it stopped halfway", async () => {
-    const host = start();
+    const host = await start();
     const { app, client, home, deviceKeys, paths } = host;
     const { diary } = await plainSkishWithHistory(host, canary());
     await client.addLock(diary.id, PASSPHRASE);
@@ -154,7 +172,7 @@ describe("locking a Skish that already has history", () => {
     db.close();
     expect(filesContaining(home, left).length).toBeGreaterThan(0);
 
-    const again = start(home, deviceKeys);
+    const again = await start(home, deviceKeys);
     expect(again.app.agents.get(diary.id)?.locked).toBe(true);
     await again.app.stop();
     expect(filesContaining(home, left)).toEqual([]);

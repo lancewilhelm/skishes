@@ -383,6 +383,12 @@ export class McpConnections {
     this.changed(personId);
   }
 
+  /** The names of the MCP servers that an agent has tools from. */
+  grantedServers(personId: string, agentId: string): string[] {
+    const ids = new Set(this.grantRows(personId, agentId).map((row) => row.connection_id));
+    return this.connections(personId).filter(({ id }) => ids.has(id)).map(({ name }) => name);
+  }
+
   removeAgent(personId: string, agentId: string): void {
     this.store.db.run("DELETE FROM mcp_grants WHERE person_id = ? AND agent_id = ?", [personId, agentId]);
   }
