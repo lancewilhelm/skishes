@@ -6,7 +6,8 @@ import { createPortal } from "react-dom";
 const SECTION_SENTENCES: Record<SettingsSection, string> = {
   appearance: "Choose how Skishes looks for you, from the theme and colors to the font.",
   voice: "Choose what happens during a voice call with a Skish.",
-  defaults: "Choose the model that new Skishes start with and how your conversations behave.",
+  models: "Pick a default model for all your Skishes, and give one its own when it needs it.",
+  defaults: "Choose how your conversations behave.",
   skills: "Skills are saved instructions for tasks, which you can turn on for each Skish.",
   emoji: "Everyone on this host and their Skishes can react with these emoji.",
   labs: "Try early features that are not finished yet.",

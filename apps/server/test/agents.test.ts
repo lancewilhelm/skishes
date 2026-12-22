@@ -57,6 +57,38 @@ describe("Agents", () => {
     expect(agents.get("older")!.skills).toEqual([]);
   });
 
+  test("lets an agent whose model equals the saved default follow it, once, and changes no agent's model", () => {
+    const { agents, write, root } = setup();
+    const saved = { harness: "claude-subscription", model: "claude-opus-5-5", effort: "high", fast: false };
+    let current = saved;
+    agents.useDefaultModels(() => current);
+    write("same", { name: "Same", ...saved });
+    write("own", { name: "Own", ...saved, effort: null });
+    const models = () => agents.list().map(({ id, harness, model, effort, fast }) => ({ id, harness, model, effort, fast }));
+    const before = models();
+    agents.settleDefaultModel("default", saved);
+    expect(models()).toEqual(before);
+    expect(agents.get("same")!.followsDefaultModel).toBe(true);
+    expect(agents.get("own")!.followsDefaultModel).toBe(false);
+
+    // Later the default can equal an agent's own model, which stays its own.
+    current = { ...saved, effort: null as never };
+    agents.settleDefaultModel("default", current);
+    expect(agents.get("own")!.followsDefaultModel).toBe(false);
+    expect(agents.get("same")).toMatchObject({ followsDefaultModel: true, effort: null });
+
+    // An agent that stops following keeps the model that it had, not the one from before.
+    agents.update("same", { followsDefaultModel: false });
+    expect(JSON.parse(readFileSync(join(root, "same", "agent.json"), "utf8"))).toMatchObject({ ...current, followsDefaultModel: false });
+  });
+
+  test("keeps every agent's own model when no default was saved", () => {
+    const { agents, write } = setup();
+    write("older", { name: "Older", harness: "codex", model: null });
+    agents.settleDefaultModel("default", null);
+    expect(agents.get("older")!.followsDefaultModel).toBe(false);
+  });
+
   test("reads a Claude Code alias that an older agent saved as the numbered model", () => {
     const { agents, write } = setup();
     write("claude", { name: "Claude", harness: "claude-subscription", model: "haiku" });

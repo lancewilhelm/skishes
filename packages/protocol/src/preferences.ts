@@ -192,7 +192,21 @@ export function readFontPreference(font: unknown, heroFont: unknown): FontPrefer
 }
 
 /**
- * Reads a saved model choice for new agents. Returns null for anything that is not one,
+ * The default model that shows and applies: the person's saved one, or else the first ready
+ * provider, preferring ChatGPT, with its default model.
+ */
+export function defaultModelChoice(
+  providers: readonly { id: string; ready: boolean }[],
+  saved: NewAgentModel | null,
+): NewAgentModel {
+  if (saved) return saved;
+  const ready = providers.filter((provider) => provider.ready);
+  const harness = ready.find((provider) => provider.id === "chatgpt")?.id ?? ready[0]?.id ?? "chatgpt";
+  return { harness, model: null, effort: null, fast: false };
+}
+
+/**
+ * Reads a saved default model. Returns null for anything that is not one,
  * so that a damaged value falls back to Skishes' own choice.
  */
 export function readNewAgentModel(value: unknown): NewAgentModel | null {

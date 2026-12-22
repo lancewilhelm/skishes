@@ -5,6 +5,7 @@
 export const SETTINGS_SECTIONS = {
   appearance: "Appearance",
   voice: "Voice",
+  models: "Models",
   defaults: "Defaults",
   skills: "Skills",
   emoji: "Emoji",

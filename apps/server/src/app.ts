@@ -280,6 +280,10 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
   // New agents use ChatGPT, or the first provider when Skishes runs on test fakes.
   const defaultHarness = () => harnesses.has("chatgpt") ? "chatgpt" : list[0]?.id ?? "chatgpt";
   const agents = new Agents(paths.people, paths.home, defaultHarness);
+  agents.useDefaultModels((personId) => {
+    const saved = store.getPreferences(personId).newAgentModel;
+    return saved && harnesses.has(saved.harness) ? saved : null;
+  });
   const vaults = new Vaults({
     store,
     agents,
@@ -309,6 +313,8 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
       log.record("warn", "host", `Skishes could not read its model provider settings, so it loaded no endpoints. ${error instanceof Error ? error.message : String(error)}`);
     }
   }
+  // This runs before assignments move, while an agent and the default still name the same provider.
+  for (const { id } of store.listPeople()) agents.settleDefaultModel(id, store.getPreferences(id).newAgentModel);
   // An endpoint that is gone, such as a "Local model" that was never set up, hands its
   // assignments to the default provider.
   moveRetiredAssignments({

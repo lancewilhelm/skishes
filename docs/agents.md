@@ -127,6 +127,7 @@ defaults shown.
 | `model` | `null` | The default model, such as `"gpt-6.2-sol"` or `"claude-sonnet-5-5"`. Use `null` for the provider's default. |
 | `effort` | `null` | The default reasoning level, such as `"low"` or `"high"`, or `null` for the model's default. A level that the model does not offer is ignored. |
 | `fast` | `false` | Whether to use the provider's fast mode. It costs more; see below. |
+| `followsDefaultModel` | `false` | Whether the agent uses your default model from **Settings → Models** instead of the four fields above. Skishes writes `true` for a new agent, unless you pick its own model. |
 | `network` | `true` | Whether commands that the agent runs can reach the network. Web search works either way. |
 | `builtInTools` | `{}` | The loop's own tools that are turned off for this agent: `{ "web": false, "shell": false, "files": false }`, each optional. `web` covers `web_search` and `web_fetch`, `shell` covers `terminal`, and `files` covers `read_file`, `write_file`, `patch`, and `search_files`. A missing key leaves that tool on. **Built-in tools** in the agent's **Tools** writes it, and only a signed-in person can change it. The agent's own tools cannot, so a model with weaker safeguards cannot turn its shell back on. An unknown key or a value other than `true` or `false` stops the agent with an error. |
 | `writableFolders` | `[]` | Extra folders that the agent may write to, as absolute paths or paths starting with `~/`. |
@@ -196,7 +197,7 @@ Skishes runs the tools and keeps the conversation history. Any extra usage that 
 is billed according to your Claude plan.
 
 The model picker is the same menu in the chat, an agent's settings, the New Skish window,
-scheduled tasks, and **Settings → Defaults**. It shows ready providers and the one that is
+scheduled tasks, **Settings → Models**, and **Settings → Defaults**. It shows ready providers and the one that is
 already chosen.
 If you upgraded from a release with Codex, Claude Code, or Antigravity, see
 [Upgrading from the old runtimes](deployment.md#upgrading-from-the-old-runtimes).
@@ -489,12 +490,16 @@ select it in the sidebar, then click or tap its name or avatar in the header. Th
 level, fast mode, and instructions. Skishes names the folder after the agent, for example
 `morning-paper` for "Morning Paper".
 
-To start every new agent on the same model, open **Settings → Defaults** and pick a
-**Default model**, with its reasoning level and fast mode. The **New Skish** window starts
-with it, and you can still change it there. Agents that you already made keep their own
-model. **Let Skishes choose** clears the default, and Skishes then picks the first ready
-provider, preferring ChatGPT. If the provider in your default is not ready, new agents
-use Skishes' choice until it is.
+To control the model of all your agents in one place, open **Settings → Models** and pick a
+**Default model**, with its reasoning level and fast mode. New agents follow it. When you change
+it, every agent that follows it switches from the next message in its feed and in new threads.
+Open threads keep their model.
+
+The list below it shows every agent. Pick a model there, or in the agent's settings, to give one
+its own. To take it back, choose **Default model** at the top of the same menu. **Move all to the
+default model** does that for every agent at once, and **Undo** returns their own models.
+Agents that you made before this setting existed keep their own model, unless it already
+matched your default.
 
 Click or tap the avatar beside **Name** to open the avatar editor. See
 [Choosing a look](avatars.md#choosing-a-look) for the available options.

@@ -36,7 +36,15 @@ export function moveRetiredAssignments({ store, agents, available, fallback }: {
 
   for (const { id: personId } of store.listPeople()) {
     const assignments = new Map<string, string>();
+    // The agents that follow the default model move with it, and only tasks that inherit it need a change.
+    const followers = new Set<string>();
+    const saved = store.getPreferences(personId).newAgentModel;
+    const newDefault = replacement(saved?.harness ?? null);
     for (const agent of agents.list(personId)) {
+      if (agent.followsDefaultModel) {
+        if (newDefault) followers.add(agent.id);
+        continue;
+      }
       const harness = replacement(agent.harness);
       if (harness) assignments.set(agent.id, harness);
     }
@@ -47,7 +55,7 @@ export function moveRetiredAssignments({ store, agents, available, fallback }: {
         if (harness) {
           store.updateScheduledTask(task.id, { harness, ...DEFAULTS });
           moved.tasks++;
-        } else if (task.harness === null && assignments.has(task.agentId) && (task.model || task.effort || task.fast)) {
+        } else if (task.harness === null && (assignments.has(task.agentId) || followers.has(task.agentId)) && (task.model || task.effort || task.fast)) {
           store.updateScheduledTask(task.id, DEFAULTS);
         }
       }
@@ -61,6 +69,8 @@ export function moveRetiredAssignments({ store, agents, available, fallback }: {
       }
     })();
 
+    if (newDefault) store.updatePreferences({ newAgentModel: { harness: newDefault, ...DEFAULTS } }, personId);
+    moved.agents += followers.size;
     // Write agent files last so a retry can still identify tasks that inherited a retired provider.
     for (const [agentId, harness] of assignments) {
       agents.update(agentId, { harness, ...DEFAULTS }, personId);

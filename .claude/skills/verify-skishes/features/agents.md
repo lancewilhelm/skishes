@@ -12,6 +12,9 @@ feed.
 - `agents-empty` shows a new agent's empty feed and its empty Threads tab.
 - `agents-edit` changes an agent's name or instructions under Profile.
 - `agents-sections` opens the Profile, Scheduled tasks, Memory, Tools, Connections, and Artifacts sections.
+- `agents-models` changes the default model in Settings → Models (`/settings/models`), which every
+  agent that follows it uses at once. The seeded `Skish` has its own model until `Move all to the
+  default model`, and `Undo` returns it.
 - `agents-delete` deletes any agent, after Skishes' confirm dialog, and opens the next agent's feed.
   Deleting the last agent opens the first-run walkthrough, which [Onboarding](./onboarding.md) covers.
 

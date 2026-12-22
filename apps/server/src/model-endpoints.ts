@@ -64,6 +64,9 @@ export class ModelEndpoints {
     if (titles.harness === id) store.saveTitleSettings({ ...titles, harness: null, model: null });
     bus.publish({ type: "harnesses.changed" });
     if (moved.agents) bus.publish({ type: "agents.changed" });
+    for (const { id: personId } of store.listPeople()) {
+      bus.publish({ type: "preferences.changed", preferences: store.getPreferences(personId) }, personId);
+    }
     return { movedTo, ...moved };
   }
 }

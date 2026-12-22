@@ -986,6 +986,11 @@ export interface AgentSummary {
   effort: string | null;
   /** Whether new conversations use fast mode. */
   fast: boolean;
+  /**
+   * Whether the agent uses the person's default model (`UserPreferences.newAgentModel`). The
+   * four fields above then hold that default.
+   */
+  followsDefaultModel: boolean;
   /** The contents of AGENTS.md. */
   instructions: string;
   /** Memory block limits and reminder interval for this agent. */
@@ -1014,13 +1019,16 @@ export interface AgentSummary {
   skills: string[];
 }
 
+/** An agent's own model, or the person's default model. A request names one of the two. */
+export type AgentModelInput =
+  | { harness: string; model: string | null; effort: string | null; fast: boolean; followsDefaultModel?: false }
+  | { followsDefaultModel: true };
+
 /** Fields that the API can change on an agent. */
-export interface AgentInput {
+export type AgentInput = AgentModelInput & AgentFields;
+
+export interface AgentFields {
   name: string;
-  harness: string;
-  model: string | null;
-  effort: string | null;
-  fast: boolean;
   instructions: string;
   /** Requires a signed-in session. */
   network?: boolean;
@@ -1319,9 +1327,10 @@ export interface UserPreferences {
   /** What a message sent during an answer does: steer it (the default) or wait in a queue. */
   followUp: FollowUpMode;
   /**
-   * The provider, model, reasoning level, and fast mode that the New agent window and the
-   * first-run walkthrough start with. Null lets Skishes choose the first ready provider,
-   * preferring ChatGPT, with its default model.
+   * The person's default model: the provider, model, reasoning level, and fast mode of every
+   * agent that follows it, which new agents do. Null until the person picks one or the first
+   * agent follows it. Skishes then saves the first ready provider, preferring ChatGPT, with its
+   * default model. (It once applied to new agents only, which the name still says.)
    */
   newAgentModel: NewAgentModel | null;
   /**
@@ -1345,7 +1354,7 @@ export interface AvatarGaze {
   y: number;
 }
 
-/** A model choice for new agents, as in `AgentInput`. */
+/** A saved default model, as in `AgentModelInput`. */
 export interface NewAgentModel {
   harness: string;
   /** Null asks for the provider's default model. */

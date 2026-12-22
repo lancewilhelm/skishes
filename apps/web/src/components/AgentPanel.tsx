@@ -1,4 +1,4 @@
-import { randomAvatar, type AgentAvatar as Avatar } from "@skishes/protocol";
+import { type AgentModelInput, randomAvatar, type AgentAvatar as Avatar } from "@skishes/protocol";
 import { useEffect, useRef, useState } from "react";
 import { accentScope } from "../accent.ts";
 import {
@@ -7,7 +7,7 @@ import {
   createLockedAgent,
   openAgent,
   saveAgent,
-  useHarnesses,
+  useDefaultModel,
   useStore,
 } from "../store.ts";
 import { LockDialog, type LockOutcome } from "./LockDialog.tsx";
@@ -16,8 +16,7 @@ import { LockedProviderNote } from "./LockedProviderNote.tsx";
 import { AvatarEditor } from "./AvatarEditor.tsx";
 import { Icon } from "./Icon.tsx";
 import { NewGroupForm } from "./NewGroupForm.tsx";
-import { ModelPickerField, type ModelPickerValue } from "./ModelPicker.tsx";
-import { newAgentChoice } from "../providers.ts";
+import { AgentModelPicker } from "./ModelPicker.tsx";
 
 /** The New Skish window or the New group window. */
 export function AgentPanel({ view }: { view: AgentPanelView }) {
@@ -60,15 +59,12 @@ export function AgentPanel({ view }: { view: AgentPanelView }) {
  * which opens from its name.
  */
 function NewAgentForm() {
-  const harnesses = useHarnesses();
-  const preferred = useStore((s) => s.preferences.newAgentModel);
-  // A new agent starts with the default model from Settings → Defaults.
-  const [start] = useState(() => newAgentChoice(harnesses, preferred));
+  const defaultModel = useDefaultModel();
   const others = useStore((s) => s.agents).map((item) => item.avatar);
   const [name, setName] = useState("");
   // A new agent starts with a random bot that differs from the person's other agents.
   const [avatar, setAvatar] = useState<Avatar>(() => randomAvatar(others));
-  const [choice, setChoice] = useState<ModelPickerValue>(start);
+  const [choice, setChoice] = useState<AgentModelInput>({ followsDefaultModel: true });
   const [instructions, setInstructions] = useState("");
   const [busy, setBusy] = useState(false);
   const [locked, setLocked] = useState(false);
@@ -120,9 +116,9 @@ function NewAgentForm() {
             </label>
             <div className="field">
               <span>Model</span>
-              <ModelPickerField
+              <AgentModelPicker
                 value={choice}
-                onChange={(change) => setChoice((current) => ({ ...current, ...change }))}
+                onChange={setChoice}
                 note="The feed answers with this model. New threads start with it, and each thread can change its own."
               />
             </div>
@@ -145,7 +141,7 @@ function NewAgentForm() {
               It cannot use files, commands, or other Skishes yet.
             </span>
           </Switch>
-          {locked && <LockedProviderNote harness={choice.harness} />}
+          {locked && <LockedProviderNote harness={choice.followsDefaultModel ? defaultModel.harness : choice.harness} />}
         </div>
         {locking && (
           <LockDialog

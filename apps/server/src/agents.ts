@@ -27,6 +27,7 @@ import {
   type BuiltInTools,
   type HostAccessGrant,
   type LocalSpeechVoice,
+  type NewAgentModel,
   type SkillPermission,
   type SkishesToolId,
   type TaskPreauthorization,
@@ -49,6 +50,8 @@ interface AgentSettings {
   effort: string | null;
   /** Whether to use the model's fast mode, which costs more. */
   fast: boolean;
+  /** Whether to use the person's default model instead of the four fields above. */
+  followsDefaultModel: boolean;
   /** Whether commands that the agent runs may use the network. Web search works either way. */
   network: boolean;
   /** Extra folders that the agent may write to, besides its workspace. */
@@ -147,6 +150,8 @@ export interface Agent {
   model: string | null;
   effort: string | null;
   fast: boolean;
+  /** Whether the four fields above come from the person's default model. */
+  followsDefaultModel: boolean;
   memory: AgentMemorySettings;
   /** Resolved map of which built-in Skishes MCP tools are enabled for this agent. */
   tools: Record<SkishesToolId, boolean>;
@@ -194,6 +199,7 @@ export const DEFAULT_SETTINGS: AgentSettings = {
   model: null,
   effort: null,
   fast: false,
+  followsDefaultModel: false,
   network: true,
   builtInTools: ALL_BUILT_IN_TOOLS,
   writableFolders: [],
@@ -217,6 +223,8 @@ export interface AgentEdit {
   model?: string | null;
   effort?: string | null;
   fast?: boolean;
+  /** True follows the person's default model. Setting any of the four fields above stops that. */
+  followsDefaultModel?: boolean;
   instructions?: string;
   network?: boolean;
   computer?: boolean;
@@ -238,7 +246,7 @@ export interface AgentEdit {
 }
 
 export type AgentCreate = Required<Pick<AgentEdit, "name" | "harness" | "model" | "effort" | "fast" | "instructions">> &
-  Pick<AgentEdit, "memory" | "tools" | "network" | "avatar" | "voice">;
+  Pick<AgentEdit, "followsDefaultModel" | "memory" | "tools" | "network" | "avatar" | "voice">;
 
 /** Picture formats that an avatar or a custom emoji may use, by file extension. */
 export const PICTURE_TYPES = {
@@ -353,6 +361,31 @@ export class Agents {
   ) {}
 
   private vaultProfile: VaultProfile | null = null;
+  private savedDefaultModel: (personId: string) => NewAgentModel | null = () => null;
+
+  /** Reads each person's saved default model, which the agents that follow it use. */
+  useDefaultModels(saved: (personId: string) => NewAgentModel | null): void {
+    this.savedDefaultModel = saved;
+  }
+
+  /** The model of the person's agents that follow the default: the saved one, or else the host's default provider. */
+  defaultModel(personId = DEFAULT_PERSON_ID): NewAgentModel {
+    return this.savedDefaultModel(personId) ?? { harness: this.defaultHarness(), model: null, effort: null, fast: false };
+  }
+
+  /**
+   * Settles which agents follow the default model, for agents from before that choice existed. One
+   * whose model already equals the person's saved default follows it, and every other keeps its
+   * own. Each file records the answer, so this looks at an agent only once.
+   */
+  settleDefaultModel(personId: string, saved: NewAgentModel | null): void {
+    for (const agent of this.list(personId)) {
+      const { settingsPath, raw } = readSettings(agent.dir);
+      if (raw.followsDefaultModel !== undefined) continue;
+      raw.followsDefaultModel = saved !== null && sameModel(agent, saved);
+      writeSettings(settingsPath, raw);
+    }
+  }
 
   /** Reads and writes locked Skishes' instructions in their vaults instead of AGENTS.md. */
   useVaultProfile(profile: VaultProfile): void {
@@ -435,6 +468,8 @@ export class Agents {
       return target;
     });
 
+    const choice = settings.followsDefaultModel ? this.defaultModel(personId) : settings;
+
     const workspace = join(dir, "workspace");
     const canonicalDir = realpathSync(dir);
     if (canonicalDir !== join(realpathSync(this.skishesHome), relative(this.skishesHome, dir))) {
@@ -454,11 +489,11 @@ export class Agents {
       personId,
       name: settings.name,
       avatar: settings.avatar ?? seededAvatar(`${personId}/${id}`),
-      harness: settings.harness,
-      // Older agents saved a Claude Code alias, such as "sonnet".
-      model: settings.harness === "claude-subscription" && settings.model ? claudeModelId(settings.model) : settings.model,
-      effort: settings.effort,
-      fast: settings.fast,
+      harness: choice.harness,
+      model: numberedModel(choice),
+      effort: choice.effort,
+      fast: choice.fast,
+      followsDefaultModel: settings.followsDefaultModel,
       memory: settings.memory,
       tools: settings.locked ? lockedTools(resolveEnabledTools(settings.tools)) : resolveEnabledTools(settings.tools),
       taskPreauthorization: settings.taskPreauthorization,
@@ -721,6 +756,20 @@ function checkCreate(input: AgentCreate, root: string, exactId: string | undefin
   return name;
 }
 
+/** The model ID of a choice. Older choices saved a Claude Code alias, such as "sonnet". */
+function numberedModel({ harness, model }: Pick<NewAgentModel, "harness" | "model">): string | null {
+  return harness === "claude-subscription" && model ? claudeModelId(model) : model;
+}
+
+function sameModel(a: NewAgentModel, b: NewAgentModel): boolean {
+  return a.harness === b.harness && numberedModel(a) === numberedModel(b) && a.effort === b.effort && a.fast === b.fast;
+}
+
+/** Whether an edit names a provider, model, reasoning level, or fast mode for the agent alone. */
+export function editsModel(edit: AgentEdit): boolean {
+  return [edit.harness, edit.model, edit.effort, edit.fast].some((value) => value !== undefined);
+}
+
 function newSettings(input: AgentCreate, name: string, avatar: AgentAvatar): AgentSettings {
   return {
     ...DEFAULT_SETTINGS,
@@ -729,6 +778,7 @@ function newSettings(input: AgentCreate, name: string, avatar: AgentAvatar): Age
     model: input.model,
     effort: input.effort,
     fast: input.fast,
+    followsDefaultModel: input.followsDefaultModel ?? false,
     network: input.network ?? DEFAULT_SETTINGS.network,
     memory: normalizeMemoryEdit(DEFAULT_MEMORY_SETTINGS, input.memory),
     tools: normalizeToolsEdit({}, input.tools),
@@ -754,6 +804,18 @@ function applyEditToRaw(
   edit: AgentEdit,
 ): void {
   if (edit.name !== undefined) raw.name = checkName(edit.name);
+  if (edit.followsDefaultModel && editsModel(edit)) {
+    throw new AgentInputError("Choose the default model or a model of its own, not both.");
+  }
+  if (edit.followsDefaultModel) {
+    raw.followsDefaultModel = true;
+  } else if (edit.followsDefaultModel === false || editsModel(edit)) {
+    // An agent that stops following starts from the model that it had until now.
+    if (current.followsDefaultModel) {
+      Object.assign(raw, { harness: current.harness, model: current.model, effort: current.effort, fast: current.fast });
+    }
+    raw.followsDefaultModel = false;
+  }
   if (edit.harness !== undefined) raw.harness = edit.harness;
   if (edit.model !== undefined) raw.model = edit.model;
   if (edit.effort !== undefined) raw.effort = edit.effort;
@@ -866,6 +928,7 @@ function parseSettings(id: string, raw: unknown): AgentSettings {
     model: field("model", isNullableString, "a model name or null"),
     effort: field("effort", isNullableString, "a reasoning level such as \"high\", or null"),
     fast: field("fast", isBoolean, "true or false"),
+    followsDefaultModel: field("followsDefaultModel", isBoolean, "true or false"),
     network: field("network", isBoolean, "true or false"),
     builtInTools: parseBuiltInTools(id, value.builtInTools),
     computer: field("computer", isBoolean, "true or false"),
