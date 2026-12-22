@@ -2,10 +2,11 @@
  * Flat and Gummy share one projected solid, face, and animation. Only Gummy adds
  * a rim, light, reflection, and shadow. See solid.ts for the geometry.
  */
-import type { AvatarColor, AvatarShape } from "@skishes/protocol";
+import type { AvatarColor, AvatarShape, AvatarWear } from "@skishes/protocol";
 import type { Geometry } from "./engine.ts";
-import { flatFill, gummyTones } from "./palette.ts";
+import { CUT, flatFill, gummyTones } from "./palette.ts";
 import { buildSolid, ellipsoidOutline, flattenPath, highlightBar, type Point, rotation, type Rotation, roundedRect, sidePath, type Solid, solidExtent } from "./solid.ts";
+import { Outfit, WearLayer } from "./wear.ts";
 
 interface Spec {
   /** Half of the body's thickness. */
@@ -50,6 +51,9 @@ function solidFor(shape: AvatarShape, g: Geometry): Solid | null {
   }
   return solid;
 }
+
+/** Half of a flat-sided body's thickness. */
+export const bodyDepth = (shape: AvatarShape): number => SPECS[shape].depth;
 
 /** How far the ground shadow reaches below the body's center at rest. */
 const SHADOW_DROP = 22;
@@ -107,6 +111,8 @@ interface BodyFrame {
   eyeLift: number;
   /** The mouth's path, and how far below the eyes' usual place it sits. */
   mouth: { d: string; down: number } | null;
+  /** The time of the frame, in milliseconds. */
+  now: number;
 }
 
 const NS = "http://www.w3.org/2000/svg";
@@ -168,8 +174,9 @@ export class BotBody {
   private readonly eyes: EyeNodes[];
   private readonly mouthGroup: SVGGElement | null = null;
   private readonly mouthPath: SVGPathElement | null = null;
+  private readonly wear: WearLayer | null = null;
 
-  constructor(svg: SVGSVGElement, id: string, shape: AvatarShape, private readonly g: Geometry, color: AvatarColor, options: { compact: boolean; mouth: boolean; gummy: boolean }) {
+  constructor(svg: SVGSVGElement, id: string, shape: AvatarShape, private readonly g: Geometry, color: AvatarColor, options: { compact: boolean; mouth: boolean; gummy: boolean; wear: AvatarWear | null; springs: boolean }) {
     const { gummy } = options;
     // A degree moves the edge of a 36 px bot by at most a third of a pixel.
     // Keep the face and squash continuous even when reusing the outline.
@@ -241,7 +248,7 @@ export class BotBody {
       };
     }
 
-    const eyeColor = tones?.eye ?? "var(--bg)";
+    const eyeColor = tones?.eye ?? CUT;
     this.eyes = ([-1, 1] as const).map((side) => {
       const group = el("g", {}, surface);
       const inner = el("g", { fill: "none", "stroke-linecap": "round" }, group);
@@ -253,6 +260,10 @@ export class BotBody {
     if (options.mouth) {
       this.mouthGroup = el("g", {}, surface);
       this.mouthPath = el("path", { style: `fill:${eyeColor};stroke:${eyeColor}`, "stroke-width": 7, "stroke-linecap": "round", "stroke-linejoin": "round" }, this.mouthGroup);
+    }
+    if (options.wear) {
+      const outfit = new Outfit(shape, g, bodyDepth(shape), color, gummy, options.compact, options.wear);
+      this.wear = new WearLayer(outfit, options.wear, surface, defs, id, options.springs);
     }
   }
 
@@ -275,8 +286,9 @@ export class BotBody {
     }
     // Breathing, blinking and speech can change the face or squash without turning the solid.
     const last = this.lastTurn;
-    if (!last || m > 0 || Math.abs(last.yaw - f.yaw) > this.turnThreshold ||
-        Math.abs(last.pitch - f.pitch) > this.turnThreshold || Math.abs(last.roll - f.roll) > this.turnThreshold) {
+    const moved = !last || m > 0 || Math.abs(last.yaw - f.yaw) > this.turnThreshold ||
+        Math.abs(last.pitch - f.pitch) > this.turnThreshold || Math.abs(last.roll - f.roll) > this.turnThreshold;
+    if (moved) {
       this.project(f, r, q, oy, shown);
       this.lastTurn = m > 0 ? undefined : f;
     }
@@ -296,6 +308,7 @@ export class BotBody {
       this.mouthPath.setAttribute("d", f.mouth.d);
       this.place(this.mouthGroup, r, 0, f.mouth.down, q, oy, shown);
     }
+    this.wear?.render({ r, q, oy, morph: m, shown, eyeLift: f.eyeLift }, f.yaw, f.dy, f.now, moved);
   }
 
   private project(f: BodyFrame, r: Rotation, q: number, oy: number, shown: number): void {

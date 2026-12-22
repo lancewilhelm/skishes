@@ -469,6 +469,7 @@ describe("Self-profile tools (get_my_profile and update_my_profile)", () => {
     expect(current.data.availableTools.some((t: { id: string }) => t.id === "self_profile")).toBe(true);
     expect(current.data.avatarOptions.shapes).toContain("egg");
     expect(current.data.avatarOptions.styles).toEqual(["flat", "gummy"]);
+    expect(current.data.avatarOptions.wear.eyes).toEqual(["monocle", "glasses"]);
     expect(current.data.avatarOptions.letters.styles).toEqual(["plain", "bubble"]);
     expect(current.data.avatarOptions.letters.limits.spacing).toMatchObject({ min: -60, max: 40 });
 
@@ -486,6 +487,7 @@ describe("Self-profile tools (get_my_profile and update_my_profile)", () => {
     // The About you limit belongs to the person, so an agent cannot change it.
     expect((await callTool(req, "update_my_profile", { memory: { profileLimit: 8000 } })).isError).toBe(true);
     expect((await callTool(req, "update_my_profile", { avatar: { kind: "image", version: 1 } })).isError).toBe(true);
+    expect((await callTool(req, "update_my_profile", { avatar: { kind: "bot", shape: "egg", color: "coral", wear: { head: { item: "scarf" } } } })).isError).toBe(true);
     const blockedEscalate = await callTool(req, "update_my_profile", { tools: { manage_agents: true } });
     expect(blockedEscalate.isError).toBe(true);
     expect(blockedEscalate.text).toContain("manage_agents");
@@ -501,7 +503,7 @@ describe("Self-profile tools (get_my_profile and update_my_profile)", () => {
       network: false,
       memory: { notesLimit: 3000, nudgeInterval: 5 },
       tools: { memory: false },
-      avatar: { kind: "bot", shape: "egg", color: "coral" },
+      avatar: { kind: "bot", shape: "egg", color: "coral", wear: { head: { item: "top-hat", color: "ink" } } },
     });
     expect(updated.isError).toBe(false);
     expect(updated.data.updated).toBe(true);

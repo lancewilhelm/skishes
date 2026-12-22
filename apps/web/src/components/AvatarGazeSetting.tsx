@@ -102,7 +102,7 @@ export function AvatarGazeSetting() {
           {avatar?.kind === "little" ? (
             <LittleAvatar avatar={avatar} size={PREVIEW_SIZE} gaze={gaze} />
           ) : avatar?.kind === "bot" ? (
-            <BotFigure shape={avatar.shape} color={avatar.color} mouth={avatar.mouth === true} botStyle={avatar.style ?? "flat"} size={PREVIEW_SIZE} gaze={gaze} />
+            <BotFigure shape={avatar.shape} color={avatar.color} mouth={avatar.mouth === true} botStyle={avatar.style ?? "flat"} wear={avatar.wear} size={PREVIEW_SIZE} gaze={gaze} />
           ) : (
             <BotFigure shape="block" color={palette} size={PREVIEW_SIZE} gaze={gaze} />
           )}

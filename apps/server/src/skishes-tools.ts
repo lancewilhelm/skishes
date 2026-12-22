@@ -8,6 +8,7 @@ import {
   AVATAR_SHAPES,
   AVATAR_SOLIDS,
   AVATAR_STYLES,
+  WEAR_ITEMS,
   formatScheduleSummary,
   GOOGLE_SERVICES,
   isMcpToolEnabled,
@@ -23,6 +24,7 @@ import {
   SKISHES_TOOL_CATALOG,
   type Activity,
   type AgentMemorySettings,
+  type AvatarWear,
   type AgentReplyDelivery,
   MAX_GROUP_MEMBERS,
   MAX_THREAD_TITLE_LENGTH,
@@ -281,7 +283,7 @@ const PROFILE_FIELD_PROPERTIES = {
   avatar: {
     type: "object",
     description:
-      '{ "kind": "bot", "shape": "<shape>", "color": "<color>" }, { "kind": "little", "color": "<color>" } for a flat Little Skish, or { "kind": "letters", "text": "<1-2 chars>", "color": "<color>" }. A color is a palette name, "#rrggbb", or a glow from the top-left to the bottom-right, "glow:#rrggbb:#rrggbb", with an optional middle color. A bot can add "mouth": true for a smile and "style": "gummy" for a jelly body. A Little Skish can add "shape" and "face" (see avatarOptions in get_my_profile). Letters can add "style": "bubble" for glossy sticker capitals, "color2" for the second bubble letter, "finish": { shine, shadow, border, rim, angle } for bubble letters, and "layout": { spacing, rotate, firstOnTop, oneSticker, letters: [{ size, tilt, raise }] }. get_my_profile lists the ranges.',
+      '{ "kind": "bot", "shape": "<shape>", "color": "<color>" }, { "kind": "little", "color": "<color>" } for a flat Little Skish, or { "kind": "letters", "text": "<1-2 chars>", "color": "<color>" }. A color is a palette name, "#rrggbb", or a glow from the top-left to the bottom-right, "glow:#rrggbb:#rrggbb", with an optional middle color. A bot can add "mouth": true for a smile and "style": "gummy" for a jelly body, and it can wear one piece in each place with "wear": { "head": { "item": "top-hat", "color": "<color>" }, "eyes": …, "face": …, "neck": … }. Leave out a piece\'s color to match the body. The new avatar replaces the old one, so repeat what should stay. A Little Skish can add "shape" and "face" (see avatarOptions in get_my_profile). Letters can add "style": "bubble" for glossy sticker capitals, "color2" for the second bubble letter, "finish": { shine, shadow, border, rim, angle } for bubble letters, and "layout": { spacing, rotate, firstOnTop, oneSticker, letters: [{ size, tilt, raise }] }. get_my_profile lists the ranges.',
   },
 } as const;
 
@@ -3510,6 +3512,7 @@ export class SkishesTools {
         glows: AVATAR_GLOWS,
         customColors: ["#rrggbb", "glow:#rrggbb:#rrggbb", "glow:#rrggbb:#rrggbb:#rrggbb"],
         styles: AVATAR_STYLES,
+        wear: WEAR_ITEMS,
         little: { shapes: LITTLE_SHAPES, faces: LITTLE_FACES },
         letters: {
           styles: LETTERS_STYLES,
@@ -4137,12 +4140,18 @@ function describeAgentCreate(input: AgentCreateInput, exactId?: string): Approva
 
 function describeAvatar(avatar: NonNullable<AgentEdit["avatar"]>): string {
   return avatar.kind === "bot"
-    ? `${avatar.shape} (${avatar.color})`
+    ? `${avatar.shape} (${avatar.color})${describeWear(avatar.wear)}`
     : avatar.kind === "little"
       ? `Little Skish, ${avatar.shape ?? "squircle"} (${avatar.color})`
     : avatar.kind === "letters"
       ? `"${avatar.text}" ${avatar.style === "bubble" ? "bubble letters" : "letters"} (${avatar.color2 ? `${avatar.color} and ${avatar.color2}` : avatar.color})`
       : "Uploaded image";
+}
+
+/** What a bot wears, such as ", wearing top-hat (coral), monocle", or nothing. */
+function describeWear(wear: AvatarWear | undefined): string {
+  const pieces = Object.values(wear ?? {}).map((piece) => piece.item + (piece.color ? ` (${piece.color})` : ""));
+  return pieces.length ? `, wearing ${pieces.join(", ")}` : "";
 }
 
 function parseProfileEdit(args: Record<string, unknown>): { edit: AgentEdit; changedFields: string[] } {
@@ -4214,7 +4223,7 @@ function parseProfileEdit(args: Record<string, unknown>): { edit: AgentEdit; cha
     const parsed = parseAvatar(args.avatar);
     if (!parsed) {
       throw new ToolInputError(
-        'avatar must be { "kind": "bot", shape, color } (with an optional "mouth": true and an optional "style" of "flat" or "gummy"), { "kind": "little", color } (with an optional "shape" and "face"), or { "kind": "letters", text, color } (with an optional "style" of "plain" or "bubble", "color2", "finish", and "layout"; see avatarOptions in get_my_profile).',
+        'avatar must be { "kind": "bot", shape, color } (with an optional "mouth": true, an optional "style" of "flat" or "gummy", and an optional "wear" with pieces from avatarOptions.wear), { "kind": "little", color } (with an optional "shape" and "face"), or { "kind": "letters", text, color } (with an optional "style" of "plain" or "bubble", "color2", "finish", and "layout"; see avatarOptions in get_my_profile).',
       );
     }
     if (parsed.kind === "image") {

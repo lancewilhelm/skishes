@@ -3,6 +3,23 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-22. Bots can wear accessories in the Cutout style
+
+**A bot can wear one piece in each of four places (head, eyes, face, and neck), and each piece can
+have its own color.** The owner compared six styles, three each from two designers, and chose Cutout: a piece takes the
+avatar's own color, with a gap around it. The others drew clothes in fixed colors, glossy toys, plain
+silhouettes, enamel, and wire outlines.
+
+- **A place holds one piece**, so pieces don't cover each other, and the editor has one row for each place.
+  One long row for all 12 pieces was tried and dropped, because it hid the eyewear and the neckwear.
+- **Pieces are solid parts, projected like the body.** A flat picture on top would not turn with it. There
+  are no new dependencies, filters, or WebGL.
+- **A hat reaches above the avatar's box** instead of making the body smaller, because most avatars show at 24 to
+  32 pixels.
+- **The gaps and a flat bot's eyes take the color of the surface behind the avatar** (`--avatar-cut`). Before, they were
+  always the page's color, which would leave a pale outline around a hat in the sidebar.
+- **Only bots have them for now.** Little Skishes keep their own planned set.
+
 ## 2026-12-22. Private Skishes need sign-in and start with no connections
 
 **A private Skish can be made or opened only by someone who is signed in.** With sign-in off, a plain

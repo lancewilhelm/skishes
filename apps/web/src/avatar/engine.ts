@@ -5,7 +5,7 @@
  * such as a nod play once on top. Both styles use the same solid in body.ts. See docs/avatars.md and
  * /avatars.
  */
-import type { AvatarColor, AvatarGaze, AvatarShape, AvatarStyle } from "@skishes/protocol";
+import type { AvatarColor, AvatarGaze, AvatarShape, AvatarStyle, AvatarWear } from "@skishes/protocol";
 import { BotBody, bodyExtent, shadowReach, clamp } from "./body.ts";
 import { lookWith, restGaze } from "./gaze.ts";
 import { watchNear } from "./near.ts";
@@ -507,6 +507,8 @@ interface BotOptions {
   /** Whether the bot blinks on its own. */
   blinks?: boolean;
   botStyle?: AvatarStyle;
+  /** What the bot wears. A mustache takes the place of the mouth. */
+  wear?: AvatarWear | undefined;
   /**
    * Where the bot looks at rest, in place of the person's choice. The bot then ignores a
    * nearby pointer. Settings uses it to preview a direction under the pointer that picks it.
@@ -517,7 +519,7 @@ interface BotOptions {
 /** One bot drawn into an `<svg>`. Call `destroy` when the element goes away. */
 export class BotAvatar {
   readonly player: Player;
-  private opts: Required<Omit<BotOptions, "gaze">>;
+  private opts: Required<Omit<BotOptions, "gaze" | "wear">> & { wear: AvatarWear | null };
   private fixedGaze: AvatarGaze | null;
   private cur = zero();
   private face: number[] = [...FACES.neutral];
@@ -535,8 +537,8 @@ export class BotAvatar {
   private unwatch = () => {};
 
   constructor(private readonly svg: SVGSVGElement, options: BotOptions) {
-    const { gaze, ...settings } = options;
-    this.opts = { compact: false, follow: false, still: false, mouth: false, blinks: true, botStyle: "flat", ...settings };
+    const { gaze, wear, ...settings } = options;
+    this.opts = { compact: false, follow: false, still: false, mouth: false, blinks: true, botStyle: "flat", ...settings, wear: wear ?? null };
     this.fixedGaze = gaze ?? null;
     this.player = new Player(!options.follow);
     this.player.set("idle", performance.now());
@@ -554,10 +556,11 @@ export class BotAvatar {
     wake();
   }
 
-  /** Changes the shape, color, mouth, or style, keeping the current state. */
-  configure(shape: AvatarShape, color: AvatarColor, mouth = this.opts.mouth, botStyle = this.opts.botStyle): void {
-    if (shape === this.opts.shape && color === this.opts.color && mouth === this.opts.mouth && botStyle === this.opts.botStyle) return;
-    this.opts = { ...this.opts, shape, color, mouth, botStyle };
+  /** Changes the shape, color, mouth, style, or what the bot wears, keeping the current state. */
+  configure(shape: AvatarShape, color: AvatarColor, mouth: boolean, botStyle: AvatarStyle, wear: AvatarWear | null): void {
+    const old = this.opts;
+    if (shape === old.shape && color === old.color && mouth === old.mouth && botStyle === old.botStyle && JSON.stringify(wear) === JSON.stringify(old.wear)) return;
+    this.opts = { ...old, shape, color, mouth, botStyle, wear };
     this.build();
     if (!bots.has(this)) this.draw(0, performance.now());
   }
@@ -604,11 +607,16 @@ export class BotAvatar {
 
   private build(): void {
     const { svg } = this;
-    const { shape, color, compact, mouth, botStyle } = this.opts;
+    const { shape, color, compact, still, botStyle, wear } = this.opts;
     svg.replaceChildren();
     svg.setAttribute("viewBox", viewBoxFor(shape, compact));
     this.jiggle = this.velocity = 0;
-    this.body = new BotBody(svg, `bot${uid++}`, shape, SHAPES[shape], color, { compact, mouth, gummy: botStyle === "gummy" });
+    this.body = new BotBody(svg, `bot${uid++}`, shape, SHAPES[shape], color, { compact, mouth: this.hasMouth, gummy: botStyle === "gummy", wear, springs: !still && !reduceMotion });
+  }
+
+  /** A mustache sits where the mouth would be. */
+  private get hasMouth(): boolean {
+    return this.opts.mouth && !this.opts.wear?.face;
   }
 
   /** Draws one frame. `dt` is in seconds. */
@@ -690,8 +698,9 @@ export class BotAvatar {
       wave: [wave(0), wave(1), wave(2)],
       face: this.face,
       blink: c.bl,
-      eyeLift: this.opts.mouth ? EYES_UP : 0,
-      mouth: this.opts.mouth ? { d: this.mouthShape(), down: MOUTH_DOWN } : null,
+      eyeLift: this.hasMouth ? EYES_UP : 0,
+      mouth: this.hasMouth ? { d: this.mouthShape(), down: MOUTH_DOWN } : null,
+      now,
     });
   }
 

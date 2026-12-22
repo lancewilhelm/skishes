@@ -245,6 +245,8 @@ textarea:focus-visible {
 /* Sidebar */
 
 .sidebar {
+  /* The gaps in an avatar show the color behind it. See CUT in avatar/palette.ts. */
+  --avatar-cut: var(--sidebar);
   position: relative;
   width: var(--sidebar-width, 264px);
   flex-shrink: 0;
@@ -340,6 +342,12 @@ textarea:focus-visible {
   padding: 0 8px 12px;
 }
 
+/* Room for the first avatar's hat, which the scrolling list would cut off. */
+.sidebar:not(.collapsed) .sidebar-chats {
+  margin-top: -6px;
+  padding-top: 6px;
+}
+
 .sidebar.collapsed .sidebar-chats {
   gap: 4px;
   padding-top: 4px;
@@ -361,6 +369,7 @@ textarea:focus-visible {
 
 /* A pinned row that is being dragged to a new place. */
 .agent-row.dragging {
+  --avatar-cut: var(--surface);
   background: var(--surface);
   box-shadow: var(--shadow);
 }
@@ -393,11 +402,13 @@ textarea:focus-visible {
 }
 
 .agent-row:hover {
+  --avatar-cut: color-mix(in srgb, var(--text) 4.5%, var(--sidebar));
   background: var(--hover);
 }
 
 .agent-row.active,
 .sidebar.collapsed .agent-row.current {
+  --avatar-cut: color-mix(in srgb, var(--text) 8%, var(--sidebar));
   background: var(--active);
 }
 
@@ -8525,10 +8536,21 @@ dl.access-rows dd {
 }
 
 /* Agent avatars: an animated bot, a Little Skish, letters, or a picture. See docs/avatars.md. */
+/* A hat reaches a little above the box. */
 .bot-avatar {
   display: block;
   flex-shrink: 0;
   overflow: visible;
+}
+
+/* Surfaces, where the gaps in an avatar are not the page's color. See CUT in avatar/palette.ts. */
+.modal,
+.search-dialog,
+.confirm-dialog,
+.avatar-editor-dialog,
+.call-screen,
+.gallery-card {
+  --avatar-cut: var(--surface);
 }
 
 .avatar-letters {
@@ -8749,13 +8771,15 @@ dl.access-rows dd {
 }
 
 .avatar-editor-preview {
+  --avatar-cut: var(--bg);
   position: sticky;
   top: 12px;
   display: grid;
-  place-items: center;
+  place-items: end center;
+  padding-bottom: 8px;
   flex-shrink: 0;
   width: 108px;
-  height: 108px;
+  height: 124px;
   border-radius: 12px;
   background: var(--bg);
 }
@@ -9002,6 +9026,163 @@ dl.access-rows dd {
   width: 96px;
 }
 
+/* Accessories: a row for each place, with one line of tiles that scrolls sideways. */
+.avatar-wear {
+  gap: 12px;
+}
+
+.avatar-wear-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.avatar-wear-head button {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.avatar-wear-head button:hover,
+.avatar-wear-place button:hover {
+  color: var(--text);
+}
+
+.avatar-wear-row {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.avatar-wear-place {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding-top: 8px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.avatar-wear-place button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+  font-size: 12px;
+}
+
+.avatar-wear-place i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.avatar-wear-place button[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.avatar-wear-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+}
+
+.avatar-wear-colors {
+  gap: 6px;
+}
+
+.avatar-wear-strip {
+  position: relative;
+}
+
+.avatar-wear-strip > div {
+  --fade-left: 0px;
+  --fade-right: 0px;
+  position: relative;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding: 1px;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade-left), #000 calc(100% - var(--fade-right)), transparent);
+}
+
+.avatar-wear-strip > div::-webkit-scrollbar {
+  display: none;
+}
+
+.avatar-wear-strip.more-left > div {
+  --fade-left: 56px;
+}
+
+.avatar-wear-strip.more-right > div {
+  --fade-right: 56px;
+}
+
+.avatar-wear-arrow {
+  position: absolute;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-top: -14px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
+}
+
+.avatar-wear-arrow.left {
+  left: 0;
+}
+
+.avatar-wear-arrow.right {
+  right: 0;
+}
+
+.avatar-wear-tile {
+  --avatar-cut: var(--bg);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  align-items: center;
+  width: 80px;
+  padding: 0 2px 5px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.avatar-wear-tile:hover {
+  border-color: var(--muted);
+}
+
+.avatar-wear-tile.selected {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  color: var(--text);
+}
+
+/* The avatar stands low in its tile, which leaves room for a hat above it. */
+.avatar-wear-tile > span {
+  display: grid;
+  place-items: end center;
+  height: 62px;
+  padding-bottom: 3px;
+}
+
+.avatar-wear-tile > .avatar-wear-none {
+  place-items: center;
+  padding: 0;
+  color: var(--muted);
+}
+
 .avatar-picture-pick {
   display: flex;
   flex-direction: column;
@@ -9023,6 +9204,17 @@ dl.access-rows dd {
 
   .avatar-editor-preview {
     width: 100%;
+  }
+
+  .avatar-wear-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .avatar-wear-place {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0;
   }
 
   .glow-field {
@@ -9910,6 +10102,11 @@ button.delegation-agent-chip:focus-visible {
   .mobile-agent-avatar {
     position: relative;
     z-index: 1;
+  }
+
+  /* The avatar is at the top of the screen, which would cut off a hat. */
+  .mobile-agent-avatar.has-hat {
+    top: 7px;
   }
 
   .mobile-name-label {

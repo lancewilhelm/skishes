@@ -2,7 +2,6 @@ import {
   AVATAR_GLOWS,
   AVATAR_SHAPES,
   AVATAR_STYLES,
-  AVATAR_SOLIDS,
   capitalLetters,
   cleanLetters,
   customGlowColors,
@@ -32,9 +31,11 @@ import { accentScope } from "../accent.ts";
 import { SHAPES } from "../avatar/engine.ts";
 import { lettersLook } from "../avatar/letters.ts";
 import { LITTLE_FACE_LABELS, LITTLE_SHAPE_INFO } from "../avatar/little.ts";
-import { colorBackground, colorLabel } from "../avatar/palette.ts";
+import { colorBackground } from "../avatar/palette.ts";
 import { uploadAgentAvatar } from "../store.ts";
+import { AccessoryPicker } from "./AccessoryPicker.tsx";
 import { AgentAvatar as AvatarPreview, BotFigure, LittleAvatar as LittleFigure } from "./AgentAvatar.tsx";
+import { SolidSwatches, Swatch } from "./ColorSwatches.tsx";
 import { GlowField, seedGlow } from "./GlowField.tsx";
 import { Icon } from "./Icon.tsx";
 
@@ -159,8 +160,8 @@ export function AvatarEditor({
                 onClick={() => {
                   let next = randomAvatar([...others, value]);
                   if (next.kind === "bot" && next.shape === value.shape && next.color === value.color) next = randomAvatar([...others, value, next]);
-                  // Shuffle changes the shape and color, and keeps the mouth and style choices.
-                  if (next.kind === "bot") choose(withStyle(withMouth(next, value.mouth === true), value.style ?? "flat"));
+                  // Shuffle changes the shape and color, and keeps the mouth, the style, and the accessories.
+                  if (next.kind === "bot") choose({ ...value, shape: next.shape, color: next.color });
                 }}
                 title="Pick another look at random"
               >
@@ -199,6 +200,7 @@ export function AvatarEditor({
               ))}
             </div>
             <ColorPicker value={color} onPick={setColor} />
+            <AccessoryPicker value={value} onChange={choose} />
           </>
         )}
 
@@ -550,41 +552,14 @@ function ShapeChip({ shape, selected, onPick }: { shape: AvatarShape; selected: 
 
 /** The color swatches, with a custom solid color and a custom glow. The avatar gallery uses it too. */
 export function ColorPicker({ value, onPick, label = "Color" }: { value: AvatarColor; onPick: (color: AvatarColor) => void; label?: string }) {
-  const custom = value.startsWith("#");
   const glow = customGlowColors(value) ? (value as CustomGlow) : null;
-  const swatch = (color: AvatarColor) => (
-    <button
-      key={color}
-      type="button"
-      role="radio"
-      aria-checked={value === color}
-      aria-label={colorLabel(color)}
-      title={colorLabel(color)}
-      className={`avatar-swatch${value === color ? " selected" : ""}`}
-      style={{ background: colorBackground(color) }}
-      onClick={() => onPick(color)}
-    />
-  );
   return (
     <div className="avatar-colors" role="radiogroup" aria-label={label}>
       <div className="avatar-swatch-row">
-        {AVATAR_SOLIDS.map(swatch)}
-        <label
-          className={`avatar-swatch avatar-swatch-custom${custom ? " selected" : ""}`}
-          title="Pick any color"
-          style={custom ? { background: value } : undefined}
-        >
-          <input
-            type="color"
-            value={custom ? value : "#3f7cf0"}
-            onChange={(event) => onPick(event.target.value.toLowerCase() as AvatarColor)}
-            aria-label="Pick any color"
-          />
-          {!custom && <Icon name="plus" size={14} />}
-        </label>
+        <SolidSwatches value={value} onPick={onPick} />
       </div>
       <div className="avatar-swatch-row">
-        {AVATAR_GLOWS.map(swatch)}
+        {AVATAR_GLOWS.map((color) => <Swatch key={color} color={color} selected={value === color} onPick={onPick} />)}
         <button
           type="button"
           role="radio"

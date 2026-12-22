@@ -23,8 +23,9 @@ Letters and pictures stay still. Bots and Little Skishes animate, and they
 ## Choosing a look
 
 Open an agent's settings and select the avatar beside **Name** in **Profile**. In the
-editor, use **Bot** to pick a shape, a style, a mouth, and a color. **Shuffle** picks another
-shape and color at random, and keeps the style and the mouth. Use **Little** to pick a
+editor, use **Bot** to pick a shape, a style, a mouth, a color, and
+[accessories](#accessories). **Shuffle** picks another
+shape and color at random, and keeps the rest. Use **Little** to pick a
 body shape, a face, and a color. Use **Letters** to enter up to two characters, pick a style,
 and pick a color (see [Letters](#letters)). Close
 the editor and save the profile to keep a bot, a Little Skish, or letters. The color carries
@@ -84,6 +85,45 @@ the state:
 | Error | A frown. |
 | Asleep | A tiny "o". |
 
+### Accessories
+
+A bot can wear one piece in each of four places, so a top hat, a monocle, a mustache, and a bow
+tie go together.
+
+| Place | Pieces |
+|---|---|
+| Head | Top hat, Party hat, Beanie, Crown, Sprout, Antenna, Headphones |
+| Eyes | Monocle, Glasses |
+| Face | Mustache |
+| Neck | Bow tie, Scarf |
+
+In the editor, each place has its own row, which scrolls sideways when its pieces don't fit. Each
+tile shows the bot with that piece on. Select a tile to put the piece on, and select it again, or
+**None**, to take it off. **Color** beside a row opens the colors of the worn piece: the solid
+colors, or any other color. **Take everything off** clears all four places.
+
+The style is **Cutout**: pieces are made of the avatar's own color, with a gap around them that shows
+the color behind the avatar. Without a color of its own, a piece on the head or the neck matches the
+body, and eyewear and a mustache are cut out of the body like the eyes. A glow shows its middle color.
+
+Pieces are solid, so they turn with the body and go behind it when the bot turns around. A hat lifts a
+little after a hop, and a sprout or an antenna sways after a turn. Reduced motion turns both off.
+While the bot is thinking, the piece on its head rides on the middle drop. Headphones and the other
+pieces fade out with the face. A mustache takes the place of the smile.
+
+A hat reaches a little above the avatar's box, so the body keeps its size. A container that shows
+avatars must leave a few pixels above them.
+
+A bot with accessories is saved like this. A piece without a `color` matches the body or is cut out,
+and `wear` is left out when the bot wears nothing:
+
+```json
+{ "kind": "bot", "shape": "block", "color": "coral",
+  "wear": { "head": { "item": "top-hat" }, "neck": { "item": "bow-tie", "color": "ink" } } }
+```
+
+An agent can set the same field with `update_my_profile`, and `get_my_profile` lists the pieces.
+
 ### Colors
 
 Eight solid colors (Ink, Coral, Amber, Green, Mint, Blue, Violet, and Rose) and seven glows
@@ -120,8 +160,9 @@ accent for each theme. A custom glow uses its top-left color. The New Skish wind
 avatar editor always take their accent from the avatar that the person is making, whether
 the switch is on or off.
 
-A flat bot's eyes and mouth always use the theme's page background, so changing the body
-color gives the face the same cutout look. Letters use a contrasting color for readability.
+A flat bot's eyes and mouth always use the color behind the avatar, so changing the body
+color gives the face the same cutout look. That is the page background, unless a surface such as the
+sidebar sets `--avatar-cut` in `styles.css`. Letters use a contrasting color for readability.
 
 A Gummy bot shades its color. A solid color's light tone leans toward yellow or cyan and
 its deep tone leans the other way, so the body shifts hue from top to bottom. A glow uses
@@ -161,8 +202,8 @@ sidebar full of them doesn't blink in step. Reduced motion turns the animations 
 each look's pose, such as the tilt for **Your turn**. The small choices in the editor stay
 still.
 
-**Planned**: accessories (a sprout, a beret, an antenna, and a tuft) that appear at 37 pixels
-and up. The approved mockup has them, and they wait until the base style has been used for a
+**Planned**: accessories for Little Skishes (a sprout, a beret, an antenna, and a tuft) that appear at 37 pixels
+and up. Bots already have [their own](#accessories). The approved mockup has them, and they wait until the base style has been used for a
 while.
 
 A Little Skish is saved like this. `shape` and `face` are left out at their defaults:
@@ -350,6 +391,10 @@ arrive (see the spec's product backlog), it can follow the audio level instead.
   and the fill. Flat skips the lighting and reflection calculations. Both styles reuse
   the last outline until the turn exceeds one degree for a small avatar or 0.12 degrees
   for a large one. The eyes, mouth, and squash still update on every frame.
+- `apps/web/src/avatar/wear.ts` draws accessories. `Outfit` holds the pieces as a few solid parts
+  and returns the flat shapes for a pose, behind and in front of the body. The outline of a convex part
+  is the hull of its projected points, and a hat is a stack of rings. `WearLayer` keeps the SVG
+  paths between frames, writes only what changed, and skips a frame when nothing turned.
 - `apps/web/src/avatar/little.ts` draws Little Skishes as plain SVG in a 100 by 100 box, maps
   each avatar state to one of the six looks, and picks the eye color. The looks are CSS
   keyframes on three groups (the whole avatar, the face, and the eyes) in `styles.css`. They
