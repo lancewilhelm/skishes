@@ -89,8 +89,7 @@ import { changedTaskFields, isPreauthorizedOneTime, preauthorizationForUpdate, t
 import type { Scheduler } from "./scheduler.ts";
 import type { SecretStore } from "./secrets.ts";
 import { SKILL_FILE, type SkillChange, type SkillChangeInput, type SkillLibrary } from "./skills.ts";
-import type { Store } from "./store.ts";
-import { DEFAULT_PERSON_ID } from "./store.ts";
+import { DEFAULT_PERSON_ID, mcpOutcomeKey, type Store } from "./store.ts";
 import { McpOutcomeUnknownError } from "./mcp/client.ts";
 import { MCP_TOOL_PREFIX, readMcpConnection, readMcpToolNames, type McpConnections } from "./mcp/connections.ts";
 import { approvalFiles, MAX_SERVER_BYTES, readServerFolder } from "./mcp/server-files.ts";
@@ -1466,7 +1465,15 @@ export class SkishesTools {
     return tools;
   }
 
-  async call(run: RunContext, requestedName: string, args: ToolArguments): Promise<ToolResult> {
+  /**
+   * Every tool call goes through here, from a turn or from a scheduled script, and reads as the
+   * Skish that made it. So a script cannot read a private Skish that is open on the host.
+   */
+  call(run: RunContext, requestedName: string, args: ToolArguments): Promise<ToolResult> {
+    return this.deps.store.asAgent(run.personId, run.agentId, () => this.callAsAgent(run, requestedName, args));
+  }
+
+  private async callAsAgent(run: RunContext, requestedName: string, args: ToolArguments): Promise<ToolResult> {
     const result = await this.dispatch(run, requestedName, args);
     if (requestedName === "memory" && !result.activity) result.activity = this.memoryActivity(run, args, "done");
     const outside = outsideContentOf(requestedName);
@@ -1799,7 +1806,7 @@ export class SkishesTools {
     const prepared = mcp.prepareCall(run, alias);
     const shownArgs = JSON.stringify(args);
     if (shownArgs.length > 4000) throw new ToolInputError("Use fewer arguments so the person can review the MCP call.");
-    const outcomeKey = `${run.personId}:${run.threadId}:${alias}`;
+    const outcomeKey = mcpOutcomeKey(run.personId, run.threadId, alias);
     const earlier = this.deps.store.mcpUnknownOutcome(outcomeKey);
     // A tool that the person allowed without asking skips the card, unless an earlier call may have run.
     const askFirst = earlier || !prepared.alwaysAllowed;

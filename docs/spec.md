@@ -1004,7 +1004,8 @@ text. Other household members cannot read it.
 
 - **What it records.** Each failed answer, with the error and labels for the agent, person,
   thread, message, trigger, harness, model, effort, session action, and duration. It never
-  records what anyone wrote. It also records the host's start and stop, and everything that
+  records what anyone wrote, and it leaves out the details of a [private
+  Skish](#other-places-that-could-show-its-content). It also records the host's start and stop, and everything that
   the host prints with `console.log`, `console.warn`, or `console.error` while it serves.
 - **Errors from providers.** A provider's own reason reaches the person and the log. For
   example, Claude Subscription shows Claude Code's API error text, such as
@@ -2969,7 +2970,8 @@ A private Skish is sealed in both directions.
 
 - **Other Skishes cannot see it.** `list_coworkers`, `list_agents`, and group suggestions leave
   it out. `message_agent`, `get_agent`, `update_agent`, and `start_group` answer as if it did not
-  exist. The `fleet_*` tools leave out its threads, memory, tasks, and usage.
+  exist. The `fleet_*` tools leave out its threads, memory, tasks, and usage. The same holds for
+  the tools that another Skish's scheduled script calls.
 - **It cannot reach other Skishes.** `agent_messaging` and `manage_agents` are off, and the Tools
   page says why. A message from it would land in a shared conversation in `skishes.db` that the
   other Skish replays in later turns.
@@ -2997,7 +2999,14 @@ A private Skish is sealed in both directions.
   that is not private.
 - **Scheduled tasks:** a private Skish cannot have a script task, because a script runs outside the
   vault.
-- **The host log** already records no content, so it needs no change.
+- **The host log:** a problem in a private Skish's turn, task, or tool call is one entry that says
+  "A private Skish had a problem", with the harness, the trigger, and the duration, but no name,
+  thread, or error text, because an error can quote the conversation. The service's own output says
+  the same. The error itself shows in the chat. Making a Skish private deletes its earlier entries.
+- **MCP calls that got no answer:** Skishes saves the arguments of such a call to warn before the
+  next one. A private Skish's are in its vault.
+- **Website icons:** links in a private Skish's chat show no icons, whatever the Appearance setting
+  says, because the host would contact each site and keep its domain in `site-icons/`.
 
 #### Where the host checks the lock
 
@@ -3015,7 +3024,8 @@ by accident:
 3. **Live events.** `eventStream` drops each event about a private Skish that the session has not
    unlocked. Today `EventBus` filters only by person.
 4. **Tools.** One function lists the Skishes that another Skish may see. `list_coworkers`,
-   `message_agent`, groups, `manage_agents`, and the `fleet_*` tools all call it.
+   `message_agent`, groups, `manage_agents`, and the `fleet_*` tools all call it. Every tool call
+   reads as the Skish that made it (`Store.asAgent`), from a turn or from a scheduled script.
 5. **Push.** `push.ts` replaces the title and body for a private Skish before it sends.
 
 A census test walks every route in the HTTP table with a private Skish and a session that has not

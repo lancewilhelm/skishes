@@ -3,6 +3,24 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-22. Four places where a private Skish leaked are closed
+
+**A check of private Skishes found four leaks, and each is closed at its source.** The tests in
+`apps/server/test/sealed.test.ts` repeat the attempts.
+
+- **Scripts of other Skishes.** The tool calls of a scheduled script ran without saying which Skish
+  they were for, so they could read any vault that was open. Now `SkishesTools.call` runs every call as
+  the Skish that made it, so a new way to call tools cannot skip the rule. Calls without a viewer
+  elsewhere in the host still see open vaults, because the host's own work needs them.
+- **The host log.** It kept the error of a failed answer and the Skish's name. The log itself now hides
+  the details of anything that runs as a private Skish, so later error messages are covered too. The
+  owner loses the reason in **Settings → Logs** and reads it in the chat instead.
+- **MCP calls that got no answer.** Their arguments were in `skishes.db`. They are in the vault now.
+  Opening a vault moves the ones that an older build saved, and clears them from update backups.
+- **Website icons.** A link in a private chat made the host contact the site and keep its domain. Such
+  links show no icon now. Domains that were saved before cannot be told apart from those of other
+  chats, so they stay. The owner can delete `site-icons/`, and Skishes fills it again as needed.
+
 ## 2026-12-22. Host access has a level that asks before it opens private places
 
 **The host owner now chooses what each agent's commands can use: its own folders, this computer with

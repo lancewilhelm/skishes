@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { format } from "node:util";
 import { HOST_LOG_LIMIT, type HostLogEntry, type HostLogLevel, type HostLogQuery } from "@skishes/protocol";
@@ -8,6 +8,11 @@ const ROTATE_BYTES = 1_000_000;
 const MAX_MESSAGE = 4_000;
 const MAX_CONTEXT_VALUE = 500;
 
+/** What the log says in place of a private Skish's error, which can quote its conversation. */
+const PRIVATE_MESSAGE = "A private Skish had a problem. The log leaves out the details, and an error in an answer shows in its chat.";
+/** The context that says nothing about which private Skish it was, or what it talked about. */
+const PRIVATE_CONTEXT = new Set(["trigger", "harness", "duration"]);
+
 /**
  * Keeps the host log in `logs/host.jsonl` under SKISHES_HOME, one JSON entry per line. The log
  * stays on the host: only the owner reads it, through Settings → Logs.
@@ -15,6 +20,8 @@ const MAX_CONTEXT_VALUE = 500;
 export class HostLog {
   private readonly file: string;
   private readonly previous: string;
+  /** Whether the current call acts for a private Skish. The host sets it once its store is open. */
+  hidesDetails: () => boolean = () => false;
 
   constructor(home: string, private readonly rotateBytes = ROTATE_BYTES) {
     const dir = join(home, "logs");
@@ -24,10 +31,11 @@ export class HostLog {
   }
 
   record(level: HostLogLevel, source: string, message: string, context?: Record<string, string | null | undefined>): void {
+    const hidden = this.hidesDetails();
     const kept = context
       ? Object.fromEntries(
           Object.entries(context)
-            .filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== "")
+            .filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== "" && (!hidden || PRIVATE_CONTEXT.has(entry[0])))
             .map(([key, value]) => [key, value.slice(0, MAX_CONTEXT_VALUE)]),
         )
       : {};
@@ -35,7 +43,7 @@ export class HostLog {
       time: Date.now(),
       level,
       source,
-      message: message.slice(0, MAX_MESSAGE),
+      message: hidden ? PRIVATE_MESSAGE : message.slice(0, MAX_MESSAGE),
       ...(Object.keys(kept).length ? { context: kept } : {}),
     };
     try {
@@ -43,6 +51,25 @@ export class HostLog {
       appendFileSync(this.file, JSON.stringify(entry) + "\n", { mode: 0o600 });
     } catch {
       // A log that cannot be written must not stop the host.
+    }
+  }
+
+  /** Deletes the entries about one person's agent, and those that name one of `threads`. */
+  forgetAgent(personId: string, agentId: string, threads: readonly string[] = []): void {
+    const about = (line: string) => {
+      const context = parse(line)?.context;
+      return (context?.person === personId && context.agent?.endsWith(`(${agentId})`)) || threads.some((id) => line.includes(id));
+    };
+    for (const file of [this.file, this.previous]) {
+      const lines = readLines(file);
+      const kept = lines.filter((line) => !about(line));
+      if (kept.length === lines.length) continue;
+      try {
+        writeFileSync(`${file}.next`, kept.map((line) => `${line}\n`).join(""), { mode: 0o600 });
+        renameSync(`${file}.next`, file);
+      } catch {
+        // The next start tries again.
+      }
     }
   }
 
@@ -70,7 +97,8 @@ export class HostLog {
 export function captureConsole(log: HostLog): () => void {
   const original = { log: console.log, warn: console.warn, error: console.error };
   const wrap = (method: "log" | "warn" | "error", level: HostLogLevel) => (...args: unknown[]) => {
-    original[method](...args);
+    // A service keeps the console output in a file too.
+    original[method](...(log.hidesDetails() ? [PRIVATE_MESSAGE] : args));
     log.record(level, "host", format(...args));
   };
   console.log = wrap("log", "info");

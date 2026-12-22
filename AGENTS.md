@@ -59,7 +59,7 @@ bun run baseline       # measure check times, sizes, startup, memory, and hot pa
     links, the host sends a plain GET request for `/favicon.ico` to the registered domain of each
     linked site, such as `github.com`, and follows the site's own redirects. It sends the user
     agent `skishes` and no cookies, paths, subdomains, or IDs, and it keeps each icon for 30 days.
-    The reader's browser never contacts the site.
+    The reader's browser never contacts the site. Links in a private Skish's chat never ask for one.
 - A person's own connections are not exceptions, because Skishes never starts them on its
   own. Model providers, integrations such as Gmail, and MCP servers (`apps/server/src/mcp/`)
   are contacted only at addresses that the person configured, and only for that person's

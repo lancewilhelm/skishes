@@ -6,8 +6,9 @@ import { dirname, join } from "node:path";
 import { type LockCheck, type LockStatus, needsDeviceKey, type PasskeySummary, passcodeStrength, type PasscodeStrength } from "@skishes/protocol";
 import { type Agent, type AgentCreate, AgentInputError, type Agents, type VaultProfile } from "./agents.ts";
 import { deleteThreadAttachmentFiles } from "./attachments.ts";
+import type { HostLog } from "./host-log.ts";
 import { listUpdateBackups } from "./update-backups.ts";
-import { agentFootprint, compact, copyAgentRows, deleteAgentRows, hasAgentRows, scrubCopy } from "./vault-move.ts";
+import { agentFootprint, compact, copyAgentRows, deleteAgentRows, copyStrayMcpOutcomes, deleteStrayMcpOutcomes, hasAgentRows, scrubCopy, scrubMcpOutcomes } from "./vault-move.ts";
 import { type Store, vaultKey } from "./store.ts";
 import {
   encodeVault,
@@ -158,6 +159,8 @@ export interface VaultsOptions {
   deviceKeys: DeviceKeys;
   /** The data folder, whose update backups locking an existing Skish cleans. */
   home?: string;
+  /** The host log, which loses the entries about a Skish when it becomes private. */
+  log?: HostLog;
   /** Where attachment files live, which locking an existing Skish deletes. */
   attachmentsDir?: string;
   now?: () => number;
@@ -218,6 +221,8 @@ export class Vaults implements VaultProfile {
       for (const agent of this.options.agents.list(personId)) {
         if (!agent.locked) continue;
         this.options.store.setLocked(personId, agent.id, true);
+        // Builds before 2026-12-22 wrote a private Skish's errors to the log, and an error can quote a chat.
+        this.options.log?.forgetAgent(personId, agent.id);
         const owner = { personId, agentId: agent.id };
         const host = this.options.store.db;
         if (existsSync(this.vaultPath(personId, agent.id)) && hasAgentRows(host, owner)) {
@@ -609,6 +614,7 @@ export class Vaults implements VaultProfile {
   private deleteHostRows(owner: { personId: string; agentId: string }): void {
     const host = this.options.store.db;
     const threads = deleteAgentRows(host, owner);
+    this.options.log?.forgetAgent(owner.personId, owner.agentId, threads);
     if (this.options.attachmentsDir) {
       for (const id of threads) deleteThreadAttachmentFiles(this.options.attachmentsDir, id);
     }
@@ -629,7 +635,16 @@ export class Vaults implements VaultProfile {
       const plain = open(key, body, prefix);
       const db = Database.deserialize(plain, { strict: true });
       plain.fill(0);
+      const { threads, copied } = copyStrayMcpOutcomes(this.options.store.db, db, { personId, agentId });
       this.attach(personId, agentId, db, key, header);
+      this.options.log?.forgetAgent(personId, agentId, threads);
+      if (copied > 0) {
+        this.save(personId, agentId);
+        deleteStrayMcpOutcomes(this.options.store.db, threads);
+      }
+      if (this.options.home) {
+        for (const backup of await listUpdateBackups(this.options.home)) scrubMcpOutcomes(join(backup.path, "skishes.db"), threads);
+      }
     } catch (error) {
       key.fill(0);
       throw error;

@@ -184,7 +184,7 @@ export class Scheduler {
     try {
       this.chat.postCard(task.agentId, task.personId, { kind: "task-notice", taskId: task.id, outcome }, `${task.name} ${text}`);
     } catch (error) {
-      console.error(`Could not post a task notice for ${task.id}:`, error);
+      this.store.asAgent(task.personId, task.agentId, () => console.error(`Could not post a task notice for ${task.id}:`, error));
     }
   }
 
@@ -626,7 +626,7 @@ export class Scheduler {
         notice === "recovered" ? `${task.name} is working again.\n\n${reportText}` : reportText,
       );
     } catch (cardError) {
-      console.error(`Skishes could not post the report card for task ${task.id}:`, cardError);
+      this.store.asAgent(task.personId, task.agentId, () => console.error(`Skishes could not post the report card for task ${task.id}:`, cardError));
     }
   }
 

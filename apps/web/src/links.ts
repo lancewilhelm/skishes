@@ -61,3 +61,13 @@ function trimAddress(address: string): string {
   }
   return address.slice(0, end);
 }
+
+/**
+ * Whether links in an agent's chat may show website icons. Never in a private Skish's chat,
+ * because the host would contact each linked site and save its domain outside the vault. An agent
+ * that has not loaded yet may be private, so its links wait.
+ */
+export function mayShowSiteIcons(agents: readonly { id: string; locked?: boolean }[], agentId: string | null): boolean {
+  const agent = agents.find(({ id }) => id === agentId);
+  return agent !== undefined && !agent.locked;
+}

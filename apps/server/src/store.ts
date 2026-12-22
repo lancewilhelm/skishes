@@ -82,7 +82,7 @@ type AnyVaultRoute =
 /** How much of one outside read, such as a long web page, the thread keeps for comparing memory saves. */
 const MAX_OUTSIDE_READ_CHARS = 200_000;
 /** The host setting that keeps MCP calls whose outcome is unknown. */
-const MCP_UNKNOWN_OUTCOMES = "mcp-unknown-outcomes";
+export const MCP_UNKNOWN_OUTCOMES = "mcp-unknown-outcomes";
 const UPDATE_BACKUPS_KEEP = "update-backups-keep";
 
 /** The model to save, with an old Claude Code alias replaced by the numbered model. */
@@ -581,6 +581,16 @@ export interface Viewer {
   vaults: ReadonlySet<string>;
 }
 
+/** The key of a conversation's calls of one MCP tool, for the calls whose outcome is unknown. */
+export function mcpOutcomeKey(personId: string, threadId: string, tool: string): string {
+  return `${personId}:${threadId}:${tool}`;
+}
+
+/** The conversation that a `mcpOutcomeKey` names. */
+export function mcpOutcomeThread(key: string): string {
+  return key.split(":")[1] ?? "";
+}
+
 /** The key of one person's Skish in the store's set of private Skishes. */
 export function vaultKey(personId: string, agentId: string): string {
   return `${personId}/${agentId}`;
@@ -677,6 +687,17 @@ export class Store {
    */
   asViewer<T>(viewer: Viewer, run: () => T): T {
     return this.viewers.run(viewer, run);
+  }
+
+  /** Runs `run` as one Skish, which reads its own vault and does not see any other private Skish. */
+  asAgent<T>(personId: string, agentId: string, run: () => T): T {
+    return this.viewers.run({ session: null, turn: true, vaults: new Set([vaultKey(personId, agentId)]) }, run);
+  }
+
+  /** Whether the current call acts for a private Skish, whose errors can quote its conversations. */
+  actsForPrivateSkish(): boolean {
+    const viewer = this.viewers.getStore();
+    return viewer?.turn === true && [...viewer.vaults].some((key) => this.lockedAgents.has(key));
   }
 
   /** Runs `run` with no viewer, so that it sees every open vault. Only the host's own checks use it. */
@@ -4058,6 +4079,7 @@ export class Store {
   /**
    * The arguments of an MCP call whose outcome is unknown, so that the next approval of the same
    * tool in the same conversation warns that it may have run. Saved, so a restart keeps the warning.
+   * The key comes from `mcpOutcomeKey`. A private Skish's calls are saved in its vault.
    */
   mcpUnknownOutcome(key: string): { args: string } | null {
     const entry = this.mcpUnknownOutcomes().find(([saved]) => saved === key);

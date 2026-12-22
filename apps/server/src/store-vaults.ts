@@ -1,4 +1,4 @@
-import { DEFAULT_PERSON_ID, type Store } from "./store.ts";
+import { DEFAULT_PERSON_ID, mcpOutcomeThread, type Store } from "./store.ts";
 
 /**
  * Which database each Store method uses when a person has a private Skish.
@@ -127,6 +127,11 @@ export const VAULT_ROUTES: VaultRoutes = {
   outsideReadKinds: { by: "row", table: "threads", id: (id) => id },
   outsideReadWith: { by: "row", table: "threads", id: (id) => id },
 
+  // MCP calls that got no answer, with their arguments
+  mcpUnknownOutcome: { by: "row", table: "threads", id: (key) => mcpOutcomeThread(key) },
+  rememberMcpUnknownOutcome: { by: "row", table: "threads", id: (key) => mcpOutcomeThread(key) },
+  forgetMcpUnknownOutcome: { by: "row", table: "threads", id: (key) => mcpOutcomeThread(key) },
+
   // Attachments
   createAttachment: { by: "row", table: "threads", id: (input) => input.threadId },
   listAttachmentsForThread: { by: "row", table: "threads", id: (id) => id },
@@ -234,9 +239,6 @@ export const HOST_ONLY_METHODS: readonly Method[] = [
   "deleteAppRecordsForAgent",
   "getPreferences",
   "updatePreferences",
-  "mcpUnknownOutcome",
-  "rememberMcpUnknownOutcome",
-  "forgetMcpUnknownOutcome",
   "hostStepDone",
   "markHostStepDone",
   "hostSetting",
