@@ -12247,6 +12247,10 @@ button.profile-row-warn:hover {
   color: var(--ok-text);
 }
 
+/* Add a lock in the sidebar scrolls to this card, a little below the page's header. */
+.private-lock-card { scroll-margin-top: 16px; }
+.private-lock-card h3:focus { outline: none; }
+
 .lock-summary-title {
   display: flex;
   flex-wrap: wrap;
