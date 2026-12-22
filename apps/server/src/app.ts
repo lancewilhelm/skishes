@@ -11,6 +11,7 @@ import { SkillInstaller } from "./skill-install.ts";
 import { type SkillFetch, SkillSources } from "./skill-sources.ts";
 import { SkillLibrary } from "./skills.ts";
 import { AuthService } from "./auth.ts";
+import { SharedHostPlaces } from "./host-places.ts";
 import { effectiveAccess, migrateFullAccess, readCommandAccess } from "./command-access.ts";
 import { RunScopes } from "./run-scope.ts";
 import type { AccessSubject } from "./skishes-tools.ts";
@@ -205,6 +206,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
   }
   const bus = new EventBus();
   const secrets = new SecretStore(paths.secrets);
+  const hostPlaces = new SharedHostPlaces(join(paths.home, "host-places.json"));
   let mcpRunner: ScriptRunner | undefined;
   const mcpTransport = options.mcpTransport ?? createMcpTransport();
   const mcpConnections = new McpConnections(store, secrets, mcpTransport, bus, {
@@ -456,6 +458,9 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     mcpConnections,
     skills,
     accessFor,
+    hostPlaces,
+    skishesHome: paths.home,
+    log,
   });
   const mcp = new McpServer(runTokens, skishesTools);
   const updater = new Updater({
@@ -552,6 +557,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     speech,
     updater,
     log,
+    hostPlaces,
     usage: new UsageService({
       store,
       agents,

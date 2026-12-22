@@ -1,12 +1,44 @@
-import { accessRows, type HostAccessEntry } from "@skishes/protocol";
+import { accessRows, type HostAccessChange, type HostAccessEntry } from "@skishes/protocol";
 import { useEffect, useState } from "react";
 import { confirmAction } from "../confirm.ts";
-import { fetchHostAccess, openYou, saveHostAccess, useAuth, useStore } from "../store.ts";
+import { fetchHostAccess, fetchHostPlaces, keepHostPlaces, openYou, saveHostAccess, useAuth, useStore } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Switch } from "./Switch.tsx";
 import { Loading } from "./EmptyState.tsx";
 
-/** The host owner's list of which Skishes may run commands directly on the host. */
+type Level = HostAccessChange["level"];
+
+const LEVELS: ReadonlyArray<{ id: Level; label: string }> = [
+  { id: "none", label: "Its own folders" },
+  { id: "ask", label: "This computer, ask about private things" },
+  { id: "full", label: "Everything on this computer" },
+];
+
+/** What the host owner confirms before a Skish can reach more of the computer. */
+function confirmation(entry: HostAccessEntry, level: Exclude<Level, "none">) {
+  const network = entry.access.network !== "off"
+    ? " It can also reach this computer's own network, including the local network."
+    : " Internet for commands is off, so the commands stay offline. What they read still goes to the model provider.";
+  return level === "ask"
+    ? {
+        title: `Let ${entry.agentName} use this computer?`,
+        body:
+          "Its commands can read and change your files, such as documents and projects. They ask you before they open private places: hidden files and folders in your home folder, which hold credentials and apps' settings, and on a Mac also your Library folder, the Keychain, and other apps. " +
+          "Skishes' own data stays blocked. sudo does not work." + network,
+        confirmLabel: "Allow",
+        danger: true,
+      }
+    : {
+        title: `Let ${entry.agentName} use everything on this computer?`,
+        body:
+          "Its commands can read and change everything that your user account can, without asking. That includes saved passwords and keys, other apps' data, and other people's files that your account can open. " +
+          "Skishes' own data stays blocked unless you allow that too, but a program that sets out to get around this block can." + network,
+        confirmLabel: "Allow everything",
+        danger: true,
+      };
+}
+
+/** The host owner's list of how much of the computer each Skish's commands can reach. */
 export function HostAccessPane() {
   const [entries, setEntries] = useState<HostAccessEntry[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -29,25 +61,39 @@ export function HostAccessPane() {
     };
   }, [agents]);
 
-  async function change(entry: HostAccessEntry, enabled: boolean) {
-    if (enabled) {
-      const network = entry.access.network !== "off";
+  const [shared, setShared] = useState<string[]>([]);
+  useEffect(() => {
+    let current = true;
+    void fetchHostPlaces().then((places) => {
+      if (current && places) setShared(places);
+    });
+    return () => {
+      current = false;
+    };
+  }, [agents]);
+
+  async function changeLevel(entry: HostAccessEntry, level: Level) {
+    if (level !== "none" && !(await confirmAction(confirmation(entry, level)))) return;
+    await save(entry, { level });
+  }
+
+  async function changeProtection(entry: HostAccessEntry, protectSkishes: boolean) {
+    if (!protectSkishes) {
       const ok = await confirmAction({
-        title: `Let ${entry.agentName} run commands on the host?`,
-        body:
-          `Its commands will run as the host user, outside Skishes' sandbox. They can read and change every file that the host user can` +
-          (network
-            ? ", and reach the host's own network, including the local network."
-            : ". Internet for commands is off, so they stay offline until it is turned on.") +
-          " Only you can change this. Turn it on only for a Skish that you trust with this computer.",
-        confirmLabel: "Allow host access",
+        title: `Let ${entry.agentName} reach Skishes' own data?`,
+        body: "Its commands can then read and change saved secrets, sign-ins, every person's conversations, and the access settings on this page. sudo and tools that start their own sandbox, such as Homebrew builds, work again.",
+        confirmLabel: "Allow",
         danger: true,
       });
       if (!ok) return;
     }
+    await save(entry, { level: "full", protectSkishes });
+  }
+
+  async function save(entry: HostAccessEntry, change: HostAccessChange) {
     const key = `${entry.personId}/${entry.agentId}`;
     setBusy(key);
-    const updated = await saveHostAccess(entry.personId, entry.agentId, enabled);
+    const updated = await saveHostAccess(entry.personId, entry.agentId, change);
     setBusy(null);
     if (updated) {
       setEntries((list) =>
@@ -60,13 +106,10 @@ export function HostAccessPane() {
   return (
     <div className="secrets-pane host-access-pane">
       <p className="field-note">
-        Each Skish runs its commands in Skishes&apos; sandbox, which can change only its own folders. Host access lets a
-        Skish run commands directly on this computer as the host user instead. Only you can turn it on, in this list. A
-        Skish cannot turn it on in chat, give it to a Skish that it creates, or pass it to a coworker.
+        A Skish cannot change what it may use. When one that asks needs a private place, a card in chat shows you
+        which one and why.
       </p>
-      <p className="field-note">
-        Internet for commands is a separate setting on each Skish. With it off, host commands still run offline.
-      </p>
+      <p className="field-note">Internet for commands is a separate setting on each Skish.</p>
       {needsPassword && (
         <p className="field-note">
           Set a password on{" "}
@@ -78,13 +121,24 @@ export function HostAccessPane() {
       )}
       {failed && entries === null && <p className="field-note error" role="alert">The list did not load.</p>}
       {entries === null && !failed && <Loading />}
+      {shared.length > 0 && (
+        <section className="host-access-person">
+          <h4 className="settings-group-heading">Private places open to all of your Skishes</h4>
+          <PlaceList
+            places={shared}
+            disabled={busy !== null || needsPassword}
+            onRemove={(place) => void keepHostPlaces(shared.filter((item) => item !== place)).then((places) => places && setShared(places))}
+          />
+        </section>
+      )}
       {people.map(({ personId, personName, list }) => (
         <section key={personId} className="host-access-person">
           <h4 className="settings-group-heading">{personName}</h4>
           <div className="secret-list">
             {list.map((entry) => {
               const key = `${entry.personId}/${entry.agentId}`;
-              const granted = entry.access.hostAccess !== null;
+              const grant = entry.access.hostAccess;
+              const locked = busy !== null || needsPassword;
               return (
                 <div key={key} className="secret-row host-access-row">
                   <div className="secret-row-main">
@@ -103,15 +157,36 @@ export function HostAccessPane() {
                         </div>
                       ))}
                     </dl>
+                    <label className="field">
+                      <span>Can use</span>
+                      <select
+                        aria-label={`What ${entry.agentName} can use`}
+                        value={grant?.level ?? "none"}
+                        disabled={locked}
+                        onChange={(event) => void changeLevel(entry, event.target.value as Level)}
+                      >
+                        {LEVELS.map((level) => <option key={level.id} value={level.id}>{level.label}</option>)}
+                      </select>
+                    </label>
+                    {grant?.level === "ask" && grant.allowed.length > 0 && (
+                      <PlaceList
+                        places={grant.allowed}
+                        disabled={locked}
+                        onRemove={(place) => void save(entry, { level: "ask", allowed: grant.allowed.filter((item) => item !== place) })}
+                      />
+                    )}
+                    {grant?.level === "full" && (
+                      <Switch
+                        label={`Block Skishes' own data for ${entry.agentName}`}
+                        on={grant.protectSkishes}
+                        disabled={locked}
+                        onChange={(on) => void changeProtection(entry, on)}
+                      >
+                        <span>Block Skishes&apos; own data</span>
+                        <span className="field-note">While this is on, sudo and tools that start their own sandbox do not work.</span>
+                      </Switch>
+                    )}
                   </div>
-                  <Switch
-                    label={`Host access for ${entry.agentName}`}
-                    on={granted}
-                    disabled={busy !== null || needsPassword}
-                    onChange={(enabled) => void change(entry, enabled)}
-                  >
-                    <span>Host access</span>
-                  </Switch>
                 </div>
               );
             })}
@@ -119,6 +194,22 @@ export function HostAccessPane() {
         </section>
       ))}
     </div>
+  );
+}
+
+/** Private places that stay open, each with a way to close it again. */
+function PlaceList(props: { places: string[]; disabled: boolean; onRemove: (place: string) => void }) {
+  return (
+    <ul className="host-places">
+      {props.places.map((place) => (
+        <li key={place}>
+          <span>{place === "keychain" ? "Keychain" : place === "apps" ? "Other apps" : place === "services" ? "Background services" : place}</span>
+          <button type="button" className="link" disabled={props.disabled} aria-label={`Stop allowing ${place}`} onClick={() => props.onRemove(place)}>
+            Remove
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 

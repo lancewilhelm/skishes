@@ -5220,9 +5220,28 @@ dl.access-rows dd {
   gap: 8px;
 }
 
+.host-access-row .field {
+  max-width: 360px;
+  margin-top: 12px;
+}
+
 .host-access-row .connection-switch {
-  flex-shrink: 0;
-  white-space: nowrap;
+  margin-top: 10px;
+}
+
+.host-places {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.host-places li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  overflow-wrap: anywhere;
 }
 
 .spacer {
@@ -11844,7 +11863,7 @@ button.profile-row-warn:hover {
     padding-inline: 16px;
   }
 
-  /* A phone has no room for the values beside their labels and the switch. */
+  /* A phone has no room for the values beside their labels. */
   .host-access-row dl.access-rows {
     display: block;
   }

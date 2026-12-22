@@ -3,6 +3,32 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-22. Host access has a level that asks before it opens private places
+
+**The host owner now chooses what each agent's commands can use: its own folders, this computer with
+questions about private things, or everything on this computer.** Before, host access was all or
+nothing. On 2026-12-17, an agent with host access looked for an API key in another app's settings
+while it helped with a fitness service. The owner was fine with that, but sometimes wants to be asked.
+
+- **The sandbox enforces the middle level.** Commands run as the host user, in a Seatbelt or
+  bubblewrap sandbox that allows everything except the blocked places. An instruction alone would
+  not be a limit.
+- **Private places follow a rule, not a list of apps.** They are every hidden file and folder in the
+  host user's home folder. On macOS, they also include `~/Library`, the Keychain, the SSH agent, and
+  opening or controlling other apps. On Linux, they include the user's service, desktop, container, and SSH agent
+  sockets. Installed tools, such as `~/.bun` and `~/.local/bin`, stay readable but not writable.
+- **The owner approves a place in chat:** once (for that answer), always for the agent, or always for
+  all of their agents. The agent calls `request_host_access` with exact places and a reason. Skishes refuses a
+  request for a whole home folder. Only the owner's agents can ask, because the files are the owner's.
+- **Skishes' own data stays blocked at both host levels.** At the full level, the owner can turn that
+  off for an agent.
+- **Grants from before this change keep what they had,** including Skishes' data. macOS and bubblewrap
+  allow no `sudo` in a sandbox, and macOS allows no nested sandbox, which Homebrew builds need. Turning the block on
+  by itself could break an agent that the owner relies on.
+- **What it does not promise.** The middle level guards against mistakes and a misled agent. A command can still change
+  a project file that the person runs later. At the full level, a program can ask launchd or
+  systemd to start something outside the sandbox, so the block on Skishes' data stops accidents only.
+
 ## 2026-12-22. One emoji on its own line is large
 
 **An emoji that is alone on its line is 48 px high, and a person's message that is only one emoji has

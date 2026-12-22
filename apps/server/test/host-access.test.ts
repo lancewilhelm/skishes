@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { accessRows, describeAccess, SkishesApiError, SkishesClient, type HostAccessEntry } from "@skishes/protocol";
 import { CODEX, testHosts } from "./fixtures/test-app.ts";
@@ -75,11 +76,11 @@ describe("host access", () => {
 
     // A member can neither list nor change host access, for their own agents or anyone's.
     expect(await status(aliceClient.listHostAccess())).toBe(403);
-    expect(await status(aliceClient.setHostAccess(alice.id, "helper", true))).toBe(403);
-    expect(await status(aliceClient.setHostAccess("default", "default", true))).toBe(403);
+    expect(await status(aliceClient.setHostAccess(alice.id, "helper", { level: "full", protectSkishes: false }))).toBe(403);
+    expect(await status(aliceClient.setHostAccess("default", "default", { level: "full", protectSkishes: false }))).toBe(403);
 
     // The owner grants it to Alice's agent. It lands in agent.json and in the agent's summary.
-    const granted = await owner.setHostAccess(alice.id, "helper", true);
+    const granted = await owner.setHostAccess(alice.id, "helper", { level: "full", protectSkishes: false });
     expect(granted.access).toMatchObject({ commands: "host", network: "direct", hostAccess: { source: "owner" } });
     expect(agentJson(home, alice.id, "helper").hostAccess).toMatchObject({ source: "owner" });
     const summary = (await aliceClient.listAgents()).find((agent) => agent.id === "helper")!;
@@ -89,21 +90,21 @@ describe("host access", () => {
     await aliceClient.sendMessage((await aliceClient.createThread({ agentId: "helper" })).id, "Hi");
     await app.chat.idle();
     expect(harness.last("helper").access.hostCommands).toBe(true);
-    const revoked = await owner.setHostAccess(alice.id, "helper", false);
+    const revoked = await owner.setHostAccess(alice.id, "helper", { level: "none" });
     expect(revoked.access.hostAccess).toBeNull();
     expect(agentJson(home, alice.id, "helper").hostAccess).toBeUndefined();
     await aliceClient.sendMessage((await aliceClient.createThread({ agentId: "helper" })).id, "Hi again");
     await app.chat.idle();
     expect(harness.last("helper").access.hostCommands).toBe(false);
 
-    expect(await status(owner.setHostAccess(alice.id, "missing", true))).toBe(404);
+    expect(await status(owner.setHostAccess(alice.id, "missing", { level: "full", protectSkishes: false }))).toBe(404);
   });
 
   test("a host owner without a password cannot grant host access from a local request", async () => {
     const harness = new RecordingHarness();
     const { client } = start({ harnesses: [harness] });
     expect((await client.listHostAccess()).map((entry) => entry.agentId)).toEqual(["default"]);
-    expect(await status(client.setHostAccess("default", "default", true))).toBe(403);
+    expect(await status(client.setHostAccess("default", "default", { level: "full", protectSkishes: false }))).toBe(403);
   });
 
   test("an agent cannot give itself, a new agent, or another agent host access", async () => {
@@ -131,7 +132,7 @@ describe("host access", () => {
     expect(app.agents.get(builder.id, "default")!.hostAccess).toBeNull();
 
     // The owner grants host access to the builder only, with its network off.
-    await owner.setHostAccess("default", builder.id, true);
+    await owner.setHostAccess("default", builder.id, { level: "full", protectSkishes: false });
     const results: Record<string, { isError: boolean; text: string; data: any }> = {};
     harness.handlers.set(builder.id, async (request) => {
       results.selfGrant = await callTool(request, "update_my_profile", { hostAccess: { source: "owner", grantedAt: null } });
@@ -168,7 +169,7 @@ describe("host access", () => {
     const { app, owner } = await household(harness);
     const lead = await owner.createAgent({ name: "Lead", ...CODEX, instructions: "", tools: { agent_messaging: true } });
     const helper = await owner.createAgent({ name: "Helper", ...CODEX, instructions: "" });
-    await owner.setHostAccess("default", lead.id, true);
+    await owner.setHostAccess("default", lead.id, { level: "full", protectSkishes: false });
 
     let reply: { isError: boolean; text: string } | null = null;
     harness.handlers.set(lead.id, async (request) => {
@@ -190,17 +191,81 @@ describe("host access", () => {
     await app.chat.idle();
     expect(harness.last(helper.id).access.hostCommands).toBe(false);
     const leadTask = await owner.createScheduledTask(lead.id, { name: "Check", prompt: "Check", schedule });
-    await owner.setHostAccess("default", lead.id, false);
+    await owner.setHostAccess("default", lead.id, { level: "none" });
     await owner.runScheduledTask(leadTask.id);
     await app.chat.idle();
     expect(harness.last(lead.id).access.hostCommands).toBe(false);
+  });
+
+  test("a Skish that asks can open a private place once, always, or for all of the owner's Skishes", async () => {
+    const harness = new RecordingHarness();
+    const { app, owner, home, alice, aliceClient } = await household(harness);
+    const other = await owner.createAgent({ name: "Other", ...CODEX, instructions: "" });
+    await owner.setHostAccess("default", "default", { level: "ask" });
+    await owner.setHostAccess("default", other.id, { level: "ask" });
+    // A real private place of whoever runs the tests. Nothing here reads it.
+    const place = realpathSync(readdirSync(homedir()).filter((name) => name.startsWith(".") && ![".bun", ".cargo", ".nvm", ".rustup"].includes(name))
+      .map((name) => join(homedir(), name)).find((path) => existsSync(path) && !homedir().startsWith(realpathSync(path)))!);
+    const none = { writable: [], readable: [] };
+    const blocked = (request: TurnRequest) => request.skishesTools!.hostLimits!(none)!.blocked.includes(place);
+
+    const ask = async (agentId: string, always: string | null | "reject") => {
+      let seen: { before: boolean; after: boolean; result: unknown } | undefined;
+      harness.handlers.set(agentId, async (request) => {
+        const before = blocked(request);
+        const call = callTool(request, "request_host_access", { places: [place], reason: "Find the key." }).catch((error: Error) => error.message);
+        const card = app.requests.listForThread(request.skishesTools!.run.threadId).at(-1)!;
+        expect(card).toMatchObject({ kind: "approval", status: "pending", details: [{ label: "Place", value: place }] });
+        if (always === "reject") app.requests.reject(card.id);
+        else app.requests.approve(card.id, undefined, "default", always ?? undefined);
+        const result = await call;
+        seen = { before, after: blocked(request), result };
+      });
+      const thread = await owner.createThread({ agentId });
+      await owner.sendMessage(thread.id, "Go.");
+      await app.chat.idle();
+      return seen!;
+    };
+
+    expect(await ask("default", "reject")).toMatchObject({ before: true, after: true });
+    expect(await ask("default", null)).toMatchObject({ before: true, after: false });
+    // "Once" ends with the answer.
+    expect(await ask("default", "agent")).toMatchObject({ before: true, after: false });
+    expect(agentJson(home, "default", "default").hostAccess).toMatchObject({ level: "ask", allowed: [place] });
+    expect(await ask(other.id, "all")).toMatchObject({ before: true, after: false });
+    expect(await owner.listHostPlaces()).toEqual({ allowed: [place] });
+
+    // The settings can take places away but never add one.
+    const entry = await owner.setHostAccess("default", "default", { level: "ask", allowed: ["/etc"] });
+    expect(entry.access.hostAccess!.allowed).toEqual([]);
+    expect(await owner.keepHostPlaces([place, "/etc"])).toEqual({ allowed: [place] });
+    expect(await status(aliceClient.listHostPlaces())).toBe(403);
+    expect(await status(aliceClient.keepHostPlaces([]))).toBe(403);
+    expect(await owner.keepHostPlaces([])).toEqual({ allowed: [] });
+
+    // A member's Skish cannot ask, because the private places belong to the owner, and only they can approve.
+    await owner.keepHostPlaces([]);
+    const helper = await aliceClient.createAgent({ name: "Helper", ...CODEX, instructions: "" });
+    await owner.setHostAccess(alice.id, helper.id, { level: "ask" });
+    let offered = true;
+    let refusal: unknown;
+    harness.handlers.set(helper.id, async (request) => {
+      offered = request.skishesTools!.list().some((tool) => tool.name === "request_host_access");
+      refusal = await request.skishesTools!.call("request_host_access", { places: [place], reason: "Look." });
+      expect(blocked(request)).toBe(true);
+    });
+    const thread = await aliceClient.createThread({ agentId: helper.id });
+    await aliceClient.sendMessage(thread.id, "Go.");
+    await app.chat.idle();
+    expect(offered).toBe(false);
+    expect(refusal).toMatchObject({ kind: "error" });
   });
 
   test("a new agent that reuses a deleted agent's ID does not inherit its host access", async () => {
     const harness = new RecordingHarness();
     const { owner } = await household(harness);
     const first = await owner.createAgent({ name: "Temp", ...CODEX, instructions: "" });
-    await owner.setHostAccess("default", first.id, true);
+    await owner.setHostAccess("default", first.id, { level: "full", protectSkishes: false });
     await owner.deleteAgent(first.id);
     const second = await owner.createAgent({ name: "Temp", ...CODEX, instructions: "" });
     expect(second.id).toBe(first.id);
@@ -226,8 +291,8 @@ describe("the move from full access to per-agent host access", () => {
     const now = new Date("2026-12-13T12:00:00.000Z");
     const changed = migrateFullAccess(people, agents, now);
     expect(changed.map((entry) => ({ ...entry, agentIds: entry.agentIds.sort() }))).toEqual([{ personId: "default", agentIds: ["default", "online"] }]);
-    expect(agents.get("online", "default")!.hostAccess).toEqual({ source: "fullAccess", grantedAt: now.toISOString() });
-    expect(agents.get("default", "default")!.hostAccess).toEqual({ source: "fullAccess", grantedAt: now.toISOString() });
+    expect(agents.get("online", "default")!.hostAccess).toEqual({ source: "fullAccess", grantedAt: now.toISOString(), level: "full", protectSkishes: false, allowed: [] });
+    expect(agents.get("default", "default")!.hostAccess).toEqual({ source: "fullAccess", grantedAt: now.toISOString(), level: "full", protectSkishes: false, allowed: [] });
     // An agent without network ran in the sandbox before, so it stays there.
     expect(agents.get("offline", "default")!.hostAccess).toBeNull();
     // The file keeps the LAN grant and drops full access, with its permissions intact.
@@ -266,7 +331,7 @@ describe("the move from full access to per-agent host access", () => {
     const file = join(people, "default", "agents", "default", "agent.json");
     const raw = JSON.parse(readFileSync(file, "utf8"));
     writeFileSync(file, JSON.stringify({ ...raw, hostAccess: true }));
-    expect(agents.get("default", "default")!.hostAccess).toEqual({ source: "file", grantedAt: null });
+    expect(agents.get("default", "default")!.hostAccess).toEqual({ source: "file", grantedAt: null, level: "full", protectSkishes: false, allowed: [] });
     writeFileSync(file, JSON.stringify({ ...raw, hostAccess: "yes" }));
     expect(() => agents.get("default", "default")).toThrow();
   });
@@ -302,11 +367,37 @@ describe("read-only folders", () => {
   });
 });
 
+describe("saved grants", () => {
+  test("one from before the levels keeps full access, and an unknown level stops the agent from loading", async () => {
+    const { app, home } = start({ harnesses: [new RecordingHarness()] });
+    const file = join(home, "people/default/agents/default/agent.json");
+    const raw = agentJson(home, "default", "default");
+    writeFileSync(file, JSON.stringify({ ...raw, hostAccess: { source: "owner", grantedAt: null } }));
+    const old = app.agents.get("default", "default")!;
+    expect(old.hostAccess).toMatchObject({ level: "full", protectSkishes: false, allowed: [] });
+    expect(old.access.hostLimited).toBeUndefined();
+    writeFileSync(file, JSON.stringify({ ...raw, hostAccess: { source: "owner", grantedAt: null, level: "ask", protectSkishes: false } }));
+    expect(app.agents.get("default", "default")!.hostAccess!.protectSkishes).toBe(true);
+    writeFileSync(file, JSON.stringify({ ...raw, hostAccess: { source: "owner", grantedAt: null, level: "most" } }));
+    expect(() => app.agents.get("default", "default")).toThrow("hostAccess");
+  });
+
+  test("a limited host command needs a sandbox", () => {
+    const limited = {
+      hostAccess: { source: "owner" as const, grantedAt: null, level: "ask" as const, protectSkishes: true, allowed: [] },
+      access: { network: true, hostCommands: true, writableFolders: [] },
+    };
+    expect(effectiveAccess(limited, [], { kind: "mac-sandbox" })).toMatchObject({ commands: "host", network: "direct" });
+    expect(effectiveAccess(limited, [], { kind: "refused", reason: "None." })).toMatchObject({ commands: "unavailable" });
+    expect(effectiveAccess(limited, [], { kind: "unsandboxed" })).toMatchObject({ commands: "unavailable" });
+  });
+});
+
 describe("effective access", () => {
   const sandbox = { kind: "mac-sandbox" } as const;
   const none = { kind: "refused", reason: "No sandbox." } as const;
   const agent = (network: boolean, hostCommands: boolean) => ({
-    hostAccess: hostCommands ? { source: "owner" as const, grantedAt: null } : null,
+    hostAccess: hostCommands ? { source: "owner" as const, grantedAt: null, level: "full" as const, protectSkishes: false, allowed: [] } : null,
     access: { network, hostCommands, writableFolders: ["/data"] },
   });
 
@@ -326,7 +417,7 @@ describe("effective access", () => {
     expect(accessRows(access)).toContainEqual({ label: "Read-only folders", value: "/vault" });
     expect(describeAccess(access)).toContain("read-only: /vault");
     // A host-access agent's commands can change the granted folders, and the row says so.
-    const host = effectiveAccess({ ...vault, hostAccess: { source: "owner", grantedAt: null }, access: { ...vault.access, hostCommands: true } }, [], sandbox as never);
+    const host = effectiveAccess({ ...vault, hostAccess: { source: "owner", grantedAt: null, level: "full", protectSkishes: false, allowed: [] }, access: { ...vault.access, hostCommands: true } }, [], sandbox as never);
     expect(accessRows(host)).toContainEqual({ label: "Read-only folders", value: "Not protected: commands on the host can change /vault" });
     const plain = effectiveAccess(agent(false, false), [], sandbox as never);
     expect(plain.readOnlyFolders).toEqual([]);

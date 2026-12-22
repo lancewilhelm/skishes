@@ -1498,8 +1498,15 @@ Skishes runs every agent through its own loop. See [decisions.md](decisions.md).
    their agent's commands offline in **Profile → Access**. The host owner can grant a
    private address and port through `command-access.json` in a person's folder. In
    **Settings → Access**, the host owner can let a chosen agent run commands
-   directly on the host as the host user. Host access and networking are separate: an
-   agent with host access and networking off runs host commands in a sandbox that only
+   on the host as the host user, at one of two levels. At the `ask` level, a sandbox allows
+   everything except private places (hidden files and folders in the host user's home folder,
+   and the places that `host-places.ts` names) and Skishes' own data. The agent calls
+   `request_host_access` to open one, and the host owner approves it for that answer, for the
+   agent, or for all of their agents. Skishes works out the limits before each command, so an
+   approval counts at once. At the `full` level, commands reach everything that the host user can,
+   except Skishes' own data unless the owner allows that too. A grant from before the
+   levels keeps full access with Skishes' data. A command whose limits cannot be applied does
+   not run. Host access and networking are separate: with networking off, the sandbox also
    blocks the network. Only a signed-in host owner can change host access. An agent
    cannot change it in chat, give it to an agent that it creates, or pass it to a
    coworker, and a scheduled run uses the agent's access at the time of the run. The
@@ -3199,7 +3206,7 @@ These ideas have no assigned slice or release date.
 
 ## Known gaps
 
-- On macOS, a host command with networking on runs without a sandbox, so a process that
+- On macOS, a host command with networking on and nothing blocked runs without a sandbox, so a process that
   it moves to a new session (such as with `setsid` or a daemon) can outlive it. Sandboxed
   commands, offline host commands, and scheduled scripts do not have this gap.
 - Scheduled scripts see only their workspace, so a script cannot read an agent's granted

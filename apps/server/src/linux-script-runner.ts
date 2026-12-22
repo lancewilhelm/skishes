@@ -1,5 +1,6 @@
-import { lstatSync, readlinkSync } from "node:fs";
+import { lstatSync, readlinkSync, statSync } from "node:fs";
 import type { ShellPaths } from "./agent-shell.ts";
+import type { HostLimits } from "./host-places.ts";
 import type { ConfinedPaths } from "./script-runner.ts";
 
 /** Where a script on Linux finds commands, after the run folder's `skishes`. */
@@ -93,12 +94,57 @@ export function bubblewrapShellCommand(
 }
 
 /**
- * The command that runs a host command without network on Linux: the host's own root, files,
- * and processes, in a new network namespace that has only loopback. The command dies with
- * Skishes.
+ * The command that runs a host command in bubblewrap on Linux: the host's own root, files, and
+ * processes, without network, with limits, or both. Without network, it gets a new network
+ * namespace that has only loopback. The command dies with Skishes.
+ *
+ * Each blocked folder is covered by an empty one that cannot be listed or changed, and each blocked
+ * file by `cover`, an empty file. The new user namespace also stops the command from reading another
+ * process's files or environment through /proc, and from removing the covers.
  */
-export function bubblewrapHostOfflineCommand(bwrap: string, cwd: string, command: string): string[] {
-  return [bwrap, "--dev-bind", "/", "/", "--unshare-net", "--die-with-parent", "--chdir", cwd, "--", "/bin/sh", "-c", command];
+export function bubblewrapHostCommand(
+  bwrap: string, cwd: string, command: string, options: { network: boolean; limits?: HostLimits | null; cover?: string },
+): string[] {
+  const { limits } = options;
+  return [
+    bwrap, "--dev-bind", "/", "/",
+    ...(limits ? ["--unshare-user"] : []),
+    ...(options.network ? [] : ["--unshare-net"]),
+    "--die-with-parent",
+    ...(limits ? limitMounts(limits, options.cover) : []),
+    "--chdir", cwd, "--", "/bin/sh", "-c", command,
+  ];
+}
+
+function limitMounts(limits: HostLimits, cover: string | undefined): string[] {
+  const steps: string[] = limits.readOnly.flatMap((path) => ["--ro-bind", path, path]);
+  const covered: string[] = [];
+  const mounts = [
+    ...limits.blocked.map((path) => ({ path, open: null })),
+    ...limits.open.map((item) => ({ path: item.path, open: item })),
+  ].sort((a, b) => a.path.length - b.path.length);
+  for (const { path, open } of mounts) {
+    if (open) {
+      steps.push(open.write ? "--bind" : "--ro-bind", path, path);
+    } else if (isFolder(path)) {
+      steps.push("--tmpfs", path);
+      covered.push(path);
+    } else {
+      if (!cover) throw new Error("A blocked file needs a cover.");
+      steps.push("--ro-bind", cover, path);
+    }
+  }
+  // Only once every folder inside a cover is in place.
+  for (const path of covered) steps.push("--chmod", "0111", path, "--remount-ro", path);
+  return steps;
+}
+
+function isFolder(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 /** A computer has its own filesystem, process, and network namespaces. Chromium sets up

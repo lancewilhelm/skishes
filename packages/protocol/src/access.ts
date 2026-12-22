@@ -3,7 +3,12 @@ import type { EffectiveAccess } from "./types.ts";
 /** Where an agent's commands run, in words for a person. */
 export function describeCommandPlace(access: EffectiveAccess): string {
   if (access.commands === "unavailable") return `Cannot run commands: ${access.unavailableReason ?? "no sandbox works on this host"}`;
-  return access.commands === "host" ? "Directly on the host, as the host user" : "In Skishes' sandbox";
+  if (access.commands !== "host") return "In Skishes' sandbox";
+  return access.hostAccess?.level === "ask"
+    ? "On the host, as the host user. Private places are blocked until you allow them"
+    : access.hostAccess?.protectSkishes
+      ? "On the host, as the host user, without Skishes' own data"
+      : "Directly on the host, as the host user";
 }
 
 /** What network an agent's commands can reach, in words for a person. */
@@ -19,7 +24,7 @@ export function describeCommandNetwork(access: EffectiveAccess): string {
 /** Which folders an agent's commands can change, in words for a person. */
 export function describeWritableFolders(access: EffectiveAccess): string {
   if (access.commands === "unavailable") return "None";
-  if (access.commands === "host") return "Every folder that the host user can change";
+  if (access.commands === "host") return access.hostAccess?.level === "ask" ? "Every folder that the host user can change, except private places" : "Every folder that the host user can change";
   const extra = access.writableFolders.length ? `, plus ${access.writableFolders.join(", ")}` : "";
   return `The Skish's workspace and home folder${extra}`;
 }
@@ -27,7 +32,7 @@ export function describeWritableFolders(access: EffectiveAccess): string {
 /** Which extra folders an agent may read but not change, in words for a person. */
 export function describeReadOnlyFolders(access: EffectiveAccess): string {
   if (access.commands === "unavailable") return "None";
-  // On the host, nothing stops a command from changing a granted folder, so say so.
+  // On the host, a command can change a granted folder unless it is inside a blocked place, so say so.
   if (access.commands === "host") return `Not protected: commands on the host can change ${access.readOnlyFolders.length ? access.readOnlyFolders.join(", ") : "every folder that the host user can"}`;
   return access.readOnlyFolders.length ? access.readOnlyFolders.join(", ") : "None";
 }

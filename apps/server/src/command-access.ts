@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { EffectiveAccess } from "@skishes/protocol";
 import type { Agent, AgentAccess, Agents } from "./agents.ts";
 import { lanAuthority, type CommandAccess } from "./command-proxy.ts";
+import { hostLimited } from "./host-places.ts";
 import type { ScriptRunner } from "./script-runner.ts";
 
 /**
@@ -56,7 +57,7 @@ export function migrateFullAccess(people: string, agents: Agents, now = new Date
     if (value.fullAccess === true) {
       for (const agent of safeList(agents, personId)) {
         if (!agent.access.network || agent.hostAccess) continue;
-        agents.setHostAccess(agent.id, { source: "fullAccess", grantedAt: now.toISOString() }, personId);
+        agents.setHostAccess(agent.id, { source: "fullAccess", grantedAt: now.toISOString(), level: "full", protectSkishes: false, allowed: [] }, personId);
         agentIds.push(agent.id);
       }
     }
@@ -92,13 +93,16 @@ export function effectiveAccess(agent: Pick<Agent, "hostAccess"> & { access: Omi
     readOnlyFolders: [...(agent.access.readOnlyFolders ?? [])],
     hostAccess: agent.hostAccess,
   };
-  if (hostCommands && network) return { ...base, commands: "host", network: "direct" };
-  // Taking a host command offline needs a sandbox that only blocks the network.
-  if (sandboxed) return { ...base, commands: hostCommands ? "host" : "sandbox", network: network && !hostCommands ? "proxy" : "off" };
+  const limited = hostCommands && hostLimited(agent.hostAccess);
+  if (hostCommands && network && !limited) return { ...base, commands: "host", network: "direct" };
+  // Taking a host command offline, or limiting what it reaches, needs a sandbox.
+  if (sandboxed) return { ...base, commands: hostCommands ? "host" : "sandbox", network: !network ? "off" : hostCommands ? "direct" : "proxy" };
   return {
     ...base,
     commands: "unavailable",
-    unavailableReason: hostCommands
+    unavailableReason: limited
+      ? "Host commands that Skishes limits need bubblewrap on this computer. Install bubblewrap, or give this agent everything on this computer."
+      : hostCommands
       ? "Host commands with networking off need bubblewrap on this computer. Turn networking on, or install bubblewrap."
       : runner.kind === "refused" ? runner.reason : "Skishes can run this agent's commands only in its sandbox.",
     network: "off",

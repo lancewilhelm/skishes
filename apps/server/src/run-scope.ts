@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { macNative } from "./mac-native.ts";
@@ -63,6 +63,19 @@ export class RunScopes {
     const allow = marker(join(this.folder, `${id}.allow`));
     const deny = marker(join(this.folder, `${id}.deny`));
     return new RunScope(this.hostKey, id, { allow, deny, hostAllow: this.hostAllow, hostDeny: this.hostDeny });
+  }
+
+  /**
+   * An empty file that nobody may read, which covers a blocked file on Linux (see host-places.ts).
+   * It is in this folder because no command can reach it here, so none can swap it for a link.
+   */
+  cover(): string {
+    const path = join(this.folder, "blocked");
+    if (!existsSync(path)) {
+      marker(path);
+      chmodSync(path, 0o000);
+    }
+    return path;
   }
 
   /**

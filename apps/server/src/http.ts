@@ -37,6 +37,7 @@ import {
   type AgentSummary,
   type EffectiveAccess,
   type HostAccessEntry,
+  type HostAccessGrant,
   type CreateGroupRequest,
   type CreateMemoryRequest,
   type CreateScheduledTaskRequest,
@@ -98,6 +99,7 @@ import { type Store, vaultKey, VaultLockedError } from "./store.ts";
 import { PasscodeError, type Vaults } from "./vault.ts";
 import { MAX_KEEP_BACKUPS } from "./update-backups.ts";
 import { UpdateError, type Updater } from "./updater.ts";
+import type { SharedHostPlaces } from "./host-places.ts";
 import type { HostLog } from "./host-log.ts";
 import type { UsageService } from "./usage.ts";
 import type { AccessSubject } from "./skishes-tools.ts";
@@ -134,6 +136,8 @@ interface HttpOptions {
   mcpConnections: McpConnections;
   updater: Updater;
   log: HostLog;
+  /** The private places that the host owner allowed for all of their agents that ask. */
+  hostPlaces: SharedHostPlaces;
   /** Settings → Usage, for the host owner. */
   usage: UsageService;
   /** Whether this host is a restored copy that is still inactive, and the switch to activate it. */
@@ -552,28 +556,54 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         // Like command networking, this needs a signed-in owner, not just a local request.
         if (ctx.sessionId === null) throw new AuthError(403, "Sign in as the host owner to change host access.");
         const body = await readJson(req);
-        if (typeof body.enabled !== "boolean") throw new ChatError(400, "enabled must be true or false.");
+        const { level, protectSkishes = true, allowed } = body as { level?: unknown; protectSkishes?: unknown; allowed?: unknown };
+        if (level !== "none" && level !== "ask" && level !== "full") throw new ChatError(400, 'level must be "none", "ask", or "full".');
+        if (typeof protectSkishes !== "boolean") throw new ChatError(400, "protectSkishes must be true or false.");
+        if (allowed !== undefined && !isPlaceList(allowed)) throw new ChatError(400, "allowed must be a list of places.");
         const person = options.auth.listPeople(ctx.person).find((item) => item.id === req.params.personId);
         const agent = person ? options.agents.get(req.params.agentId!, person.id) : null;
         if (!person || !agent) throw new ChatError(404, "There is no such agent.");
         let updated = agent;
-        if (body.enabled !== (agent.hostAccess !== null)) {
-          updated = options.agents.setHostAccess(
-            agent.id,
-            body.enabled ? { source: "owner", grantedAt: new Date().toISOString() } : null,
-            person.id,
-          );
+        const before = agent.hostAccess;
+        // Only an approval in chat adds a place, so this keeps the ones that both lists have.
+        const kept = before?.level === "ask" ? before.allowed.filter((place) => allowed === undefined || allowed.includes(place)) : [];
+        const next: HostAccessGrant | null = level === "none" ? null : {
+          source: "owner" as const,
+          grantedAt: before?.level === level ? before.grantedAt : new Date().toISOString(),
+          level,
+          protectSkishes: level === "ask" || protectSkishes,
+          allowed: level === "ask" ? kept : [],
+        };
+        if (before?.level !== next?.level || before?.protectSkishes !== next?.protectSkishes || before?.allowed.length !== next?.allowed.length) {
+          updated = options.agents.setHostAccess(agent.id, next, person.id);
           options.log.record(
-            body.enabled ? "warn" : "info",
+            next ? "warn" : "info",
             "host",
-            body.enabled
-              ? `The host owner let ${agent.name} (${person.name}) run commands on the host. It applies from the agent's next answer.`
-              : `The host owner moved ${agent.name}'s commands (${person.name}) back into the sandbox. It applies from the agent's next answer.`,
+            !next
+              ? `The host owner moved ${agent.name}'s commands (${person.name}) back into the sandbox. It applies from the agent's next answer.`
+              : `The host owner changed ${agent.name}'s host access (${person.name}). ` +
+                (next.level === "ask"
+                  ? `Its commands run on the host and ask before they open private places${next.allowed.length ? `, except ${next.allowed.join(", ")}` : ""}.`
+                  : `Its commands run on the host with everything that the host user can reach${next.protectSkishes ? ", except Skishes' own data" : ", including Skishes' own data"}.`) +
+                " It applies from the agent's next answer.",
           );
           bus.publish({ type: "agents.changed" }, person.id);
           if (person.id !== ctx.person.id) bus.publish({ type: "agents.changed" }, ctx.person.id);
         }
         return json(hostAccessEntry(person, updated));
+      }),
+    },
+    "/api/host-places": {
+      GET: ownerApi(() => json({ allowed: options.hostPlaces.list() })),
+      PUT: ownerApi(async (req, _server, ctx) => {
+        if (ctx.sessionId === null) throw new AuthError(403, "Sign in as the host owner to change host access.");
+        const { allowed } = await readJson(req);
+        if (!isPlaceList(allowed)) throw new ChatError(400, "allowed must be a list of places.");
+        const before = options.hostPlaces.list();
+        options.hostPlaces.save(before.filter((place) => allowed.includes(place)));
+        const removed = before.filter((place) => !allowed.includes(place));
+        if (removed.length) options.log.record("info", "host", `The host owner stopped allowing ${removed.join(", ")} for all Skishes.`);
+        return json({ allowed: options.hostPlaces.list() });
       }),
     },
     "/api/people": {
@@ -2569,4 +2599,8 @@ function oauthHtmlPage(title: string, message: string, ok: boolean): Response {
       "cache-control": "no-store",
     },
   });
+}
+
+function isPlaceList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
 }

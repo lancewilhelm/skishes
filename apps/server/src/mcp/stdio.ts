@@ -89,7 +89,7 @@ export async function prepareStdioServer(input: {
   };
   try {
     proxy = await prepareProxy(mac, access?.lan ?? []);
-    const paths = { workspace: folder, home: folder, temp, writable: [], readable: [], network: true, hostCommands: false };
+    const paths = { workspace: folder, home: folder, temp, writable: [], readable: [], network: true, hostCommands: false, hostLimited: false };
     const argv = runner.kind === "bubblewrap"
       ? bubblewrapShellCommand(runner.bwrap, paths, folder, script, proxy.relay)
       : macShellCommand(paths, script, proxy.macPort, scope.seatbelt());
