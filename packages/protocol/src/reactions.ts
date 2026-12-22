@@ -44,6 +44,26 @@ export function customEmojiName(reaction: string): string | null {
   return isEmojiName(name) ? name : null;
 }
 
+const EMOJI_IN_TEXT = /(?<![\p{L}\p{N}]):([a-z0-9][a-z0-9_+-]*):(?![\p{L}\p{N}])/gu;
+
+/**
+ * Splits text at each custom emoji from `emoji`, such as ":party-parrot:". Other names stay text,
+ * and so does a name that touches a letter or a digit, such as the 30 in "10:30:45".
+ */
+export function splitCustomEmoji<T extends Pick<CustomEmoji, "name">>(text: string, emoji: readonly T[]): Array<string | T> {
+  const parts: Array<string | T> = [];
+  let end = 0;
+  for (const match of text.matchAll(EMOJI_IN_TEXT)) {
+    const found = emoji.find((item) => item.name === match[1]);
+    if (!found) continue;
+    if (match.index > end) parts.push(text.slice(end, match.index));
+    parts.push(found);
+    end = match.index + match[0].length;
+  }
+  if (end < text.length) parts.push(text.slice(end));
+  return parts;
+}
+
 /**
  * Whether a value is exactly one standard emoji, such as "👍", "❤️", "👋🏽", "👨‍👩‍👧", or "🇯🇵", or
  * the name of a custom one between colons. The host also checks that a custom one exists.

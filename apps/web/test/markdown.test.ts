@@ -121,6 +121,26 @@ describe("names and places in an answer", () => {
   });
 });
 
+describe("custom emoji in an answer", () => {
+  const emoji = [{ name: "elmo-fire", version: 7 }, { name: "party_parrot", version: 8 }, { name: "30", version: 9 }];
+  const names = (html: string) => [...parse(html).querySelectorAll("img.inline-emoji")].map((image) => image.getAttribute("alt"));
+  const draw = (text: string) => renderMarkdown(text, undefined, false, emoji);
+
+  test("a name becomes the picture that this host serves", () => {
+    const [block] = renderReply("You're connected.\n:elmo-fire:", new Set(), true, [], false, emoji);
+    if (block?.kind !== "markdown") throw new Error("expected Markdown");
+    expect(names(block.html)).toEqual([":elmo-fire:"]);
+    expect(passiveUrls(block.html)).toEqual(["/api/emoji/elmo-fire/image?v=7"]);
+    expect(names(draw("**Nice** (:party_parrot:):elmo-fire::elmo-fire:!"))).toEqual([":party_parrot:", ":elmo-fire:", ":elmo-fire:"]);
+  });
+
+  test("times, unknown names, code, and links stay as they are", () => {
+    const text = "At 10:30:45, :nobody: ran `:elmo-fire:` in [:elmo-fire:](https://example.com)";
+    expect(names(draw(text))).toEqual([]);
+    expect(parse(draw(text)).textContent?.trim()).toBe("At 10:30:45, :nobody: ran :elmo-fire: in :elmo-fire:");
+  });
+});
+
 test("a link to a website gets an icon from this host, only when icons are on", () => {
   const text = "[Bun](https://docs.bun.sh/a) [Skills](/settings/skills) [box](http://192.168.1.4/) [![x](/api/attachments/a/b.png)](https://example.com)";
   const styles = (html: string) => [...parse(html).querySelectorAll("a")].map((a) => a.getAttribute("style"));

@@ -344,10 +344,11 @@ function AssistantMessage({
   const complete = message.status === "complete";
   // Only an answer that can name an agent renders again when the agents change.
   const agents = useStore((s) => (message.text.includes("@") ? s.agents : NO_AGENTS));
+  const emoji = useStore((s) => s.emoji);
   const siteIcons = useStore((s) => s.preferences.siteIcons);
   const blocks = useMemo(
-    () => renderReply(message.text, loadedImages, complete, agents, siteIcons),
-    [message.text, loadedImages, complete, agents, siteIcons],
+    () => renderReply(message.text, loadedImages, complete, agents, siteIcons, emoji),
+    [message.text, loadedImages, complete, agents, siteIcons, emoji],
   );
   const loadExternalImage = (event: MouseEvent<HTMLDivElement>) => {
     const url = (event.target as Element).closest(`[${EXTERNAL_IMAGE_ATTR}]`)?.getAttribute(EXTERNAL_IMAGE_ATTR);

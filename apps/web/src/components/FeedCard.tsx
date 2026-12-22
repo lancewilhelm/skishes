@@ -85,7 +85,8 @@ export function FeedCard({
 
 function CardText({ text }: { text: string }) {
   const siteIcons = useStore((s) => s.preferences.siteIcons);
-  const html = useMemo(() => renderMarkdown(text, undefined, siteIcons), [text, siteIcons]);
+  const emoji = useStore((s) => s.emoji);
+  const html = useMemo(() => renderMarkdown(text, undefined, siteIcons, emoji), [text, siteIcons, emoji]);
   if (!text.trim()) return null;
   return <MarkdownBody className="feed-card-body" html={html} />;
 }

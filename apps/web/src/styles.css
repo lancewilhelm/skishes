@@ -2540,6 +2540,17 @@ textarea:focus-visible {
   object-fit: contain;
 }
 
+/* A custom emoji in an answer. The fixed height keeps the line as tall as its text. */
+.prose img.inline-emoji {
+  display: inline-block;
+  width: 1.3em;
+  height: 1.3em;
+  margin: 0;
+  border-radius: 0;
+  object-fit: contain;
+  vertical-align: -0.25em;
+}
+
 /* The name of a custom emoji that someone deleted. */
 .emoji-name {
   min-width: 0;
