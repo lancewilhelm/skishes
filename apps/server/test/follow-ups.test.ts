@@ -5,8 +5,11 @@ import { FakeHarness } from "../src/harness/fake.ts";
 
 const { start: startHost } = testHosts();
 
-function start(harness = new FakeHarness({ delayMs: 60 })) {
-  return { harness, ...startHost({ harnessOverride: "fake", harnesses: [harness] }) };
+/** Starts a host whose answers wait at their first step until `finish` is called, however slow the machine is. */
+function start() {
+  const { promise, resolve: finish } = Promise.withResolvers<void>();
+  const harness = new FakeHarness({ hold: promise });
+  return { harness, finish, ...startHost({ harnessOverride: "fake", harnesses: [harness] }) };
 }
 
 function followUpOf(response: SendFollowUpResponse) {
@@ -16,7 +19,8 @@ function followUpOf(response: SendFollowUpResponse) {
 
 describe("messages sent during an answer", () => {
   test("starts a turn at once when the thread is idle", async () => {
-    const { client, app } = start(new FakeHarness());
+    const { client, app, finish } = start();
+    finish();
     const thread = await client.createThread();
     const sent = await client.sendFollowUp(thread.id, "Hello", "steer");
     expect("userMessage" in sent && sent.userMessage.text).toBe("Hello");
@@ -25,7 +29,7 @@ describe("messages sent during an answer", () => {
   });
 
   test("steers the running answer, which goes on in a new message after the person's", async () => {
-    const { client, app, harness } = start();
+    const { client, app, harness, finish } = start();
     const thread = await client.createThread();
     await client.sendMessage(thread.id, "Plan dinner");
 
@@ -36,6 +40,7 @@ describe("messages sent during an answer", () => {
         const followUp = followUpOf(await client.sendFollowUp(thread.id, "Make it vegetarian", "steer"));
         expect(followUp).toMatchObject({ text: "Make it vegetarian", mode: "steer", attachmentNames: [] });
         expect((await client.getThread(thread.id)).followUps).toEqual([followUp]);
+        finish();
       },
     );
     expect(events.filter((event) => event.type === "thread.followups").map((event) => event.type === "thread.followups" && event.followUps.length))
@@ -60,11 +65,12 @@ describe("messages sent during an answer", () => {
   });
 
   test("queues a message until the answer ends, then sends it as its own turn", async () => {
-    const { client, app, harness } = start();
+    const { client, app, harness, finish } = start();
     const thread = await client.createThread();
     await client.sendMessage(thread.id, "First");
     followUpOf(await client.sendFollowUp(thread.id, "Second", "queue"));
     followUpOf(await client.sendFollowUp(thread.id, "Third", "queue"));
+    finish();
     await app.chat.idle();
 
     expect(harness.requests.map((request) => request.input)).toEqual(["First", "Second", "Third"]);
@@ -77,7 +83,7 @@ describe("messages sent during an answer", () => {
   });
 
   test("changes a waiting message's mode, takes one back, and rejects unknown ones", async () => {
-    const { client, app, harness } = start();
+    const { client, app, harness, finish } = start();
     const thread = await client.createThread();
     await client.sendMessage(thread.id, "First");
     const kept = followUpOf(await client.sendFollowUp(thread.id, "Steer me", "queue"));
@@ -88,6 +94,7 @@ describe("messages sent during an answer", () => {
     await expect(client.removeFollowUp(thread.id, dropped.id)).rejects.toMatchObject({ status: 404 });
     await expect(client.updateFollowUp(thread.id, kept.id, "later" as never)).rejects.toMatchObject({ status: 400 });
     await expect(client.sendFollowUp(thread.id, "  ", "queue")).rejects.toMatchObject({ status: 400 });
+    finish();
     await app.chat.idle();
 
     expect(harness.requests).toHaveLength(1);
@@ -97,11 +104,12 @@ describe("messages sent during an answer", () => {
   });
 
   test("sends a steering message as the next turn when the person stops the answer", async () => {
-    const { client, app, harness } = start(new FakeHarness({ delayMs: 200 }));
+    const { client, app, harness, finish } = start();
     const thread = await client.createThread();
     await client.sendMessage(thread.id, "First");
     followUpOf(await client.sendFollowUp(thread.id, "Do this instead", "steer"));
     await client.interrupt(thread.id);
+    finish();
     await app.chat.idle();
 
     expect(harness.requests.map((request) => request.input)).toEqual(["First", "Do this instead"]);
@@ -114,7 +122,7 @@ describe("messages sent during an answer", () => {
   });
 
   test("keeps a waiting message's upload for it and copies the upload when the message is sent", async () => {
-    const { client, app, harness } = start();
+    const { client, app, harness, finish } = start();
     const thread = await client.createThread();
     await client.sendMessage(thread.id, "First");
     const upload = await client.uploadAttachment(thread.id, new Blob(["shopping list"], { type: "text/plain" }), "list.txt");
@@ -122,6 +130,7 @@ describe("messages sent during an answer", () => {
     expect(followUp.attachmentNames).toEqual(["list.txt"]);
     // One upload goes with one message.
     await expect(client.sendFollowUp(thread.id, "Again", "queue", [upload.id])).rejects.toMatchObject({ status: 409 });
+    finish();
     await app.chat.idle();
 
     expect(harness.requests).toHaveLength(1);
@@ -131,7 +140,7 @@ describe("messages sent during an answer", () => {
   });
 
   test("drops waiting messages when the thread is deleted", async () => {
-    const { client, app, harness } = start(new FakeHarness({ delayMs: 200 }));
+    const { client, app, harness } = start();
     const thread = await client.createThread();
     await client.sendMessage(thread.id, "First");
     followUpOf(await client.sendFollowUp(thread.id, "Later", "queue"));
@@ -141,7 +150,7 @@ describe("messages sent during an answer", () => {
   });
 
   test("keeps the old answer to a message sent without a mode", async () => {
-    const { client } = start(new FakeHarness({ delayMs: 200 }));
+    const { client } = start();
     const thread = await client.createThread();
     await client.sendMessage(thread.id, "First");
     await expect(client.sendMessage(thread.id, "Second")).rejects.toMatchObject({ status: 409 });

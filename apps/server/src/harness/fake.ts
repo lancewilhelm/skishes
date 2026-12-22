@@ -32,7 +32,14 @@ export class FakeHarness implements HarnessAdapter {
   private readonly context = new Map<string, number>();
 
   constructor(
-    private readonly options: { id?: string; delayMs?: number; fail?: string; commentary?: boolean } = {},
+    private readonly options: {
+      id?: string;
+      delayMs?: number;
+      /** Holds each turn at its first step until this settles, for a test that acts during an answer. */
+      hold?: Promise<void>;
+      fail?: string;
+      commentary?: boolean;
+    } = {},
   ) {
     this.id = options.id ?? "fake";
     this.label = options.id ? `Fake ${options.id}` : "Fake harness";
@@ -235,6 +242,7 @@ export class FakeHarness implements HarnessAdapter {
         startedAt,
       };
       request.emit({ type: "activity", activity });
+      if (await this.held(request.signal)) return { status: "interrupted" };
       if (await this.wait(delay, request.signal)) return { status: "interrupted" };
       request.emit({
         type: "activity",
@@ -341,6 +349,16 @@ export class FakeHarness implements HarnessAdapter {
   async close(): Promise<void> {}
 
   /** Waits, and returns true if the signal aborted. */
+  /** Waits for `hold`. Returns whether the turn was interrupted first. */
+  private async held(signal: AbortSignal): Promise<boolean> {
+    if (!this.options.hold || signal.aborted) return signal.aborted;
+    await new Promise<void>((resolve) => {
+      signal.addEventListener("abort", () => resolve(), { once: true });
+      void this.options.hold!.then(resolve);
+    });
+    return signal.aborted;
+  }
+
   private async wait(ms: number, signal: AbortSignal): Promise<boolean> {
     if (signal.aborted) return true;
     if (ms <= 0) return false;
