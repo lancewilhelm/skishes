@@ -2,7 +2,7 @@ import type { AgentSummary, LockCheck } from "@skishes/protocol";
 import { useEffect, useRef, useState } from "react";
 import { confirmAction } from "../confirm.ts";
 import { errorMessage } from "../errors.ts";
-import { addLock, checkLock, deleteProfileEntry, deleteSharedThread, loadLockStatus, lockSetupOpened, useStore } from "../store.ts";
+import { addLock, checkLock, deleteProfileEntry, deleteSharedThread, loadLockStatus, useStore } from "../store.ts";
 import { LockedProviderNote } from "./LockedProviderNote.tsx";
 import { LockDialog, type LockOutcome } from "./LockDialog.tsx";
 import { ManageLock, shortDate, StrengthPill } from "./ManageLock.tsx";
@@ -18,23 +18,6 @@ export function PrivateLockCard({ agent }: { agent: AgentSummary }) {
   const [locking, setLocking] = useState(false);
   const [managing, setManaging] = useState(false);
   const outcome = useRef<string | null>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
-  // **Add a lock** in the Skish's ⋯ menu opens this form and brings it into view.
-  const requested = useStore((s) => s.lockSetup === agent.id);
-  const [reveal, setReveal] = useState(false);
-  useEffect(() => {
-    if (!requested) return;
-    lockSetupOpened();
-    setDone(null);
-    setOpen(true);
-    setReveal(true);
-  }, [requested]);
-  const showForm = () => {
-    if (!reveal) return;
-    setReveal(false);
-    heading.current?.focus({ preventScroll: true });
-    heading.current?.closest("section")?.scrollIntoView({ block: "start" });
-  };
 
   const lock = async (passcode: string): Promise<LockOutcome> => {
     const result = await addLock(agent.id, passcode);
@@ -47,12 +30,12 @@ export function PrivateLockCard({ agent }: { agent: AgentSummary }) {
   };
 
   return (
-    <section className="profile-card private-lock-card" aria-labelledby="private-lock-heading">
-      <div className="profile-card-head"><h3 id="private-lock-heading" ref={heading} tabIndex={-1}>Private lock</h3></div>
+    <section className="profile-card" aria-labelledby="private-lock-heading">
+      <div className="profile-card-head"><h3 id="private-lock-heading">Private lock</h3></div>
       {agent.locked ? (
         <LockedSummary agent={agent} done={done} onManage={() => { setDone(null); setManaging(true); }} />
       ) : open && !locking ? (
-        <AddLockForm agent={agent} reveal={reveal} onReveal={showForm} onLock={() => setLocking(true)} onDone={(text) => { setOpen(false); setDone(text); }} />
+        <AddLockForm agent={agent} onLock={() => setLocking(true)} onDone={(text) => { setOpen(false); setDone(text); }} />
       ) : (
         <div className="profile-row">
           <div>
@@ -81,11 +64,8 @@ export function PrivateLockCard({ agent }: { agent: AgentSummary }) {
   );
 }
 
-function AddLockForm({ agent, reveal, onReveal, onLock, onDone }: {
+function AddLockForm({ agent, onLock, onDone }: {
   agent: AgentSummary;
-  /** Whether to bring the form into view once it has its full height. */
-  reveal: boolean;
-  onReveal: () => void;
   onLock: () => void;
   onDone: (text: string | null) => void;
 }) {
@@ -96,10 +76,6 @@ function AddLockForm({ agent, reveal, onReveal, onLock, onDone }: {
     checkLock(agent.id).then(setCheck, (failure: unknown) => setError(errorMessage(failure)));
   };
   useEffect(reload, [agent.id]);
-  const ready = check !== null || error !== null;
-  useEffect(() => {
-    if (ready && reveal) onReveal();
-  }, [ready, reveal]);
 
   const removeThread = async (thread: LockCheck["sharedThreads"][number]) => {
     const ok = await confirmAction({

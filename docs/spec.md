@@ -1573,9 +1573,8 @@ Inbox and the two sidebar modes.
   **+** button above the list makes a **New Skish** or a **New group**.
 - **Pinned agents.** Hovering an agent row in the sidebar shows a ⋯ button in place of the
   time. Its menu holds **Pin to top** (or **Unpin**), **All threads**, and **Skish
-  settings**, and a pinned agent also gets **Move up** and **Move down**. **Lock** closes an
-  unlocked Skish at once. **Add a lock**, for a Skish that has none, opens its settings at the
-  lock form, because that form lists what a lock deletes or cannot move. Pinned agents
+  settings**, and a pinned agent also gets **Move up** and **Move down**. A Skish with a
+  passcode also gets **Lock**, which closes it at once, or **Unlock**, which opens its lock screen. Pinned agents
   sit at the top with no label, in the order that the person chose, and a line separates
   them from the other agents, which stay in order of latest activity. Dragging a pinned row up or
   down with the mouse reorders the pinned agents. The collapsed sidebar keeps the same

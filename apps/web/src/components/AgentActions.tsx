@@ -1,13 +1,13 @@
 import type { AgentSummary } from "@skishes/protocol";
 import { movePinned } from "../sidebar.ts";
-import { lockAgent, openAgent, openLockSetup, pinAgent, reorderPinnedAgents } from "../store.ts";
+import { lockAgent, openAgent, pinAgent, reorderPinnedAgents } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { RowActionsMenu } from "./RowActions.tsx";
 
 /**
  * The ⋯ menu of an agent row in the sidebar and the phone roster. A pinned agent can also move
- * up or down among the pinned agents. **Lock** closes an unlocked Skish at once, and **Add a lock**
- * starts one for a Skish that has none. The row owns `open`, so that a long press can open it.
+ * up or down among the pinned agents. A Skish with a passcode also has **Lock**, which closes it at
+ * once, or **Unlock**, which opens its lock screen. The row owns `open`, so that a long press can open it.
  */
 export function AgentActions({
   agent,
@@ -57,10 +57,10 @@ export function AgentActions({
           <span className="menu-label">Lock</span>
         </button>
       )}
-      {!agent.locked && (
-        <button type="button" role="menuitem" className="menu-item" onClick={() => openLockSetup(agent.id, { historyState })}>
-          <Icon name="lock" size={15} />
-          <span className="menu-label">Add a lock</span>
+      {agent.locked && !agent.unlocked && (
+        <button type="button" role="menuitem" className="menu-item" onClick={() => openAgent(agent.id, { kind: "feed" }, { historyState })}>
+          <Icon name="lock-open" size={15} />
+          <span className="menu-label">Unlock</span>
         </button>
       )}
       <button type="button" role="menuitem" className="menu-item" onClick={() => openAgent(agent.id, { kind: "settings", section: null }, { historyState })}>

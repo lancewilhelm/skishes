@@ -174,8 +174,6 @@ interface State {
   agentsLoaded: boolean;
   /** Each locked Skish's passcode strength, recovery key date, and passkeys, once a page asks. */
   lockStatus: Record<string, LockStatus>;
-  /** The Skish whose settings page should open its lock form, until the page has done so. */
-  lockSetup: string | null;
   /**
    * The first-run walkthrough's last step, after its agent is made. The walkthrough also
    * shows whenever the person has no agents.
@@ -373,7 +371,6 @@ function emptySession() {
     agents: [],
     agentsLoaded: false,
     lockStatus: {},
-    lockSetup: null,
     models: {},
     usage: {},
     tasks: {},
@@ -1832,17 +1829,6 @@ export async function deleteSharedThread(id: string): Promise<boolean> {
 /** Deletes an About you entry by its ID, before a Skish that saved it is locked. */
 export function deleteProfileEntry(id: string): Promise<boolean> {
   return attempt(() => api.deleteMemory(id));
-}
-
-/** Opens a Skish's settings at its lock form, which lists what a lock changes before it asks for a passcode. */
-export function openLockSetup(agentId: string, options: Pick<NavigateOptions, "historyState"> = {}): void {
-  set({ lockSetup: agentId });
-  openAgent(agentId, { kind: "settings", section: null }, options);
-}
-
-/** The settings page has opened its lock form. */
-export function lockSetupOpened(): void {
-  set({ lockSetup: null });
 }
 
 /** Locks a locked Skish in every session. */
