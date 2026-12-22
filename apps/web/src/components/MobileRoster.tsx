@@ -32,6 +32,7 @@ import { personInitial } from "../person.ts";
 import { YouHeaderActions } from "./YouHeaderActions.tsx";
 import { AgentActions } from "./AgentActions.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
+import { LockedAvatar } from "./LockedAvatar.tsx";
 import { Icon, RowTime, StatusDotMark, useActivityScope } from "./Icon.tsx";
 import { SearchField } from "./SearchField.tsx";
 import { type AppReturn, MobileAgentSurface } from "./MobileAgent.tsx";
@@ -258,6 +259,8 @@ function RosterItem({
   const longPress = useLongPress(() => setMenuOpen(true));
   const fromRoot = { historyState: { skishesFromRoot: true } };
   const pinnedCount = isAgentRow(row) ? row.pinnedThreads.length : 0;
+  // The lock on the avatar says what a locked Skish's preview would, so its name stands alone.
+  const nameOnly = isAgentRow(row) && Boolean(row.agent.locked) && !running;
   return (
     <div className={`roster-item${menuOpen ? " menu-open" : ""}${pinnedCount > 0 ? " has-threads" : ""}`}>
       <button
@@ -267,30 +270,32 @@ function RosterItem({
         {...longPress}
       >
         <span className="roster-avatar">
-          {isAgentRow(row) ? <AgentAvatar agent={row.agent} size={46} /> : <GroupMark members={row.members} size={46} />}
+          {isAgentRow(row) ? <LockedAvatar agent={row.agent} size={46} /> : <GroupMark members={row.members} size={46} />}
           {dot === "waiting" && <span className="roster-badge" aria-hidden="true" />}
         </span>
         <span className="roster-body">
           <span className="roster-line">
             <span className="roster-name">{rowName(row)}</span>
-            {isAgentRow(row) && row.agent.locked && <span className="row-lock" title="Locked Skish" aria-label="Locked Skish" role="img"><Icon name="lock" size={13} /></span>}
+            {nameOnly && <StatusDotMark dot={dot} />}
             {timed && (
               <RowTime className="roster-time" thread={timed} working={running !== null}>{activeTimeLabel(timed, now)}</RowTime>
             )}
           </span>
-          <span className="roster-line">
-            {running ? (
-              <span className={`roster-live${live.className ? ` ${live.className}` : ""}`} style={live.style}>
-                <span className="mobile-spinner" aria-hidden="true">
-                  <Icon name="spinner" size={13} />
+          {!nameOnly && (
+            <span className="roster-line">
+              {running ? (
+                <span className={`roster-live${live.className ? ` ${live.className}` : ""}`} style={live.style}>
+                  <span className="mobile-spinner" aria-hidden="true">
+                    <Icon name="spinner" size={13} />
+                  </span>
+                  <span className="roster-text">{runningLabel(running, isAgentRow(row) ? [] : row.members)}</span>
                 </span>
-                <span className="roster-text">{runningLabel(running, isAgentRow(row) ? [] : row.members)}</span>
-              </span>
-            ) : (
-              <span className="roster-text roster-preview">{row.preview}</span>
-            )}
-            <StatusDotMark dot={dot} />
-          </span>
+              ) : (
+                <span className="roster-text roster-preview">{row.preview}</span>
+              )}
+              <StatusDotMark dot={dot} />
+            </span>
+          )}
         </span>
       </button>
       {pinnedCount > 0 && <FoldThreads name={rowName(row)} count={pinnedCount} folded={folded} onToggle={onToggleFolded} />}

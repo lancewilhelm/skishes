@@ -431,6 +431,11 @@ textarea:focus-visible {
   gap: 6px;
 }
 
+/* A locked Skish has no preview, so its name takes the height of both lines. */
+.agent-row-line:only-child {
+  min-height: calc(1.6 * 14px + 1.4 * 12.5px);
+}
+
 .agent-row-name {
   flex: 1;
   min-width: 0;
@@ -638,6 +643,12 @@ textarea:focus-visible {
     top: 3px;
     right: 4px;
     margin-right: 0;
+  }
+
+  /* The arrow is on the second line, so the dot and the time of a row with no preview go on the
+     first line, where the other rows have them. */
+  .agent-row.has-threads .agent-row-line:only-child > :not(.agent-row-name) {
+    translate: 0 calc(-0.7 * 12.5px);
   }
 
   .agent-row.has-threads:is(:hover, :focus-within, .menu-open) .agent-row-line {
@@ -9352,6 +9363,11 @@ button.delegation-agent-chip:focus-visible {
     min-width: 0;
   }
 
+  /* A locked Skish has no preview, so its name takes the height of both lines. */
+  .roster-line:only-child {
+    min-height: calc(1.6 * 16px + 1px + 1.6 * 14.5px);
+  }
+
   .roster-name {
     flex: 1;
     min-width: 0;
@@ -11653,11 +11669,36 @@ button.profile-row-warn:hover {
   width: 100%;
 }
 
-.row-lock {
-  display: inline-grid;
+/* The lock on an avatar in the sidebar and the roster (LockedAvatar.tsx). The mask cuts the avatar
+   along the lock's outline plus a gap of 1.5, in the lock's own units, where the avatar is 37 wide.
+   The art's box is twice the avatar's size, so the mask keeps what a bot draws outside its box. */
+.lock-avatar {
+  position: relative;
+  display: block;
   flex: none;
+}
+
+.lock-avatar-art {
+  position: absolute;
+  inset: -50%;
+  display: grid;
   place-items: center;
-  color: var(--muted);
+  pointer-events: none;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-30 -46.5 74 74'%3E%3Cpath d='M-30 -46.5H44V27.5H14.25V7.75A3.25 3.25 0 0 0 12.25 4.75V4A5.25 5.25 0 0 0 1.75 4V4.75A3.25 3.25 0 0 0 -.25 7.75V27.5H-30Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+}
+
+.lock-avatar.unlocked .lock-avatar-art {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-30 -46.5 74 74'%3E%3Cpath d='M-30 -46.5H44V27.5H13.25V8A3.5 3.5 0 0 0 12.34645 5.65299A2.25 2.25 0 0 0 15.25 3.5A4.75 4.75 0 0 0 5.75 3.5V4.5H2.75A3.5 3.5 0 0 0 -.75 8V27.5H-30Z'/%3E%3C/svg%3E");
+}
+
+.lock-avatar-mark {
+  position: absolute;
+  left: calc(100% * 11.5 / 37);
+  top: calc(100% * 28 / 37);
+  width: calc(100% * 14 / 37);
+  height: calc(100% * 14 / 37);
+  overflow: visible;
+  color: var(--text);
 }
 
 .view-head-lock {
