@@ -2921,6 +2921,18 @@ private Skish on the host, every method runs as written.
   while a change is running, and a new recovery key stays on screen until the person
   checks **I saved it somewhere safe**. The status comes from `GET /api/agents/:id/lock`.
 
+#### Private Skishes need sign-in
+
+While sign-in is off, every local request acts as the owner in one shared session. A command of a
+Skish with host access could then read a private Skish that the person has open, with one request to
+the host's own address. So the host refuses to make, convert, or unlock a private Skish in a request
+without a session (`requirePrivateSignIn` in `apps/server/src/http.ts`), and answers 403. New Skish,
+the **Private Skish** card, and the lock screen say why and link to the You page, where the person
+sets a password. A private Skish that was made before this rule stays closed until then.
+
+Sign-in does not protect a session that another program can read, such as the CLI's saved sign-in in
+`cli-session.json`. The sandbox keeps Skishes' data away from commands unless the owner allows it.
+
 #### Unlocking and locking again
 
 - Opening a private Skish shows a passcode screen in place of each of its pages but You. The web
@@ -3041,6 +3053,9 @@ checked or as metadata-only, or the test fails.
 - **What stops it.** Files in its workspace, pages, a Discord or Slack bot, script tasks, or an
   answer that is running. Each one would leave plain text outside the vault or put text there
   later, so the card names each one, and the person removes it first.
+- **Its connections are turned off.** Gmail, Google Calendar, and the tools of MCP servers, because
+  what it sends to them leaves the vault. The card names them, and the person turns on the ones that
+  they want again under **Tools** in its settings. A new private Skish starts without any too.
 - **What moves.** Its own threads (its feed, chats, task runs, and temporary chats) with their
   messages, outside reads, saved model context, and approvals, plus its scheduled tasks with their
   runs, its own notes, and its instructions. Its attachments are deleted, because a private Skish

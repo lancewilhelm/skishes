@@ -7,6 +7,7 @@ import {
   createLockedAgent,
   openAgent,
   saveAgent,
+  useAuth,
   useDefaultModel,
   useStore,
 } from "../store.ts";
@@ -15,6 +16,7 @@ import { Switch } from "./Switch.tsx";
 import { LockedProviderNote } from "./LockedProviderNote.tsx";
 import { AvatarEditor } from "./AvatarEditor.tsx";
 import { Icon } from "./Icon.tsx";
+import { PrivateNeedsSignIn } from "./PrivateNeedsSignIn.tsx";
 import { NewGroupForm } from "./NewGroupForm.tsx";
 import { AgentModelPicker } from "./ModelPicker.tsx";
 
@@ -68,6 +70,7 @@ function NewAgentForm() {
   const [instructions, setInstructions] = useState("");
   const [busy, setBusy] = useState(false);
   const [locked, setLocked] = useState(false);
+  const signInOff = useAuth()?.authRequired === false;
   // A private Skish is made by the lock dialog, which asks for its passcode and shows its recovery key.
   const [locking, setLocking] = useState(false);
   const input = {
@@ -134,13 +137,15 @@ function NewAgentForm() {
           />
         </label>
         <div className="new-agent-lock">
-          <Switch label="Make this Skish private" on={locked} onChange={setLocked}>
+          <Switch label="Make this Skish private" on={locked} disabled={signInOff} onChange={setLocked}>
             <strong>Make this Skish private</strong>
             <span className="field-note">
               Its chats, notes, and instructions are encrypted on this host, and they open only with its own passcode.
-              It cannot use files, commands, or other Skishes yet.
+              It cannot use files, commands, or other Skishes yet. It starts with no connections, such as Gmail, and you
+              choose them in its settings.
             </span>
           </Switch>
+          {signInOff && <PrivateNeedsSignIn />}
           {locked && <LockedProviderNote harness={choice.followsDefaultModel ? defaultModel.harness : choice.harness} />}
         </div>
         {locking && (

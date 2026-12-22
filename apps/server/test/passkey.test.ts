@@ -5,7 +5,7 @@ import { testHosts } from "./fixtures/test-app.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { FileDeviceKeys } from "../src/vault.ts";
 
-const { start: startHost, tempHome } = testHosts();
+const { startSignedIn, tempHome } = testHosts();
 const PASSPHRASE = "correct horse battery staple";
 const NEW_AGENT = { name: "Journal", harness: "fake", model: null, effort: null, fast: false, instructions: "" };
 
@@ -17,7 +17,7 @@ function fakePasskey() {
 }
 
 async function lockedHost(home?: string, deviceKeys = new FileDeviceKeys(join(tempHome(), "device-key"))) {
-  const host = startHost({ harnessOverride: "fake", harnesses: [new FakeHarness()], deviceKeys }, home);
+  const host = await startSignedIn({ harnessOverride: "fake", harnesses: [new FakeHarness()], deviceKeys }, home);
   return { ...host, deviceKeys };
 }
 

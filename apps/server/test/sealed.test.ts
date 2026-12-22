@@ -10,7 +10,7 @@ import { McpConnections } from "../src/mcp/connections.ts";
 import { MCP_UNKNOWN_OUTCOMES, mcpOutcomeKey } from "../src/store.ts";
 import { FileDeviceKeys } from "../src/vault.ts";
 
-const { start: startHost, tempHome } = testHosts();
+const { startSignedIn, tempHome } = testHosts();
 afterEach(() => mock.restore());
 const PASSPHRASE = "correct horse battery staple";
 const CANARY = `canary${crypto.randomUUID().replace(/-/g, "")}`;
@@ -46,7 +46,7 @@ function filesWith(dir: string, text: string): string[] {
 async function hostWithLockedSkish() {
   const harness = new ScriptedHarness();
   const deviceKeys = new FileDeviceKeys(join(tempHome(), "device-key"));
-  const host = startHost({ harnessOverride: "fake", harnesses: [harness], deviceKeys, scriptRunner: TEST_SCRIPT_RUNNER });
+  const host = await startSignedIn({ harnessOverride: "fake", harnesses: [harness], deviceKeys, scriptRunner: TEST_SCRIPT_RUNNER });
   const { app, client } = host;
   const { agent: journal } = await client.createLockedAgent(NEW_AGENT, PASSPHRASE);
   harness.scripts.set(journal.id, async (request) => {

@@ -67,7 +67,23 @@ export function testHosts() {
     const url = app.url.href.replace(/\/$/, "");
     return { app, home, paths, url, client: new SkishesClient(url) };
   }
-  return { apps, defer, start, tempHome };
+  /**
+   * Starts a host as `start` does, with a password for the owner and a client that is signed in.
+   * Private Skishes need sign-in. A host that already has the password keeps it.
+   */
+  async function startSignedIn(options: Partial<AppOptions> = {}, home = tempHome()) {
+    const host = start(options, home);
+    const password = "owner-strong-password";
+    if (!host.app.store.getPerson("default")?.passwordHash) {
+      // A cheap hash, because the full one in every test would slow the whole suite down.
+      const passwordHash = await Bun.password.hash(password, { algorithm: "argon2id", memoryCost: 8, timeCost: 1 });
+      host.app.store.updatePerson("default", { passwordHash });
+    }
+    const client = new SkishesClient(host.url);
+    client.setToken((await client.login({ username: "owner", password, mode: "cli" })).token!);
+    return { ...host, client };
+  }
+  return { apps, defer, start, startSignedIn, tempHome };
 }
 
 /**

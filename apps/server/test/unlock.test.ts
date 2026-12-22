@@ -75,6 +75,24 @@ describe("unlocking a private Skish", () => {
     expect((await a.getThread(feed.id)).thread).toMatchObject(next);
   });
 
+  test("needs sign-in, so that no other program on this computer reads an open one", async () => {
+    const { app, client, url } = startHost({ harnessOverride: "fake", harnesses: [new FakeHarness()], deviceKeys: new FileDeviceKeys(join(tempHome(), "key")) });
+    await expect(client.createLockedAgent(NEW_AGENT, PASSPHRASE)).rejects.toMatchObject({ status: 403 });
+    await expect(client.addLock("default", PASSPHRASE)).rejects.toMatchObject({ status: 403 });
+    expect((await client.listAgents()).map((agent) => agent.id)).toEqual(["default"]);
+
+    // One that an older build made without sign-in stays closed until the owner sets a password.
+    const { agent } = await app.vaults.createAgent("default", NEW_AGENT, PASSPHRASE);
+    await expect(client.unlockAgent(agent.id, PASSPHRASE)).rejects.toMatchObject({ status: 403 });
+    expect(await (await fetch(`${url}/api/agents/${agent.id}`)).text()).not.toContain(INSTRUCTIONS);
+    await client.updateAccount({ newPassword: PASSWORD });
+    client.setToken((await client.login({ username: "owner", password: PASSWORD, mode: "cli" })).token!);
+    await client.unlockAgent(agent.id, PASSPHRASE);
+    expect((await client.listAgents()).find((entry) => entry.id === agent.id)?.instructions).toBe(INSTRUCTIONS);
+    // Another program on this computer has no session.
+    expect((await fetch(`${url}/api/agents/${agent.id}`)).status).toBe(401);
+  });
+
   test("refuses the account password as a passcode", async () => {
     const { url, client: local } = startHost({ harnessOverride: "fake", harnesses: [new FakeHarness()], deviceKeys: new FileDeviceKeys(join(tempHome(), "key")) });
     await local.updateAccount({ newPassword: "a long account password" });

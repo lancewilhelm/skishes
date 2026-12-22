@@ -113,6 +113,9 @@ function lockedTools(tools: Record<SkishesToolId, boolean>): Record<SkishesToolI
   return locked;
 }
 
+/** The tools that reach a person's connected accounts, such as Gmail. A Skish starts without them when it becomes private. */
+const CONNECTION_TOOLS = SKISHES_TOOL_CATALOG.filter((tool) => tool.integration).map((tool) => tool.id);
+
 /** Where a private Skish's instructions live while its vault is open. See vault.ts. */
 export interface VaultProfile {
   /** The instructions, or null while the vault is closed. */
@@ -550,6 +553,7 @@ export class Agents {
     const dir = join(root, id);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const settings: AgentSettings = { ...newSettings(input, name, avatar), ...(options.locked ? { locked: true as const } : {}) };
+    if (options.locked) for (const tool of CONNECTION_TOOLS) delete settings.tools[tool];
     writeFileSync(join(dir, "agent.json"), JSON.stringify(settings, null, 2) + "\n");
     if (!options.locked) writeFileSync(join(dir, "AGENTS.md"), input.instructions);
     return this.get(id, personId)!;
@@ -584,7 +588,8 @@ export class Agents {
 
   /**
    * Marks an agent locked or not. Only the vault service calls it, after it moved the agent's rows
-   * (see vault.ts). Locking deletes AGENTS.md, because the vault keeps the instructions. Removing a
+   * (see vault.ts). Locking deletes AGENTS.md, because the vault keeps the instructions, and turns off
+   * the tools that reach connected accounts, so that the person chooses them again. Removing a
    * lock writes `instructions` back to AGENTS.md before the settings change, and turns off Run
    * scheduled tasks while locked.
    */
@@ -595,6 +600,8 @@ export class Agents {
     const instructionsPath = join(current.dir, "AGENTS.md");
     if (locked) {
       raw.locked = true;
+      const tools = raw.tools as Record<string, unknown> | undefined;
+      if (tools) for (const tool of CONNECTION_TOOLS) delete tools[tool];
     } else {
       writeFileSync(instructionsPath, instructions);
       delete raw.locked;

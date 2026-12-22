@@ -2,7 +2,8 @@ import type { AgentSummary } from "@skishes/protocol";
 import { useEffect, useState, type FormEvent } from "react";
 import { accentScope } from "../accent.ts";
 import { deviceUnlock, passkeysAvailable } from "../passkey.ts";
-import { loadLockStatus, unlockAgent, unlockAgentWithPasskey, useStore } from "../store.ts";
+import { loadLockStatus, unlockAgent, unlockAgentWithPasskey, useAuth, useStore } from "../store.ts";
+import { PrivateNeedsSignIn } from "./PrivateNeedsSignIn.tsx";
 import { LockedAvatar } from "./LockedAvatar.tsx";
 
 /**
@@ -11,6 +12,7 @@ import { LockedAvatar } from "./LockedAvatar.tsx";
  */
 export function LockScreen({ agent }: { agent: AgentSummary }) {
   const canUsePasskey = useStore((s) => (s.lockStatus[agent.id]?.passkeys.length ?? 0) > 0) && passkeysAvailable();
+  const signInOff = useAuth()?.authRequired === false;
   // With a passkey, the passkey is the first way in, and the passcode waits behind a link.
   const [typing, setTyping] = useState(false);
   const askPasskey = canUsePasskey && !typing;
@@ -44,6 +46,18 @@ export function LockScreen({ agent }: { agent: AgentSummary }) {
     setError(failed?.error ?? null);
     setRetryAt(failed?.retryAt ?? null);
   };
+
+  if (signInOff) {
+    return (
+      <div className="lock-screen" {...accentScope(agent.avatar)}>
+        <div className="lock-card">
+          <span className="lock-card-avatar"><LockedAvatar agent={agent} size={60} /></span>
+          <h2 className="lock-card-title">{agent.name} is locked</h2>
+          <PrivateNeedsSignIn />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="lock-screen" {...accentScope(agent.avatar)}>

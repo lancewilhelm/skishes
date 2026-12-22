@@ -1002,6 +1002,8 @@ export interface LockCheck {
   sharedThreads: Array<{ id: string; title: string; kind: "agent" | "group" }>;
   /** About you entries that the Skish saved, which every Skish of the person reads. */
   sharedMemories: Array<{ id: string; text: string }>;
+  /** Connected accounts and MCP servers that the Skish can use, by name. Locking turns them off. */
+  connections: string[];
   /** Update backups under the data folder that hold a plain copy, which locking cleans. */
   backups: number;
 }
