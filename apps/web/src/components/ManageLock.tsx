@@ -37,6 +37,10 @@ export function ManageLock({ agent, onClose }: { agent: AgentSummary; onClose: (
   const [support, setSupport] = useState<Support | null>(null);
   const [shownKey, setShownKey] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  // While a change runs, the dialog stays, so that a new recovery key is always seen.
+  const working = useRef(false);
+  const onBusy = (busy: boolean) => { working.current = busy; };
+  const pressedOutside = useRef(false);
   const unlock = deviceUnlock();
   const name = agent.name;
 
@@ -48,7 +52,7 @@ export function ManageLock({ agent, onClose }: { agent: AgentSummary; onClose: (
 
   // Escape goes back to the list, and from there closes. A new recovery key stays until it is saved.
   useDialogEscape(() => {
-    if (shownKey) return;
+    if (shownKey || working.current) return;
     if (view === "list") onClose(null);
     else setView("list");
   });
@@ -61,7 +65,13 @@ export function ManageLock({ agent, onClose }: { agent: AgentSummary; onClose: (
   const title = view === "change" ? `Change ${name}'s passcode` : view === "remove" ? `Make ${name} not private` : `${name}'s lock`;
 
   return createPortal(
-    <dialog ref={dialog} className="lock-dialog" aria-labelledby="manage-lock-title" onCancel={(event) => event.preventDefault()} {...accentScope(agent.avatar)}>
+    <dialog ref={dialog} className="lock-dialog" aria-labelledby="manage-lock-title" onCancel={(event) => event.preventDefault()} {...accentScope(agent.avatar)}
+      // Only a press that starts and ends outside closes it, not a text selection that is dragged out of a field.
+      onPointerDown={(event) => { pressedOutside.current = event.target === event.currentTarget; }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget && pressedOutside.current && !shownKey && !working.current) onClose(null);
+      }}
+    >
       <div className="lock-dialog-head">
         <AgentAvatar agent={agent} size={28} className="agent-avatar" />
         <h2 id="manage-lock-title">{title}</h2>
@@ -76,15 +86,13 @@ export function ManageLock({ agent, onClose }: { agent: AgentSummary; onClose: (
           ) : (
             <p className="field-note">Loading…</p>
           )}
-          <div className="proposal-actions">
-            <button type="button" className="button" onClick={() => onClose(null)}>Done</button>
-          </div>
         </div>
       ) : view === "change" ? (
-        <ChangePasscode agentId={agent.id} onDone={(changed) => back(changed ? `${name}'s passcode changed. Its recovery key and passkeys still work.` : null)} />
+        <ChangePasscode agentId={agent.id} onBusy={onBusy} onDone={(changed) => back(changed ? `${name}'s passcode changed. Its recovery key and passkeys still work.` : null)} />
       ) : view === "recovery" ? (
         <AskPasscode
           name={name}
+          onBusy={onBusy}
           text={`A new recovery key replaces the one from ${status ? shortDate(status.recoveryKeyMadeAt) : "before"}, which then stops working.`}
           action="Make a new key"
           busyAction="Making…"
@@ -99,6 +107,7 @@ export function ManageLock({ agent, onClose }: { agent: AgentSummary; onClose: (
       ) : view === "passkey" ? (
         <AskPasscode
           name={name}
+          onBusy={onBusy}
           text={`After the passcode, ${unlock.device === "this device" ? "your device" : unlock.device} asks for ${support === "device" ? "a phone or security key" : unlock.name}.`}
           action={support === "device" ? "Use a phone or security key" : unlock.button}
           busyAction="Waiting for the passkey…"
@@ -113,6 +122,7 @@ export function ManageLock({ agent, onClose }: { agent: AgentSummary; onClose: (
       ) : (
         <AskPasscode
           name={name}
+          onBusy={onBusy}
           text={`This removes the passcode for good. ${name}'s chats, notes, scheduled tasks, and instructions move back into skishes.db as plain text, and its vault file is deleted. Other Skishes can then see it again.`}
           action="Make not private"
           busyAction="Decrypting…"
@@ -190,6 +200,7 @@ function AskPasscode(props: {
   action: string;
   busyAction: string;
   danger?: boolean;
+  onBusy: (busy: boolean) => void;
   run: (passcode: string) => Promise<string | null>;
   onBack: () => void;
 }) {
@@ -199,8 +210,10 @@ function AskPasscode(props: {
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
+    props.onBusy(true);
     setError(null);
     const failure = await props.run(passcode);
+    props.onBusy(false);
     setBusy(false);
     if (failure) setError(failure);
   };
@@ -220,7 +233,7 @@ function AskPasscode(props: {
   );
 }
 
-function ChangePasscode({ agentId, onDone }: { agentId: string; onDone: (changed: boolean) => void }) {
+function ChangePasscode({ agentId, onBusy, onDone }: { agentId: string; onBusy: (busy: boolean) => void; onDone: (changed: boolean) => void }) {
   const [proofKind, setProofKind] = useState<"passcode" | "recovery">("passcode");
   const [proof, setProof] = useState("");
   const [passcode, setPasscode] = useState("");
@@ -232,8 +245,10 @@ function ChangePasscode({ agentId, onDone }: { agentId: string; onDone: (changed
     const problem = newPasscodeProblem(passcode, again);
     if (problem) return setError(problem);
     setBusy(true);
+    onBusy(true);
     setError(null);
     const failure = await changeLockPasscode(agentId, proofKind === "passcode" ? { currentPasscode: proof } : { recoveryKey: proof }, passcode);
+    onBusy(false);
     setBusy(false);
     if (failure) return setError(failure);
     onDone(true);

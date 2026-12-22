@@ -2904,7 +2904,8 @@ private Skish on the host, every method runs as written.
   passcode or the recovery key; **Make a new one** for the recovery key, which asks for the passcode
   and replaces the old key; **Remove** for each passkey; a row that adds this device's unlock, or
   says why the page cannot; and **Make not private**, which removes the passcode for good and asks for the passcode. Escape goes back
-  to the rows and then closes the dialog, but a new recovery key stays on screen until the person
+  to the rows and then closes the dialog, and a click or tap outside closes it. Neither does anything
+  while a change is running, and a new recovery key stays on screen until the person
   checks **I saved it somewhere safe**. The status comes from `GET /api/agents/:id/lock`.
 
 #### Unlocking and locking again
