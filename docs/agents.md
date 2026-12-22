@@ -582,8 +582,8 @@ its groups, and the About you entries that it saved), with a **Delete** button f
 moves its chats, notes, tasks, and instructions into the vault, deletes its attachments, takes it
 out of its groups, and removes its plain copy from `skishes.db` and from the update backups.
 Copies that Skishes did not make, such as Time Machine, still hold plain text. **Lock <name>**
-then opens the same three steps. **Remove the lock**, under **Manage** in the same place, asks for
-the passcode and moves everything back as plain text.
+then opens the same three steps. **Unlock**, under **Manage** in the same place, takes the lock
+off for good. It asks for the passcode and moves everything back as plain text.
 
 Other Skishes cannot see a locked Skish at all, even while you have it open: they cannot list it,
 message it, or search it. Notifications from it say only "A locked Skish sent a message". In the

@@ -2877,7 +2877,7 @@ locked Skish on the host, every method runs as written.
   passkeys. **Manage** opens a dialog with a row for each: **Change** the passcode, with the current
   passcode or the recovery key; **Make a new one** for the recovery key, which asks for the passcode
   and replaces the old key; **Remove** for each passkey; a row that adds this device's unlock, or
-  says why the page cannot; and **Remove the lock**, which asks for the passcode. Escape goes back
+  says why the page cannot; and **Unlock**, which takes the lock off for good and asks for the passcode. Escape goes back
   to the rows and then closes the dialog, but a new recovery key stays on screen until the person
   checks **I saved it somewhere safe**. The status comes from `GET /api/agents/:id/lock`.
 
@@ -3012,7 +3012,7 @@ checked or as metadata-only, or the test fails.
   messages would land in `skishes.db`. A chat with one other Skish stays, and neither can write to
   it, because a locked Skish cannot message other Skishes and they cannot see it.
 
-**Remove the lock** asks for the passcode again in a session that has the Skish open. Its rows go
+**Unlock** in **Manage** removes the lock. It asks for the passcode again in a session that has the Skish open. Its rows go
 back into `skishes.db` and its instructions back into `AGENTS.md`, as plain text, before
 `agent.json` stops marking it locked. Then its vault file is deleted. A stop in between leaves a
 locked Skish whose plain rows the next start deletes again, with its vault whole.

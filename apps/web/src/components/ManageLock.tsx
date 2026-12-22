@@ -58,7 +58,7 @@ export function ManageLock({ agent, onClose }: { agent: AgentSummary; onClose: (
     setView("list");
   };
 
-  const title = view === "change" ? `Change ${name}'s passcode` : view === "remove" ? `Remove ${name}'s lock` : `${name}'s lock`;
+  const title = view === "change" ? `Change ${name}'s passcode` : view === "remove" ? `Unlock ${name}` : `${name}'s lock`;
 
   return createPortal(
     <dialog ref={dialog} className="lock-dialog" aria-labelledby="manage-lock-title" onCancel={(event) => event.preventDefault()} {...accentScope(agent.avatar)}>
@@ -113,9 +113,9 @@ export function ManageLock({ agent, onClose }: { agent: AgentSummary; onClose: (
       ) : (
         <AskPasscode
           name={name}
-          text={`${name}'s chats, notes, scheduled tasks, and instructions move back into skishes.db as plain text, and its vault file is deleted. Other Skishes can then see it again.`}
-          action="Remove the lock"
-          busyAction="Removing…"
+          text={`This takes the lock off for good. ${name}'s chats, notes, scheduled tasks, and instructions move back into skishes.db as plain text, and its vault file is deleted. Other Skishes can then see it again.`}
+          action="Unlock"
+          busyAction="Unlocking…"
           danger
           run={async (passcode) => {
             const failure = await removeLock(agent.id, passcode);
@@ -176,8 +176,8 @@ function LockRows({ agent, status, support, unlock, onView }: {
         )}
       </div>
       <div className="lock-row">
-        <div>Remove the lock<div className="field-note">Moves {agent.name}'s chats back into skishes.db as plain text.</div></div>
-        <button type="button" className="button danger" onClick={() => onView("remove")}>Remove</button>
+        <div>Unlock<div className="field-note">Takes the lock off for good, and moves {agent.name}'s chats back into skishes.db as plain text.</div></div>
+        <button type="button" className="button danger" onClick={() => onView("remove")}>Unlock</button>
       </div>
     </div>
   );
