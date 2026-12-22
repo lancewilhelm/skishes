@@ -68,7 +68,7 @@ function NewAgentForm() {
   const [instructions, setInstructions] = useState("");
   const [busy, setBusy] = useState(false);
   const [locked, setLocked] = useState(false);
-  // A locked Skish is made by the lock dialog, which asks for its passcode and shows its recovery key.
+  // A private Skish is made by the lock dialog, which asks for its passcode and shows its recovery key.
   const [locking, setLocking] = useState(false);
   const input = {
     name,
@@ -134,8 +134,8 @@ function NewAgentForm() {
           />
         </label>
         <div className="new-agent-lock">
-          <Switch label="Lock this Skish" on={locked} onChange={setLocked}>
-            <strong>Lock this Skish</strong>
+          <Switch label="Make this Skish private" on={locked} onChange={setLocked}>
+            <strong>Make this Skish private</strong>
             <span className="field-note">
               Its chats, notes, and instructions are encrypted on this host, and they open only with its own passcode.
               It cannot use files, commands, or other Skishes yet.
@@ -157,7 +157,7 @@ function NewAgentForm() {
       <footer className="drawer-foot">
         <span className="spacer" />
         <button type="submit" className="button primary" disabled={busy || locking || !name.trim()}>
-          {locked ? "Create locked Skish" : "Create Skish"}
+          {locked ? "Create private Skish" : "Create Skish"}
         </button>
       </footer>
     </form>

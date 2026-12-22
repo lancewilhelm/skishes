@@ -257,7 +257,7 @@ export function sidebarModel(
     const dot = strongestDot(own);
     const feed = own.find((thread) => !isListedThread(thread));
     const message = feed?.lastMessage ? previewText(feed.lastMessage.text) : "";
-    // A locked Skish shows no line from its chats, even while it is open.
+    // A private Skish shows no line from its chats, even while it is open.
     const preview = agent.locked
       ? agent.unlocked ? "Unlocked" : "Locked"
       : message

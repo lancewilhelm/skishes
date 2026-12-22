@@ -944,7 +944,7 @@ export interface HostAccessEntry {
   access: EffectiveAccess;
 }
 
-/** A locked Skish's passcode, recovery key, and passkeys, without any secret. */
+/** A private Skish's passcode, recovery key, and passkeys, without any secret. */
 export interface LockStatus {
   /** How strong the passcode is, by the same rule as the page's meter. */
   strength: PasscodeStrength;
@@ -956,7 +956,7 @@ export interface LockStatus {
   passkeys: PasskeySummary[];
 }
 
-/** A passkey that opens one locked Skish through the PRF extension. */
+/** A passkey that opens one private Skish through the PRF extension. */
 export interface PasskeySummary {
   /** The credential's ID, base64url. */
   credentialId: string;
@@ -966,7 +966,7 @@ export interface PasskeySummary {
   createdAt: number;
 }
 
-/** A locked Skish that was just made, with its recovery key, which Skishes shows only once. */
+/** A private Skish that was just made, with its recovery key, which Skishes shows only once. */
 export interface CreatedLockedAgent {
   agent: AgentSummary;
   recoveryKey: string;
@@ -976,7 +976,7 @@ export interface CreatedLockedAgent {
 export interface LockCheck {
   /** Why the Skish cannot be locked yet. Empty when it can. */
   blockers: string[];
-  /** Attachments that locking deletes, because a locked Skish keeps no files. */
+  /** Attachments that locking deletes, because a private Skish keeps no files. */
   attachments: number;
   /** Conversations with other Skishes and groups, which stay where those Skishes read them. */
   sharedThreads: Array<{ id: string; title: string; kind: "agent" | "group" }>;
@@ -1001,12 +1001,12 @@ export interface AgentSummary {
   id: string;
   name: string;
   /**
-   * Set for a locked Skish, whose chats and memory open only with its own passcode.
+   * Set for a private Skish, whose chats and memory open only with its own passcode.
    * `unlocked` says whether this browser session has opened it.
    */
   locked?: true;
   unlocked?: boolean;
-  /** For a locked Skish: whether its vault stays open until the host restarts, so that its scheduled tasks run while it is locked. */
+  /** For a private Skish: whether its vault stays open until the host restarts, so that its scheduled tasks run while it is locked. */
   runWhileLocked?: boolean;
   /** How the agent looks: an animated bot, letters, or a picture. */
   avatar: AgentAvatar;
@@ -1074,7 +1074,7 @@ export interface AgentFields {
   taskPreauthorization?: Partial<TaskPreauthorization>;
   /** Requires a signed-in session. The agent's own tools cannot change it, and a new agent has all of them. */
   builtInTools?: Partial<BuiltInTools>;
-  /** For a locked Skish: keep it open until the host restarts, so that its scheduled tasks run while it is locked. Needs it unlocked. */
+  /** For a private Skish: keep it open until the host restarts, so that its scheduled tasks run while it is locked. Needs it unlocked. */
   runWhileLocked?: boolean;
   /** The agent's own tools cannot change it. Null follows the person's preference. */
   skillPermission?: SkillPermission | null;

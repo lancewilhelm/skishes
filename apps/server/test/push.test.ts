@@ -298,7 +298,7 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
     expect(recovery.body).toContain("working again");
   });
 
-  test("says only that a locked Skish sent a message, with no name and no text", async () => {
+  test("says only that a private Skish sent a message, with no name and no text", async () => {
     const sent: CapturedPush[] = [];
     const { client } = startPushApp({
       pushFetch: capturePushes(sent),
@@ -315,7 +315,7 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
     await client.sendMessage(thread.id, "my secret is aardvark42");
     await until(() => sent.length >= 1);
     const payload = JSON.parse(decryptAes128Gcm(sent[0]!.body, keys.ecdh, keys.authBuf)) as { title: string; body: string };
-    expect(payload).toMatchObject({ title: "Skishes", body: "A locked Skish sent a message" });
+    expect(payload).toMatchObject({ title: "Skishes", body: "A private Skish sent a message" });
     expect(JSON.stringify(payload)).not.toContain("aardvark42");
     expect(JSON.stringify(payload)).not.toContain("Journal");
   });

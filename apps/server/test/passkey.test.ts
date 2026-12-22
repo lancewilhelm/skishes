@@ -22,7 +22,7 @@ async function lockedHost(home?: string, deviceKeys = new FileDeviceKeys(join(te
 }
 
 describe("unlocking with a passkey", () => {
-  test("a passkey added with the passcode opens a locked Skish, even after the passcode changes and the host restarts", async () => {
+  test("a passkey added with the passcode opens a private Skish, even after the passcode changes and the host restarts", async () => {
     const first = await lockedHost();
     const { app, client } = first;
     const { agent: journal } = await client.createLockedAgent(NEW_AGENT, PASSPHRASE);

@@ -1,5 +1,5 @@
 /**
- * How strong a locked Skish's passcode is. The page's meter and the host use the same rule, and the
+ * How strong a private Skish's passcode is. The page's meter and the host use the same rule, and the
  * host mixes its device key into a weak or fair passcode. See "The passcode" in docs/spec.md.
  */
 

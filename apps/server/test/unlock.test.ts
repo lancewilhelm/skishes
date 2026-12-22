@@ -14,7 +14,7 @@ const PASSWORD = "owner-test-password";
 const INSTRUCTIONS = "Keep my journal private, word 7f3a.";
 const NEW_AGENT = { name: "Journal", harness: "fake", model: null, effort: null, fast: false, instructions: INSTRUCTIONS };
 
-/** A host with a password and two signed-in sessions of the owner, A and B. A has a locked Skish open with a chat in it. */
+/** A host with a password and two signed-in sessions of the owner, A and B. A has a private Skish open with a chat in it. */
 async function twoSessions() {
   const deviceKeys = new FileDeviceKeys(join(tempHome(), "device-key"));
   const { app, url, client: local } = startHost({ harnessOverride: "fake", harnesses: [new FakeHarness()], deviceKeys });
@@ -35,8 +35,8 @@ async function twoSessions() {
   return { app, url, a: a.client, b: b.client, bToken: b.token, agent, thread, canary };
 }
 
-describe("unlocking a locked Skish", () => {
-  test("a session reads a locked Skish only after it unlocks it, and Lock closes it everywhere", async () => {
+describe("unlocking a private Skish", () => {
+  test("a session reads a private Skish only after it unlocks it, and Lock closes it everywhere", async () => {
     const { app, a, b, agent, thread, canary } = await twoSessions();
     const seenBy = async (client: SkishesClient) => (await client.listAgents()).find((entry) => entry.id === agent.id)!;
     expect(await seenBy(a)).toMatchObject({ locked: true, unlocked: true, instructions: INSTRUCTIONS });
@@ -84,7 +84,7 @@ describe("unlocking a locked Skish", () => {
     expect((await client.listAgents()).map((agent) => agent.name)).not.toContain("Journal");
   });
 
-  test("sends a session no live event from a locked Skish that it has not unlocked", async () => {
+  test("sends a session no live event from a private Skish that it has not unlocked", async () => {
     const { a, b, agent, thread, canary } = await twoSessions();
     const events: StreamEvent[] = [];
     const stop = new AbortController();
@@ -215,7 +215,7 @@ function apiRoutes(): Array<{ path: string; methods: string[] }> {
 }
 
 describe("the route census", () => {
-  test("no route shows a locked Skish's content to a session that has not unlocked it", async () => {
+  test("no route shows a private Skish's content to a session that has not unlocked it", async () => {
     const { app, url, a, bToken, agent, thread, canary } = await twoSessions();
     const memory = { personId: "default", agentId: agent.id, threadId: thread.id };
     app.memory.applyToolCall(memory as never, { action: "add", block: "notes", text: `Note ${canary}` });

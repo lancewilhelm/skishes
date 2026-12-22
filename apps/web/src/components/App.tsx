@@ -55,7 +55,7 @@ export function App() {
   const agentId = useStore((s) => s.view.agentId);
   const settings = useStore((s) => s.settings);
   const agentPanel = useStore((s) => s.agentPanel);
-  // A locked Skish that this session has not opened shows its lock screen on every page but You.
+  // A private Skish that this session has not opened shows its lock screen on every page but You.
   const closedAgent = useStore((s) => {
     const agent = s.agents.find((item) => item.id === s.view.agentId);
     return isClosed(agent) ? agent! : null;

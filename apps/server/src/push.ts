@@ -42,14 +42,14 @@ const PUSH_SERVICE_DOMAINS = ["fcm.googleapis.com", "push.services.mozilla.com",
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
-const LOCKED_ALERT = "A locked Skish sent a message";
+const LOCKED_ALERT = "A private Skish sent a message";
 
 type PushNotificationKind = "scheduled" | "approval" | "reply" | "test";
 
 interface PushNotificationPayload {
   title: string;
   body: string;
-  /** The agent that the alert is about. A locked Skish's alert says only that one sent a message. */
+  /** The agent that the alert is about. A private Skish's alert says only that one sent a message. */
   agentId?: string;
   url: string;
   threadId?: string;
@@ -368,7 +368,7 @@ export class PushService {
     const vapid = this.ensureVapidKeys();
     const publicUrl = this.options.getPublicUrl();
     const subject = publicUrl && publicUrl.startsWith("https://") ? publicUrl : "mailto:skishes@skishes.local";
-    // A push service and a lock screen can show the alert, so a locked Skish's alert has no name and no text.
+    // A push service and a lock screen can show the alert, so a private Skish's alert has no name and no text.
     const locked = payload.agentId !== undefined && this.options.store.isLocked(personId, payload.agentId);
     const jsonPayload = JSON.stringify({
       title: locked ? "Skishes" : truncate(payload.title, 100),

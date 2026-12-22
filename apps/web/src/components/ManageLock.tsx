@@ -20,13 +20,13 @@ export function shortDate(time: number): string {
   return new Date(time).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
-/** The pill that says how strong a locked Skish's passcode is. */
+/** The pill that says how strong a private Skish's passcode is. */
 export function StrengthPill({ strength, suffix = "" }: { strength: PasscodeStrength; suffix?: string }) {
   return <span className="lock-strength" data-strength={strength}>{STRENGTH_LABEL[strength]}{suffix}</span>;
 }
 
 /**
- * Manages a locked Skish's lock from its settings: a new passcode, a new recovery key, its
+ * Manages a private Skish's lock from its settings: a new passcode, a new recovery key, its
  * passkeys, and removing the lock. Each change asks for the passcode, as unlocking does. Calls
  * `onClose` with a sentence for the card after the lock is removed, and null otherwise.
  */
@@ -58,7 +58,7 @@ export function ManageLock({ agent, onClose }: { agent: AgentSummary; onClose: (
     setView("list");
   };
 
-  const title = view === "change" ? `Change ${name}'s passcode` : view === "remove" ? `Unlock ${name}` : `${name}'s lock`;
+  const title = view === "change" ? `Change ${name}'s passcode` : view === "remove" ? `Make ${name} not private` : `${name}'s lock`;
 
   return createPortal(
     <dialog ref={dialog} className="lock-dialog" aria-labelledby="manage-lock-title" onCancel={(event) => event.preventDefault()} {...accentScope(agent.avatar)}>
@@ -113,13 +113,13 @@ export function ManageLock({ agent, onClose }: { agent: AgentSummary; onClose: (
       ) : (
         <AskPasscode
           name={name}
-          text={`This takes the lock off for good. ${name}'s chats, notes, scheduled tasks, and instructions move back into skishes.db as plain text, and its vault file is deleted. Other Skishes can then see it again.`}
-          action="Unlock"
-          busyAction="Unlocking…"
+          text={`This removes the passcode for good. ${name}'s chats, notes, scheduled tasks, and instructions move back into skishes.db as plain text, and its vault file is deleted. Other Skishes can then see it again.`}
+          action="Make not private"
+          busyAction="Decrypting…"
           danger
           run={async (passcode) => {
             const failure = await removeLock(agent.id, passcode);
-            if (!failure) onClose(`${name} is no longer locked.`);
+            if (!failure) onClose(`${name} is no longer private.`);
             return failure;
           }}
           onBack={() => back()}
@@ -170,14 +170,14 @@ function LockRows({ agent, status, support, unlock, onView }: {
             {support === "address"
               ? `Face ID and Touch ID need Skishes' HTTPS address. This page is open at ${location.host}.`
               : support === "browser"
-                ? "This browser cannot open a locked Skish with a passkey. Safari, Chrome, Edge, and Firefox 135 or later can."
+                ? "This browser cannot open a private Skish with a passkey. Safari, Chrome, Edge, and Firefox 135 or later can."
                 : "Checking what this device can use…"}
           </div>
         )}
       </div>
       <div className="lock-row">
-        <div>Unlock<div className="field-note">Takes the lock off for good, and moves {agent.name}'s chats back into skishes.db as plain text.</div></div>
-        <button type="button" className="button danger" onClick={() => onView("remove")}>Unlock</button>
+        <div>Make not private<div className="field-note">Removes the passcode for good, and moves {agent.name}'s chats back into skishes.db as plain text.</div></div>
+        <button type="button" className="button danger" onClick={() => onView("remove")}>Make not private</button>
       </div>
     </div>
   );

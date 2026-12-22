@@ -1896,7 +1896,7 @@ function PeoplePane() {
         ))}
       </div>
       <p className="field-note">
-        Each person gets their own private Skishes, conversations, scheduled tasks, memory, secrets, and Gmail connection
+        Each person gets their own Skishes, conversations, scheduled tasks, memory, secrets, and Gmail connection
         while sharing the host&apos;s AI providers. Only the host owner&apos;s Skishes may allow harness apps.
       </p>
     </div>

@@ -431,7 +431,7 @@ textarea:focus-visible {
   gap: 6px;
 }
 
-/* A locked Skish has no preview, so its name takes the height of both lines. */
+/* A private Skish has no preview, so its name takes the height of both lines. */
 .agent-row-line:only-child {
   min-height: calc(1.6 * 14px + 1.4 * 12.5px);
 }
@@ -9586,7 +9586,7 @@ button.delegation-agent-chip:focus-visible {
     min-width: 0;
   }
 
-  /* A locked Skish has no preview, so its name takes the height of both lines. */
+  /* A private Skish has no preview, so its name takes the height of both lines. */
   .roster-line:only-child {
     min-height: calc(1.6 * 16px + 1px + 1.6 * 14.5px);
   }
@@ -11498,6 +11498,12 @@ input.profile-hero-name:focus {
   flex: 1;
 }
 
+[aria-labelledby="private-lock-heading"] .profile-row > .button,
+.lock-row > .button {
+  flex: none;
+  white-space: nowrap;
+}
+
 button.profile-row-link {
   border-radius: 0;
   background: none;
@@ -11821,7 +11827,7 @@ button.profile-row-warn:hover {
   }
 }
 
-/* Locked Skishes */
+/* Private Skishes */
 
 .lock-screen {
   display: grid;
@@ -12189,7 +12195,7 @@ button.profile-row-warn:hover {
   color: var(--ok-text);
 }
 
-/* The rows of a locked Skish's Manage dialog (ManageLock.tsx). */
+/* The rows of a private Skish's Manage dialog (ManageLock.tsx). */
 .lock-rows {
   display: flex;
   flex-direction: column;

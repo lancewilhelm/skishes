@@ -1,7 +1,7 @@
 import type { PasskeySummary } from "@skishes/protocol";
 
 /**
- * Passkeys that open locked Skishes, such as Face ID or Touch ID. The browser's PRF extension
+ * Passkeys that open private Skishes, such as Face ID or Touch ID. The browser's PRF extension
  * gives a secret for each credential and salt, which the host uses in place of the passcode to
  * unwrap the person's private key. The host never stores the secret.
  */
@@ -16,7 +16,7 @@ function pageAllowsPasskeys(): boolean {
 }
 
 /**
- * Whether a passkey can open a locked Skish from this page: `ready`; `address` when the page is at
+ * Whether a passkey can open a private Skish from this page: `ready`; `address` when the page is at
  * an IP address or over HTTP; `browser` when the browser has no WebAuthn or says that it lacks the
  * PRF extension; or `device` when the device has no built-in unlock, so only a phone or a security
  * key can be used. A browser that does not say whether it has PRF finds out when the passkey is made.
@@ -83,7 +83,7 @@ export async function createPasskey(userName: string): Promise<{ credentialId: s
   })) as PublicKeyCredential | null;
   if (!credential) throw new Error("No passkey was made.");
   const prf = (credential.getClientExtensionResults() as { prf?: { enabled?: boolean; results?: { first?: BufferSource } } }).prf;
-  if (prf?.enabled === false) throw new Error("This passkey cannot open locked Skishes, because it does not support the PRF extension.");
+  if (prf?.enabled === false) throw new Error("This passkey cannot open private Skishes, because it does not support the PRF extension.");
   const credentialId = toBase64Url(credential.rawId);
   // Some authenticators give the secret only when the passkey is used, not when it is made.
   const secret = prf?.results?.first

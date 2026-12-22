@@ -172,7 +172,7 @@ interface State {
   agents: AgentSummary[];
   /** Whether the agent list has loaded once, so an empty list means the person has no agents. */
   agentsLoaded: boolean;
-  /** Each locked Skish's passcode strength, recovery key date, and passkeys, once a page asks. */
+  /** Each private Skish's passcode strength, recovery key date, and passkeys, once a page asks. */
   lockStatus: Record<string, LockStatus>;
   /**
    * The first-run walkthrough's last step, after its agent is made. The walkthrough also
@@ -653,7 +653,7 @@ function showView(view: View, options: NavigateOptions = {}): void {
 }
 
 function loadView(view: View): void {
-  // A locked Skish that this session has not opened shows its lock screen, and the app asks for none of its content.
+  // A private Skish that this session has not opened shows its lock screen, and the app asks for none of its content.
   if (isClosed(state.agents.find((agent) => agent.id === view.agentId))) return;
   if (view.page.kind === "thread") {
     void loadThread(view.page.threadId);
@@ -1644,15 +1644,15 @@ export function finishOnboarding(): void {
   if (agentId && state.agents.some((agent) => agent.id === agentId)) navigate(feedView(agentId), { replace: true });
 }
 
-// Locked Skishes
+// Private Skishes
 
-/** Whether a locked Skish is closed in this session, so that the app shows its lock screen. */
+/** Whether a private Skish is closed in this session, so that the app shows its lock screen. */
 export function isClosed(agent: AgentSummary | null | undefined): boolean {
   return Boolean(agent?.locked && !agent.unlocked);
 }
 
 /**
- * Drops what this page holds of each locked Skish that is closed now, such as after it locked
+ * Drops what this page holds of each private Skish that is closed now, such as after it locked
  * itself when idle: its threads, their messages, and its memory and tasks.
  */
 function forgetClosed(current: State, agents: readonly AgentSummary[]): Partial<State> {
@@ -1676,7 +1676,7 @@ function forgetClosed(current: State, agents: readonly AgentSummary[]): Partial<
   };
 }
 
-/** Reads a locked Skish's passcode strength, recovery key date, and passkeys. The lock screen reads it while locked. */
+/** Reads a private Skish's passcode strength, recovery key date, and passkeys. The lock screen reads it while locked. */
 export async function loadLockStatus(agentId: string): Promise<LockStatus> {
   const status = await api.getLockStatus(agentId);
   set({ lockStatus: { ...state.lockStatus, [agentId]: status } });
@@ -1688,7 +1688,7 @@ function keepLockStatus(agentId: string, status: LockStatus): void {
 }
 
 /**
- * Makes a locked Skish with its own passcode, which this page then has open. Returns the Skish and
+ * Makes a private Skish with its own passcode, which this page then has open. Returns the Skish and
  * its recovery key, which the page shows once, or an error message.
  */
 export async function createLockedAgent(input: AgentInput, passcode: string): Promise<{ agent: AgentSummary; recoveryKey: string } | string> {
@@ -1702,7 +1702,7 @@ export async function createLockedAgent(input: AgentInput, passcode: string): Pr
   }
 }
 
-/** Opens a locked Skish in this session. Returns an error message and when the next try may start, or null. */
+/** Opens a private Skish in this session. Returns an error message and when the next try may start, or null. */
 export async function unlockAgent(agentId: string, passcode: string): Promise<{ error: string; retryAt: number | null } | null> {
   try {
     await api.unlockAgent(agentId, passcode);
@@ -1715,7 +1715,7 @@ export async function unlockAgent(agentId: string, passcode: string): Promise<{ 
 }
 
 /**
- * Opens a locked Skish in this session with one of its passkeys, such as Face ID or Touch ID.
+ * Opens a private Skish in this session with one of its passkeys, such as Face ID or Touch ID.
  * Returns an error message and when the next try may start, or null.
  */
 export async function unlockAgentWithPasskey(agentId: string): Promise<{ error: string; retryAt: number | null } | null> {
@@ -1732,7 +1732,7 @@ export async function unlockAgentWithPasskey(agentId: string): Promise<{ error: 
 }
 
 /**
- * Makes a passkey on this device for one locked Skish and adds it, after the host checks the Skish's
+ * Makes a passkey on this device for one private Skish and adds it, after the host checks the Skish's
  * passcode. Returns an error message, or null.
  */
 export async function addPasskey(agentId: string, passcode: string, label: string): Promise<string | null> {
@@ -1752,7 +1752,7 @@ export function removePasskey(agentId: string, credentialId: string): Promise<bo
   });
 }
 
-/** Changes a locked Skish's passcode with the current one or its recovery key. Returns an error message, or null. */
+/** Changes a private Skish's passcode with the current one or its recovery key. Returns an error message, or null. */
 export async function changeLockPasscode(
   agentId: string,
   proof: { currentPasscode: string } | { recoveryKey: string },
@@ -1766,7 +1766,7 @@ export async function changeLockPasscode(
   }
 }
 
-/** Makes a new recovery key for a locked Skish. Returns the key to show once, or an error message. */
+/** Makes a new recovery key for a private Skish. Returns the key to show once, or an error message. */
 export async function newRecoveryKey(agentId: string, passcode: string): Promise<{ recoveryKey: string } | { error: string }> {
   try {
     const { recoveryKey, status } = await api.newRecoveryKey(agentId, passcode);
@@ -1777,7 +1777,7 @@ export async function newRecoveryKey(agentId: string, passcode: string): Promise
   }
 }
 
-/** Keeps a locked Skish open until the host restarts, so that its scheduled tasks run while it is locked. */
+/** Keeps a private Skish open until the host restarts, so that its scheduled tasks run while it is locked. */
 export function setRunWhileLocked(agentId: string, on: boolean): Promise<boolean> {
   return attempt(async () => {
     await api.updateAgent(agentId, { runWhileLocked: on });
@@ -1831,7 +1831,7 @@ export function deleteProfileEntry(id: string): Promise<boolean> {
   return attempt(() => api.deleteMemory(id));
 }
 
-/** Locks a locked Skish in every session. */
+/** Locks a private Skish in every session. */
 export function lockAgent(agentId: string): Promise<boolean> {
   return attempt(async () => {
     await api.lockAgent(agentId);

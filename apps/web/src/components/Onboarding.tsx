@@ -41,7 +41,7 @@ export function Onboarding() {
     <AuthCard
       className="auth-card onboarding-card"
       title={name ? `Welcome, ${name}` : "Welcome to Skishes"}
-      intro={<p className="field-note">A few steps set up your first Skish. Everything here stays private to you.</p>}
+      intro={<p className="field-note">A few steps set up your first Skish. Only you see what you set up here.</p>}
     >
       <ol className="onboarding-steps" aria-label="Setup steps">
         {STEPS.map((item, index) => (

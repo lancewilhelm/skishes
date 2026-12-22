@@ -46,8 +46,8 @@ async function hostWithLockedSkish() {
   return { ...host, harness, journal, thread };
 }
 
-describe("a locked Skish is sealed from other Skishes", () => {
-  test("a coworker's tools find nothing of an open locked Skish, not even its name", async () => {
+describe("a private Skish is sealed from other Skishes", () => {
+  test("a coworker's tools find nothing of an open private Skish, not even its name", async () => {
     const { app, client, harness, journal, thread } = await hostWithLockedSkish();
     app.agents.update("default", { tools: { manage_agents: true } });
     const replies: Record<string, ToolReply> = {};
@@ -87,7 +87,7 @@ describe("a locked Skish is sealed from other Skishes", () => {
     expect((await client.listAgents()).find((agent) => agent.id === journal.id)?.name).toBe("Journal");
   });
 
-  test("a new chat without a Skish goes to one that is not locked, and a locked Skish runs no scripts", async () => {
+  test("a new chat without a Skish goes to one that is not locked, and a private Skish runs no scripts", async () => {
     const { client, journal } = await hostWithLockedSkish();
     expect((await client.createThread()).agentId).toBe("default");
     await expect(client.createScheduledTask(journal.id, { name: "Check", script: "scripts/check.sh", schedule: { type: "interval", everyMinutes: 60 } }))

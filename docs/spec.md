@@ -145,7 +145,7 @@ scripts, so the split does not change offline behavior.
       ├─ agent.json         settings, including the owner's host access grant; outside the sandbox
       ├─ AGENTS.md          instructions; outside the sandbox, edited via Skishes or `update_my_profile`
       ├─ avatar.<ext>       the agent's uploaded picture, if it has one
-      ├─ vault.bin          a locked Skish's encrypted conversations, memory, and instructions
+      ├─ vault.bin          a private Skish's encrypted conversations, memory, and instructions
       └─ workspace/         the agent's working folder: notes, scripts, outputs
 ```
 
@@ -460,7 +460,7 @@ through the host's proxy, with the person's local-network grants.
   New agents follow it, from the walkthrough, the **New Skish** window, `create_agent`, and
   `POST /api/agents` without any model fields. A list under the default shows every agent's
   choice, with its own picker, and **Move all to the default model** moves the rest, with **Undo**.
-  A locked Skish shows its lock there. While the model that it uses, its own or the default, runs on
+  A private Skish shows its lock there. While the model that it uses, its own or the default, runs on
   Claude Subscription, its row has a warning triangle that says what leaves the vault.
   - The default is saved with the person's preferences as `newAgentModel`, and `agent.json` records
     `followsDefaultModel`. An agent that follows it reads the default each time, so a change
@@ -2721,14 +2721,17 @@ reach the model, an agent's workspace, or a command's environment other than the
 
 Prompts, resources as browsable files, sampling, and roots are out of scope for now.
 
-### Locked Skishes
+### Private Skishes
 
 The first five slices are built, and the passcode for each Skish is being built (see **Slices**
-below). A person can lock a Skish behind its own passcode. Its chats, memory, and instructions are
+below). A person can make a Skish private, with its own passcode. Its chats, memory, and instructions are
 kept in an encrypted vault file, and they open only after the person types that passcode. It is
 for private conversations that the person does not want anyone to read: not someone holding their unlocked phone, not their other Skishes, and not something that copies the
 data folder. See the
 [2026-12-20 decision](decisions.md#2026-12-20-locked-skishes-keep-their-data-in-an-encrypted-vault).
+
+**Private** is the kind of Skish, and **locked** and **unlocked** say only whether a private Skish is
+closed or open right now. The code and the stored settings keep the older name `locked` for the kind.
 
 #### What the lock protects
 
@@ -2737,7 +2740,7 @@ data folder. See the
 | Someone who copies `skishes.db`, a backup, or the whole data folder. This includes a Skish with host access, another app on the machine, Time Machine, and a folder that syncs to a cloud service. | Someone who learns the passcode, or who watches the host's memory or changes the Skishes binary while the Skish is unlocked. The host owner can do both. |
 | Someone who uses the person's signed-in browser, phone, or PWA | The model provider, which sees every conversation, as it does for any Skish |
 | The person's other Skishes and their tools: `list_coworkers`, `message_agent`, groups, the `fleet_*` tools, and `list_agents` | What the Skish itself sends out, such as an email or an MCP call |
-| Places that show content outside the Skish: sidebar previews, notifications, search, and Usage | Copies made before the Skish was locked (see **Locking an existing Skish**) |
+| Places that show content outside the Skish: sidebar previews, notifications, search, and Usage | Copies made before the Skish was private (see **Making an existing Skish private**) |
 
 #### Why a vault and not a second host
 
@@ -2745,13 +2748,13 @@ A second Skishes host with its own `SKISHES_HOME` works today, but it does not s
 by itself: its `skishes.db` is just as readable. It is private only when its folder sits on an
 encrypted volume that is mounted while the host runs, and then everything on that volume is plain
 again. It also needs its own sign-in, address, PWA, and provider sign-ins, and its Skishes cannot
-share the person's About you block or skills. A vault gives each locked Skish the encryption, and
+share the person's About you block or skills. A vault gives each private Skish the encryption, and
 the person keeps one app. [deployment.md](deployment.md) can still describe a second host on an
 encrypted volume for someone who wants a whole separate staff.
 
 #### How the vault stores data
 
-Each locked Skish has one file, `people/<person-id>/agents/<agent-id>/vault.bin`. It holds a
+Each private Skish has one file, `people/<person-id>/agents/<agent-id>/vault.bin`. It holds a
 complete SQLite database, with the same tables that `skishes.db` uses for one Skish, encrypted as
 one piece with AES-256-GCM. Bun's `node:crypto` and `bun:sqlite` do all of it, so the vault needs
 no new dependency.
@@ -2760,12 +2763,12 @@ no new dependency.
   `AGENTS.md`), Skish notes, threads and their titles, messages, saved model context and
   summaries, outside reads and their search index, pending approvals and questions, scheduled
   tasks and their runs, and usage stats.
-- **No files yet.** A locked Skish refuses uploads and the files that tools make, with "A locked
+- **No files yet.** A private Skish refuses uploads and the files that tools make, with "A private
   Skish cannot keep files yet, because they would sit on disk unencrypted." **Planned:** each
   attachment as one encrypted file beside the vault, decrypted in memory for the model.
 - **Outside the vault,** in `agent.json`: the name, the avatar, the default model, and
   `locked: true`, so that the sidebar can list the Skish while it is locked. `skishes.db` holds no
-  rows for a locked Skish.
+  rows for a private Skish.
 - **Keys.** A random 256-bit key encrypts each vault. The `vault_locks` table of `skishes.db` holds
   that key sealed twice, each bound to the person and the Skish: with a key from the Skish's
   passcode (scrypt, N = 2^16, r = 8, about 70 ms and 64 MB once per unlock, joined with the device
@@ -2788,7 +2791,7 @@ no new dependency.
   is on (below). JavaScript can copy strings in memory, so
   this is a best effort, not a guarantee.
 - **No workspace at first.** A shell command or a file tool needs plain files on disk, so a
-  locked Skish's turns offer no commands or file tools (`files: false` on the turn), and the loop
+  private Skish's turns offer no commands or file tools (`files: false` on the turn), and the loop
   refuses one that the model calls anyway. Its instructions leave out pages and workspace scripts,
   and say that it cannot use files. It also never has the tools that write files or reach other
   Skishes: attachments, image generation, page records, skills, messaging, and managing agents
@@ -2797,7 +2800,7 @@ no new dependency.
   the person's integrations. A workspace that lives only in memory while unlocked comes later, if
   it is needed.
 - **Scheduled tasks while it is locked.** With no key in memory, nothing can read the vault, so its
-  scheduled tasks wait. **Run scheduled tasks while locked**, a setting on each locked Skish that
+  scheduled tasks wait. **Run scheduled tasks while locked**, a setting on each private Skish that
   starts off, keeps the key in the host's memory from the first unlock until the host restarts, in
   the way that an iPhone protects data "after first unlock". Its tasks then run with full memory
   and history and save into the vault, and each browser session still needs the passcode. After a
@@ -2805,9 +2808,9 @@ no new dependency.
   still holds only encrypted text. Reading the key would take reading the host process's memory,
   which the table above already lists. A private journaling Skish with a nightly prompt is the case
   that this setting is for. A turn that is running when an unlock ends finishes and saves first.
-- **No bots and no messages from other Skishes.** A locked Skish cannot have a Discord or Slack
+- **No bots and no messages from other Skishes.** A private Skish cannot have a Discord or Slack
   connection, because those apps have no lock. Other Skishes cannot message it (see below).
-- **Providers.** A locked Skish can use any provider. The model picker and the lock screen's setup
+- **Providers.** A private Skish can use any provider. The model picker and the lock screen's setup
   warn about the providers that put the conversation outside the vault on the host. Claude
   Subscription writes each request's instructions and messages to files in `$TMPDIR`
   (`apps/server/src/harness/chatgpt/claude-subscription.ts`) and deletes them afterward. A host
@@ -2819,14 +2822,14 @@ no new dependency.
   provider sees the conversation, as the table above says.
 
 A canary test proves the storage (`apps/server/test/vault.test.ts`). It writes a unique word into a
-locked Skish's chat over HTTP, runs a turn on the fake provider, stops the host, and then scans
+private Skish's chat over HTTP, runs a turn on the fake provider, stops the host, and then scans
 every file under `SKISHES_HOME`, including `skishes.db` and its write-ahead log, for the word's
 bytes and for the Skish's instructions. The test fails if it finds either anywhere. It runs on the
 fake provider, so it checks Skishes' own storage, not a provider's.
 
 #### How the store reaches a vault
 
-The store keeps one `skishes.db` and a vault for each open locked Skish. `bun:sqlite` runs each
+The store keeps one `skishes.db` and a vault for each open private Skish. `bun:sqlite` runs each
 query synchronously, so the store points its `db` at one vault for the length of one method call,
 and the 400 callers of the store do not change. `apps/server/src/store-vaults.ts` lists how each
 method finds its database:
@@ -2842,19 +2845,19 @@ session, with the vaults that the session unlocked, and a request without a sess
 vault. The chat runs each turn as its own Skish, so a turn reads its own vault and no other,
 whoever started it. A vault that the reader may not read answers as if it were closed, even while
 another session has it open. The scheduler and the other parts of the host that run on their own
-read every open vault. So a new route or tool cannot show a locked Skish's rows by accident.
+read every open vault. So a new route or tool cannot show a private Skish's rows by accident.
 `eventStream` checks each live event the same way before it sends it.
 
 Every other method uses `skishes.db` only. Usage, the fleet tools, groups, and conversations
-between Skishes leave a locked Skish out because its rows are not there. A call that another
-routed call makes keeps the outer call's database. A locked Skish whose vault is closed answers
+between Skishes leave a private Skish out because its rows are not there. A call that another
+routed call makes keeps the outer call's database. A private Skish whose vault is closed answers
 from an empty database that refuses writes, so its reads find nothing and a write fails with
 "This Skish is locked." A test fails when a public store method is in neither list. With no
-locked Skish on the host, every method runs as written.
+private Skish on the host, every method runs as written.
 
 #### The passcode
 
-- **Each locked Skish has its own passcode,** which the person chooses when they lock it. Nothing
+- **Each private Skish has its own passcode,** which the person chooses when they lock it. Nothing
   is set on the **You** page. A passcode opens only its own Skish, so learning one opens no other.
   Each unlock still opens one Skish in one browser session.
 - **One box with a strength meter.** A passcode needs at least 6 characters. The meter and the host
@@ -2874,7 +2877,7 @@ locked Skish on the host, every method runs as written.
   still does, so the warning stays. Opening such a vault on another machine, such as after a
   restore, needs the recovery key. A strong passcode needs no device key, so a restored vault
   opens with it.
-- **A recovery key for each Skish.** When a Skish is locked, Skishes shows its recovery key once,
+- **A recovery key for each Skish.** When a Skish becomes private, Skishes shows its recovery key once,
   as six groups of letters, and asks the person to save it. The recovery key can set a new
   passcode. A new one can be made with the passcode, and the old one then stops working. If the
   person loses both, the Skish's data cannot be recovered, and Skishes says so before the lock.
@@ -2883,24 +2886,24 @@ locked Skish on the host, every method runs as written.
 - After five wrong tries at one Skish, the host waits 30 seconds before the next try at it, and
   doubles the wait after each further wrong try, up to 15 minutes. Each Skish keeps its own count
   in `skishes.db`, so a restart does not reset it.
-- **The lock dialog** (`apps/web/src/components/LockDialog.tsx`) opens from **Create locked Skish**
-  in New Skish and from **Lock <name>** on the **Private lock** card, in three steps: the passcode
+- **The lock dialog** (`apps/web/src/components/LockDialog.tsx`) opens from **Create private Skish**
+  in New Skish and from **Make <name> private** on the **Private Skish** card, in three steps: the passcode
   with its meter and a second box to type it again, the recovery key, whose **Next** waits for
   **I saved it somewhere safe**, and this device's own unlock (see **Face ID and Touch ID** below).
-  The Skish is locked when the first step ends, so Escape and **Cancel** close the dialog only
+  The Skish is private when the first step ends, so Escape and **Cancel** close the dialog only
   before then. The dialog renders at the end of the page, because New Skish is a form too.
-- **Manage** (`apps/web/src/components/ManageLock.tsx`). A locked Skish's settings show one line
-  under **Private lock**, with its passcode's strength, the date of its recovery key, and its
+- **Manage** (`apps/web/src/components/ManageLock.tsx`). A private Skish's settings show one line
+  under **Private Skish**, with its passcode's strength, the date of its recovery key, and its
   passkeys. **Manage** opens a dialog with a row for each: **Change** the passcode, with the current
   passcode or the recovery key; **Make a new one** for the recovery key, which asks for the passcode
   and replaces the old key; **Remove** for each passkey; a row that adds this device's unlock, or
-  says why the page cannot; and **Unlock**, which takes the lock off for good and asks for the passcode. Escape goes back
+  says why the page cannot; and **Make not private**, which removes the passcode for good and asks for the passcode. Escape goes back
   to the rows and then closes the dialog, but a new recovery key stays on screen until the person
   checks **I saved it somewhere safe**. The status comes from `GET /api/agents/:id/lock`.
 
 #### Unlocking and locking again
 
-- Opening a locked Skish shows a passcode screen in place of each of its pages but You. The web
+- Opening a private Skish shows a passcode screen in place of each of its pages but You. The web
   app asks for none of its content until the host accepts the passcode
   (`apps/web/src/components/LockScreen.tsx`).
 - Unlocks live only in the host's memory, as a map from browser session to unlocked Skishes and
@@ -2917,11 +2920,11 @@ locked Skish on the host, every method runs as written.
 - **Lock** in the Skish's header, after its name or the thread's title, locks it in every session,
   and any session may press it, because locking shows nothing. The vault closes once no session has
   it unlocked and no answer or summary of the Skish is running.
-- Deleting a locked Skish needs the passcode first, as reading it does. Its folder goes to the trash
+- Deleting a private Skish needs the passcode first, as reading it does. Its folder goes to the trash
   with the vault file, which stays encrypted.
 - An unlock in one session does not open the Skish in another session. A second session sees the
   passcode screen, even while the vault is open for the first.
-- **Face ID and Touch ID.** A passkey opens one locked Skish. Adding one asks for the Skish's
+- **Face ID and Touch ID.** A passkey opens one private Skish. Adding one asks for the Skish's
   passcode and makes a passkey on the device with WebAuthn's PRF extension
   (`apps/web/src/passkey.ts`). The browser reads the passkey's PRF output for a random salt, and
   the host uses it, through HKDF, to wrap the Skish's vault key once more (`vault_passkeys` in
@@ -2941,9 +2944,9 @@ locked Skish on the host, every method runs as written.
   it offers a phone or a security key. A browser that does not say whether it has PRF finds out
   when the passkey is made, and the step then shows the same words.
 
-#### How a locked Skish works with other Skishes
+#### How a private Skish works with other Skishes
 
-A locked Skish is sealed in both directions.
+A private Skish is sealed in both directions.
 
 - **Other Skishes cannot see it.** `list_coworkers`, `list_agents`, and group suggestions leave
   it out. `message_agent`, `get_agent`, `update_agent`, and `start_group` answer as if it did not
@@ -2965,22 +2968,22 @@ A locked Skish is sealed in both directions.
   screen, and no avatar or row changes its size or place for it
   (`apps/web/src/components/LockedAvatar.tsx`). The sidebar lists none of its thread titles under
   it, even while it is unlocked.
-- **Notifications:** "A locked Skish sent a message", with no name and no text, for an answer or a
+- **Notifications:** "A private Skish sent a message", with no name and no text, for an answer or a
   scheduled report.
 - **Search:** the search dialog and `/api/search/messages` include it only in a session that has
   unlocked it.
 - **Usage:** its stats are in the vault, so Usage leaves it out.
 - **CLI:** `skishes ask` and `skishes chat` ask for the passcode without showing it, and ask again
   when the Skish locks during `skishes chat`. A message without `--agent` goes to the first Skish
-  that is not locked.
-- **Scheduled tasks:** a locked Skish cannot have a script task, because a script runs outside the
+  that is not private.
+- **Scheduled tasks:** a private Skish cannot have a script task, because a script runs outside the
   vault.
 - **The host log** already records no content, so it needs no change.
 
 #### Where the host checks the lock
 
 While a vault is open, the host still has to keep its content from other sessions and other
-Skishes. A session may open a Skish if the Skish is not locked, or if that session unlocked it and
+Skishes. A session may open a Skish if the Skish is not private, or if that session unlocked it and
 the unlock has not expired. The rule sits at five choke points, so that a new route cannot skip it
 by accident:
 
@@ -2990,19 +2993,19 @@ by accident:
 2. **HTTP.** `ownAgent()` in `apps/server/src/http.ts` becomes the check for every route that
    returns a Skish's content. Routes that need only its name and avatar use a separate metadata
    call.
-3. **Live events.** `eventStream` drops each event about a locked Skish that the session has not
+3. **Live events.** `eventStream` drops each event about a private Skish that the session has not
    unlocked. Today `EventBus` filters only by person.
 4. **Tools.** One function lists the Skishes that another Skish may see. `list_coworkers`,
    `message_agent`, groups, `manage_agents`, and the `fleet_*` tools all call it.
-5. **Push.** `push.ts` replaces the title and body for a locked Skish before it sends.
+5. **Push.** `push.ts` replaces the title and body for a private Skish before it sends.
 
-A census test walks every route in the HTTP table with a locked Skish and a session that has not
+A census test walks every route in the HTTP table with a private Skish and a session that has not
 unlocked it, and fails on any route that returns its content. A new route must be listed as
 checked or as metadata-only, or the test fails.
 
-#### Locking an existing Skish
+#### Making an existing Skish private
 
-**Private lock** on the Skish's settings page locks a Skish that already has history
+**Private Skish** on the Skish's settings page makes a Skish that already has history private
 (`PrivateLockCard.tsx`, `Vaults.lockExisting` in `apps/server/src/vault.ts`, and
 `apps/server/src/vault-move.ts`).
 
@@ -3011,14 +3014,14 @@ checked or as metadata-only, or the test fails.
   later, so the card names each one, and the person removes it first.
 - **What moves.** Its own threads (its feed, chats, task runs, and temporary chats) with their
   messages, outside reads, saved model context, and approvals, plus its scheduled tasks with their
-  runs, its own notes, and its instructions. Its attachments are deleted, because a locked Skish
+  runs, its own notes, and its instructions. Its attachments are deleted, because a private Skish
   keeps no files, and the card says how many.
 - **The order.** The rows are copied into a new vault, which is saved to `vault.bin`. Then
   `agent.json` marks the Skish locked and `AGENTS.md` is deleted. Only then are its rows deleted
   from `skishes.db`, with `secure_delete` on. Skishes rebuilds both search indexes, which keep the
   words of deleted rows until they are rebuilt, runs `VACUUM`, and empties the write-ahead log, so
   that no deleted text stays in the file. If the host stops partway, the next start finds plain
-  rows of a locked Skish that has a vault file and deletes them in the same way.
+  rows of a private Skish that has a vault file and deletes them in the same way.
 - **Update backups.** The copies in `backups/before-<version>/` lose the Skish's rows in the same
   way, so that they stay useful for rolling back an update. A copy from an older Skishes that
   lacks a table is left alone, and the card names it so that the person can delete it. Copies
@@ -3026,14 +3029,14 @@ checked or as metadata-only, or the test fails.
   text, and the card says so.
 - **What other Skishes already saw.** Its chats with other Skishes, its groups, and the About you
   entries that it saved stay in `skishes.db`, because other Skishes read them. The card lists each
-  one with **Delete**. The Skish leaves its groups when it is locked, because a group's new
+  one with **Delete**. The Skish leaves its groups when it becomes private, because a group's new
   messages would land in `skishes.db`. A chat with one other Skish stays, and neither can write to
-  it, because a locked Skish cannot message other Skishes and they cannot see it.
+  it, because a private Skish cannot message other Skishes and they cannot see it.
 
-**Unlock** in **Manage** removes the lock. It asks for the passcode again in a session that has the Skish open. Its rows go
+**Make not private** in **Manage** removes the lock. It asks for the passcode again in a session that has the Skish open. Its rows go
 back into `skishes.db` and its instructions back into `AGENTS.md`, as plain text, before
 `agent.json` stops marking it locked. Then its vault file is deleted. A stop in between leaves a
-locked Skish whose plain rows the next start deletes again, with its vault whole.
+private Skish whose plain rows the next start deletes again, with its vault whole.
 
 #### Slices
 
@@ -3041,38 +3044,38 @@ Each slice is used live before the next. Slices 1 and 2 kept the lock switch und
 slice 3 moved it out.
 
 1. **The vault, and storage that is routed per Skish. Built.** The vault format, the keys, saving,
-   and the store call from choke point 1. A test can create a locked Skish, but there is no UI
+   and the store call from choke point 1. A test can create a private Skish, but there is no UI
    yet. The riskiest assumption is that the code in `store.ts` and `chat.ts` can send one Skish's
    reads and writes to a second database without queries that join across Skishes, so this slice
    tests it first. It held: one method (`searchMessages`) calls another inside the vault, and no
    routed method needs a table from `skishes.db`. The turn's file tools, attachments, and About
    you saves are refused here too, because each would put text outside the vault. The pipe for
    Claude Subscription is not tried yet.
-   *Check:* the canary test, store tests that a locked Skish's rows are only in its vault, the test
+   *Check:* the canary test, store tests that a private Skish's rows are only in its vault, the test
    that lists every store method, and tests of the passcode, the recovery key, the device key, and
    the wait after wrong tries.
-2. **Create a locked Skish, unlock it, and lock it again. Built.** The passcode and recovery key on
+2. **Create a private Skish, unlock it, and lock it again. Built.** The passcode and recovery key on
    the **You** page, **Lock this Skish** in New Skish behind the **Locked Skishes** switch in Labs,
    the passcode screen, **Lock**, relocking when idle or hidden, the delay after wrong tries, and
    choke points 2 and 3 with the census test. The store, not each route, holds the rule: each
    request runs as its session, and each turn as its own Skish (see **How the store reaches a
-   vault**). A locked Skish also refuses Discord and Slack connections, and its message box has no
+   vault**). A private Skish also refuses Discord and Slack connections, and its message box has no
    attach button.
    *Check:* `apps/server/test/unlock.test.ts`: two sessions, the census, live events, and the
    expiry of unlocks. The census found nine leaking routes when the request's vaults were opened
    on purpose. Then `verify-skishes` in the browser and the CLI on 2026-12-20: a 6-digit code with
-   the device key in a file, the recovery key, a locked Skish made from New Skish, a chat, **Lock**,
+   the device key in a file, the recovery key, a private Skish made from New Skish, a chat, **Lock**,
    a wrong passcode, a restart and unlock, a second session (the CLI) that saw no thread, search
    hit, memory, or live event from the open Skish while its own events arrived, a relock about a
    minute after the page reported itself hidden, and the phone roster and lock screen.
 3. **Sealed from other Skishes, and every other place. Built.** Choke point 4 sits in
-   `Agents.get`: during another Skish's turn, a locked Skish does not exist, so every tool that
+   `Agents.get`: during another Skish's turn, a private Skish does not exist, so every tool that
    looks up a Skish by ID or lists them leaves it out, even while its vault is open. Choke point 5,
    the notification text, the CLI prompt, the warning in New Skish and the Skish's settings that
    Claude Subscription writes conversations to temporary files outside the vault, no script tasks, **Run scheduled tasks while locked**, and no thread
    titles in the sidebar. The lock switch left Labs.
    *Check:* `apps/server/test/sealed.test.ts` runs a scripted provider that makes the default
-   Skish call fifteen coworker, fleet, group, and search tools while the locked Skish is open, and
+   Skish call fifteen coworker, fleet, group, and search tools while the private Skish is open, and
    fails if any result holds its name or a canary. It failed when the hiding was turned off on
    purpose. A scripted provider stands in for the bench, because the bench's fake does not call
    tools on its own. Other tests cover the notification text, script tasks, the default Skish, and
@@ -3095,7 +3098,7 @@ slice 3 moved it out.
    chat, the task run, and `AGENTS.md` back, which the CLI listed after a restart.
 5. **Face ID and Touch ID,** with a passkey and PRF. **Built.**
    *Check:* `apps/server/test/passkey.test.ts`: a passkey that was added with the passcode opens a
-   locked Skish after the passcode changes and after a restart, a wrong output counts toward the
+   private Skish after the passcode changes and after a restart, a wrong output counts toward the
    wait, and a removed passkey opens nothing. Then `verify-skishes` on 2026-12-21 at `localhost`
    with Chrome's virtual authenticator, which acts as Touch ID with PRF: a wrong passcode could not
    add a passkey, the right one could, **Lock** showed the passcode screen with **Use Face ID or
@@ -3104,7 +3107,7 @@ slice 3 moved it out.
    again could not help until the page was hidden and shown. Both are fixed, with a unit test, and
    the run stayed unlocked 75 seconds after its last reload.
 
-6. **A passcode for each Skish,** on the host. **Built.** Each locked Skish's own passcode,
+6. **A passcode for each Skish,** on the host. **Built.** Each private Skish's own passcode,
    recovery key, passkeys, and count of wrong tries, the strength rule shared with the page, the
    device key for a weak or fair passcode, schema 54, and the routes under
    `/api/agents/:id/lock`. The passcode on the **You** page is gone. New Skish and the **Private
@@ -3117,7 +3120,7 @@ slice 3 moved it out.
    (weak, so the device key was mixed in) and showed Journal's recovery key, a wrong passcode
    failed and the right one opened it, Diary got a strong passcode with no device key, Journal's
    passcode did not open Diary and counted only against Diary, the **You** page had no passcode,
-   and the **Private lock** card locked the default Skish with no **You** page step. The run found
+   and the **Private Skish** card locked the default Skish with no **You** page step. The run found
    that the card dropped the recovery key once the Skish counted as locked, which is fixed. A
    restart, removing the lock, and locking again worked, and no file held the chat's canary. The
    CLI prompt needs a terminal, so the run skipped it.
@@ -3129,7 +3132,7 @@ slice 3 moved it out.
    **Weak** with the warning, a second copy that did not match was refused, **Next** on the
    recovery key waited for the box, Escape did nothing after the lock, the third step asked
    "Open Journal with Touch ID on this Mac?", **Use Touch ID** added a passkey labeled Mac, and
-   after a reload the passkey opened the Skish. At `127.0.0.1`, the **Private lock** card's dialog
+   after a reload the passkey opened the Skish. At `127.0.0.1`, the **Private Skish** card's dialog
    rated a four-word passcode **Strong**, with no device key, and its third step said that Face ID
    and Touch ID need the HTTPS address. The run found three bugs, all fixed: the dialog's form
    inside New Skish's form reloaded the page, Escape after the lock closed New Skish and the
@@ -3152,7 +3155,7 @@ slice 3 moved it out.
    locked showed an error toast, because the app asked for the Skish's MCP grants before it knew
    that the Skish was locked.
 
-**Out of scope for now:** a workspace for locked Skishes, hiding a locked Skish's name from its own
+**Out of scope for now:** a workspace for private Skishes, hiding a private Skish's name from its own
 person's sidebar, and locking single threads.
 
 ### Product backlog

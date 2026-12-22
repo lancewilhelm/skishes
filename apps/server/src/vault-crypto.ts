@@ -2,9 +2,9 @@ import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, scrypt, timing
 import { PASSCODE_MIN_LENGTH } from "@skishes/protocol";
 
 /**
- * The encryption behind locked Skishes, with no state of its own. Each locked Skish's passcode,
+ * The encryption behind private Skishes, with no state of its own. Each private Skish's passcode,
  * its recovery key, and each of its passkeys unwrap the vault's own key, which encrypts the vault
- * file. See "Locked Skishes" in docs/spec.md.
+ * file. See "Private Skishes" in docs/spec.md.
  */
 
 export interface ScryptParams {

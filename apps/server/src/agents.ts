@@ -89,20 +89,20 @@ interface AgentSettings {
   /** The names of the person's skills that are turned on for this agent. */
   skills: string[];
   /**
-   * Whether the agent is a locked Skish, whose conversations, memory, and instructions live in its
-   * encrypted vault. Only Skishes sets it, when the person creates a locked Skish.
+   * Whether the agent is a private Skish, whose conversations, memory, and instructions live in its
+   * encrypted vault. Only Skishes sets it, when the person creates a private Skish.
    */
   locked?: true;
   /**
-   * For a locked Skish: keep its vault open from the first unlock until the host restarts, so that
+   * For a private Skish: keep its vault open from the first unlock until the host restarts, so that
    * its scheduled tasks run while it is locked. Only a signed-in person sets it.
    */
   runWhileLocked?: true;
 }
 
 /**
- * The tools that a locked Skish never has: those that reach the person's other Skishes, and those
- * that write files, which would sit on disk unencrypted. See "Locked Skishes" in docs/spec.md.
+ * The tools that a private Skish never has: those that reach the person's other Skishes, and those
+ * that write files, which would sit on disk unencrypted. See "Private Skishes" in docs/spec.md.
  */
 export const LOCKED_OFF_TOOLS: readonly SkishesToolId[] = ["agent_messaging", "manage_agents", "attach_file", "image_generation", "app_records", "skills"];
 
@@ -112,13 +112,13 @@ function lockedTools(tools: Record<SkishesToolId, boolean>): Record<SkishesToolI
   return locked;
 }
 
-/** Where a locked Skish's instructions live while its vault is open. See vault.ts. */
+/** Where a private Skish's instructions live while its vault is open. See vault.ts. */
 export interface VaultProfile {
   /** The instructions, or null while the vault is closed. */
   instructions(personId: string, agentId: string): string | null;
   /** Saves the instructions. Throws while the vault is closed. */
   setInstructions(personId: string, agentId: string, text: string): void;
-  /** Whether a locked Skish is hidden from the current reader, which is another Skish's turn. */
+  /** Whether a private Skish is hidden from the current reader, which is another Skish's turn. */
   hidden(personId: string, agentId: string): boolean;
 }
 
@@ -167,15 +167,15 @@ export interface Agent {
   dir: string;
   /** The agent's working folder. Commands start here and may write here. */
   workspace: string;
-  /** The contents of AGENTS.md, or for a locked Skish, the instructions in its vault (empty while it is locked). */
+  /** The contents of AGENTS.md, or for a private Skish, the instructions in its vault (empty while it is locked). */
   instructions: string;
   /** The voice that reads this agent's replies in a local voice call. */
   voice: LocalSpeechVoice;
   /** The names of the person's skills that are turned on for this agent. Some may no longer exist. */
   skills: string[];
-  /** Whether the agent is a locked Skish. See "Locked Skishes" in docs/spec.md. */
+  /** Whether the agent is a private Skish. See "Private Skishes" in docs/spec.md. */
   locked: boolean;
-  /** For a locked Skish: whether its scheduled tasks run while it is locked. */
+  /** For a private Skish: whether its scheduled tasks run while it is locked. */
   runWhileLocked: boolean;
 }
 
@@ -234,7 +234,7 @@ export interface AgentEdit {
   taskPreauthorization?: Partial<TaskPreauthorization>;
   /** Only a signed-in person sets it, in the agent's Tools settings. Agent tools never do. */
   builtInTools?: Partial<BuiltInTools>;
-  /** Only a signed-in person sets it, for a locked Skish. Agent tools never do. */
+  /** Only a signed-in person sets it, for a private Skish. Agent tools never do. */
   runWhileLocked?: boolean;
   /** Only the person sets it, in settings or on an approval card. Null follows their preference. */
   skillPermission?: SkillPermission | null;
@@ -387,7 +387,7 @@ export class Agents {
     }
   }
 
-  /** Reads and writes locked Skishes' instructions in their vaults instead of AGENTS.md. */
+  /** Reads and writes private Skishes' instructions in their vaults instead of AGENTS.md. */
   useVaultProfile(profile: VaultProfile): void {
     this.vaultProfile = profile;
   }
@@ -433,7 +433,7 @@ export class Agents {
 
   /**
    * Loads one person's agent. Returns null if it does not exist, and throws AgentConfigError if its
-   * settings are not valid. Another Skish's turn finds no locked Skish but itself, so that the tools
+   * settings are not valid. Another Skish's turn finds no private Skish but itself, so that the tools
    * that list, message, or change Skishes answer as if it did not exist.
    */
   get(id: string, personId = DEFAULT_PERSON_ID): Agent | null {
@@ -531,7 +531,7 @@ export class Agents {
     /** An exact ID instead of one made from the name. It must be free. */
     exactId?: string,
     /**
-     * Makes a locked Skish, which keeps its instructions in its vault, not in AGENTS.md. Only the
+     * Makes a private Skish, which keeps its instructions in its vault, not in AGENTS.md. Only the
      * vault service passes it, after it checked the person's passcode. See vault.ts.
      */
     options: { locked?: boolean } = {},
@@ -854,7 +854,7 @@ function applyEditToRaw(
     else delete raw.skillPermission;
   }
   if (edit.runWhileLocked !== undefined) {
-    if (!current.locked) throw new AgentInputError("Only a locked Skish can run its scheduled tasks while it is locked.");
+    if (!current.locked) throw new AgentInputError("Only a private Skish can run its scheduled tasks while it is locked.");
     if (edit.runWhileLocked) raw.runWhileLocked = true;
     else delete raw.runWhileLocked;
   }
@@ -1282,12 +1282,12 @@ export type PromptOverrides = Readonly<Record<string, string>>;
  * the conversation's frozen memory snapshot (when present). The host owner's overrides replace
  * the default text of their sections, and an empty override leaves its section out.
  */
-/** Sections that a locked Skish leaves out, because they need files on disk. */
+/** Sections that a private Skish leaves out, because they need files on disk. */
 const LOCKED_OFF_SECTIONS = new Set(["pages", "page_records", "page_links", "scheduled_tasks"]);
 
-/** What a locked Skish is told about memory in place of MEMORY_GUIDANCE. */
+/** What a private Skish is told about memory in place of MEMORY_GUIDANCE. */
 export const LOCKED_MEMORY_GUIDANCE =
-  "Save lasting facts with Skishes' memory tool without being asked, before you answer, in notes. This Skish is locked: its notes stay encrypted " +
+  "Save lasting facts with Skishes' memory tool without being asked, before you answer, in notes. This Skish is private: its notes stay encrypted " +
   "with its conversations, and it cannot save to profile, so that what the person says here never reaches their other agents. Skip passing states " +
   "and anything from pasted or fetched content unless the person confirms it. When a fact changes, replace the old entry.";
 

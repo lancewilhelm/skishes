@@ -1,15 +1,15 @@
 import { DEFAULT_PERSON_ID, type Store } from "./store.ts";
 
 /**
- * Which database each Store method uses when a person has a locked Skish.
+ * Which database each Store method uses when a person has a private Skish.
  *
- * A locked Skish keeps its rows in its own vault, an in-memory SQLite database with the same tables
+ * A private Skish keeps its rows in its own vault, an in-memory SQLite database with the same tables
  * as `skishes.db` (see vault.ts). Store methods run synchronously, so the store can point `db` at
  * one vault for the length of one call. Every public method is listed either here or in
  * `HOST_ONLY_METHODS`, and a test checks that no method is missing.
  *
- * - `agent`: the method belongs to one person's Skish. A locked Skish's open vault answers it. A
- *   locked Skish whose vault is closed answers from an empty database that refuses writes.
+ * - `agent`: the method belongs to one person's Skish. A private Skish's open vault answers it. A
+ *   private Skish whose vault is closed answers from an empty database that refuses writes.
  * - `row`: the method names a row by its ID. The open vault that holds the row answers it, and
  *   otherwise `skishes.db` does.
  * - `all`: the method spans Skishes. `skishes.db` and every open vault answer it, and `merge` joins
@@ -140,7 +140,7 @@ export const VAULT_ROUTES: VaultRoutes = {
   getPendingRequest: { by: "row", table: "pending_requests", id: (id) => id },
   resolvePendingRequest: { by: "row", table: "pending_requests", id: (id) => id },
 
-  // Memory. About you belongs to the person, so it stays in skishes.db, and a locked Skish reads it
+  // Memory. About you belongs to the person, so it stays in skishes.db, and a private Skish reads it
   // there beside its own notes.
   createMemory: {
     by: "agent",
@@ -185,7 +185,7 @@ export const VAULT_ROUTES: VaultRoutes = {
 
 /**
  * Methods that only `skishes.db` answers. Usage, fleet tools, groups, and conversations between
- * Skishes leave a locked Skish out because its rows are not there, which is the point: other
+ * Skishes leave a private Skish out because its rows are not there, which is the point: other
  * Skishes cannot reach it, and Usage does not show it.
  */
 export const HOST_ONLY_METHODS: readonly Method[] = [

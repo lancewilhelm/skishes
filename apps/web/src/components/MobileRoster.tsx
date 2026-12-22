@@ -259,7 +259,7 @@ function RosterItem({
   const longPress = useLongPress(() => setMenuOpen(true));
   const fromRoot = { historyState: { skishesFromRoot: true } };
   const pinnedCount = isAgentRow(row) ? row.pinnedThreads.length : 0;
-  // The lock on the avatar says what a locked Skish's preview would, so its name stands alone.
+  // The lock on the avatar says what a private Skish's preview would, so its name stands alone.
   const nameOnly = isAgentRow(row) && Boolean(row.agent.locked) && !running;
   return (
     <div className={`roster-item${menuOpen ? " menu-open" : ""}${pinnedCount > 0 ? " has-threads" : ""}`}>

@@ -32,7 +32,7 @@ describe("sidebar model", () => {
     ]);
   });
 
-  test("shows a locked Skish with no line from its chats and no thread titles, even while it is open", () => {
+  test("shows a private Skish with no line from its chats and no thread titles, even while it is open", () => {
     const journal = { ...makeAgent("journal", "Journal"), locked: true as const, unlocked: true };
     const threads = [
       makeThread({ id: "feed", agentId: "journal", source: "feed", lastMessage: { role: "user", text: "my secret" } as ThreadSummary["lastMessage"] }),

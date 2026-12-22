@@ -25,13 +25,13 @@ export function PrivateLockCard({ agent }: { agent: AgentSummary }) {
     const failed = result.backupsFailed.length
       ? ` Skishes could not clean ${result.backupsFailed.length === 1 ? "one update backup" : `${result.backupsFailed.length} update backups`} (${result.backupsFailed.join(", ")}), so delete ${result.backupsFailed.length === 1 ? "it" : "them"} from the backups folder.`
       : "";
-    outcome.current = `${agent.name} is locked, and its plain copy is gone from skishes.db${result.backupsCleaned ? " and the update backups" : ""}.${failed}`;
+    outcome.current = `${agent.name} is private, and its plain copy is gone from skishes.db${result.backupsCleaned ? " and the update backups" : ""}.${failed}`;
     return { agentId: agent.id, recoveryKey: result.recoveryKey };
   };
 
   return (
     <section className="profile-card" aria-labelledby="private-lock-heading">
-      <div className="profile-card-head"><h3 id="private-lock-heading">Private lock</h3></div>
+      <div className="profile-card-head"><h3 id="private-lock-heading">Private Skish</h3></div>
       {agent.locked ? (
         <LockedSummary agent={agent} done={done} onManage={() => { setDone(null); setManaging(true); }} />
       ) : open && !locking ? (
@@ -39,12 +39,12 @@ export function PrivateLockCard({ agent }: { agent: AgentSummary }) {
       ) : (
         <div className="profile-row">
           <div>
-            {agent.name} is not locked
+            {agent.name} is not private
             <div className="field-note" role={done ? "status" : undefined}>
-              {done ?? "Lock it to keep its chats, notes, and instructions in an encrypted vault that only its own passcode opens."}
+              {done ?? "Make it private to keep its chats, notes, and instructions in an encrypted vault that only its own passcode opens."}
             </div>
           </div>
-          <button type="button" className="button" onClick={() => { setDone(null); setOpen(true); }}>{`Lock ${agent.name}`}</button>
+          <button type="button" className="button" onClick={() => { setDone(null); setOpen(true); }}>Make private</button>
         </div>
       )}
       {managing && <ManageLock agent={agent} onClose={(text) => { setManaging(false); setDone(text); }} />}
@@ -104,13 +104,13 @@ function AddLockForm({ agent, onLock, onDone }: {
       <p className="field-note">
         Skishes moves {agent.name}'s chats, notes, scheduled tasks, and instructions into an encrypted vault, then rewrites skishes.db
         and the update backups so that no plain copy stays in them.
-        {check.attachments > 0 && ` Its ${check.attachments === 1 ? "attachment is" : `${check.attachments} attachments are`} deleted, because a locked Skish keeps no files.`}
-        {" "}After the lock, it cannot use files, commands, skills, or other Skishes.
+        {check.attachments > 0 && ` Its ${check.attachments === 1 ? "attachment is" : `${check.attachments} attachments are`} deleted, because a private Skish keeps no files.`}
+        {" "}Once it is private, it cannot use files, commands, skills, or other Skishes.
       </p>
       <LockedProviderNote harness={agent.harness} />
       {check.blockers.length > 0 && (
         <div className="notice warn lock-blockers" role="alert">
-          <p>{agent.name} cannot be locked yet:</p>
+          <p>{agent.name} cannot be made private yet:</p>
           <ul className="lock-list">
             {check.blockers.map((blocker) => <li key={blocker}>{blocker}</li>)}
           </ul>
@@ -119,8 +119,8 @@ function AddLockForm({ agent, onLock, onDone }: {
       {shared > 0 && (
         <div className="lock-shared">
           <p className="field-note">
-            Other Skishes already read these, and a lock does not move them. Delete any that you want gone.
-            {check.sharedThreads.some((thread) => thread.kind === "group") && ` ${agent.name} leaves its groups when it is locked.`}
+            Other Skishes already read these, and making {agent.name} private does not move them. Delete any that you want gone.
+            {check.sharedThreads.some((thread) => thread.kind === "group") && ` ${agent.name} leaves its groups when it becomes private.`}
           </p>
           <ul className="lock-list">
             {check.sharedThreads.map((thread) => (
@@ -147,7 +147,7 @@ function AddLockForm({ agent, onLock, onDone }: {
       {error && <p className="field-note error" role="alert">{error}</p>}
       <div className="proposal-actions">
         {check.blockers.length === 0 && (
-          <button type="button" className="button primary" onClick={onLock}>{`Lock ${agent.name}`}</button>
+          <button type="button" className="button primary" onClick={onLock}>{`Make ${agent.name} private`}</button>
         )}
         <button type="button" className="button" onClick={() => onDone(null)}>Cancel</button>
       </div>
@@ -155,7 +155,7 @@ function AddLockForm({ agent, onLock, onDone }: {
   );
 }
 
-/** One line for a locked Skish: how strong its passcode is, its recovery key's date, and its passkeys. */
+/** One line for a private Skish: how strong its passcode is, its recovery key's date, and its passkeys. */
 function LockedSummary({ agent, done, onManage }: { agent: AgentSummary; done: string | null; onManage: () => void }) {
   const status = useStore((s) => s.lockStatus[agent.id] ?? null);
   useEffect(() => {
@@ -166,7 +166,7 @@ function LockedSummary({ agent, done, onManage }: { agent: AgentSummary; done: s
     <div className="profile-row">
       <div>
         <div className="lock-summary-title">
-          {agent.name} is locked {status && <StrengthPill strength={status.strength} suffix=" passcode" />}
+          {agent.name} is private {status && <StrengthPill strength={status.strength} suffix=" passcode" />}
         </div>
         <div className="field-note" role={done ? "status" : undefined}>
           {done ?? (status

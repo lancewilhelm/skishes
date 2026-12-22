@@ -357,7 +357,7 @@ export class ChatService {
   /** The title, agent, harness, and model choices of a new thread, from the agent's settings. */
   private newThreadSettings(agentId: string | undefined, choice: ThreadChoice, personId: string) {
     if (agentId === undefined) {
-      // A locked Skish is never the default, unless it is the person's only one.
+      // A private Skish is never the default, unless it is the person's only one.
       const agents = this.agents.list(personId);
       agentId = (agents.find((agent) => !agent.locked) ?? agents[0])?.id;
       if (!agentId) throw new ChatError(409, "Create an agent first.");
@@ -718,7 +718,7 @@ export class ChatService {
   ): Attachment {
     const owner = this.store.getThread(threadId);
     if (owner && this.store.isLocked(owner.personId, owner.agentId)) {
-      throw new ChatError(400, "A locked Skish cannot keep files yet, because they would sit on disk unencrypted.");
+      throw new ChatError(400, "A private Skish cannot keep files yet, because they would sit on disk unencrypted.");
     }
     if (input.bytes.byteLength === 0) throw new ChatError(400, "The file is empty.");
     if (input.bytes.byteLength > MAX_ATTACHMENT_BYTES) {
@@ -1911,7 +1911,7 @@ export class ChatService {
           : this.answerersFor(thread, text);
     const agent = this.loadAgent(answererId, thread.personId);
     if (!agent) throw new ChatError(409, `The agent "${answererId}" no longer exists.`);
-    // The default model can change while a locked Skish's vault is closed, when its feed cannot move.
+    // The default model can change while a private Skish's vault is closed, when its feed cannot move.
     if (thread.source === "feed" && agent.followsDefaultModel) {
       this.applyAgentChoices(threadId);
       thread = this.store.getThread(threadId)!;
@@ -2345,7 +2345,7 @@ export class ChatService {
     turnStartedAt: number;
     harnessId: string;
     cwd: string;
-    /** False for a locked Skish, which gets no commands or file tools. */
+    /** False for a private Skish, which gets no commands or file tools. */
     files?: false;
     access: AgentAccess;
     instructions: string;

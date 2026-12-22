@@ -560,7 +560,7 @@ interface MessagePatch {
   completedAt?: number | null;
 }
 
-/** Raised when a call needs a locked Skish's vault, and its vault is closed. */
+/** Raised when a call needs a private Skish's vault, and its vault is closed. */
 export class VaultLockedError extends Error {
   constructor(readonly personId: string, readonly agentId: string) {
     super("This Skish is locked. Unlock it with its passcode first.");
@@ -575,13 +575,13 @@ export class VaultLockedError extends Error {
 export interface Viewer {
   /** The session, as `streamScope` names it, or null for a turn. */
   session: string | null;
-  /** Set for a Skish's turn, which does not see other locked Skishes at all, not even their names. */
+  /** Set for a Skish's turn, which does not see other private Skishes at all, not even their names. */
   turn?: true;
   /** The keys (`vaultKey`) of the vaults that the viewer may read. */
   vaults: ReadonlySet<string>;
 }
 
-/** The key of one person's Skish in the store's set of locked Skishes. */
+/** The key of one person's Skish in the store's set of private Skishes. */
 export function vaultKey(personId: string, agentId: string): string {
   return `${personId}/${agentId}`;
 }
@@ -592,7 +592,7 @@ export class Store {
   private scope: Database | null = null;
   private readonly lockedAgents = new Set<string>();
   private readonly openVaults = new Map<string, Database>();
-  /** An empty database that refuses writes. It answers for a locked Skish whose vault is closed. */
+  /** An empty database that refuses writes. It answers for a private Skish whose vault is closed. */
   private sealedDb: Database | null = null;
   private readonly viewers = new AsyncLocalStorage<Viewer>();
   /**
@@ -619,9 +619,9 @@ export class Store {
     this.sealedDb?.close();
   }
 
-  // Locked Skishes
+  // Private Skishes
 
-  /** Records whether one person's Skish is locked. A locked Skish's rows live only in its vault. */
+  /** Records whether one person's Skish is locked. A private Skish's rows live only in its vault. */
   setLocked(personId: string, agentId: string, locked: boolean): void {
     if (locked) this.lockedAgents.add(vaultKey(personId, agentId));
     else this.lockedAgents.delete(vaultKey(personId, agentId));
@@ -636,12 +636,12 @@ export class Store {
   }
 
   /**
-   * Starts answering a locked Skish's calls from `db`, its decrypted vault. Brings the vault's
+   * Starts answering a private Skish's calls from `db`, its decrypted vault. Brings the vault's
    * tables up to this build's schema, and marks work that stopped while it was open as interrupted.
    */
   attachVault(personId: string, agentId: string, db: Database): void {
     const key = vaultKey(personId, agentId);
-    if (!this.lockedAgents.has(key)) throw new Error(`${key} is not a locked Skish.`);
+    if (!this.lockedAgents.has(key)) throw new Error(`${key} is not a private Skish.`);
     db.run("PRAGMA foreign_keys = ON");
     db.run("PRAGMA temp_store = MEMORY");
     this.within(db, () => {
@@ -684,13 +684,13 @@ export class Store {
     return this.viewers.exit(run);
   }
 
-  /** Whether the current viewer may read a locked Skish's vault. It does not say whether the vault is open. */
+  /** Whether the current viewer may read a private Skish's vault. It does not say whether the vault is open. */
   canView(personId: string, agentId: string): boolean {
     const viewer = this.viewers.getStore();
     return !viewer || viewer.vaults.has(vaultKey(personId, agentId));
   }
 
-  /** Whether the current reader is another Skish's turn, from which a locked Skish is hidden. */
+  /** Whether the current reader is another Skish's turn, from which a private Skish is hidden. */
   hidesAgent(personId: string, agentId: string): boolean {
     const viewer = this.viewers.getStore();
     return viewer?.turn === true && !viewer.vaults.has(vaultKey(personId, agentId));
@@ -743,7 +743,7 @@ export class Store {
       const original = (Store.prototype as unknown as Record<string, (...args: unknown[]) => unknown>)[name]!;
       const generator = original.constructor.name === "GeneratorFunction";
       self[name] = (...args: unknown[]) => {
-        // Without a locked Skish, and inside a routed call, the method runs as written.
+        // Without a private Skish, and inside a routed call, the method runs as written.
         if (this.scope || this.lockedAgents.size === 0) return original.apply(this, args);
         return this.route(route, original, generator, args);
       };
@@ -887,7 +887,7 @@ export class Store {
   }
 
   /**
-   * Gives each locked Skish its own passcode, recovery key, passkeys, and count of wrong tries,
+   * Gives each private Skish its own passcode, recovery key, passkeys, and count of wrong tries,
    * in place of one passcode for each person. A person's private key from schema 52 opened the
    * vaults of that time, so its tables are dropped only when nobody set one.
    */
@@ -946,7 +946,7 @@ export class Store {
   }
 
   /**
-   * Adds each person's private key for locked Skishes, and the table in which a vault keeps its
+   * Adds each person's private key for private Skishes, and the table in which a vault keeps its
    * Skish's instructions. The host database never holds rows in the second one.
    */
   private migrateToV52(): void {
@@ -4305,7 +4305,7 @@ export class Store {
     return this.getPendingRequest(id);
   }
 
-  // The lock of each locked Skish: its passcode and recovery key, which each wrap the vault's key
+  // The lock of each private Skish: its passcode and recovery key, which each wrap the vault's key
 
   getVaultLock(personId: string, agentId: string): StoredVaultLock | null {
     return this.one("SELECT * FROM vault_locks WHERE person_id = $personId AND agent_id = $agentId", { personId, agentId }, toVaultLock);
@@ -4354,7 +4354,7 @@ export class Store {
     })();
   }
 
-  /** The passkeys that open a locked Skish, oldest first. */
+  /** The passkeys that open a private Skish, oldest first. */
   listVaultPasskeys(personId: string, agentId: string): StoredVaultPasskey[] {
     return this.all(
       "SELECT * FROM vault_passkeys WHERE person_id = $personId AND agent_id = $agentId ORDER BY created_at, credential_id",
@@ -5440,7 +5440,7 @@ export function publicAttachment(attachment: StoredAttachment): Attachment {
   return pub;
 }
 
-/** A locked Skish's vault key, wrapped twice: with a key from its passcode and with one from its recovery key. */
+/** A private Skish's vault key, wrapped twice: with a key from its passcode and with one from its recovery key. */
 export interface StoredVaultLock {
   personId: string;
   agentId: string;
@@ -5458,7 +5458,7 @@ export interface StoredVaultLock {
   recoveryMadeAt: number;
 }
 
-/** A locked Skish's vault key, sealed with a key from one passkey's PRF output. */
+/** A private Skish's vault key, sealed with a key from one passkey's PRF output. */
 export interface StoredVaultPasskey {
   personId: string;
   agentId: string;

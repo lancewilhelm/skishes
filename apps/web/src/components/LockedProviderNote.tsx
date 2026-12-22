@@ -3,7 +3,7 @@ import { useId } from "react";
 import { InfoTip } from "./InfoTip.tsx";
 
 /**
- * Whether a provider puts a locked Skish's conversation outside its vault on this host. Claude
+ * Whether a provider puts a private Skish's conversation outside its vault on this host. Claude
  * Subscription passes each request to Claude Code through files in the temporary folder.
  */
 function leavesVault(harness: string | null | undefined): boolean {
@@ -12,7 +12,7 @@ function leavesVault(harness: string | null | undefined): boolean {
 
 const AFTERWARD = "Skishes deletes them afterward, but a crash or a disk snapshot can keep them. ChatGPT and the API providers write nothing on this host.";
 
-/** Warns about such a provider where the person picks a model for one locked Skish. */
+/** Warns about such a provider where the person picks a model for one private Skish. */
 export function LockedProviderNote({ harness }: { harness: string | null | undefined }) {
   if (!leavesVault(harness)) return null;
   return (
@@ -22,7 +22,7 @@ export function LockedProviderNote({ harness }: { harness: string | null | undef
   );
 }
 
-/** The same warning as a triangle, for a locked Skish's row in a list of Skishes. */
+/** The same warning as a triangle, for a private Skish's row in a list of Skishes. */
 export function LockedProviderTip({ agent, harness }: { agent: AgentSummary; harness: string | null | undefined }) {
   const id = useId();
   if (!agent.locked || !leavesVault(harness)) return null;

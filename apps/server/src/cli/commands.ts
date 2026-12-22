@@ -100,7 +100,7 @@ function readChoice(args: string[], i: number, choice: CliChoice): number {
 }
 
 /**
- * Opens a locked Skish for this CLI session, asking for its passcode in the terminal.
+ * Opens a private Skish for this CLI session, asking for its passcode in the terminal.
  * Does nothing for any other Skish. A Skish locks again after 5 idle minutes, as in the web app.
  */
 async function unlockIfLocked(api: SkishesClient, agentId: string | undefined): Promise<void> {
@@ -120,10 +120,10 @@ async function unlockIfLocked(api: SkishesClient, agentId: string | undefined): 
   }
 }
 
-/** A thread that this session cannot find may belong to a locked Skish, which `--agent` unlocks. */
+/** A thread that this session cannot find may belong to a private Skish, which `--agent` unlocks. */
 async function lockedThreadHint(api: SkishesClient, error: unknown): Promise<never> {
   if (error instanceof SkishesApiError && error.status === 404 && (await api.listAgents()).some((agent) => agent.locked && !agent.unlocked)) {
-    throw new CliError("That conversation does not exist, or it belongs to a locked Skish. Pass --agent <id> to unlock that Skish first.");
+    throw new CliError("That conversation does not exist, or it belongs to a private Skish. Pass --agent <id> to unlock that Skish first.");
   }
   throw error;
 }
@@ -238,7 +238,7 @@ export async function chat(args: string[]): Promise<number> {
         threadId ??= (await api.createThread(choice)).id;
         finishAnswer(await streamAnswer(api, threadId, line, terminalOutput, current.signal));
       } catch (error) {
-        // A locked Skish that locked itself while idle asks for the passcode again.
+        // A private Skish that locked itself while idle asks for the passcode again.
         const agentId = choice.agentId;
         const locked = error instanceof SkishesApiError && (error.status === 423 || error.status === 404) && agentId !== undefined &&
           (await api.listAgents()).some((agent) => agent.id === agentId && agent.locked && !agent.unlocked);
