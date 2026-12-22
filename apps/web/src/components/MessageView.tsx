@@ -35,7 +35,7 @@ import { MentionMark } from "./MentionMark.tsx";
 import { MessageActions } from "./MessageActions.tsx";
 import { PageReplyCard } from "./PageReplyCard.tsx";
 import { PendingRequestCard } from "./PendingRequestCard.tsx";
-import { openThread, useStore } from "../store.ts";
+import { openThread, useSiteIcons, useStore } from "../store.ts";
 import { formatTime } from "../dates.ts";
 
 const NO_AGENTS: AgentSummary[] = [];
@@ -197,7 +197,7 @@ function Mention({ agent }: { agent: MentionAgent }) {
 
 /** A message's text, with each web address as a link. An address on this host opens in this tab. */
 function WithLinks({ text }: { text: string }) {
-  const siteIcons = useStore((s) => s.preferences.siteIcons);
+  const siteIcons = useSiteIcons();
   return splitLinks(text).map((part, index) => {
     if (typeof part === "string") return <WithEmoji key={index} text={part} />;
     const newTab = placeFromHref(part.href) ? {} : { target: "_blank", rel: "noopener noreferrer" };
@@ -357,7 +357,7 @@ function AssistantMessage({
   // Only an answer that can name an agent renders again when the agents change.
   const agents = useStore((s) => (message.text.includes("@") ? s.agents : NO_AGENTS));
   const emoji = useStore((s) => s.emoji);
-  const siteIcons = useStore((s) => s.preferences.siteIcons);
+  const siteIcons = useSiteIcons();
   const blocks = useMemo(
     () => renderReply(message.text, loadedImages, complete, agents, siteIcons, emoji),
     [message.text, loadedImages, complete, agents, siteIcons, emoji],

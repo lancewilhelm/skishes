@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SETTINGS_PATHS } from "@skishes/protocol";
-import { placeFromPath, splitLinks } from "../src/links.ts";
+import { placeFromPath, splitLinks, mayShowSiteIcons } from "../src/links.ts";
 
 describe("places in Skishes", () => {
   test("a path names an agent's page, a thread, the You page, or a Settings section", () => {
@@ -33,4 +33,11 @@ describe("web addresses in the person's message", () => {
       expect(splitLinks(text)).toEqual(text ? [text] : []);
     }
   });
+});
+
+test("a private Skish's chat never asks for website icons, and an unknown one waits", () => {
+  const agents = [{ id: "helper" }, { id: "journal", locked: true }];
+  expect(mayShowSiteIcons(agents, "helper")).toBe(true);
+  expect(mayShowSiteIcons(agents, "journal")).toBe(false);
+  expect(mayShowSiteIcons([], "journal")).toBe(false);
 });

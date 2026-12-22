@@ -102,7 +102,7 @@ import { type AgentSettingsSection, conversationId, feedView, pathForView, type 
 import { useSyncExternalStore } from "react";
 import { avatarAccent } from "./accent.ts";
 import { setRestGaze } from "./avatar/gaze.ts";
-import { type Place, placeFromPath } from "./links.ts";
+import { mayShowSiteIcons, type Place, placeFromPath } from "./links.ts";
 import {
   applyAvatarAccent,
   applyPreferences,
@@ -559,6 +559,11 @@ function subscribe(listener: () => void): () => void {
 
 export function useStore<T>(select: (state: State) => T): T {
   return useSyncExternalStore(subscribe, () => select(state));
+}
+
+/** Whether links in the open chat show website icons. */
+export function useSiteIcons(): boolean {
+  return useStore((s) => s.preferences.siteIcons && mayShowSiteIcons(s.agents, s.view.agentId));
 }
 
 /** The walkthrough's last step survives a reload in this tab, such as after a Google sign-in. */

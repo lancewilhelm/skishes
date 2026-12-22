@@ -2,7 +2,7 @@ import type { Message, MessageCard, MessagingPlatform } from "@skishes/protocol"
 import { useMemo, useState } from "react";
 import { useLongPress } from "../hooks.ts";
 import { renderMarkdown } from "../markdown.ts";
-import { openThread, useStore } from "../store.ts";
+import { openThread, useSiteIcons, useStore } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { MarkdownBody } from "./MarkdownBody.tsx";
 import { MessageActions } from "./MessageActions.tsx";
@@ -84,7 +84,7 @@ export function FeedCard({
 }
 
 function CardText({ text }: { text: string }) {
-  const siteIcons = useStore((s) => s.preferences.siteIcons);
+  const siteIcons = useSiteIcons();
   const emoji = useStore((s) => s.emoji);
   const html = useMemo(() => renderMarkdown(text, undefined, siteIcons, emoji), [text, siteIcons, emoji]);
   if (!text.trim()) return null;

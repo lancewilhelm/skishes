@@ -46,7 +46,7 @@ import type { PendingRequestService } from "./requests.ts";
 import type { SkishesTools } from "./skishes-tools.ts";
 import type { HostLog } from "./host-log.ts";
 import { invokedSkillsNote, skillsInstructions, type SkillLibrary } from "./skills.ts";
-import { DEFAULT_PERSON_ID, publicAttachment, publicThread, vaultKey, type GroupWork, type OwedTurn, type Store, type StoredAttachment, type StoredMessageMeta, type StoredThread } from "./store.ts";
+import { DEFAULT_PERSON_ID, publicAttachment, publicThread, type GroupWork, type OwedTurn, type Store, type StoredAttachment, type StoredMessageMeta, type StoredThread } from "./store.ts";
 import { cleanTitle, excerpt, TITLE_INPUT_FROM_PERSON, TITLE_INSTRUCTIONS, TITLE_LENGTH, TITLE_TIMEOUT_MS, titleInput, wantsModelTitle } from "./titles.ts";
 
 export const NO_SCHEDULED_REPORT = "SKISHES_NO_REPORT";
@@ -771,10 +771,10 @@ export class ChatService {
         deleted++;
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
-        this.log?.record("warn", "host", `Skishes could not delete an old thread from another agent: ${detail}`, {
+        this.logFor(thread, () => this.log?.record("warn", "host", `Skishes could not delete an old thread from another agent: ${detail}`, {
           thread: thread.id,
           person: thread.personId,
-        });
+        }));
       }
     }
     return deleted;
@@ -795,10 +795,10 @@ export class ChatService {
         deleted++;
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
-        this.log?.record("warn", "host", `Skishes could not delete a temporary chat: ${detail}`, {
+        this.logFor(thread, () => this.log?.record("warn", "host", `Skishes could not delete a temporary chat: ${detail}`, {
           thread: thread.id,
           person: thread.personId,
-        });
+        }));
       }
     }
     return deleted;
@@ -934,7 +934,7 @@ export class ChatService {
         }
       } catch (error) {
         if (this.closing.signal.aborted) throw error;
-        console.error(`Skishes could not summarize thread ${threadId}:`, error);
+        this.logFor(threadId, () => console.error(`Skishes could not summarize thread ${threadId}:`, error));
       }
     }
     // A feed's summary is a feed card. A conversation between agents keeps its own.
@@ -1333,8 +1333,18 @@ export class ChatService {
       const updated = this.store.updateThread(threadId, { title });
       if (updated) this.publishThread(updated);
     } catch (error) {
-      if (!this.closing.signal.aborted) console.error(`Skishes could not write a title for thread ${threadId}:`, error);
+      if (!this.closing.signal.aborted) this.logFor(threadId, () => console.error(`Skishes could not write a title for thread ${threadId}:`, error));
     }
+  }
+
+  /**
+   * Reports a problem as the thread's Skish, so that the log leaves out a private Skish's details.
+   * A thread that is gone may have been a private one, so its details stay out too.
+   */
+  private logFor(of: string | StoredThread, report: () => void): void {
+    const thread = typeof of === "string" ? this.store.asHost(() => this.store.getThread(of)) : of;
+    if (thread) this.store.asAgent(thread.personId, thread.agentId, report);
+    else console.error("Skishes had a problem in a conversation that is deleted or locked.");
   }
 
   /**
@@ -1347,7 +1357,7 @@ export class ChatService {
     this.store.updateThread(threadId, { sessionId: null, memorySnapshot: null });
     if (thread.sessionId) {
       this.harnesses.get(thread.harness)?.deleteSession(thread.sessionId).catch((error: unknown) =>
-        console.error(`Skishes could not delete session ${thread.sessionId}:`, error)
+        this.logFor(thread, () => console.error(`Skishes could not delete session ${thread.sessionId}:`, error))
       );
     }
   }
@@ -1819,7 +1829,7 @@ export class ChatService {
       this.send(threadId, next.text, next.attachmentIds, { personId: next.personId, ...(next.workItOut ? { work: {} } : {}) });
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
-      this.log?.record("error", "turn", `Skishes could not send a waiting message: ${detail}`, { thread: threadId, person: next.personId });
+      this.logFor(threadId, () => this.log?.record("error", "turn", `Skishes could not send a waiting message: ${detail}`, { thread: threadId, person: next.personId }));
       this.sendNextFollowUp(threadId);
     }
   }
@@ -2162,10 +2172,9 @@ export class ChatService {
       else parentSignal.addEventListener("abort", onParentAbort, { once: true });
     }
     // The turn reads as its own Skish, so it sees its own vault and no other, whoever started it.
-    const viewer = { session: null, turn: true as const, vaults: new Set([vaultKey(thread.personId, agent.id)]) };
     // A temporary chat reads memory, but its guidance leaves out the tools that it hides.
     const base = this.measuredInstructions(thread.temporary ? { ...agent, tools: { ...agent.tools, memory: false, agent_messaging: false } } : agent, memorySnapshot ?? "");
-    const done = this.store.asViewer(viewer, () => this.runTurn({
+    const done = this.store.asAgent(thread.personId, agent.id, () => this.runTurn({
       personId: thread.personId,
       agentId: agent.id,
       agentName: agent.name,
@@ -2240,7 +2249,7 @@ export class ChatService {
         if (run?.resetSession) this.store.updateThread(threadId, { sessionId: null });
         if (run?.matchAgent) this.applyAgentChoices(threadId);
         if (run?.compacted) this.rollover(threadId);
-        else if (run?.overBudget) this.startCompaction(threadId).catch((error: unknown) => console.error(`Skishes could not compact thread ${threadId}:`, error));
+        else if (run?.overBudget) this.startCompaction(threadId).catch((error: unknown) => this.logFor(threadId, () => console.error(`Skishes could not compact thread ${threadId}:`, error)));
         if (shared && !options.delegation) {
           if (controller.signal.aborted) this.chains.delete(threadId);
           else {
@@ -2251,11 +2260,11 @@ export class ChatService {
           this.endStalledWork(threadId, assistantMessage.id);
         }
         if (shared && this.sharedOverBudget(threadId)) {
-          this.startCompaction(threadId).catch((error: unknown) => console.error(`Skishes could not compact thread ${threadId}:`, error));
+          this.startCompaction(threadId).catch((error: unknown) => this.logFor(threadId, () => console.error(`Skishes could not compact thread ${threadId}:`, error)));
         }
         this.sendNextFollowUp(threadId);
       })
-      .catch((error: unknown) => console.error(`The answer in thread ${threadId} failed:`, error));
+      .catch((error: unknown) => this.logFor(threadId, () => console.error(`The answer in thread ${threadId} failed:`, error)));
     this.running.set(threadId, { controller, done });
     if (isFirst && !shared && !thread.reportDraft && !thread.temporary && !thread.titleEdited && wantsModelTitle(thread.source)) {
       const from = options.delegation?.callerAgentName ?? TITLE_INPUT_FROM_PERSON;
@@ -2456,7 +2465,7 @@ export class ChatService {
           return [this.steeringMessage(threadId, followUp)];
         } catch (error) {
           const detail = error instanceof Error ? error.message : String(error);
-          this.log?.record("error", "turn", `Skishes could not add a steering message: ${detail}`, { thread: threadId, person: personId });
+          this.logFor(threadId, () => this.log?.record("error", "turn", `Skishes could not add a steering message: ${detail}`, { thread: threadId, person: personId }));
           return [];
         }
       });

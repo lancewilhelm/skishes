@@ -194,6 +194,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
   const held = () => restoredCopy !== null;
   const store = new Store(paths.db);
   store.recoverInterrupted();
+  log.hidesDetails = () => store.actsForPrivateSkish();
   if (!store.hostStepDone("memory-defaults-2026-12-10")) {
     const moved = migrateMemoryDefaults(paths.people);
     store.markHostStepDone("memory-defaults-2026-12-10");
@@ -291,6 +292,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     agents,
     deviceKeys: options.deviceKeys ?? hostDeviceKeys(paths.home),
     home: paths.home,
+    log,
     attachmentsDir: paths.attachments,
   });
   vaults.start(store.listPeople().map((person) => person.id));

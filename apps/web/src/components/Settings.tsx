@@ -1491,6 +1491,7 @@ function AppearancePane() {
         <span className="field-note">
           Puts each website's icon in front of links to it. Your Skishes host asks the website for its icon and keeps a
           copy, so the website can see the host's network address, but not when you read a message.
+          Links in a private Skish's chat show no icons.
         </span>
       </Switch>
 

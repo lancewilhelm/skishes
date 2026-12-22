@@ -111,7 +111,7 @@ describe("store routing for private Skishes", () => {
     const privateMethods = new Set([
       "all", "one", "migrate", "createMessageSearch", "pauseInterruptedWork", "writeAppSetting", "mcpUnknownOutcomes",
       "hostSettings", "updateBackupsToKeep", "within", "sealed", "installVaultRoutes", "route", "scopedIterator",
-      "setLocked", "isLocked", "isVaultOpen", "attachVault", "prepareVault", "detachVault", "openVaultKeys", "asViewer", "asHost", "canView", "hidesAgent", "vaultOfThread",
+      "setLocked", "isLocked", "isVaultOpen", "attachVault", "prepareVault", "detachVault", "openVaultKeys", "asViewer", "asAgent", "actsForPrivateSkish", "asHost", "canView", "hidesAgent", "vaultOfThread",
       "visibleVaults",
     ]);
     const known = new Set([...Object.keys(VAULT_ROUTES), ...HOST_ONLY_METHODS, ...privateMethods]);

@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { deleteThreadRows } from "./store.ts";
+import { deleteThreadRows, MCP_UNKNOWN_OUTCOMES, mcpOutcomeThread } from "./store.ts";
 
 /**
  * Moves one Skish's rows between `skishes.db` and its vault, for locking a Skish that already has
@@ -52,7 +52,75 @@ export function copyAgentRows(from: Database, to: Database, owner: Owner): numbe
       copied++;
     }
   }
+  addMcpOutcomes(to, mcpOutcomesOf(from, ownThreads(from, owner)));
   return copied;
+}
+
+function ownThreads(db: Database, owner: Owner): string[] {
+  return (db.query(OWN_THREADS).all(owner) as Array<{ id: string }>).map((row) => row.id);
+}
+
+/** One MCP call that got no answer: its key, from `mcpOutcomeKey`, and its arguments. */
+type McpOutcome = [key: string, args: string];
+
+function readMcpOutcomes(db: Database): McpOutcome[] {
+  const row = db.query("SELECT value FROM host_settings WHERE key = $key").get({ key: MCP_UNKNOWN_OUTCOMES }) as { value: string } | null;
+  return row ? (JSON.parse(row.value) as McpOutcome[]) : [];
+}
+
+function mcpOutcomesOf(db: Database, threads: readonly string[]): McpOutcome[] {
+  return readMcpOutcomes(db).filter(([key]) => threads.includes(mcpOutcomeThread(key)));
+}
+
+function saveMcpOutcomes(db: Database, outcomes: McpOutcome[]): void {
+  db.query(
+    `INSERT INTO host_settings (key, value, updated_at) VALUES ($key, $value, $now)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+  ).run({ key: MCP_UNKNOWN_OUTCOMES, value: JSON.stringify(outcomes), now: Date.now() });
+}
+
+function addMcpOutcomes(db: Database, added: McpOutcome[]): void {
+  if (added.length === 0) return;
+  const keys = new Set(added.map(([key]) => key));
+  saveMcpOutcomes(db, [...readMcpOutcomes(db).filter(([key]) => !keys.has(key)), ...added]);
+}
+
+function deleteMcpOutcomes(db: Database, threads: readonly string[]): void {
+  const saved = readMcpOutcomes(db);
+  const kept = saved.filter(([key]) => !threads.includes(mcpOutcomeThread(key)));
+  if (kept.length !== saved.length) saveMcpOutcomes(db, kept);
+}
+
+/**
+ * Copies the unanswered MCP calls of a private Skish's threads from `skishes.db`, where builds
+ * before 2026-12-22 saved them, into its vault. Returns the vault's thread IDs and how many it copied.
+ */
+export function copyStrayMcpOutcomes(host: Database, vault: Database, owner: Owner): { threads: string[]; copied: number } {
+  const threads = ownThreads(vault, owner);
+  const stray = mcpOutcomesOf(host, threads);
+  addMcpOutcomes(vault, stray);
+  return { threads, copied: stray.length };
+}
+
+/** Deletes what `copyStrayMcpOutcomes` copied, and clears it out of the database file. */
+export function deleteStrayMcpOutcomes(db: Database, threads: readonly string[]): void {
+  db.run("PRAGMA secure_delete = ON");
+  deleteMcpOutcomes(db, threads);
+  db.run("PRAGMA wal_checkpoint(TRUNCATE)");
+}
+
+/** Deletes a private Skish's unanswered MCP calls from an update backup, which may hold none. */
+export function scrubMcpOutcomes(path: string, threads: readonly string[]): void {
+  try {
+    const db = new Database(path, { strict: true });
+    try {
+      if (mcpOutcomesOf(db, threads).length > 0) deleteStrayMcpOutcomes(db, threads);
+    } finally {
+      db.close();
+    }
+  } catch {
+    // A backup that cannot be opened stays as it is. Opening the vault again tries once more.
+  }
 }
 
 /** Whether a database still holds any of a Skish's own rows. */
@@ -69,7 +137,8 @@ export function deleteAgentRows(db: Database, owner: Owner): string[] {
   db.run("PRAGMA foreign_keys = ON");
   db.run("PRAGMA secure_delete = ON");
   return db.transaction(() => {
-    const threads = (db.query(OWN_THREADS).all(owner) as Array<{ id: string }>).map((row) => row.id);
+    const threads = ownThreads(db, owner);
+    deleteMcpOutcomes(db, threads);
     // Skishes' own loop keeps each session's history by session, without a link to the thread.
     db.query(`DELETE FROM loop_items WHERE session_id IN (${OWN_SESSIONS})`).run(owner);
     for (const id of threads) deleteThreadRows(db, id);
