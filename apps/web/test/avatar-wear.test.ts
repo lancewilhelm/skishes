@@ -12,22 +12,23 @@ const draw = (shape: AvatarShape, wear: AvatarWear, at: WearPose) => outfit(shap
 const points = (paths: WearPath[]) => paths.flatMap((path) => [...path.d.matchAll(/[ML](\S+) ([^LMZ]+)/g)].map((m) => [Number(m[1]), Number(m[2])] as const));
 
 describe("what a bot wears", () => {
-  test("every piece draws on every shape in every pose, and stays near the body", () => {
+  // One test for each shape, because all of them together take longer than the time limit on a slow machine.
+  test.each([...AVATAR_SHAPES])("every piece draws on %s in every pose, and stays near the body", (shape) => {
     const poses = everyPose();
-    for (const shape of AVATAR_SHAPES) {
-      for (const place of WEAR_PLACES) {
-        for (const item of WEAR_ITEMS[place]) {
-          const worn = outfit(shape, { [place]: { item } });
-          for (let i = 0; i < poses.length; i += 7) {
-            const { yaw = 0, pitch = 0 } = poses[i]!;
-            const shapes = worn.shapes(pose(yaw, pitch))[0]!;
-            const all = points([...shapes.back, ...shapes.front]);
-            expect(all.length).toBeGreaterThan(0);
-            const reach = Math.max(...all.map(([x, y]) => Math.hypot(x, y)));
-            // NaN fails this too.
-            expect(reach).toBeLessThan(150);
-          }
+    for (const place of WEAR_PLACES) {
+      for (const item of WEAR_ITEMS[place]) {
+        const worn = outfit(shape, { [place]: { item } });
+        let fewest = Infinity, farthest = 0;
+        for (let i = 0; i < poses.length; i += 7) {
+          const { yaw = 0, pitch = 0 } = poses[i]!;
+          const shapes = worn.shapes(pose(yaw, pitch))[0]!;
+          const all = points([...shapes.back, ...shapes.front]);
+          fewest = Math.min(fewest, all.length);
+          // A NaN stays NaN here, and fails the check below.
+          farthest = Math.max(farthest, ...all.map(([x, y]) => Math.hypot(x, y)));
         }
+        expect(fewest, item).toBeGreaterThan(0);
+        expect(farthest, item).toBeLessThan(150);
       }
     }
   });
