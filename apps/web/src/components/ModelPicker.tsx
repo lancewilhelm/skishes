@@ -1,4 +1,4 @@
-import type { HarnessInfo, ModelInfo } from "@skishes/protocol";
+import type { AgentModelInput, HarnessInfo, ModelInfo } from "@skishes/protocol";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useDismiss, usePhoneLayout } from "../hooks.ts";
 import { providerChoices } from "../providers.ts";
@@ -9,6 +9,7 @@ import {
   modelInfo,
   modelName,
   openSettings,
+  useDefaultModel,
   useHarnesses,
   useStore,
 } from "../store.ts";
@@ -40,6 +41,8 @@ export function ModelPicker({
   switching = false,
   disabled = false,
   title,
+  ariaLabel,
+  shared,
 }: {
   value: ModelPickerValue;
   onChange: (change: Partial<ModelPickerValue>) => void;
@@ -55,6 +58,9 @@ export function ModelPicker({
   switching?: boolean;
   disabled?: boolean;
   title?: string;
+  ariaLabel?: string;
+  /** Offers the person's default model above the providers, for an agent that can follow it. */
+  shared?: SharedModel;
 }) {
   const all = useHarnesses();
   const harnesses = providers ?? all;
@@ -116,9 +122,12 @@ export function ModelPicker({
       models={models}
       modelOnly={modelOnly}
       switching={switching}
+      shared={shared}
       onChange={onChange}
     />
   );
+  const summary = modelSummary(harnesses, models, value);
+  const label = pill ?? (shared?.selected ? (shared.short ? "Default model" : `Default model · ${summary}`) : summary);
 
   return (
     <div className={pill === undefined ? "agent-model-picker" : "pill-root"} ref={root}>
@@ -129,9 +138,10 @@ export function ModelPicker({
         aria-expanded={open}
         disabled={disabled}
         title={title}
+        aria-label={ariaLabel && `${ariaLabel}: ${label}`}
         onClick={() => setOpen((was) => !was)}
       >
-        <span className={pill === undefined ? "model-trigger-label" : undefined}>{pill ?? modelSummary(harnesses, models, value)}</span>
+        <span className={pill === undefined ? `model-trigger-label${shared?.short && shared.selected ? " muted" : ""}` : undefined}>{label}</span>
         {pill === undefined ? (
           <span className="model-trigger-chevron" aria-hidden="true">
             <Icon name="down" size={15} />
@@ -214,6 +224,44 @@ export function ModelPickerField({ note, ...picker }: Parameters<typeof ModelPic
   );
 }
 
+interface SharedModel {
+  /** Whether the agent follows the default model now. */
+  selected: boolean;
+  value: ModelPickerValue;
+  onSelect: () => void;
+  /** Shows only "Default model" on the button, in a list where the default itself is already on screen. */
+  short?: boolean;
+}
+
+/** The picker for an agent's model, which is the person's default model or one of its own. */
+export function AgentModelPicker({
+  value,
+  onChange,
+  short,
+  ...field
+}: Omit<Parameters<typeof ModelPickerField>[0], "value" | "onChange" | "shared"> & {
+  value: AgentModelInput;
+  onChange: (model: AgentModelInput) => void;
+  short?: boolean;
+}) {
+  const defaultModel = useDefaultModel();
+  const { harness, model, effort, fast } = value.followsDefaultModel ? defaultModel : value;
+  const shown = { harness, model, effort, fast };
+  return (
+    <ModelPickerField
+      {...field}
+      value={shown}
+      onChange={(change) => onChange({ ...shown, ...change })}
+      shared={{
+        selected: value.followsDefaultModel === true,
+        value: defaultModel,
+        onSelect: () => onChange({ followsDefaultModel: true }),
+        short,
+      }}
+    />
+  );
+}
+
 /** The menu's two columns: the provider and model, then the reasoning level, fast mode, and plan usage. */
 function ModelChoices({
   value,
@@ -221,6 +269,7 @@ function ModelChoices({
   models,
   modelOnly,
   switching,
+  shared,
   onChange,
 }: {
   value: ModelPickerValue;
@@ -228,6 +277,7 @@ function ModelChoices({
   models: Record<string, ModelList>;
   modelOnly: boolean;
   switching: boolean;
+  shared?: SharedModel;
   onChange: (change: Partial<ModelPickerValue>) => void;
 }) {
   const harness = harnesses.find((h) => h.id === value.harness) ?? null;
@@ -249,6 +299,13 @@ function ModelChoices({
   return (
     <div className="menu-columns">
       <div className="menu-column">
+        {shared && (
+          <section>
+            <MenuItem selected={shared.selected} onClick={shared.onSelect}>
+              Default model<span className="muted"> · {modelSummary(harnesses, models, shared.value)}</span>
+            </MenuItem>
+          </section>
+        )}
         <section>
           <h3>Provider</h3>
           {choices.length === 0 && <Loading>Loading providers…</Loading>}
@@ -273,14 +330,14 @@ function ModelChoices({
         </section>
         <section className="models">
           <h3>Model</h3>
-          <MenuItem selected={value.model === null} onClick={() => pickModel(null)}>
+          <MenuItem selected={!shared?.selected && value.model === null} onClick={() => pickModel(null)}>
             Default{defaultModel ? <span className="muted"> · {defaultModel.name}</span> : null}
           </MenuItem>
           {list?.status === "loading" && <Loading>Loading models…</Loading>}
           {list?.status === "error" && <p className="menu-status error">{list.error}</p>}
           {list?.status === "ready" &&
             list.list.map((m) => (
-              <MenuItem key={m.id} selected={m.id === value.model} onClick={() => pickModel(m.id)}>
+              <MenuItem key={m.id} selected={!shared?.selected && m.id === value.model} onClick={() => pickModel(m.id)}>
                 {m.name}
               </MenuItem>
             ))}

@@ -452,19 +452,28 @@ through the host's proxy, with the person's local-network grants.
   one), a form for the first agent with a name and "What should it help with?" (which
   becomes its instructions), and an optional Google step. Once Google is connected, the
   person chooses whether the new agent may read Gmail and the calendar. The agent uses the
-  person's default model for new agents (see below), or the first ready provider,
+  person's default model (see below), or the first ready provider,
   preferring ChatGPT, with the provider's default model. Every agent can be deleted, and
   deleting the last one brings the walkthrough back.
-- **Default model for new agents.** In **Settings → Defaults**, each person can pick the
-  provider, model, reasoning level, and fast mode that the **New Skish** window and the
-  walkthrough start with. The choice is saved with the person's preferences as
-  `newAgentModel`, so it follows them between devices. While it is unset, or while its
-  provider is not ready, Skishes picks as the walkthrough does. `POST /api/agents` without a
-  `harness` also uses it. The form can still change the model, and saved agents keep
-  their own. An agent that makes another agent starts it the same way: `create_agent` without
-  a provider uses the person's default, and `list_agents` returns that default as
-  `newAgentDefault`. If the person has not picked one, it uses ChatGPT, or the host's first
-  provider when the host does not have ChatGPT.
+- **Default model.** In **Settings → Models**, each person picks one provider, model, reasoning
+  level, and fast mode for all of their agents. An agent follows this default model or has its own.
+  New agents follow it, from the walkthrough, the **New Skish** window, `create_agent`, and
+  `POST /api/agents` without any model fields. A list under the default shows every agent's
+  choice, with its own picker, and **Move all to the default model** moves the rest, with **Undo**.
+  - The default is saved with the person's preferences as `newAgentModel`, and `agent.json` records
+    `followsDefaultModel`. An agent that follows it reads the default each time, so a change
+    applies at once to all of them. Their feeds and new threads switch from the next message. Open
+    threads keep their model, and so do scheduled tasks with their own.
+  - A change to any one of an agent's four model fields gives it its own model, which starts from
+    the default. A request that asks for both returns an error.
+  - While no default is saved, the picker shows the first ready provider, preferring ChatGPT, with
+    its default model. Skishes saves that choice when the first agent follows it.
+  - The default stays in place while its provider is not ready, and the page says so. When its
+    provider is removed, the default moves to the replacement, like an agent's own model does.
+  - Agents from before this setting follow the default only if their model already equals it.
+    Every other one keeps its own, so an update changes no agent's model.
+  - An agent's tools can make an agent follow the default or stop, but cannot change the default.
+    `list_agents` returns it as `newAgentDefault`.
 - **Sidebar layout.** The top of the sidebar has a search icon and a `+` button that opens
   the **New Skish** window. The agent list sits directly below them.
   The bottom of the sidebar shows the signed-in person's initial and name, which open the
@@ -1521,7 +1530,8 @@ Inbox and the two sidebar modes.
 - **Feed model.** The feed answers with the agent's model settings: the provider, model,
   reasoning level, and fast mode under **Model** in the agent's **Profile**. Its message
   box has no model picker. Saving the profile moves the feed to those settings, or after
-  the current answer when one is running. Threads keep their own model picker.
+  the current answer when one is running. The feed of an agent that follows the default model
+  moves when the default changes. Threads keep their own model picker.
 - **Clear feed.** In the agent's **Profile**, **Clear feed** asks for confirmation before
   removing the feed's messages, cards, attachments, pending proposals, and its record of the
   outside content that it read. The next message

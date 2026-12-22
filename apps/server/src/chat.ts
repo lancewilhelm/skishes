@@ -830,11 +830,19 @@ export class ChatService {
     else this.applyAgentChoices(feed.id);
   }
 
+  /** Moves the feeds of the person's agents that follow the default model, after it changed. */
+  matchFeedsToDefault(personId: string): void {
+    for (const agent of this.agents.list(personId)) {
+      if (agent.followsDefaultModel) this.matchFeedToAgent(agent.id, personId);
+    }
+  }
+
   private applyAgentChoices(feedId: string): void {
     const feed = this.store.getThread(feedId);
     const agent = feed && this.loadAgent(feed.agentId, feed.personId);
     if (!feed || !agent) return;
     const harness = this.harnessOverride ?? agent.harness;
+    if (feed.harness === harness && feed.model === agent.model && feed.effort === agent.effort && feed.fast === agent.fast) return;
     const updated = this.store.updateThread(feed.id, {
       harness,
       model: agent.model,
@@ -1877,7 +1885,7 @@ export class ChatService {
     const text = rawText.trim();
     const attachmentIds = [...new Set(rawAttachmentIds)];
     if (!text && attachmentIds.length === 0 && !options.next) throw new ChatError(400, "The message is empty.");
-    const thread = this.store.getThread(threadId);
+    let thread = this.store.getThread(threadId);
     if (
       !thread ||
       (thread.reportDraft && options.trigger !== "schedule") ||
@@ -1902,6 +1910,11 @@ export class ChatService {
           : this.answerersFor(thread, text);
     const agent = this.loadAgent(answererId, thread.personId);
     if (!agent) throw new ChatError(409, `The agent "${answererId}" no longer exists.`);
+    // The default model can change while a locked Skish's vault is closed, when its feed cannot move.
+    if (thread.source === "feed" && agent.followsDefaultModel) {
+      this.applyAgentChoices(threadId);
+      thread = this.store.getThread(threadId)!;
+    }
     // Each turn there starts a new session on the answering agent's own model.
     const choice = shared
       ? { harness: this.harnessOverride ?? agent.harness, model: agent.model, effort: agent.effort, fast: agent.fast, sessionId: null }

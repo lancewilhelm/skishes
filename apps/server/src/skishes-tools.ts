@@ -43,7 +43,7 @@ import {
   type ThreadSource,
   type UpdateScheduledTaskRequest,
 } from "@skishes/protocol";
-import { type Agent, type AgentAccess, type AgentEdit, type Agents, summarizeAgentRole } from "./agents.ts";
+import { type Agent, type AgentAccess, type AgentEdit, type Agents, editsModel, summarizeAgentRole } from "./agents.ts";
 import { effectiveAccess } from "./command-access.ts";
 import { resolveScriptRunner } from "./script-runner.ts";
 import type { Apps } from "./apps.ts";
@@ -250,6 +250,11 @@ const PROFILE_FIELD_PROPERTIES = {
   fast: {
     type: "boolean",
     description: "Use the provider's fast mode by default.",
+  },
+  followsDefaultModel: {
+    type: "boolean",
+    description:
+      "true uses the person's default model from Settings → Models, and changes with it. Leave out harness, model, effort, and fast then. Setting any of those gives the agent its own model.",
   },
   network: {
     type: "boolean",
@@ -822,7 +827,7 @@ const SKISHES_TOOLS = [
   {
     name: "create_agent",
     description:
-      "Create an agent for this person. Leave out harness, model, effort, and fast so that it starts with the person's default for new agents (newAgentDefault in list_agents). Set them only when the person asks for something else. It cannot set writableFolders or readOnlyFolders, or grant manage_agents. It applies at once in chat and waits for the person's approval in scheduled runs.",
+      "Create an agent for this person. Leave out harness, model, effort, and fast so that it follows the person's default model (newAgentDefault in list_agents). Set them only when the person asks for something else. It cannot set writableFolders or readOnlyFolders, or grant manage_agents. It applies at once in chat and waits for the person's approval in scheduled runs.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: objectSchema(["name"], {
       id: {
@@ -2813,6 +2818,7 @@ export class SkishesTools {
           model: agent.model,
           effort: agent.effort,
           fast: agent.fast,
+          followsDefaultModel: agent.followsDefaultModel,
           network: agent.access.network,
           instructionsLength: agent.instructions.length,
           instructionsPreview: trimmed.length > 240 ? `${trimmed.slice(0, 240)}…` : trimmed,
@@ -2835,12 +2841,13 @@ export class SkishesTools {
     };
   }
 
-  /** What a new agent starts with: the person's choice in Settings → Defaults, or else Skishes' own. */
+  /** The model that a new agent follows: the person's default in Settings → Models, or else Skishes' own. */
   private newAgentDefault(personId: string): NewAgentModel & { chosenByPerson: boolean } {
-    const preferred = this.deps.store.getPreferences(personId).newAgentModel;
-    return preferred && this.deps.harnesses.has(preferred.harness)
-      ? { ...preferred, chosenByPerson: true }
-      : { harness: this.deps.agents.defaultHarness(), model: null, effort: null, fast: false, chosenByPerson: false };
+    const saved = this.deps.store.getPreferences(personId).newAgentModel;
+    return {
+      ...this.deps.agents.defaultModel(personId),
+      chosenByPerson: saved !== null && this.deps.harnesses.has(saved.harness),
+    };
   }
 
   private async handleCreateAgent(
@@ -3360,6 +3367,7 @@ export class SkishesTools {
     const updated = this.deps.agents.update(targetAgentId, edit, run.personId);
     if (edit.network === false) this.deps.computers?.stopAgent(updated);
     if (edit.name !== undefined) this.deps.chat.updateGroupNames(updated.id, run.personId);
+    if (editsModel(edit) || edit.followsDefaultModel !== undefined) this.deps.chat.matchFeedToAgent(updated.id, run.personId);
     if (edit.tools !== undefined) {
       this.deps.chat.resetSessionsForAgent(updated.id, run.personId);
     }
@@ -3413,6 +3421,7 @@ export class SkishesTools {
       model: agent.model,
       effort: agent.effort,
       fast: agent.fast,
+      followsDefaultModel: agent.followsDefaultModel,
       network: agent.access.network,
       builtInTools: agent.access.builtInTools,
       commands: describeAccess(this.accessOf(agent)),
@@ -3955,7 +3964,7 @@ function checkNonDelegableTools(
 }
 
 type AgentCreateInput = Required<Pick<AgentEdit, "name" | "harness" | "model" | "effort" | "fast" | "instructions">> &
-  Pick<AgentEdit, "memory" | "tools" | "network" | "avatar">;
+  Pick<AgentEdit, "followsDefaultModel" | "memory" | "tools" | "network" | "avatar">;
 
 function parseAgentCreate(
   args: Record<string, unknown>,
@@ -3967,6 +3976,9 @@ function parseAgentCreate(
     throw new ToolInputError("Give the new agent a name.");
   }
   const { edit } = parseProfileEdit(rest);
+  if (edit.followsDefaultModel && editsModel(edit)) {
+    throw new ToolInputError("Set followsDefaultModel or a model of its own, not both.");
+  }
   // Another provider starts on its own defaults, and so does another model.
   const sameProvider = edit.harness === undefined || edit.harness === defaults.harness;
   const sameModel = sameProvider && (edit.model === undefined || edit.model === defaults.model);
@@ -3978,6 +3990,7 @@ function parseAgentCreate(
       model: edit.model !== undefined ? edit.model : sameProvider ? defaults.model : null,
       effort: edit.effort !== undefined ? edit.effort : sameModel ? defaults.effort : null,
       fast: edit.fast ?? (sameModel && defaults.fast),
+      followsDefaultModel: edit.followsDefaultModel ?? !editsModel(edit),
       instructions: edit.instructions ?? "",
       ...(edit.network !== undefined ? { network: edit.network } : {}),
       ...(edit.memory ? { memory: edit.memory } : {}),
@@ -3992,6 +4005,7 @@ function describeAgentCreate(input: AgentCreateInput, exactId?: string): Approva
     { label: "Name", value: exactId ? `${input.name} (${exactId})` : input.name },
     { label: "Provider", value: input.model ? `${input.harness} · ${input.model}` : input.harness },
   ];
+  if (input.followsDefaultModel) rows.push({ label: "Default model", value: "Follows it" });
   if (input.effort) rows.push({ label: "Reasoning", value: input.effort });
   if (input.fast) rows.push({ label: "Fast mode", value: "On" });
   if (input.network !== undefined) {
@@ -4068,6 +4082,10 @@ function parseProfileEdit(args: Record<string, unknown>): { edit: AgentEdit; cha
   if (args.fast !== undefined) {
     edit.fast = optionalBoolean(args.fast, "fast")!;
     changedFields.push("fast");
+  }
+  if (args.followsDefaultModel !== undefined) {
+    edit.followsDefaultModel = optionalBoolean(args.followsDefaultModel, "followsDefaultModel")!;
+    changedFields.push("default model");
   }
   if (args.network !== undefined) {
     edit.network = optionalBoolean(args.network, "network")!;
@@ -4166,6 +4184,9 @@ function describeProfileEdit(current: Agent, edit: AgentEdit): ApprovalDetailRow
   }
   if (edit.fast !== undefined) {
     rows.push({ label: "Fast mode", value: edit.fast ? "On" : "Off" });
+  }
+  if (edit.followsDefaultModel !== undefined) {
+    rows.push({ label: "Default model", value: edit.followsDefaultModel ? "Follows it" : "Keeps its own model" });
   }
   if (edit.network !== undefined) {
     rows.push({ label: "Command network", value: edit.network ? "On" : "Off" });

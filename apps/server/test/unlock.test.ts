@@ -59,6 +59,22 @@ describe("unlocking a locked Skish", () => {
     expect(await seenBy(a)).toMatchObject({ unlocked: false, instructions: "" });
   });
 
+  test("the feed of a closed Skish takes the new default model with its next message", async () => {
+    const { app, a, agent } = await twoSessions();
+    await a.updatePreferences({ newAgentModel: { harness: "fake", model: "fake-small", effort: null, fast: false } });
+    await a.updateAgent(agent.id, { followsDefaultModel: true });
+    const feed = (await a.getFeed(agent.id)).thread;
+    expect(feed.model).toBe("fake-small");
+
+    await a.lockAgent(agent.id);
+    const next = { harness: "fake", model: "fake-large", effort: "high", fast: false };
+    await a.updatePreferences({ newAgentModel: next });
+    await a.unlockAgent(agent.id, PASSPHRASE);
+    await a.sendMessage(feed.id, "Which model is this?");
+    await app.chat.idle();
+    expect((await a.getThread(feed.id)).thread).toMatchObject(next);
+  });
+
   test("refuses the account password as a passcode", async () => {
     const { url, client: local } = startHost({ harnessOverride: "fake", harnesses: [new FakeHarness()], deviceKeys: new FileDeviceKeys(join(tempHome(), "key")) });
     await local.updateAccount({ newPassword: "a long account password" });

@@ -19,7 +19,7 @@ import {
 } from "@skishes/protocol";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { usePhoneLayout } from "../hooks.ts";
-import { newAgentChoice, providerChoices } from "../providers.ts";
+import { providerChoices } from "../providers.ts";
 import {
   api,
   closeSettings,
@@ -54,6 +54,7 @@ import { Icon, type IconName } from "./Icon.tsx";
 import { SearchField } from "./SearchField.tsx";
 import { Switch } from "./Switch.tsx";
 import { ConversationsPane } from "./ConversationsPane.tsx";
+import { ModelsPane } from "./ModelsPane.tsx";
 import { ComputersLabSettings } from "./ComputersLabSettings.tsx";
 import { ConfettiLab } from "./ConfettiLab.tsx";
 import { UpdatesPane } from "./UpdatesPane.tsx";
@@ -66,7 +67,6 @@ import { EmojiPane } from "./EmojiPane.tsx";
 import { PlanUsage, USAGE_PROVIDERS, UsageViewSetting } from "./PlanUsage.tsx";
 import { McpConnectionSettings, McpHostSettings } from "./McpConnectionSettings.tsx";
 import { personInitial } from "../person.ts";
-import { ModelPickerField } from "./ModelPicker.tsx";
 import { confirmAction } from "../confirm.ts";
 import { APP_TOP_PADDING_MAX, readAppTopPadding, writeAppTopPadding } from "../theme.ts";
 import { PALETTE_LABELS, PALETTES } from "../brand.ts";
@@ -110,7 +110,8 @@ const GROUPS: SectionGroup[] = [
   {
     label: "Your Skishes",
     items: [
-      { id: "defaults", icon: "spark", keywords: "model new skish conversations steer queue follow-up compact feeds thread titles" },
+      { id: "models", icon: "spark", keywords: "default model all skishes provider reasoning effort fast claude chatgpt" },
+      { id: "defaults", icon: "chat", keywords: "conversations steer queue follow-up compact feeds thread titles" },
       { id: "skills", icon: "note", keywords: "install search clawhub skills.sh" },
       { id: "emoji", icon: "reaction", keywords: "custom reactions react slackmojis picture upload meaning" },
       { id: "labs", icon: "flask", keywords: "experimental context stats voice calls confetti" },
@@ -183,7 +184,8 @@ export function Settings({ view }: { view: SettingsView }) {
     <SettingsHead section={activeSection} title={!isPhone}>
       {activeSection === "appearance" && <AppearancePane />}
       {activeSection === "voice" && localVoice && <VoicePane isOwner={isOwner} />}
-      {activeSection === "defaults" && <DefaultsPane isOwner={isOwner} />}
+      {activeSection === "models" && <ModelsPane />}
+      {activeSection === "defaults" && <ConversationsPane isOwner={isOwner} />}
       {activeSection === "skills" && <SkillsPane />}
       {activeSection === "emoji" && <EmojiPane />}
       {activeSection === "labs" && <LabsPane />}
@@ -1322,18 +1324,6 @@ const FONTS: Array<{ id: FontPreference; label: string; hint: string }> = [
   { id: "serif", label: "System serif", hint: "Serif · Classic" },
 ];
 
-// Your Skishes
-
-/** Settings → Defaults: the model that new Skishes start with, and how conversations behave. */
-function DefaultsPane({ isOwner }: { isOwner: boolean }) {
-  return (
-    <>
-      <NewSkishModel />
-      <ConversationsPane isOwner={isOwner} />
-    </>
-  );
-}
-
 // Host
 
 /** Settings → Access: which Skishes may run commands on the host, and the host's MCP switches. */
@@ -1357,41 +1347,6 @@ function HostFeaturesPane() {
       <h4 className="settings-group-heading">Local speech</h4>
       <p className="field-note">Voice calls use it. Each person turns calls on in Settings → Labs.</p>
       <LocalSpeechSetup />
-    </div>
-  );
-}
-
-/** The model that the New Skish window starts with. Saved per person, like appearance. */
-function NewSkishModel() {
-  const harnesses = useHarnesses();
-  const saved = useStore((s) => s.preferences.newAgentModel);
-  const fallback = newAgentChoice(harnesses, null);
-  const value = saved ?? fallback;
-  const savedReady = saved === null || harnesses.some((h) => h.id === saved.harness && h.ready);
-  const fallbackLabel = harnesses.find((h) => h.id === fallback.harness)?.label ?? fallback.harness;
-
-  return (
-    <div className="appearance-pane agents-pane">
-      <h4 className="settings-group-heading">New Skishes</h4>
-      <div className="field">
-        <span>Default model</span>
-        <ModelPickerField
-          value={value}
-          onChange={(change) => void updatePreferences({ newAgentModel: { ...value, ...change } })}
-          note={
-            saved === null
-              ? "Skishes picks the first ready provider, preferring ChatGPT, with its default model. Pick one to start every new Skish with it."
-              : savedReady
-                ? "New Skishes start with this model. You can still change it in the New Skish window, and Skishes that you already made keep their own."
-                : `This provider is not ready, so new Skishes start on ${fallbackLabel} until it is.`
-          }
-        />
-      </div>
-      {saved !== null && (
-        <button type="button" className="button agents-pane-reset" onClick={() => void updatePreferences({ newAgentModel: null })}>
-          Let Skishes choose
-        </button>
-      )}
     </div>
   );
 }

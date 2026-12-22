@@ -6,6 +6,9 @@ import {
   type WorkspaceListing,
   type WorkspaceSearchResult,
   type AgentInput,
+  type AgentModelInput,
+  defaultModelChoice,
+  type NewAgentModel,
   type AgentMemorySettings,
   type AgentMemorySnapshot,
   type PersonProfileSnapshot,
@@ -1576,9 +1579,41 @@ export async function uploadAgentAvatar(agentId: string, image: Blob): Promise<s
   }
 }
 
-export function saveAgent(id: string | null, input: AgentInput): Promise<AgentSummary | null> {
+/** The person's default model, which the agents that follow it use. */
+export function useDefaultModel(): NewAgentModel {
+  const harnesses = useHarnesses();
+  const saved = useStore((s) => s.preferences.newAgentModel);
+  return defaultModelChoice(harnesses, saved);
+}
+
+/** Changes the default model. New chats with the agents that follow it start with it, ahead of the last choice in the pill. */
+export async function setDefaultModel(choice: NewAgentModel): Promise<void> {
+  await updatePreferences({ newAgentModel: choice });
+  forgetChoices(state.agents.filter((agent) => agent.followsDefaultModel).map((agent) => agent.id));
+  await attempt(loadAgents);
+}
+
+/** Changes the models of several agents. Returns false, after it reports the error, when one could not be saved. */
+export async function saveAgentModels(changes: { id: string; model: AgentModelInput }[]): Promise<boolean> {
+  const results = await Promise.allSettled(changes.map(({ id, model }) => api.updateAgent(id, model)));
+  forgetChoices(changes.map(({ id }) => id));
+  await attempt(loadAgents);
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed) report(failed.reason);
+  return !failed;
+}
+
+function forgetChoices(agentIds: string[]): void {
+  for (const id of agentIds) rememberChoice(id, null);
+  if (state.view.agentId && agentIds.includes(state.view.agentId)) set({ draft: {} });
+}
+
+/** Creates an agent when `id` is null, or changes the fields in `input`. */
+export function saveAgent(id: null, input: AgentInput): Promise<AgentSummary | null>;
+export function saveAgent(id: string, input: Partial<AgentInput>): Promise<AgentSummary | null>;
+export function saveAgent(id: string | null, input: Partial<AgentInput>): Promise<AgentSummary | null> {
   return attemptOrNull(async () => {
-    const agent = id ? await api.updateAgent(id, input) : await api.createAgent(input);
+    const agent = id ? await api.updateAgent(id, input) : await api.createAgent(input as AgentInput);
     // New defaults apply to the next new chat, ahead of the last choice in the pill.
     rememberChoice(agent.id, null);
     if (agent.id === state.view.agentId) set({ draft: {} });

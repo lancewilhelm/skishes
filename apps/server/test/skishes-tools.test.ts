@@ -849,12 +849,19 @@ describe("Manage other agents (list_agents, get_agent, create_agent, update_agen
     const choice = { harness: "claude", model: "opus", effort: "high", fast: true };
     await client.updatePreferences({ newAgentModel: choice });
     expect((await callTool(req, "list_agents")).data.newAgentDefault).toEqual({ ...choice, chosenByPerson: true });
-    expect(await create({ name: "Plain", instructions: "Teach me things." })).toMatchObject(choice);
+    expect(await create({ name: "Plain", instructions: "Teach me things." })).toMatchObject({ ...choice, followsDefaultModel: true });
     expect(await create({ name: "Same provider", harness: "claude" })).toMatchObject(choice);
-    expect(await create({ name: "Lower effort", effort: "low" })).toMatchObject({ ...choice, effort: "low" });
+    expect(await create({ name: "Lower effort", effort: "low" })).toMatchObject({ ...choice, effort: "low", followsDefaultModel: false });
     // Another model or provider does not take the default's reasoning level or fast mode.
     expect(await create({ name: "Other model", model: "haiku" })).toMatchObject({ harness: "claude", model: "haiku", effort: null, fast: false });
     expect(await create({ name: "Other provider", harness: "codex" })).toMatchObject({ harness: "codex", model: null, effort: null, fast: false });
+
+    // update_agent moves an agent and its feed to the default model.
+    const other = (await client.listAgents()).find((agent) => agent.name === "Other provider")!;
+    expect((await client.getFeed(other.id)).thread.harness).toBe("codex");
+    expect((await callTool(req, "update_agent", { agentId: other.id, followsDefaultModel: true })).isError).toBeFalsy();
+    expect((await client.getFeed(other.id)).thread).toMatchObject(choice);
+    expect((await callTool(req, "update_agent", { agentId: other.id, followsDefaultModel: true, model: "haiku" })).isError).toBe(true);
     codex.release();
     await app.chat.idle();
   });

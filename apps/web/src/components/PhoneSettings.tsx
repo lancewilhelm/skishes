@@ -1,8 +1,7 @@
-import { SETTINGS_SECTIONS, type SettingsSection } from "@skishes/protocol";
+import { defaultModelChoice, SETTINGS_SECTIONS, type SettingsSection } from "@skishes/protocol";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { readMobileHistoryState } from "../mobile.ts";
 import { personInitial } from "../person.ts";
-import { newAgentChoice } from "../providers.ts";
 import { backInSettings, closeSettings, openSettings, openYou, useAuth, useStore } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { SearchField } from "./SearchField.tsx";
@@ -130,8 +129,8 @@ function SectionStatus({ section }: { section: SettingsSection }) {
     switch (section) {
       case "appearance":
         return THEME_LABELS[s.preferences.theme];
-      case "defaults": {
-        const choice = newAgentChoice(s.harnesses ?? [], s.preferences.newAgentModel);
+      case "models": {
+        const choice = defaultModelChoice(s.harnesses ?? [], s.preferences.newAgentModel);
         return s.harnesses?.find((harness) => harness.id === choice.harness && harness.ready)?.label ?? null;
       }
       case "skills":

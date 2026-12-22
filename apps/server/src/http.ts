@@ -52,6 +52,7 @@ import {
   type UpdateSettingsPatch,
   type UpdateThreadRequest,
   type LockStatus,
+  defaultModelChoice,
 } from "@skishes/protocol";
 import { requestHeader } from "./legacy.ts";
 import { closeSync, createReadStream, fstatSync, readSync } from "node:fs";
@@ -64,6 +65,7 @@ import {
   AgentInputError,
   AgentNotFoundError,
   type Agents,
+  editsModel,
   PROMPT_SECTIONS,
   promptSectionWhen,
 } from "./agents.ts";
@@ -626,6 +628,10 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         if (patch.newAgentModel) chat.checkHarness(patch.newAgentModel.harness, null);
         const preferences = options.store.updatePreferences(patch, ctx.person.id);
         bus.publish({ type: "preferences.changed", preferences }, ctx.person.id);
+        if (patch.newAgentModel !== undefined) {
+          chat.matchFeedsToDefault(ctx.person.id);
+          bus.publish({ type: "agents.changed" }, ctx.person.id);
+        }
         return json(preferences);
       }),
     },
@@ -810,19 +816,23 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const body = await readJson(req);
         const edit = readAgentEdit(body, ctx);
         if (body.passcode !== undefined && typeof body.passcode !== "string") throw new ChatError(400, "passcode must be a string.");
-        // Without a harness, the agent takes the person's default model for new agents.
-        const preferred = edit.harness === undefined ? options.store.getPreferences(ctx.person.id).newAgentModel : null;
-        const harness = edit.harness ?? (preferred && options.harnesses.has(preferred.harness) ? preferred.harness : undefined);
-        const fallback = harness === preferred?.harness ? preferred : null;
-        if (edit.name === undefined || harness === undefined) {
-          throw new ChatError(400, "Give the agent a name and a harness.");
+        if (edit.name === undefined) throw new ChatError(400, "Give the agent a name.");
+        if (edit.followsDefaultModel && editsModel(edit)) {
+          throw new ChatError(400, "Choose the default model or a model of its own, not both.");
         }
+        // Without a model of its own, the agent follows the person's default model.
+        const followsDefaultModel = edit.followsDefaultModel ?? !editsModel(edit);
+        if (edit.harness === undefined) await saveDefaultModel(ctx.person.id);
+        const base = edit.harness === undefined
+          ? options.agents.defaultModel(ctx.person.id)
+          : { harness: edit.harness, model: null, effort: null, fast: false };
         const input = {
           name: edit.name,
-          harness,
-          model: edit.model !== undefined ? edit.model : (fallback?.model ?? null),
-          effort: edit.effort !== undefined ? edit.effort : (fallback?.effort ?? null),
-          fast: edit.fast ?? fallback?.fast ?? false,
+          harness: base.harness,
+          model: edit.model !== undefined ? edit.model : base.model,
+          effort: edit.effort !== undefined ? edit.effort : base.effort,
+          fast: edit.fast ?? base.fast,
+          followsDefaultModel,
           instructions: edit.instructions ?? "",
           ...(edit.network !== undefined ? { network: edit.network } : {}),
           ...(edit.avatar ? { avatar: edit.avatar } : {}),
@@ -852,10 +862,11 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const id = req.params.id!;
         // Keeping a locked Skish open needs its passcode in this session, as reading it does.
         if (edit.runWhileLocked !== undefined) ownAgent(id, ctx);
+        if (edit.followsDefaultModel) await saveDefaultModel(ctx.person.id);
         const agent = options.agents.update(id, edit, ctx.person.id);
         if (edit.tools !== undefined || edit.builtInTools !== undefined) chat.resetSessionsForAgent(agent.id, ctx.person.id);
         if (edit.name !== undefined) chat.updateGroupNames(agent.id, ctx.person.id);
-        if ([edit.harness, edit.model, edit.effort, edit.fast].some((value) => value !== undefined)) {
+        if (editsModel(edit) || edit.followsDefaultModel !== undefined) {
           chat.matchFeedToAgent(agent.id, ctx.person.id);
         }
         if (edit.network === false) options.computers.stopAgent(agent);
@@ -1756,6 +1767,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       model: agent.model,
       effort: agent.effort,
       fast: agent.fast,
+      followsDefaultModel: agent.followsDefaultModel,
       instructions: agent.instructions,
       memory: agent.memory,
       tools: agent.tools,
@@ -1771,6 +1783,16 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       skills: agent.skills,
       ...(agent.locked ? { locked: true as const, unlocked: isUnlocked(agent), runWhileLocked: agent.runWhileLocked } : {}),
     };
+  }
+
+  /** Saves a first default model for a person without one, so that an agent can follow it. */
+  async function saveDefaultModel(personId: string): Promise<void> {
+    if (options.store.getPreferences(personId).newAgentModel) return;
+    const choice = defaultModelChoice(await Promise.all([...options.harnesses.values()].map(probeHarness)), null);
+    // The person may have picked one while the providers answered.
+    if (!options.harnesses.has(choice.harness) || options.store.getPreferences(personId).newAgentModel) return;
+    const preferences = options.store.updatePreferences({ newAgentModel: choice }, personId);
+    bus.publish({ type: "preferences.changed", preferences }, personId);
   }
 
   function ownerForModelProviders(ctx: AuthContext): void {
@@ -1794,6 +1816,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       edit.harness = body.harness;
     }
     Object.assign(edit, readModelSettings(body));
+    readField(body, edit, "followsDefaultModel", isFlag, "followsDefaultModel must be true or false.");
     if (body.network !== undefined) {
       if (ctx.sessionId === null) throw new AuthError(403, "Sign in to change command networking.");
       if (typeof body.network !== "boolean") throw new ChatError(400, "Network access must be true or false.");

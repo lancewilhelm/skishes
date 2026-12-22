@@ -3,6 +3,7 @@ import {
   formatScheduleSummary,
   type AgentAvatar as Avatar,
   type AgentInput,
+  type AgentModelInput,
   type AgentSummary,
 } from "@skishes/protocol";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
@@ -14,6 +15,7 @@ import {
   loadAgentMemory,
   loadAgentTasks,
   modelName,
+  useDefaultModel,
   openAgentSettings,
   openSettings,
   openYou,
@@ -31,7 +33,7 @@ import { ArtifactsPane } from "./ArtifactsPane.tsx";
 import { AvatarEditor } from "./AvatarEditor.tsx";
 import { ConnectionsPane } from "./ConnectionsPane.tsx";
 import { MemoryPane } from "./MemoryPane.tsx";
-import { ModelPickerField, type ModelPickerValue } from "./ModelPicker.tsx";
+import { AgentModelPicker } from "./ModelPicker.tsx";
 import { LockedProviderNote } from "./LockedProviderNote.tsx";
 import { PrivateLockCard } from "./PrivateLockCard.tsx";
 import { ScheduledTasksPane } from "./ScheduledTasksPane.tsx";
@@ -67,7 +69,9 @@ export function AgentSettingsPage({
   return <AgentProfile key={agent.id} agent={agent} />;
 }
 
-interface Draft extends ModelPickerValue {
+interface Draft {
+  /** The model that the person picked here and that is not saved yet. Null shows and keeps the agent's own. */
+  model: AgentModelInput | null;
   name: string;
   avatar: Avatar;
   instructions: string;
@@ -82,10 +86,7 @@ function draftOf(agent: AgentSummary): Draft {
   return {
     name: agent.name,
     avatar: agent.avatar,
-    harness: agent.harness,
-    model: agent.model,
-    effort: agent.effort,
-    fast: agent.fast,
+    model: null,
     instructions: agent.instructions,
     network: agent.network ?? true,
   };
@@ -120,12 +121,9 @@ function useAutosave(agent: AgentSummary, canChangeNetwork: boolean) {
       return;
     }
     const networkChanged = canChangeNetwork && next.network !== savedNetwork.current;
-    const input: AgentInput = {
+    const input: Partial<AgentInput> = {
       name: next.name.trim(),
-      harness: next.harness,
-      model: next.model,
-      effort: next.effort,
-      fast: next.fast,
+      ...next.model,
       instructions: next.instructions,
       ...(next.avatar.kind !== "image" ? { avatar: next.avatar } : {}),
       ...(networkChanged ? { network: next.network } : {}),
@@ -135,6 +133,11 @@ function useAutosave(agent: AgentSummary, canChangeNetwork: boolean) {
       if (result) savedNetwork.current = result.network ?? next.network;
       // A newer change that waits for its turn keeps the status at pending.
       setStatus(result ? (latest.current === next ? "saved" : "pending") : "failed");
+      // Settings → Models can change a saved model too, so the draft keeps only an unsaved one.
+      if (result && next.model && latest.current.model === next.model) {
+        latest.current = { ...latest.current, model: null };
+        setDraft(latest.current);
+      }
     });
     saving.current = run;
     await run;
@@ -178,6 +181,8 @@ function AgentProfile({ agent }: { agent: AgentSummary }) {
   const threadCount = useStore((s) => s.threads.filter((t) => t.agentId === agent.id && t.source !== "feed").length);
   const { draft, status, change } = useAutosave(agent, canChangeNetwork);
   const networkHintId = useId();
+  const defaultModel = useDefaultModel();
+  const modelChoice: AgentModelInput = draft.model ?? agent;
 
   const details = [
     agent.harnessLabel,
@@ -221,12 +226,12 @@ function AgentProfile({ agent }: { agent: AgentSummary }) {
             <div className="profile-card-body">
               <div className="field">
                 <span>Model</span>
-                <ModelPickerField
-                  value={{ harness: draft.harness, model: draft.model, effort: draft.effort, fast: draft.fast }}
-                  onChange={(choice) => change(choice)}
+                <AgentModelPicker
+                  value={modelChoice}
+                  onChange={(choice) => change({ model: choice })}
                   note="The feed answers with this model. New threads start with it, and each thread can change its own."
                 />
-                {agent.locked && <LockedProviderNote harness={draft.harness} />}
+                {agent.locked && <LockedProviderNote harness={modelChoice.followsDefaultModel ? defaultModel.harness : modelChoice.harness} />}
               </div>
               <label className="field">
                 <span>Instructions</span>

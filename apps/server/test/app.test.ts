@@ -689,7 +689,7 @@ describe("preferences over HTTP", () => {
     expect((await client.updatePreferences({ skillPermission: "ask", pinnedAgents: [] })).pinnedAgents).toEqual([]);
   });
 
-  test("saves a default model for new agents, which an agent made without a provider takes", async () => {
+  test("saves a default model, which the agents that follow it use at once", async () => {
     const { client } = startTwo();
     const choice = { harness: "beta", model: "fake-large", effort: "high", fast: true };
     expect((await client.updatePreferences({ newAgentModel: choice })).newAgentModel).toEqual(choice);
@@ -698,13 +698,39 @@ describe("preferences over HTTP", () => {
     await expect(client.updatePreferences({ newAgentModel: "beta" as never })).rejects.toMatchObject({ status: 400 });
 
     const made = await client.createAgent({ name: "Paper", instructions: "" } as never);
-    expect(made).toMatchObject(choice);
+    expect(made).toMatchObject({ ...choice, followsDefaultModel: true });
     // A provider in the request keeps the request's own model choices.
     const chosen = await client.createAgent({ name: "Ink", harness: "alpha", model: null, effort: null, fast: false, instructions: "" });
-    expect(chosen).toMatchObject({ harness: "alpha", model: null, effort: null, fast: false });
+    const own = { harness: "alpha", model: null, effort: null, fast: false, followsDefaultModel: false };
+    expect(chosen).toMatchObject(own);
+    const agent = async (id: string) => (await client.listAgents()).find((item) => item.id === id);
+    const feedModel = async (id: string) => {
+      const { harness, model, effort, fast } = (await client.getFeed(id)).thread;
+      return { harness, model, effort, fast };
+    };
+    expect(await feedModel(made.id)).toEqual(choice);
 
+    // The follower and its feed move with the default, and the other agent keeps its own.
+    const next = { harness: "alpha", model: "fake-large", effort: "low", fast: false };
+    await client.updatePreferences({ newAgentModel: next });
+    expect(await agent(made.id)).toMatchObject({ ...next, followsDefaultModel: true });
+    expect(await feedModel(made.id)).toEqual(next);
+    expect(await agent(chosen.id)).toMatchObject(own);
+
+    // One changed field gives an agent its own model, which starts from the default's.
+    expect(await client.updateAgent(made.id, { effort: "high" })).toMatchObject({ ...next, effort: "high", followsDefaultModel: false });
+    expect(await client.updateAgent(chosen.id, { followsDefaultModel: true })).toMatchObject({ ...next, followsDefaultModel: true });
+    expect(await feedModel(chosen.id)).toEqual(next);
+    await expect(client.updateAgent(chosen.id, { followsDefaultModel: true, model: "fake-large" } as never)).rejects.toMatchObject({ status: 400 });
+    await expect(client.createAgent({ name: "Both", instructions: "", followsDefaultModel: true, harness: "beta" } as never)).rejects.toMatchObject({ status: 400 });
+    // An edit of another field does not stop an agent from following.
+    expect(await client.updateAgent(chosen.id, { name: "Inky" })).toMatchObject({ followsDefaultModel: true });
+
+    // The first agent that follows a default that nobody picked saves one.
     expect((await client.updatePreferences({ newAgentModel: null })).newAgentModel).toBeNull();
-    await expect(client.createAgent({ name: "Quill", instructions: "" } as never)).rejects.toMatchObject({ status: 400 });
+    const quill = await client.createAgent({ name: "Quill", instructions: "", followsDefaultModel: true });
+    expect(quill).toMatchObject({ harness: "alpha", model: null, effort: null, fast: false, followsDefaultModel: true });
+    expect((await client.getPreferences()).newAgentModel).toEqual({ harness: "alpha", model: null, effort: null, fast: false });
   });
 
   test("moves a heading font saved by an older Skishes to the app-wide font", async () => {

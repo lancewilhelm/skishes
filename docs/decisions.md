@@ -3,6 +3,20 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-22. Agents follow one default model, unless they have their own
+
+**Settings → Models holds one default model, and each agent follows it or has its own.** Before,
+the default only filled in the New Skish window, so moving every agent to a new model meant
+opening each one's settings. The new page also lists every agent's model.
+
+- **A link, not a copy.** A button that copies a model to every agent would also overwrite the ones
+  that were set on purpose, and it would be needed again after each change.
+- **An update changes no agent's model.** An older agent follows the default only if its model
+  already equals it.
+- **Open threads and scheduled tasks with their own model stay as they are**, because the person
+  picked those models for that work.
+- **The preference keeps its name, `newAgentModel`**, so saved choices and older clients still work.
+
 ## 2026-12-21. Bots keep their eyes open while working and waiting
 
 **A working bot scans from side to side with small nods. After 30 seconds on one step, it tilts
