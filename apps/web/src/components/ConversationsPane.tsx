@@ -3,12 +3,12 @@ import {
   COMPACTION_PERCENT_RANGE,
   type CompactionSettings,
   type CompactionSettingsPatch,
+  defaultModelChoice,
   type FollowUpMode,
   type TitleSettings,
   type TitleSettingsPatch,
 } from "@skishes/protocol";
 import { useEffect, useState, type FormEvent } from "react";
-import { newAgentChoice } from "../providers.ts";
 import { api, loadHarnesses, updatePreferences, useHarnesses, useStore } from "../store.ts";
 import { ModelPickerField } from "./ModelPicker.tsx";
 import { Switch } from "./Switch.tsx";
@@ -227,7 +227,7 @@ function ThreadTitles() {
             label="Write titles with a model"
             on={settings.harness !== null}
             disabled={busy || (settings.harness === null && writers.length === 0)}
-            onChange={(on) => void save({ harness: on ? newAgentChoice(writers, null).harness : null, model: null })}
+            onChange={(on) => void save({ harness: on ? defaultModelChoice(writers, null).harness : null, model: null })}
           >
             <strong>Write titles with a model</strong>
             {writers.length === 0 && <span className="field-note">No provider that can write titles is ready. Set one up in Settings → Providers.</span>}

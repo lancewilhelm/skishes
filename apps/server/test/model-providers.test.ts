@@ -329,10 +329,15 @@ test("a host owner adds, renames, and removes OpenAI-compatible endpoints throug
   await expect(api.clearModelProvider(one.id)).rejects.toMatchObject({ status: 400 });
   await expect(api.configureModelProvider("openai", { name: "Mine", apiKey: "fixture" })).rejects.toMatchObject({ status: 400 });
 
-  // Removing it moves the agent and its conversation to the default provider with its default model.
-  expect(await api.removeModelEndpoint(one.id)).toEqual({ movedTo: "chatgpt", agents: 1, tasks: 0, threads: 1 });
+  // Removing it moves the agents, the default model, and the conversation to the default provider with its default model.
+  await api.updatePreferences({ newAgentModel: { harness: one.id, model: "gemma-4", effort: null, fast: false } });
+  const follower = await api.createAgent({ name: "Follower", instructions: "", followsDefaultModel: true });
+  expect(follower.harness).toBe(one.id);
+  expect(await api.removeModelEndpoint(one.id)).toEqual({ movedTo: "chatgpt", agents: 2, tasks: 0, threads: 1 });
   expect((await api.listHarnesses()).some((harness) => harness.id === one.id)).toBe(false);
   expect((await api.listAgents()).find((agent) => agent.id === "default")).toMatchObject({ harness: "chatgpt", model: null });
+  expect((await api.getPreferences()).newAgentModel).toEqual({ harness: "chatgpt", model: null, effort: null, fast: false });
+  expect((await api.listAgents()).find((agent) => agent.id === follower.id)).toMatchObject({ harness: "chatgpt", model: null, followsDefaultModel: true });
   expect((await api.getThread(thread.id)).thread).toMatchObject({ harness: "chatgpt", model: null });
   await expect(api.listModels(one.id)).rejects.toMatchObject({ status: 404 });
   await expect(api.removeModelEndpoint(one.id)).rejects.toMatchObject({ status: 404 });

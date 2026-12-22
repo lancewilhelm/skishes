@@ -5459,8 +5459,143 @@ dl.access-rows dd {
   margin-top: 14px;
 }
 
-.agents-pane-reset {
-  margin-top: 14px;
+/* Models */
+
+.models-pane {
+  display: grid;
+  gap: 26px;
+}
+
+.models-pane .locked-provider-note,
+.models-pane .notice {
+  margin-top: 10px;
+}
+
+.models-followers,
+.models-moved {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin: 10px 0 0;
+}
+
+.models-followers .field-note {
+  margin: 0;
+}
+
+.models-faces {
+  display: flex;
+  gap: 4px;
+}
+
+.models-list-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-bottom: 8px;
+}
+
+.models-list-head .settings-group-heading {
+  margin: 0;
+}
+
+.models-list-head .link,
+.models-moved {
+  font-size: 13px;
+}
+
+.models-moved {
+  margin: 0 0 10px;
+}
+
+.models-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.models-list + .field-note {
+  margin: 10px 0 0;
+}
+
+.models-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 11px;
+  min-height: 52px;
+  padding: 7px 8px 7px 14px;
+}
+
+.models-row + .models-row {
+  border-top: 1px solid var(--line);
+}
+
+.models-name {
+  flex: 1 1 0;
+  min-width: 80px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 550;
+}
+
+.models-row .agent-model-picker {
+  max-width: 62%;
+}
+
+.models-row .model-trigger {
+  gap: 8px;
+  padding: 6px 10px;
+  border-color: transparent;
+  background: none;
+  font-size: 13.5px;
+}
+
+.models-row .model-trigger:is(:hover, .open):not(:disabled) {
+  background: var(--hover);
+}
+
+.models-row .menu.agent-model-menu {
+  inset-inline: auto 0;
+  width: min(480px, 80vw);
+}
+
+.models-row .model-note,
+.models-row .locked-provider-note {
+  flex-basis: 100%;
+}
+
+/* A narrow screen has no room for both on one line, so the model goes under the name. */
+@media (max-width: 560px) {
+  .models-row {
+    display: grid;
+    grid-template-columns: 30px minmax(0, 1fr);
+    padding: 9px 14px;
+  }
+
+  .models-row > :first-child {
+    grid-row: span 2;
+  }
+
+  .models-row .agent-model-picker {
+    grid-column: 2;
+    max-width: none;
+  }
+
+  .models-row .model-trigger {
+    padding: 4px 0;
+  }
+
+  .models-row :is(.model-note, .locked-provider-note) {
+    grid-column: 1 / -1;
+  }
 }
 
 /* Where resting avatars look: a disk to drag on, around a preview avatar. */

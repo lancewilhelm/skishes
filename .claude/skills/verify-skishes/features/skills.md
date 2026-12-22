@@ -9,10 +9,10 @@ own, or manage the library. A change that the scan finds dangerous always shows 
 Preconditions: fake mode, `$V cli memory limits --agent default --nudge 0`, and two skills in
 **Settings → Skills**, such as `socratic-tutor` and `meal-plan`, that are off for every agent.
 Turn on **Manage other Skishes** in the agent's **Tools**, and pick a model under
-**Settings → Defaults**.
+**Settings → Models**.
 
 1. In the agent's feed, send `fake mcp create_agent {"name":"Theo","instructions":"Teach."}`.
-   `/api/agents` shows Theo with the provider, model, and reasoning level from Settings → Defaults.
+   `/api/agents` shows Theo with the default model and `"followsDefaultModel": true`.
 2. Send `fake mcp skill_manage {"action":"create","content":"---\nname: quiz\ndescription: Writes a quiz.\n---\n\nAsk one thing.\n","files":[{"file_path":"scripts/quiz.py","file_content":"print(1)\n"}]}`.
    The card `Create skill quiz` shows both files and the scan, and `/api/skills` has no `quiz` yet.
    Click `Always allow`. The skill is on for the agent, whose `skillPermission` is now `own`.
