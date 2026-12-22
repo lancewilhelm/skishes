@@ -460,6 +460,8 @@ through the host's proxy, with the person's local-network grants.
   New agents follow it, from the walkthrough, the **New Skish** window, `create_agent`, and
   `POST /api/agents` without any model fields. A list under the default shows every agent's
   choice, with its own picker, and **Move all to the default model** moves the rest, with **Undo**.
+  A locked Skish shows its lock there. While the model that it uses, its own or the default, runs on
+  Claude Subscription, its row has a warning triangle that says what leaves the vault.
   - The default is saved with the person's preferences as `newAgentModel`, and `agent.json` records
     `followsDefaultModel`. An agent that follows it reads the default each time, so a change
     applies at once to all of them. Their feeds and new threads switch from the next message. Open

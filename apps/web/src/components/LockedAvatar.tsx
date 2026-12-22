@@ -1,4 +1,5 @@
 import type { AgentSummary } from "@skishes/protocol";
+import type { AvatarState } from "../avatar/engine.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 
 /** "locked" or "unlocked" for a Skish that has a lock, and null for any other Skish. */
@@ -11,9 +12,9 @@ export function lockWord(agent: Pick<AgentSummary, "locked" | "unlocked">): "loc
  * closed and solid or open and outlined. The avatar is cut around the lock with a mask
  * (`.lock-avatar` in styles.css), so the row's own background shows between them in every state.
  */
-export function LockedAvatar({ agent, size }: { agent: AgentSummary; size: number }) {
+export function LockedAvatar({ agent, size, state }: { agent: AgentSummary; size: number; state?: AvatarState }) {
   const word = lockWord(agent);
-  const avatar = <AgentAvatar agent={agent} size={size} className="agent-avatar" />;
+  const avatar = <AgentAvatar agent={agent} size={size} className="agent-avatar" {...(state ? { state } : {})} />;
   if (!word) return avatar;
   return (
     <span className={`lock-avatar ${word}`} style={{ width: size, height: size }} title={`${agent.name}, ${word}`}>
