@@ -1,6 +1,6 @@
 import DOMPurify from "dompurify";
 import { marked } from "marked";
-import { type AgentSummary, siteDomain, siteIconPath, splitMentions } from "@skishes/protocol";
+import { type AgentSummary, type CustomEmoji, customEmojiPath, siteDomain, siteIconPath, splitCustomEmoji, splitMentions } from "@skishes/protocol";
 import { mentionColors } from "./accent.ts";
 import { placeFromHref } from "./links.ts";
 import { feedView, pageFromLink, pathForView } from "./view.ts";
@@ -26,6 +26,8 @@ export const MENTION_AVATAR_ATTR = "data-mention-avatar";
 
 type MentionedAgent = Pick<AgentSummary, "id" | "name" | "avatar">;
 
+type InlineEmoji = Pick<CustomEmoji, "name" | "version">;
+
 const NO_IMAGES: ReadonlySet<string> = new Set();
 
 /**
@@ -34,10 +36,17 @@ const NO_IMAGES: ReadonlySet<string> = new Set();
  * Opening a reply must not contact another host, because a request reveals the reader's
  * network address and when they read it. An external image becomes a button that loads it,
  * unless its URL is in `loadedImages`. Images that Skishes serves itself load as usual. Other
- * passive resources (styles, `srcset`, media, and `background`) are removed.
+ * passive resources (styles, `srcset`, media, and `background`) are removed. The name of an
+ * emoji in `emoji`, such as ":party-parrot:", becomes its picture.
  */
-export function renderMarkdown(text: string, loadedImages: ReadonlySet<string> = NO_IMAGES, siteIcons = false): string {
+export function renderMarkdown(
+  text: string,
+  loadedImages: ReadonlySet<string> = NO_IMAGES,
+  siteIcons = false,
+  emoji: readonly InlineEmoji[] = [],
+): string {
   const body = markdownBody(text, loadedImages);
+  if (emoji.length) drawEmoji(body, emoji);
   if (siteIcons) addSiteIcons(body);
   return body.innerHTML;
 }
@@ -62,7 +71,8 @@ type ReplyBlock =
 
 /**
  * A paragraph that contains only a Skishes page link can be displayed as a card. Each @name of an
- * agent in `agents` becomes a link to that agent, with a place for its avatar.
+ * agent in `agents` becomes a link to that agent, with a place for its avatar. The name of an
+ * emoji in `emoji` becomes its picture.
  */
 export function renderReply(
   text: string,
@@ -70,8 +80,10 @@ export function renderReply(
   complete: boolean,
   agents: readonly MentionedAgent[] = [],
   siteIcons = false,
+  emoji: readonly InlineEmoji[] = [],
 ): ReplyBlock[] {
   const body = markdownBody(text, loadedImages);
+  if (emoji.length) drawEmoji(body, emoji);
   if (agents.length && text.includes("@")) linkMentions(body, agents);
   if (siteIcons) addSiteIcons(body);
   if (!complete) return [{ kind: "markdown", html: body.innerHTML }];
@@ -100,14 +112,34 @@ export function renderReply(
   return blocks;
 }
 
-/** Turns each @name in the rendered text into a link, apart from text in code and links. */
-function linkMentions(body: HTMLElement, agents: readonly MentionedAgent[]): void {
-  const document = body.ownerDocument;
-  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+/** The rendered text, apart from text in code and links. */
+function plainTextNodes(body: HTMLElement): Text[] {
+  const walker = body.ownerDocument.createTreeWalker(body, NodeFilter.SHOW_TEXT);
   const nodes: Text[] = [];
   while (walker.nextNode()) nodes.push(walker.currentNode as Text);
-  for (const node of nodes) {
-    if (node.parentElement?.closest("code, pre, a")) continue;
+  return nodes.filter((node) => !node.parentElement?.closest("code, pre, a"));
+}
+
+/** Turns the name of each custom emoji in the rendered text into its picture. */
+function drawEmoji(body: HTMLElement, emoji: readonly InlineEmoji[]): void {
+  for (const node of plainTextNodes(body)) {
+    const parts = splitCustomEmoji(node.data, emoji);
+    if (parts.every((part) => typeof part === "string")) continue;
+    node.replaceWith(...parts.map((part) => {
+      if (typeof part === "string") return part;
+      const image = body.ownerDocument.createElement("img");
+      image.className = "inline-emoji";
+      image.src = customEmojiPath(part);
+      image.alt = image.title = `:${part.name}:`;
+      return image;
+    }));
+  }
+}
+
+/** Turns each @name in the rendered text into a link. */
+function linkMentions(body: HTMLElement, agents: readonly MentionedAgent[]): void {
+  const document = body.ownerDocument;
+  for (const node of plainTextNodes(body)) {
     const parts = splitMentions(node.data, agents);
     if (parts.every((part) => typeof part === "string")) continue;
     node.replaceWith(...parts.map((part) => {

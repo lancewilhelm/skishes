@@ -245,7 +245,7 @@ export class LocalVoiceCall {
     for (;;) {
       const chunk = reply.reader.next(reply.message);
       if (!chunk) return null;
-      const text = spokenText(chunk);
+      const text = spokenText(chunk, getState().emoji);
       if (!text) continue;
       const wav = await api.synthesizeVoice(text, this.voice(), signal);
       return { text, buffer: await this.context.decodeAudioData(wav) };

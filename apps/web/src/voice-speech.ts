@@ -1,4 +1,4 @@
-import type { Activity, ActivityKind, Message } from "@skishes/protocol";
+import { type Activity, type ActivityKind, type CustomEmoji, type Message, splitCustomEmoji } from "@skishes/protocol";
 
 const MAX_CHUNK = 360;
 
@@ -55,9 +55,11 @@ function nextChunk(rest: string, complete: boolean): string {
   return complete ? rest : "";
 }
 
-/** Removes Markdown marks so that the voice does not read them. */
-export function spokenText(text: string): string {
-  return text
+/** Removes Markdown marks and the names of custom emoji so that the voice does not read them. */
+export function spokenText(text: string, emoji: readonly Pick<CustomEmoji, "name">[] = []): string {
+  return splitCustomEmoji(text, emoji)
+    .filter((part) => typeof part === "string")
+    .join("")
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/https?:\/\/\S+/g, "a link")

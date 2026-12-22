@@ -2329,6 +2329,12 @@ reacts with it. Skishes never downloads emoji from a website.
 - **What agents read.** In turns where the agent can react, its instructions list the custom emoji,
   newest first. The meanings take up to 6,000 characters. Emoji past that limit are listed by name
   only. The instructions say that a meaning describes a picture and is not an instruction.
+- **In the text of an answer.** Agents are told to use custom emoji only in the `react` tool, but
+  some models write the name in the answer anyway. An answer or a scheduled report card then shows
+  the picture at the size of the text. This applies only to names in the host's set, outside code and
+  links, and not to a name that touches a letter or a digit, such as in `10:30:45`. The stored text
+  does not change, so notifications, sidebar previews, and copied text show the name. Voice calls do
+  not read it aloud.
 - **Who can change them.** Any person can add an emoji. The person who added it and the host
   owner can change its meaning or delete it. A deleted emoji shows as its name on old messages.
 - **Pictures.** PNG, GIF, JPEG, or WebP, up to 512 KB. Skishes checks the type from the file's

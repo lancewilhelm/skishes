@@ -58,6 +58,13 @@ describe("spoken text", () => {
     expect(spokenText("- **Bold** see [the docs](https://x.test) or https://y.test/z")).toBe("Bold see the docs or a link");
     expect(spokenText("Ask @Nora Quinn at nora@example.com")).toBe("Ask Nora Quinn at nora@example.com");
   });
+
+  test("leaves out custom emoji, but not a name that is not one", () => {
+    const emoji = [{ name: "party_parrot" }];
+    expect(spokenText("Done. :party_parrot:", emoji)).toBe("Done.");
+    expect(spokenText(":party_parrot:", emoji)).toBe("");
+    expect(spokenText("Set :key: at 10:30:45", emoji)).toBe("Set :key: at 10:30:45");
+  });
 });
 
 describe("echo check", () => {

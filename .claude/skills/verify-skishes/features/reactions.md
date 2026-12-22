@@ -12,6 +12,8 @@ person's message. Reactions are chips in a line under the message.
 - `reactions-custom` uploads a picture with a name and a meaning, and reacts with it.
 - `reactions-agent` shows an agent's reaction under the person's message, as
   `image: <agent> reacted <emoji>`. A custom emoji's meaning follows after a dash.
+- `reactions-inline` draws a custom emoji whose name is in the text of an answer, as
+  `image: :<name>:`.
 - `reactions-settings` adds several emoji, changes a meaning, and deletes an emoji.
 
 ## How to get to it (user POV)
@@ -37,6 +39,8 @@ Preconditions: a run with the browser started, the memory reminder off
   `curl -s "$SKISHES_BASE_URL/api/emoji"`.
 - **See the agent use it.** Send `ok fake react :<name>:`. Your message shows
   `image: Skish reacted :<name>: — <meaning>`.
+- **See it in an answer.** Send `Done :<name>: at 10:30:45`. The fake echoes it, and the answer shows
+  the picture. Send the name in backticks, and it stays text.
 - **Change and delete it.** Open `/settings/emoji`. Click `Change what :<name>: means`, fill the box,
   and click `Save`. Click `Delete :<name>:`, then `Delete`. The old messages show `:<name>:` as text.
 - **Touch.** Run `$V browser emulate phone`, and long-press the answer. The sheet shows the quick row.

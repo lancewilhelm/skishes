@@ -3,6 +3,17 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-22. An answer shows custom emoji as pictures
+
+**When an agent writes the name of a custom emoji in an answer, such as `:party-parrot:`, the web app
+shows the picture.** Before, custom emoji worked only as reactions, and the name showed as plain text.
+
+- **Models write them anyway.** The instructions say to use custom emoji only in the `react` tool,
+  but a local model still put one at the end of an answer. Drawing it also fixes older messages.
+- **The instruction stays,** so that answers do not fill up with pictures that the agent cannot see.
+- **Not turned into a reaction.** Skishes would have to guess what the model meant, and the guess is
+  wrong when the emoji belongs in the sentence.
+
 ## 2026-12-22. A Skish with a passcode is a private Skish
 
 **A Skish that has its own passcode and vault is called private. Lock and unlock only close and
