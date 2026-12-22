@@ -297,7 +297,7 @@ describe("a restored copy", () => {
     const { events, stop: stopListening } = await listen(copy.client, () => false);
     expect((await copy.client.activateHost()).restoredCopy).toBeNull();
     expect(existsSync(join(target, RESTORED_FILE))).toBe(false);
-    await waitFor(async () => (await copy.client.scheduledRuns(due.id)).length === 1);
+    await waitFor(async () => (await copy.client.scheduledRuns(due.id))[0]?.status === "complete");
     await Bun.sleep(100);
     const dueRuns = await copy.client.scheduledRuns(due.id);
     expect(dueRuns).toHaveLength(1);

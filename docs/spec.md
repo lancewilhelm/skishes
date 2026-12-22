@@ -639,8 +639,9 @@ through the host's proxy, with the person's local-network grants.
   when the agent is made, and which moves with what the agent is doing: thinking, working,
   speaking, waiting on a request, done, and so on. Select the avatar in the agent's
   **Profile** to choose a shape, a style, or a color, add a smile, or use a Little Skish,
-  letters, or a picture. A bot is flat by default, with eyes and a smile in the current theme's page
-  background. Flat and Gummy share the same 3D shape, turns, and bounce. Flat draws a solid
+  letters, or a picture. A bot is flat by default, with eyes and a smile in the color behind it. A bot
+  can wear one accessory in each of four places (head, eyes, face, and neck), such as a top hat and
+  a bow tie. Each one matches the bot or has its own color. Flat and Gummy share the same 3D shape, turns, and bounce. Flat draws a solid
   silhouette, using the middle color of a glow. Gummy adds shading, a rim, and a highlight.
   Disk has a smooth, flat face. Drop has a spherical base that stays round as it turns.
   Saved Bubble avatars use Gummy. A Little Skish is a flat rounded body in one color with two

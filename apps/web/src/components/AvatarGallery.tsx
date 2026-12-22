@@ -7,12 +7,14 @@ import {
   type AvatarStyle,
   type AvatarColor,
   type AvatarShape,
+  type AvatarWear,
   type LittleAvatar,
 } from "@skishes/protocol";
 import { useEffect, useRef, useState } from "react";
 import { ACTIONS, type AvatarState, type BotAvatar, SHAPES, STATE_INFO } from "../avatar/engine.ts";
 import { LITTLE_MOOD_LABELS, type LittleMood } from "../avatar/little.ts";
 import { colorLabel } from "../avatar/palette.ts";
+import { AccessoryPicker } from "./AccessoryPicker.tsx";
 import { BotFigure, LittleAvatar as LittleFigure } from "./AgentAvatar.tsx";
 import { ColorPicker, LittleControls } from "./AvatarEditor.tsx";
 
@@ -22,13 +24,14 @@ interface Look {
   color: AvatarColor;
   mouth: boolean;
   botStyle: AvatarStyle;
+  wear?: AvatarWear | undefined;
 }
 
 const SAMPLES: (Look & { name: string })[] = [
-  { name: "Skish", shape: "block", color: "ink", mouth: false, botStyle: "flat" },
+  { name: "Skish", shape: "block", color: "ink", mouth: false, botStyle: "flat", wear: { head: { item: "top-hat" }, eyes: { item: "monocle" }, neck: { item: "bow-tie", color: "rose" } } },
   { name: "Mail", shape: "capsule", color: "blue", mouth: false, botStyle: "gummy" },
-  { name: "Kitchen", shape: "egg", color: "amber", mouth: true, botStyle: "flat" },
-  { name: "Money", shape: "coin", color: "green", mouth: false, botStyle: "gummy" },
+  { name: "Kitchen", shape: "egg", color: "amber", mouth: true, botStyle: "flat", wear: { head: { item: "sprout", color: "green" } } },
+  { name: "Money", shape: "coin", color: "green", mouth: false, botStyle: "gummy", wear: { eyes: { item: "glasses" } } },
   { name: "Kids", shape: "tower", color: "bubblegum", mouth: true, botStyle: "flat" },
   { name: "Voice", shape: "drop", color: "aurora", mouth: false, botStyle: "gummy" },
 ];
@@ -138,7 +141,7 @@ export function AvatarGallery() {
       </p>
 
       <section className="gallery-card gallery-editor">
-        <TrackedBot shape={look.shape} color={look.color} mouth={look.mouth} botStyle={look.botStyle} size={220} state={state} follow track={track} replay={replay} />
+        <TrackedBot shape={look.shape} color={look.color} mouth={look.mouth} botStyle={look.botStyle} wear={look.wear} size={220} state={state} follow track={track} replay={replay} />
         <div className="gallery-pick">
           <h2>Shape</h2>
           <div className="avatar-shapes">
@@ -170,6 +173,11 @@ export function AvatarGallery() {
           <h2>Color</h2>
           {/* Keyed by sample, so a custom glow's wheel starts over when another sample is picked. */}
           <ColorPicker key={selected} value={look.color} onPick={(color) => restyle({ color })} />
+          <AccessoryPicker
+            key={`wear-${selected}`}
+            value={{ kind: "bot", shape: look.shape, color: look.color, ...(look.botStyle === "gummy" ? { style: "gummy" as const } : {}), ...(look.wear ? { wear: look.wear } : {}) }}
+            onChange={({ wear }) => restyle({ wear })}
+          />
         </div>
       </section>
 
@@ -179,7 +187,7 @@ export function AvatarGallery() {
         <div className="gallery-roster">
           {looks.map((item, i) => (
             <button key={item.name} type="button" className={`gallery-person${i === selected ? " on" : ""}`} onClick={() => setSelected(i)}>
-              <TrackedBot shape={item.shape} color={item.color} mouth={item.mouth} botStyle={item.botStyle} size={48} state={sampleState(i)} track={track} replay={replay} />
+              <TrackedBot shape={item.shape} color={item.color} mouth={item.mouth} botStyle={item.botStyle} wear={item.wear} size={48} state={sampleState(i)} track={track} replay={replay} />
               <span>{item.name}</span>
             </button>
           ))}
@@ -187,7 +195,7 @@ export function AvatarGallery() {
         <div className="gallery-sidebar">
           {looks.map((item, i) => (
             <span key={item.name}>
-              <TrackedBot shape={item.shape} color={item.color} mouth={item.mouth} botStyle={item.botStyle} size={20} state={sampleState(i)} track={track} replay={replay} />
+              <TrackedBot shape={item.shape} color={item.color} mouth={item.mouth} botStyle={item.botStyle} wear={item.wear} size={20} state={sampleState(i)} track={track} replay={replay} />
               {item.name}
             </span>
           ))}
@@ -260,6 +268,7 @@ function TrackedBot({
   color: AvatarColor;
   mouth: boolean;
   botStyle: AvatarStyle;
+  wear: AvatarWear | undefined;
   size: number;
   state: AvatarState;
   follow?: boolean;

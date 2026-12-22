@@ -1,6 +1,12 @@
 import { customGlowColors, isPalette, PALETTES, type AvatarColor, type AvatarPaletteColor, type Palette } from "@skishes/protocol";
 import { PALETTE_COLORS, PALETTE_LABELS } from "../brand.ts";
 
+/**
+ * The color of a cut in an avatar: a flat bot's eyes, and the gaps around what a bot wears. It is
+ * the color behind the avatar. A surface other than the page sets `--avatar-cut` in styles.css.
+ */
+export const CUT = "var(--avatar-cut, var(--bg))";
+
 /** How a color paints a bot: a flat fill, or a three-color glow. */
 type Paint =
   | { kind: "solid"; fill: string; letterColor: string }

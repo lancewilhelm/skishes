@@ -30,6 +30,27 @@ export const AVATAR_STYLES = ["flat", "gummy"] as const;
 export type AvatarStyle = (typeof AVATAR_STYLES)[number];
 
 /**
+ * What a bot can wear: at most one piece in each place, so a hat, glasses, a mustache, and a
+ * bow tie go together.
+ */
+export const WEAR_ITEMS = {
+  head: ["top-hat", "party-hat", "beanie", "crown", "sprout", "antenna", "headphones"],
+  eyes: ["monocle", "glasses"],
+  face: ["mustache"],
+  neck: ["bow-tie", "scarf"],
+} as const;
+export type WearPlace = keyof typeof WEAR_ITEMS;
+export const WEAR_PLACES = Object.keys(WEAR_ITEMS) as WearPlace[];
+export type WearItem = (typeof WEAR_ITEMS)[WearPlace][number];
+
+/** One piece. Without a color, it matches the body, or is cut out of it like the eyes. */
+export interface WornPiece<P extends WearPlace = WearPlace> {
+  item: (typeof WEAR_ITEMS)[P][number];
+  color?: AvatarColor;
+}
+export type AvatarWear = { [P in WearPlace]?: WornPiece<P> };
+
+/**
  * Little Skishes: a flat body in one color with two small eyes. The first shape and the
  * first face are the defaults.
  */
@@ -49,9 +70,9 @@ export interface LittleAvatar {
 export type AgentAvatar =
   /**
    * `mouth` adds a smile below the eyes. It is left out when false. `style` is left out
-   * for the flat style.
+   * for the flat style, and `wear` when the bot wears nothing.
    */
-  | { kind: "bot"; shape: AvatarShape; color: AvatarColor; mouth?: true; style?: Exclude<AvatarStyle, "flat"> }
+  | { kind: "bot"; shape: AvatarShape; color: AvatarColor; mouth?: true; style?: Exclude<AvatarStyle, "flat">; wear?: AvatarWear }
   | LittleAvatar
   | LettersAvatar
   /** `version` changes with each upload, so the picture's URL changes with it. */
@@ -176,12 +197,15 @@ export function parseAvatar(value: unknown): AgentAvatar | null {
       // Older profiles stored the glossy style as Bubble.
       const style = v.style === "bubble" ? "gummy" : v.style;
       if (style !== undefined && !(AVATAR_STYLES as readonly unknown[]).includes(style)) return null;
+      const wear = parseWear(v.wear);
+      if (!wear) return null;
       return {
         kind: "bot",
         shape: v.shape as AvatarShape,
         color,
         ...(v.mouth ? { mouth: true as const } : {}),
         ...(style === "gummy" ? { style: "gummy" as const } : {}),
+        ...(Object.keys(wear).length ? { wear } : {}),
       };
     }
     case "little":
@@ -198,6 +222,25 @@ export function parseAvatar(value: unknown): AgentAvatar | null {
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * Reads what a bot wears, with the places in a fixed order, so equal avatars compare equal.
+ * Returns null when a place, a piece, or a color is not valid.
+ */
+function parseWear(value: unknown): AvatarWear | null {
+  if (value === undefined) return {};
+  if (!isRecord(value) || Object.keys(value).some((key) => !Object.hasOwn(WEAR_ITEMS, key))) return null;
+  const wear: Partial<Record<WearPlace, WornPiece>> = {};
+  for (const place of WEAR_PLACES) {
+    const piece = value[place];
+    if (piece === undefined) continue;
+    if (!isRecord(piece) || !(WEAR_ITEMS[place] as readonly unknown[]).includes(piece.item)) return null;
+    const color = piece.color === undefined ? undefined : readAvatarColor(piece.color);
+    if (color === null) return null;
+    wear[place] = { item: piece.item as WearItem, ...(color ? { color } : {}) };
+  }
+  return wear as AvatarWear;
+}
 
 /**
  * Reads a number in `finish` or `layout`: clamped to its range and rounded to its step.

@@ -66,6 +66,18 @@ describe("parseAvatar", () => {
     expect(parseAvatar({ kind: "bot", shape: "drop", color: "blue", style: "glass" })).toBeNull();
   });
 
+  test("reads what a bot wears, one piece in each place and in a fixed order", () => {
+    const bot = { kind: "bot", shape: "egg", color: "coral" };
+    const wear = { neck: { item: "bow-tie", color: "ember" }, head: { item: "top-hat" }, eyes: { item: "monocle", color: "#112233" } };
+    const read = parseAvatar({ ...bot, wear });
+    expect(read).toEqual({ ...bot, wear: { head: { item: "top-hat" }, eyes: { item: "monocle", color: "#112233" }, neck: { item: "bow-tie", color: "marigold" } } } as never);
+    expect(JSON.stringify(read)).toBe(JSON.stringify(parseAvatar(JSON.parse(JSON.stringify(read)))));
+    expect(parseAvatar({ ...bot, wear: {} })).toEqual(bot as never);
+    for (const bad of [null, [], "top-hat", { hat: { item: "top-hat" } }, { head: "top-hat" }, { head: { item: "scarf" } }, { head: { item: "top-hat", color: "plaid" } }]) {
+      expect(parseAvatar({ ...bot, wear: bad })).toBeNull();
+    }
+  });
+
   test("refuses unknown shapes, colors, and untidy letters", () => {
     expect(parseAvatar({ kind: "bot", shape: "star", color: "ink" })).toBeNull();
     expect(parseAvatar({ kind: "bot", shape: "egg", color: "red" })).toBeNull();

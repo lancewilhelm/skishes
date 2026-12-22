@@ -5,6 +5,7 @@ import type {
   AvatarColor,
   AvatarShape,
   AvatarStyle,
+  AvatarWear,
   LettersAvatar as LettersAvatarValue,
   LittleAvatar as LittleAvatarValue,
 } from "@skishes/protocol";
@@ -44,11 +45,11 @@ export function AgentAvatar({
     return <LiveLittle agent={agent} avatar={agent.avatar} size={size} className={className} />;
   }
   if (agent.avatar.kind !== "bot") return <StillAvatar agent={agent} avatar={agent.avatar} size={size} className={className} />;
-  const { shape, color } = agent.avatar;
+  const { shape, color, wear } = agent.avatar;
   const mouth = agent.avatar.mouth === true;
   const botStyle = agent.avatar.style ?? "flat";
-  if (state) return <BotFigure shape={shape} color={color} mouth={mouth} botStyle={botStyle} size={size} state={state} follow={follow} className={className} />;
-  return <LiveBot agent={agent} shape={shape} color={color} mouth={mouth} botStyle={botStyle} size={size} follow={follow} className={className} />;
+  if (state) return <BotFigure shape={shape} color={color} mouth={mouth} botStyle={botStyle} wear={wear} size={size} state={state} follow={follow} className={className} />;
+  return <LiveBot agent={agent} shape={shape} color={color} mouth={mouth} botStyle={botStyle} wear={wear} size={size} follow={follow} className={className} />;
 }
 
 function LiveBot({
@@ -57,6 +58,7 @@ function LiveBot({
   color,
   mouth,
   botStyle,
+  wear,
   size,
   follow,
   className,
@@ -66,12 +68,13 @@ function LiveBot({
   color: AvatarColor;
   mouth: boolean;
   botStyle: AvatarStyle;
+  wear: AvatarWear | undefined;
   size: number;
   follow: boolean;
   className: string | undefined;
 }) {
   const mood = useLiveMood(agent.id);
-  return <BotFigure shape={shape} color={color} mouth={mouth} botStyle={botStyle} size={size} state={mood} follow={follow} className={className} />;
+  return <BotFigure shape={shape} color={color} mouth={mouth} botStyle={botStyle} wear={wear} size={size} state={mood} follow={follow} className={className} />;
 }
 
 /** What an agent is doing, as an avatar state, from its threads and live events. */
@@ -162,6 +165,7 @@ export function BotFigure({
   color,
   mouth = false,
   botStyle = "flat",
+  wear,
   size,
   state = "idle",
   replay = 0,
@@ -176,6 +180,8 @@ export function BotFigure({
   mouth?: boolean;
   /** Draws the bot in the selected style. */
   botStyle?: AvatarStyle;
+  /** What the bot wears. Hats reach a little above the `<svg>`, so its container must not clip it. */
+  wear?: AvatarWear | undefined;
   size: number;
   state?: AvatarState;
   follow?: boolean;
@@ -192,7 +198,7 @@ export function BotFigure({
   const compact = size < 64;
 
   useEffect(() => {
-    const created = new BotAvatar(svg.current!, { shape, color, mouth, botStyle, compact, follow, still, ...(gaze ? { gaze } : {}) });
+    const created = new BotAvatar(svg.current!, { shape, color, mouth, botStyle, wear, compact, follow, still, ...(gaze ? { gaze } : {}) });
     bot.current = created;
     onBot?.(created);
     return () => {
@@ -200,7 +206,7 @@ export function BotFigure({
       bot.current = null;
       onBot?.(null);
     };
-    // Shape, color, mouth, style, and state change in place below; these need a new engine.
+    // Shape, color, mouth, style, accessories, and state change in place below; these need a new engine.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [compact, follow, still, !gaze]);
 
@@ -208,13 +214,14 @@ export function BotFigure({
     if (gaze) bot.current?.setGaze(gaze);
   }, [gaze?.x, gaze?.y]);
 
-  useEffect(() => bot.current?.configure(shape, color, mouth, botStyle), [shape, color, mouth, botStyle]);
+  // The bot compares what it wears by value, because each update from the host makes a new object.
+  useEffect(() => bot.current?.configure(shape, color, mouth, botStyle, wear ?? null), [shape, color, mouth, botStyle, wear]);
   useEffect(() => bot.current?.setState(state), [state, replay, compact, follow, still]);
 
   return (
     <svg
       ref={svg}
-      className={`bot-avatar${className ? ` ${className}` : ""}`}
+      className={`bot-avatar${wear?.head ? " has-hat" : ""}${className ? ` ${className}` : ""}`}
       width={size}
       height={size}
       aria-hidden="true"
