@@ -185,7 +185,7 @@ test("Claude Subscription runs Skishes' file tool and replays the result in Clau
 
     // Every model is named by its number. Opus 4.6 has no extra high level, and Haiku 4.5 has no levels.
     expect(models.map((model) => model.name)).toEqual([
-      "Fable 5.2", "Opus 5.5", "Opus 5", "Opus 4.8", "Opus 4.7", "Opus 4.6",
+      "Fable 5.2", "Opus 5.6", "Opus 5.5", "Opus 5", "Opus 4.8", "Opus 4.7", "Opus 4.6",
       "Sonnet 5.5", "Sonnet 5", "Sonnet 4.6", "Haiku 5.5", "Haiku 4.5",
     ]);
     expect(await loop.runTurn(turn("xhigh", false, "claude-opus-4-6"))).toMatchObject({ report: { resolvedModel: "claude-fixture" } });

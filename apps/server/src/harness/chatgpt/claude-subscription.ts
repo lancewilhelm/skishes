@@ -26,6 +26,7 @@ const NO_XHIGH = ["low", "medium", "high", "max"];
  */
 const CLAUDE_MODELS: ModelInfo[] = [
   { id: "claude-fable-5-2", name: "Fable 5.2", efforts: ALL_EFFORTS },
+  { id: "claude-opus-5-6", name: "Opus 5.6", efforts: ALL_EFFORTS, defaultEffort: "medium" },
   { id: "claude-opus-5-5", name: "Opus 5.5", efforts: ALL_EFFORTS, defaultEffort: "medium" },
   { id: "claude-opus-5", name: "Opus 5", efforts: ALL_EFFORTS, defaultEffort: "high" },
   { id: "claude-opus-4-8", name: "Opus 4.8", efforts: ALL_EFFORTS, defaultEffort: "high" },

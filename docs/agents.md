@@ -774,7 +774,7 @@ skishes ask --thread <id> --model gpt-6.2-astra "Now in two sentences."
 
 The model picker lists the models from each provider and their available settings.
 Claude Subscription lists each model by its number, with Sonnet 5.5 as the default:
-Fable 5.2, Opus 5.5, 5, 4.8, 4.7, and 4.6, Sonnet 5.5, 5, and 4.6, and Haiku 5.5 and 4.5.
+Fable 5.2, Opus 5.6, 5.5, 5, 4.8, 4.7, and 4.6, Sonnet 5.5, 5, and 4.6, and Haiku 5.5 and 4.5.
 Claude Code has no command that lists the models of a plan, so Skishes keeps this list by
 hand. The Fable models need usage credits on the Claude account. Skishes reads an older
 choice of Claude Code's `opus`, `sonnet`, or `haiku` alias as Opus 5.5, Sonnet 5.5, or
@@ -785,7 +785,7 @@ Haiku 5.5.
 | Provider | Levels | Default |
 |---|---|---|
 | ChatGPT | The levels that each model lists | The model's default |
-| Claude Subscription | Low, medium, high, xhigh, and max. Opus 4.6 and Sonnet 4.6 have no xhigh, and Haiku 4.5 has no levels | What Claude Code asks for: medium on the 5.5 models, xhigh on Opus 4.7, and high on the others |
+| Claude Subscription | Low, medium, high, xhigh, and max. Opus 4.6 and Sonnet 4.6 have no xhigh, and Haiku 4.5 has no levels | What Claude Code asks for: medium on the 5.5 and 5.6 models, xhigh on Opus 4.7, and high on the others |
 | Anthropic API | The levels in each model's `capabilities` from `/v1/models` | The model's default |
 | OpenAI API, OpenRouter, local | None yet | The model's default |
 
