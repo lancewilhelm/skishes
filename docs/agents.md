@@ -570,9 +570,10 @@ screen asks for the passkey first, and **Use the passcode instead** shows the pa
 
 Each browser session unlocks it on its own. It locks again after 5 minutes without use, after a
 minute with the page hidden, at sign-out, when the host restarts, or when you press the lock in its
-header, which locks it everywhere. While it is locked, the sidebar shows only its name and a lock,
-and its pages show the passcode screen. For now, a locked Skish cannot use files, commands,
-attachments, skills, or other Skishes, and it cannot have a Discord or Slack bot.
+header, which locks it everywhere. The sidebar shows only its name,
+with a closed lock on its avatar while it is locked and an open one while you have it unlocked.
+While it is locked, its pages show the passcode screen. For now, a locked Skish cannot use files,
+commands, attachments, skills, or other Skishes, and it cannot have a Discord or Slack bot.
 
 To lock a Skish that you already have, open its settings and press **Lock <name>** under
 **Private lock**. Skishes first lists what stops the lock (files in its workspace, pages, a

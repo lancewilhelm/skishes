@@ -3,6 +3,18 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-22. The lock sits on a locked Skish's avatar
+
+**In the sidebar and the phone roster, a Skish with a lock shows it on the bottom edge of its
+avatar: solid and closed while it is locked, open and outlined while it is unlocked.** Before, the
+same small lock followed the name in both states, the words "Locked" and "Unlocked" filled the
+preview line, and the collapsed sidebar showed no lock.
+
+- **On the avatar, not beside the name,** so that the lock is in the same place in the expanded
+  sidebar, the collapsed one, and the roster, and no avatar or row moves for it.
+- **A cut in the avatar, not a badge,** so that the row's own background shows around the lock on
+  a plain, hovered, or selected row in either theme.
+
 ## 2026-12-22. Agents follow one default model, unless they have their own
 
 **Settings → Models holds one default model, and each agent follows it or has its own.** Before,

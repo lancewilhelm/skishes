@@ -2942,8 +2942,11 @@ A locked Skish is sealed in both directions.
 
 #### Other places that could show its content
 
-- **Sidebar and phone roster:** the avatar, the name, and a lock icon, with no preview line. The
-  sidebar lists none of its thread titles under it, even while it is unlocked.
+- **Sidebar and phone roster:** the avatar with a lock on its bottom edge, and the name alone, with
+  no preview line. The lock is solid and closed while the Skish is locked, and open and outlined
+  while this session has it unlocked. It is the same in the collapsed sidebar, and no avatar or row
+  changes its size or place for it (`apps/web/src/components/LockedAvatar.tsx`). The sidebar lists
+  none of its thread titles under it, even while it is unlocked.
 - **Notifications:** "A locked Skish sent a message", with no name and no text, for an answer or a
   scheduled report.
 - **Search:** the search dialog and `/api/search/messages` include it only in a session that has

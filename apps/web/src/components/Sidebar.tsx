@@ -25,7 +25,7 @@ import {
   saveSidebarLayout,
   stepSidebar,
 } from "../sidebar-width.ts";
-import { AgentAvatar } from "./AgentAvatar.tsx";
+import { LockedAvatar, lockWord } from "./LockedAvatar.tsx";
 import {
   checkForUpdates,
   installAvailableUpdate,
@@ -379,7 +379,9 @@ function ChatRowItem({
 }) {
   const { latest } = row;
   const name = rowName(row);
-  const label = collapsed ? name : undefined;
+  // The lock on the avatar says what a locked Skish's preview would, so its name stands alone.
+  const lock = isAgentRow(row) ? lockWord(row.agent) : null;
+  const label = collapsed ? (lock ? `${name}, ${lock}` : name) : undefined;
   const [menuOpen, setMenuOpen] = useState(false);
   const className = `agent-row${current ? " current" : ""}${active ? " active" : ""}${menuOpen ? " menu-open" : ""}${dragging ? " dragging" : ""}${fold ? " has-threads" : ""}`;
   return (
@@ -393,7 +395,7 @@ function ChatRowItem({
         onClick={onOpen}
       >
         {isAgentRow(row) ? (
-          <AgentAvatar agent={row.agent} size={37} className="agent-avatar" />
+          <LockedAvatar agent={row.agent} size={37} />
         ) : (
           <GroupMark members={row.members} size={37} />
         )}
@@ -401,13 +403,12 @@ function ChatRowItem({
           <span className="agent-row-body">
             <span className="agent-row-line">
               <span className="agent-row-name">{name}</span>
-              {isAgentRow(row) && row.agent.locked && <span className="row-lock" title="Locked Skish" aria-label="Locked Skish" role="img"><Icon name="lock" size={12} /></span>}
               <StatusDotMark dot={row.dot} />
               {latest && (
                 <RowTime thread={latest} working={latest.status === "running"}>{activeTimeLabel(latest, now)}</RowTime>
               )}
             </span>
-            <span className="agent-row-preview">{row.preview}</span>
+            {!lock && <span className="agent-row-preview">{row.preview}</span>}
           </span>
         )}
       </button>
