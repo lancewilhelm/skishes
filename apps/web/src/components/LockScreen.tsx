@@ -3,8 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { accentScope } from "../accent.ts";
 import { deviceUnlock, passkeysAvailable } from "../passkey.ts";
 import { loadLockStatus, unlockAgent, unlockAgentWithPasskey, useStore } from "../store.ts";
-import { AgentAvatar } from "./AgentAvatar.tsx";
-import { Icon } from "./Icon.tsx";
+import { LockedAvatar } from "./LockedAvatar.tsx";
 
 /**
  * Shows in place of a locked Skish's pages until this session unlocks it. The app asks for none
@@ -49,10 +48,8 @@ export function LockScreen({ agent }: { agent: AgentSummary }) {
   return (
     <div className="lock-screen" {...accentScope(agent.avatar)}>
       <form className="lock-card" onSubmit={(event) => void unlock(event)}>
-        <span className="lock-card-avatar">
-          <AgentAvatar agent={agent} size={64} className="agent-avatar" />
-          <span className="lock-card-badge" aria-hidden="true"><Icon name="lock" size={13} /></span>
-        </span>
+        {/* From 64 px, a bot is drawn smaller in its box, and the lock would miss a short one. */}
+        <span className="lock-card-avatar"><LockedAvatar agent={agent} size={60} /></span>
         <h2 className="lock-card-title">{agent.name} is locked</h2>
         <p className="lock-card-text">
           {askPasskey

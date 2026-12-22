@@ -11748,20 +11748,6 @@ button.profile-row-warn:hover {
   margin-bottom: 6px;
 }
 
-.lock-card-badge {
-  position: absolute;
-  right: -4px;
-  bottom: -4px;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border: 2px solid var(--bg);
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--accent-text);
-}
-
 .lock-card-title {
   margin: 0;
   font-size: 17px;
@@ -11804,7 +11790,7 @@ button.profile-row-warn:hover {
   width: 100%;
 }
 
-/* The lock on an avatar in the sidebar and the roster (LockedAvatar.tsx). The mask cuts the avatar
+/* The lock on an avatar in the sidebar, the roster, and the lock screen (LockedAvatar.tsx). The mask cuts the avatar
    along the lock's outline plus a gap of 1.5, in the lock's own units, where the avatar is 37 wide.
    The art's box is twice the avatar's size, so the mask keeps what a bot draws outside its box. */
 .lock-avatar {

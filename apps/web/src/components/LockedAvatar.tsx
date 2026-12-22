@@ -7,7 +7,7 @@ export function lockWord(agent: Pick<AgentSummary, "locked" | "unlocked">): "loc
 }
 
 /**
- * An agent's avatar for a list. A Skish with a lock has the lock on the avatar's bottom edge,
+ * An agent's avatar for a list and the lock screen. A Skish with a lock has the lock on the avatar's bottom edge,
  * closed and solid or open and outlined. The avatar is cut around the lock with a mask
  * (`.lock-avatar` in styles.css), so the row's own background shows between them in every state.
  */
