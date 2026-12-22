@@ -2897,9 +2897,9 @@ locked Skish on the host, every method runs as written.
   reported itself hidden. The host checks every 10 seconds and tells the person's pages
   with `agents.changed`, and each page then drops what it holds of the Skish. **Planned:** the idle
   time as a setting.
-- **Lock** in the Skish's header locks it in every session, and any session may press it, because
-  locking shows nothing. The vault closes once no session has it unlocked and no answer or summary
-  of the Skish is running.
+- **Lock** in the Skish's header, after its name or the thread's title, locks it in every session,
+  and any session may press it, because locking shows nothing. The vault closes once no session has
+  it unlocked and no answer or summary of the Skish is running.
 - Deleting a locked Skish needs the passcode first, as reading it does. Its folder goes to the trash
   with the vault file, which stays encrypted.
 - An unlock in one session does not open the Skish in another session. A second session sees the

@@ -284,8 +284,8 @@ function ViewHeader({ callSlot }: { callSlot: (element: HTMLDivElement | null) =
               </button>
             ) : name}
           </h1>
-          <ViewTabs label={name} agentId={view.agentId} selected={page.kind} />
           {agent && <LockButton agent={agent} />}
+          <ViewTabs label={name} agentId={view.agentId} selected={page.kind} />
           {localVoice && <div className="view-head-call" ref={page.kind === "feed" ? callSlot : undefined} />}
         </div>
       </header>
@@ -302,10 +302,10 @@ function ViewHeader({ callSlot }: { callSlot: (element: HTMLDivElement | null) =
           {group ? <MemberStack members={membersOf(group, agents)} size={26} /> : back}
           {thread && !group && <ThreadMark thread={thread} size={14} avatarSize={24} />}
           <h1 className="view-head-title">{threadTitle ?? "Thread"}</h1>
+          {agent && !group && <LockButton agent={agent} />}
           {thread?.settledAt != null && <span className="settled-tag">Settled</span>}
           {temporary && <span className="temporary-head-detail">Deleted when you leave · nothing is saved</span>}
           {thread && canPinThread(thread) && <PinThreadButton thread={thread} />}
-          {agent && !group && <LockButton agent={agent} />}
           {localVoice && !group && <div className="view-head-call" ref={callSlot} />}
           {group && <div className="group-head-menu"><ThreadActions thread={group} open={menuOpen} onOpenChange={setMenuOpen} /></div>}
         </>

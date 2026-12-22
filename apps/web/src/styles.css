@@ -11822,8 +11822,14 @@ button.profile-row-warn:hover {
   color: var(--text);
 }
 
+/* The lock follows the name or title, which gives up its spare width so that the lock stays beside it. */
+.view-head-title:has(+ .view-head-lock) {
+  flex: 0 1 auto;
+}
+
 .view-head-lock {
   flex: none;
+  margin-right: auto;
   color: var(--muted);
 }
 
