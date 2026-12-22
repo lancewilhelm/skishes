@@ -1,7 +1,8 @@
 import { dirname, join } from "node:path";
-import { builtInToolOf, compactionBudget, type Activity, type BuiltInTools, type CompactionSettings, type HarnessInfo, type LastModelRequestStats, type LoginStart, type ModelInfo, type ProviderUsage, type TokenUsage, type UsageWindow } from "@skishes/protocol";
+import { builtInToolOf, compactionBudget, type Activity, type BuiltInTools, type CompactionSettings, type HarnessInfo, type LoginStart, type ModelInfo, type ProviderUsage, type TokenUsage, type UsageWindow } from "@skishes/protocol";
 import { AgentShell, type ShellPaths } from "../../agent-shell.ts";
 import type { CommandAccess } from "../../command-proxy.ts";
+import { measureRequest, OVERFLOW_SUMMARY_PREFIX } from "../../context-composition.ts";
 import type { RunScopes } from "../../run-scope.ts";
 import {
   estimateItemsTokens,
@@ -522,7 +523,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
                         ? "\n\nContinue answering the person's latest request based on this summary."
                         : "";
                       const summaryItem = userTextItem(
-                        `[Skishes: earlier turns in this conversation were compacted after reaching the model's context limit.]\n\n${summaryText}${summarySuffix}`,
+                        `${OVERFLOW_SUMMARY_PREFIX} after reaching the model's context limit.]\n\n${summaryText}${summarySuffix}`,
                       );
                       const compactedTurn: Item[] = [
                         ...(split.prefix as Item[]),
@@ -664,7 +665,14 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         report.lastModelRequest = {
           ...(response.usage ? { usage: response.usage } : {}),
           ...(target.contextWindow ? { contextWindow: target.contextWindow } : {}),
-          bodyBytes: requestBodyBytes(modelRequest, inputItems, submittedInput),
+          ...measureRequest({
+            instructions: modelRequest.instructions,
+            ...(request.instructionParts ? { instructionParts: request.instructionParts } : {}),
+            tools: allowTools ? modelRequest.tools : [],
+            items: inputItems,
+            submittedInput,
+            ...(response.usage?.inputTokens !== undefined ? { inputTokens: response.usage.inputTokens } : {}),
+          }),
         };
         return { status: "completed", report };
       }
@@ -1278,23 +1286,6 @@ function toUsage(usage: ResponseUsage): TokenUsage {
     ...(usage.total_tokens !== undefined ? { totalTokens: usage.total_tokens } : {}),
     ...(usage.input_tokens_details?.cached_tokens !== undefined ? { cachedInputTokens: usage.input_tokens_details.cached_tokens } : {}),
     ...(usage.output_tokens_details?.reasoning_tokens !== undefined ? { reasoningTokens: usage.output_tokens_details.reasoning_tokens } : {}),
-  };
-}
-
-function requestBodyBytes(
-  request: ModelRequest,
-  items: readonly unknown[],
-  submittedInput: Item,
-): LastModelRequestStats["bodyBytes"] {
-  const size = (value: unknown) => Buffer.byteLength(JSON.stringify(value, (key, part) =>
-    key === "image_url" && typeof part === "string" && part.startsWith("data:image/") ? undefined : part,
-  ));
-  const conversation = items.filter((item) => item !== submittedInput);
-  return {
-    instructions: size(request.instructions),
-    turnInput: conversation.length === items.length ? 0 : size(submittedInput),
-    conversation: conversation.length ? size(conversation) : 0,
-    tools: request.allowTools && request.tools.length ? size(request.tools) : 0,
   };
 }
 

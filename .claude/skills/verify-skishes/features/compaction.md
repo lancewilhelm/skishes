@@ -20,6 +20,8 @@ character that a session sends or receives counts as one token, and the summary 
   messages.
 - `compaction-context-usage` shows the last reply's context count in the feed
   and clears it when compaction starts a new session.
+- `context-composition` shows what filled the last request as a bar and a table, with a `Summary`
+  row after compaction.
 
 ## How to get to it (user POV)
 
@@ -55,6 +57,12 @@ Preconditions:
   echoes `[Skishes: this conversation continues in a new session. Here is Skishes' summary`, then the
   summary, `<conversation>`, and the feed's context. No new divider follows, even though this
   turn is past 1,000: a new session's first turn never compacts.
+- **See what filled the request.** Open **Context**. Under `What filled the request`, the table has
+  the row headers `Instructions`, `Tool definitions`, `Conversation`, `Summary`, and
+  `New message`. The four groups add up to **Input tokens**. The fake reports one input token for
+  each character of its input and calls no tools, so use real mode to see `Loaded on request` and
+  `Tool calls and results` with real counts.
+
 ## Gotchas
 
 - The fake harness counts characters as tokens and echoes its whole input, so each feed turn adds

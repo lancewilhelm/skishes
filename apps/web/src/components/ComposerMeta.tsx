@@ -1,4 +1,4 @@
-import type { LastModelRequestStats, MessageStats } from "@skishes/protocol";
+import type { ContextComposition, ContextPart, ContextPartKind, MessageStats } from "@skishes/protocol";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useNow } from "../hooks.ts";
 import { useStore } from "../store.ts";
@@ -190,6 +190,7 @@ function ContextDetails({ stats, tokens, limit, share }: {
           {limit && limit > 0 ? <meter min={0} max={limit} value={Math.min(tokens, limit)} aria-label="Context used" /> : null}
         </div>
       )}
+      {request?.composition && <Composition composition={request.composition} />}
       {usage ? (
         <dl className="context-rows">
           <StatRow label="Input tokens" value={tokenValue(inputTokens)} />
@@ -201,7 +202,6 @@ function ContextDetails({ stats, tokens, limit, share }: {
           <StatRow label="Total tokens" value={tokenValue(total)} />
         </dl>
       ) : <p className="context-note">The provider did not report token counts.</p>}
-      {request && <RequestBody body={request.bodyBytes} />}
     </>
   );
 }
@@ -210,23 +210,61 @@ function tokenValue(tokens: number | undefined): string | undefined {
   return tokens === undefined ? undefined : number.format(tokens);
 }
 
-function RequestBody({ body }: { body: LastModelRequestStats["bodyBytes"] }) {
+/** The groups that the bar colors. Each row's label is its part's name inside the group. */
+const PART_GROUPS: ReadonlyArray<{ id: string; label: string; parts: Partial<Record<ContextPartKind, string>> }> = [
+  { id: "instructions", label: "Instructions", parts: { instructions: "Skishes and agent", memory: "Memory", skills: "Skills" } },
+  { id: "tools", label: "Tool definitions", parts: { tools: "Always sent", loadedTools: "Loaded on request" } },
+  { id: "conversation", label: "Conversation", parts: { summary: "Summary", messages: "Messages and reasoning", toolResults: "Tool calls and results" } },
+  { id: "message", label: "New message", parts: { message: "New message" } },
+];
+
+function Composition({ composition }: { composition: ContextComposition }) {
+  const sum = (parts: readonly ContextPart[]) => parts.reduce((tokens, part) => tokens + part.tokens, 0);
+  const total = sum(composition.parts);
+  if (total === 0) return null;
+  const groups = PART_GROUPS.flatMap((group) => {
+    const parts = composition.parts.filter((part) => part.kind in group.parts);
+    return parts.length ? [{ ...group, rows: parts, tokens: sum(parts) }] : [];
+  });
   return (
     <div className="context-body">
-      <h3>Request body</h3>
-      <p className="context-note">Before provider formatting. Image data excluded.</p>
-      <dl className="context-rows">
-        <StatRow label="Instructions" value={byteValue(body.instructions)} />
-        <StatRow label="Turn input" value={byteValue(body.turnInput)} />
-        <StatRow label="Conversation and tool results" value={byteValue(body.conversation)} />
-        <StatRow label="Tool definitions" value={byteValue(body.tools)} />
-      </dl>
+      <h3>What filled the request</h3>
+      <p className="context-note">
+        {composition.scaled ? "Estimated from size, to match the reported input tokens." : "Estimated from size, at about four bytes a token."}
+      </p>
+      <div className="context-bar" aria-hidden="true">
+        {groups.map((group) => (
+          <span
+            key={group.id}
+            data-group={group.id}
+            style={{ flexGrow: group.tokens }}
+            title={`${group.label}: ${number.format(group.tokens)} tokens, ${percent.format(group.tokens / total)}`}
+          />
+        ))}
+      </div>
+      <table className="context-parts">
+        <thead>
+          <tr><th scope="col">Part</th><th scope="col">Tokens</th><th scope="col">Share</th></tr>
+        </thead>
+        {groups.map((group) => (
+          <tbody key={group.id}>
+            <tr>
+              <th scope="row"><span className="context-swatch" data-group={group.id} aria-hidden="true" />{group.label}</th>
+              <td>{number.format(group.tokens)}</td>
+              <td>{percent.format(group.tokens / total)}</td>
+            </tr>
+            {Object.keys(group.parts).length > 1 && group.rows.map((part) => (
+              <tr key={part.kind} className="context-subpart">
+                <th scope="row">{group.parts[part.kind]}</th>
+                <td>{number.format(part.tokens)}</td>
+                <td>{percent.format(part.tokens / total)}</td>
+              </tr>
+            ))}
+          </tbody>
+        ))}
+      </table>
     </div>
   );
-}
-
-function byteValue(bytes: number): string {
-  return `${number.format(bytes)} B`;
 }
 
 function StatRow({ label, value }: { label: string; value: string | undefined }) {

@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { GROUP_TURN_LIMIT, MAX_GROUP_MEMBERS, type AgentSummary } from "@skishes/protocol";
 import { join } from "node:path";
+import { measureRequest } from "../src/context-composition.ts";
 import { SCHEMA_VERSION, Store } from "../src/store.ts";
 import { agentHosts, gate } from "./fixtures/agents-harness.ts";
 import { callTool } from "./fixtures/skishes-tools.ts";
@@ -77,6 +78,11 @@ describe("Group chats", () => {
     expect(input).toContain('this is the group chat "Portland trip" that you share with Atlas and Paper');
     expect(input).toContain("Where should we stay?");
     expect(input).toContain('<message from="Atlas"');
+    // The context stats count the group's earlier messages apart from the new one.
+    const item = { type: "message", role: "user", content: [{ type: "input_text", text: input }] };
+    const { parts } = measureRequest({ instructions: "x", tools: [], items: [item], submittedInput: item }).composition!;
+    expect(parts.map((part) => part.kind)).toEqual(["instructions", "messages", "message"]);
+    expect(parts[1]!.bytes).toBeGreaterThan(parts[2]!.bytes);
   });
 
   test("@everyone asks each agent, and none sees the others' answers", async () => {

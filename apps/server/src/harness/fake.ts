@@ -1,4 +1,6 @@
 import type { HarnessInfo, ModelInfo } from "@skishes/protocol";
+import { measureRequest } from "../context-composition.ts";
+import { routeTools } from "./chatgpt/tool-router.ts";
 import type { HarnessAdapter, TurnOutcome, TurnRequest } from "./types.ts";
 
 /**
@@ -264,6 +266,7 @@ export class FakeHarness implements HarnessAdapter {
     const priorContext = this.context.get(sessionId) ?? 0;
     const contextTokens = priorContext + request.input.length + answer.length;
     this.context.set(sessionId, contextTokens);
+    const submittedInput = fakeMessage(request.input);
     return {
       status: "completed",
       report: {
@@ -280,12 +283,14 @@ export class FakeHarness implements HarnessAdapter {
             totalTokens: contextTokens,
           },
           contextWindow: 2_048,
-          bodyBytes: {
-            instructions: Buffer.byteLength(JSON.stringify(request.instructions)),
-            turnInput: Buffer.byteLength(JSON.stringify(request.input)),
-            conversation: priorContext,
-            tools: Buffer.byteLength(JSON.stringify(request.skishesTools?.list() ?? [])),
-          },
+          ...measureRequest({
+            instructions: request.instructions,
+            ...(request.instructionParts ? { instructionParts: request.instructionParts } : {}),
+            tools: routeTools(request.skishesTools?.list() ?? []).offered,
+            items: [...(priorContext > 0 ? [fakeMessage("x".repeat(priorContext))] : []), submittedInput],
+            submittedInput,
+            inputTokens: priorContext + request.input.length,
+          }),
         },
         providerMeta: { fake: true },
       },
@@ -387,4 +392,8 @@ export function readFakeScript(instructions: string, input: string): FakeScriptS
   if (end < 0) return null;
   const entries = JSON.parse(instructions.slice(start + SCRIPT_START.length, end)) as FakeScriptEntry[];
   return entries.find((entry) => entry.when === undefined || new RegExp(entry.when, "i").test(input))?.steps ?? null;
+}
+
+function fakeMessage(text: string) {
+  return { type: "message", role: "user", content: [{ type: "input_text", text }] };
 }

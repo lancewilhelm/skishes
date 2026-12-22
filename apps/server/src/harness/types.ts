@@ -1,5 +1,6 @@
 import type { Activity, CompactionSettings, HarnessInfo, LastModelRequestStats, LoginStart, ModelInfo, ProviderUsage, SessionAction, TokenUsage } from "@skishes/protocol";
 import type { AgentAccess } from "../agents.ts";
+import type { InstructionParts } from "../context-composition.ts";
 import type { SkishesTools } from "../skishes-tools.ts";
 
 /** Harness-reported timing, model, and usage metadata captured during a turn. */
@@ -57,6 +58,8 @@ export interface TurnRequest {
   access: AgentAccess;
   /** Skishes' instructions for this run, added to the harness's own. */
   instructions: string;
+  /** How much of `instructions` is memory and skills, for the context stats. */
+  instructionParts?: InstructionParts;
   /** Model to request, or null for the harness default. */
   model: string | null;
   /**
