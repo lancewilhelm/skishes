@@ -144,7 +144,7 @@ export interface App {
   skillInstaller: SkillInstaller;
   store: Store;
   agents: Agents;
-  /** Locked Skishes' vaults, and the passcode, recovery key, and passkeys of each. */
+  /** Private Skishes' vaults, and the passcode, recovery key, and passkeys of each. */
   vaults: Vaults;
   runTokens: RunTokenStore;
   /** The host log, which the owner reads under Settings → Logs. */

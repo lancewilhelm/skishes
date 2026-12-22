@@ -101,7 +101,7 @@ describe("schema 54", () => {
   });
 });
 
-describe("store routing for locked Skishes", () => {
+describe("store routing for private Skishes", () => {
   test("lists every public store method as routed or as host-only", () => {
     const methods = Object.getOwnPropertyNames(Store.prototype).filter((name) => {
       if (name === "constructor" || name === "db") return false;
@@ -119,7 +119,7 @@ describe("store routing for locked Skishes", () => {
     expect(unlisted).toEqual([]);
   });
 
-  test("keeps a locked Skish's rows in its vault and out of skishes.db", () => {
+  test("keeps a private Skish's rows in its vault and out of skishes.db", () => {
     const store = tempStore();
     store.setLocked("default", "journal", true);
     const vault = new Database(":memory:", { strict: true });
@@ -158,7 +158,7 @@ describe("store routing for locked Skishes", () => {
     expect(store.createThread({ personId: "maya", title: "Hers", agentId: "journal", harness: "fake", model: null, effort: null, fast: false }).title).toBe("Hers");
   });
 
-  test("keeps About you in skishes.db, and a locked Skish reads it beside its notes", () => {
+  test("keeps About you in skishes.db, and a private Skish reads it beside its notes", () => {
     const store = tempStore();
     store.createMemory({ agentId: "default", block: "profile", text: "lives in Sacramento", status: "active", source: { kind: "person" } });
     store.setLocked("default", "journal", true);
@@ -180,7 +180,7 @@ describe("store routing for locked Skishes", () => {
 });
 
 describe("vaults", () => {
-  test("saves a locked Skish's chat only in its encrypted vault", async () => {
+  test("saves a private Skish's chat only in its encrypted vault", async () => {
     const { app, client, home } = start();
     const { agent, recoveryKey } = await client.createLockedAgent(NEW_AGENT, PASSPHRASE);
     expect(recoveryKey).toMatch(/^([0-9A-Z]{4}-){5}[0-9A-Z]{4}$/);
@@ -262,7 +262,7 @@ describe("vaults", () => {
     await app.vaults.openVault("default", agent.id, PASSPHRASE);
   });
 
-  test("gives each locked Skish its own passcode, recovery key, and wrong tries", async () => {
+  test("gives each private Skish its own passcode, recovery key, and wrong tries", async () => {
     const { app } = start();
     const journal = await app.vaults.createAgent("default", NEW_AGENT, PASSPHRASE);
     const diary = await app.vaults.createAgent("default", { ...NEW_AGENT, name: "Diary" }, "another long passcode");
@@ -281,12 +281,12 @@ describe("vaults", () => {
     await expect(app.vaults.changePasscode("default", journal.agent.id, { recoveryKey: journal.recoveryKey }, "a third passcode"))
       .rejects.toThrow("That recovery key is wrong.");
     await app.vaults.changePasscode("default", journal.agent.id, { recoveryKey: fresh }, "a third passcode");
-    // Deleting a locked Skish deletes its lock.
+    // Deleting a private Skish deletes its lock.
     app.vaults.forget("default", diary.agent.id);
     expect(app.store.getVaultLock("default", diary.agent.id)).toBeNull();
   });
 
-  test("refuses a locked Skish's instructions while its vault is closed", async () => {
+  test("refuses a private Skish's instructions while its vault is closed", async () => {
     const { app } = start();
     const { agent } = await app.vaults.createAgent("default", NEW_AGENT, PASSPHRASE);
     app.agents.update(agent.id, { instructions: "New words" });
@@ -295,7 +295,7 @@ describe("vaults", () => {
     expect(() => app.agents.update(agent.id, { instructions: "While locked" })).toThrow(/locked/);
   });
 
-  test("gives a locked Skish no files, no attachments, no About you, and no tools that reach other Skishes", async () => {
+  test("gives a private Skish no files, no attachments, no About you, and no tools that reach other Skishes", async () => {
     const harness = new GateHarness("fake", "Fake", false);
     const deviceKeys = new FileDeviceKeys(join(tempHome(), "device-key"));
     const { app, client } = startHost({ harnessOverride: "fake", harnesses: [harness], deviceKeys });
@@ -306,7 +306,7 @@ describe("vaults", () => {
     await client.sendMessage(thread.id, "hello");
     await app.chat.idle();
     expect(harness.requests[0]!.files).toBe(false);
-    expect(harness.requests[0]!.instructions).toContain("This Skish is locked: its notes stay encrypted");
+    expect(harness.requests[0]!.instructions).toContain("This Skish is private: its notes stay encrypted");
     expect(harness.requests[0]!.instructions).not.toContain("apps/<slug>/index.html");
     const open = await client.createThread({ agentId: "default" });
     await client.sendMessage(open.id, "hello");

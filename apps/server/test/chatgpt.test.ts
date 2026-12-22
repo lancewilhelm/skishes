@@ -451,7 +451,7 @@ async function runTools(calls: Array<[string, unknown]>, overrides: Partial<Turn
   return { outcome, events, outputs, request, requests };
 }
 
-describe("a locked Skish's turn", () => {
+describe("a private Skish's turn", () => {
   test("offers no file tools, tells the agent so, and refuses a file tool that the model calls anyway", async () => {
     const workspace = agentWorkspace();
     const { outputs, requests } = await runTools([["write_file", { path: "diary.txt", content: "secret" }]], { cwd: workspace, files: false });
@@ -459,7 +459,7 @@ describe("a locked Skish's turn", () => {
     expect(body.tools.map((tool) => tool.name)).not.toContain("terminal");
     expect(body.tools.map((tool) => tool.name)).not.toContain("write_file");
     expect(body.instructions).toContain("cannot run commands or read and write files");
-    expect(outputs[0]).toContain("not available in a locked Skish");
+    expect(outputs[0]).toContain("not available in a private Skish");
     expect(existsSync(join(workspace, "diary.txt"))).toBe(false);
   });
 });

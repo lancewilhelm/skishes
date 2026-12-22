@@ -121,7 +121,7 @@ export function Sidebar() {
           const listsOpen = isCurrent && showThreads;
           const hasThreads = listsOpen || row.pinnedThreads.length > 0;
           const isFolded = folded.has(row.agent.id);
-          // A locked Skish lists no thread titles under its row. All threads opens them.
+          // A private Skish lists no thread titles under its row. All threads opens them.
           const listed = row.agent.locked ? [] : listsOpen ? [...row.pinnedThreads, ...model.openThreads] : row.pinnedThreads;
           return (
             <Fragment key={row.agent.id}>
@@ -379,7 +379,7 @@ function ChatRowItem({
 }) {
   const { latest } = row;
   const name = rowName(row);
-  // The lock on the avatar says what a locked Skish's preview would, so its name stands alone.
+  // The lock on the avatar says what a private Skish's preview would, so its name stands alone.
   const lock = isAgentRow(row) ? lockWord(row.agent) : null;
   const label = collapsed ? (lock ? `${name}, ${lock}` : name) : undefined;
   const [menuOpen, setMenuOpen] = useState(false);

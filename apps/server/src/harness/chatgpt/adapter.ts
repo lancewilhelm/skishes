@@ -353,7 +353,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         }
       }
       const folders = shell.paths();
-      // A locked Skish has no computer, because its files would sit on disk unencrypted.
+      // A private Skish has no computer, because its files would sit on disk unencrypted.
       const builtInTools = request.files === false
         ? { ...request.access.builtInTools, shell: false, files: false }
         : request.access.builtInTools;
@@ -1139,7 +1139,7 @@ async function executeTool(
   const builtIn = builtInToolOf(name);
   if (builtIn && !context.builtInTools[builtIn]) {
     const detail = context.filesOff
-      ? `${name} is not available in a locked Skish, because its files would sit on disk unencrypted.`
+      ? `${name} is not available in a private Skish, because its files would sit on disk unencrypted.`
       : `${name} is turned off for this Skish.`;
     return { output: `Error: ${detail}`, detail, failed: true };
   }
@@ -1201,9 +1201,9 @@ function answerEveryCall(turn: Item[]): Item[] {
   return result;
 }
 
-/** What a locked Skish is told in place of its computer. */
+/** What a private Skish is told in place of its computer. */
 const NO_FILES =
-  "# No computer\n\nThis Skish is locked, so you cannot run commands or read and write files. Its conversations stay encrypted on the host, and files would not. If the person asks for something that needs files or commands, say that a locked Skish cannot do it.";
+  "# No computer\n\nThis Skish is private, so you cannot run commands or read and write files. Its conversations stay encrypted on the host, and files would not. If the person asks for something that needs files or commands, say that a private Skish cannot do it.";
 
 /**
  * The folders and limits of the agent's sandbox, as instructions for the model. An agent with

@@ -3,6 +3,17 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-22. A Skish with a passcode is a private Skish
+
+**A Skish that has its own passcode and vault is called private. Lock and unlock only close and
+open it.** Before, it was a "locked Skish" even while it was open, and **Unlock** opened it in one
+place and removed its passcode for good in another.
+
+- **Private, not protected.** The word says what the person gets: nobody else, and no other Skish,
+  reads it. Lines that said that every account's data "stays private to you" now say who sees it.
+- **Only the words changed.** `locked` in `agent.json`, the API routes, and the code keep their
+  names, so Skishes that were locked before keep working. Older entries here say "locked Skish".
+
 ## 2026-12-22. The context stats show what filled the last request
 
 **The Context panel splits the last model request into instructions, tool definitions, the
@@ -271,7 +282,7 @@ the content in the app would leave it readable to anything that copies the datab
 the data folder, including a Skish with host access. Each vault is a whole SQLite database,
 encrypted with AES-256-GCM and opened in memory while unlocked, so search and compaction work as
 usual and no dependency is added. The plan and its slices are in
-[Locked Skishes](spec.md#locked-skishes).
+[Locked Skishes](spec.md#private-skishes).
 
 - **Not a second host.** A second `SKISHES_HOME` keeps a database that is just as readable unless it
   sits on an encrypted volume, and it needs its own sign-in, address, and provider sign-ins.

@@ -12,11 +12,11 @@ import { newPasscodeProblem, PasscodeInput } from "./PasscodeInput.tsx";
 type Step = "passcode" | "recovery" | "unlock";
 type Support = Awaited<ReturnType<typeof passkeySupport>>;
 
-/** What locking returns: the locked Skish and its recovery key, or an error message. */
+/** What locking returns: the private Skish and its recovery key, or an error message. */
 export type LockOutcome = { agentId: string; recoveryKey: string } | string;
 
 /**
- * The dialog that locks a Skish, from New Skish or from its **Private lock** card, in three steps:
+ * The dialog that locks a Skish, from New Skish or from its **Private Skish** card, in three steps:
  * its passcode with the strength meter, its recovery key, which Skishes shows once, and this
  * device's own unlock, such as Touch ID. The Skish is locked when the first step ends, so the
  * dialog can be closed only before then or at the end.
@@ -90,7 +90,7 @@ export function LockDialog(props: {
     >
       <div className="lock-dialog-head">
         <AgentAvatar agent={props.agent} size={28} className="agent-avatar" />
-        <h2 id="lock-dialog-title">Lock {name}</h2>
+        <h2 id="lock-dialog-title">Make {name} private</h2>
       </div>
       <ol className="lock-steps" aria-label="Steps">
         {(["passcode", "recovery", "unlock"] as const).map((each, index) => {
@@ -114,7 +114,7 @@ export function LockDialog(props: {
             onValue={(value) => { setPasscode(value); setError(null); }} onAgain={(value) => { setAgain(value); setError(null); }} />
           {error && <p className="field-note error" role="alert">{error}</p>}
           <div className="proposal-actions">
-            <button type="submit" className="button primary" disabled={busy || !passcode || !again}>{busy ? "Locking…" : "Next"}</button>
+            <button type="submit" className="button primary" disabled={busy || !passcode || !again}>{busy ? "Encrypting…" : "Next"}</button>
             <button type="button" className="button" disabled={busy} onClick={close}>Cancel</button>
           </div>
         </form>
@@ -185,7 +185,7 @@ function UnlockStep({ name, support, unlock }: { name: string; support: Support 
   if (support === "browser") {
     return (
       <>
-        <p className="lock-question">This browser cannot open a locked Skish with a passkey.</p>
+        <p className="lock-question">This browser cannot open a private Skish with a passkey.</p>
         <p className="field-note">Safari, Chrome, Edge, and Firefox 135 or later can. The passcode works in every browser.</p>
       </>
     );

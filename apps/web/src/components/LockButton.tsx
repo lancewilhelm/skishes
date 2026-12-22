@@ -2,7 +2,7 @@ import type { AgentSummary } from "@skishes/protocol";
 import { lockAgent } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 
-/** Locks an unlocked locked Skish in every session. Shows nothing for any other Skish. */
+/** Locks an unlocked private Skish in every session. Shows nothing for any other Skish. */
 export function LockButton({ agent, phone = false }: { agent: AgentSummary; phone?: boolean }) {
   if (!agent.locked || !agent.unlocked) return null;
   return (

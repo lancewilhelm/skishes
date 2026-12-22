@@ -166,8 +166,8 @@ function InviteSetupScreen({ token }: { token: string }) {
           </p>
         ) : (
           <p className="field-note">
-            Finish setting up your account for <code>@{invite.username}</code>. Your Skishes, threads, memory, and
-            integrations will stay private to you.
+            Finish setting up your account for <code>@{invite.username}</code>. Nobody else here sees your Skishes, threads,
+            memory, or integrations.
           </p>
         )
       }

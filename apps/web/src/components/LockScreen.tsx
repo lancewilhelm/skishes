@@ -6,7 +6,7 @@ import { loadLockStatus, unlockAgent, unlockAgentWithPasskey, useStore } from ".
 import { LockedAvatar } from "./LockedAvatar.tsx";
 
 /**
- * Shows in place of a locked Skish's pages until this session unlocks it. The app asks for none
+ * Shows in place of a private Skish's pages until this session unlocks it. The app asks for none
  * of the Skish's content until the host accepts the passcode.
  */
 export function LockScreen({ agent }: { agent: AgentSummary }) {

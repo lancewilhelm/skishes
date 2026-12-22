@@ -34,7 +34,7 @@ const MISSED_GRACE_MS = 5 * 60_000;
 const MAX_TASK_NAME = 80;
 const MAX_TASK_SCRIPT = 2_000;
 const SCRIPT_TIMEOUT_MS = 60_000;
-const LOCKED_SCRIPT = "A locked Skish cannot run a workspace script, because it has no files. Give the task a prompt instead.";
+const LOCKED_SCRIPT = "A private Skish cannot run a workspace script, because it has no files. Give the task a prompt instead.";
 
 /** Bytes of a script's stdout that Skishes keeps and passes to the agent. */
 const MAX_SCRIPT_OUTPUT = 32_000;

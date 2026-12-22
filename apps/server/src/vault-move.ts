@@ -3,7 +3,7 @@ import { deleteThreadRows } from "./store.ts";
 
 /**
  * Moves one Skish's rows between `skishes.db` and its vault, for locking a Skish that already has
- * history and for removing a lock. See "Locking an existing Skish" in docs/spec.md.
+ * history and for removing a lock. See "Making an existing Skish private" in docs/spec.md.
  *
  * A Skish's own rows are its threads (its feed, chats, task runs, and temporary chats), with their
  * messages, outside reads, saved model context, and approvals, plus its scheduled tasks and its own

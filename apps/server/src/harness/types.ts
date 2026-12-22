@@ -50,8 +50,8 @@ export interface TurnRequest {
   /** The agent's workspace, used as the working directory. */
   cwd: string;
   /**
-   * False for a locked Skish: the turn offers no commands or file tools, because anything that
-   * they wrote would sit on disk unencrypted. See "Locked Skishes" in docs/spec.md.
+   * False for a private Skish: the turn offers no commands or file tools, because anything that
+   * they wrote would sit on disk unencrypted. See "Private Skishes" in docs/spec.md.
    */
   files?: false;
   /** What the agent may reach: network, and extra writable and read-only folders. */

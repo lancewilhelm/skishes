@@ -135,7 +135,7 @@ defaults shown.
 | `hostAccess` | none | The host owner's permission for the agent to run commands directly on the host. **Settings → Access** writes it. By hand, write `true`. The agent's tools cannot change it, and a new agent never starts with it. |
 | `taskPreauthorization` | none | The changes to its own scheduled tasks that the agent may make outside a chat without asking: `{ "pauseResume": true, "changeTime": true, "oneTime": true }`, each optional. The agent's **Tools → Scheduled tasks** writes it, and only a signed-in person can change it. See [When an agent changes its own tasks](automations.md#when-an-agent-changes-its-own-tasks). |
 | `skillPermission` | none | How much the agent may do with skills without asking: `"use"`, `"ask"`, `"own"`, or `"library"` (see [Skills](#skills)). Without it, the agent follows your choice in **Settings → Skills**. The agent's **Tools → Skills** writes it, and so does **Always allow** on an approval card. |
-| `locked` | none | `true` for a locked Skish, whose conversations, memory, and instructions live in its encrypted `vault.bin` beside this file. Only Skishes sets it, when the person creates a locked Skish, and no profile edit or tool can change it. A locked Skish has no commands, file tools, or tools that reach other Skishes. See [Locked Skishes](spec.md#locked-skishes). |
+| `locked` | none | `true` for a private Skish, whose conversations, memory, and instructions live in its encrypted `vault.bin` beside this file. Only Skishes sets it, when the person creates a private Skish, and no profile edit or tool can change it. A private Skish has no commands, file tools, or tools that reach other Skishes. See [Private Skishes](spec.md#private-skishes). |
 | `memory` | `{ notesLimit: 2200, nudgeInterval: 1 }` | The character limit of the agent's **Skish notes** (`notes`) memory block, and how often (in person messages; `0` turns it off) Skishes reminds the agent to consider saving memory. In a voice call, the reminder also tells the agent not to say that it is saving. The **About you** (`profile`) block belongs to the person and all of their agents share it, so its limit (4,000 by default) is not here: it is one setting per person, in **About you** on the **You** page or with `skishes memory limits --profile`. An older `profileLimit` in this file is ignored. Editable on the agent's **Memory** page (open its settings, then **Memory**) or with `skishes memory limits`. |
 | `tools` | `{}` | Per-agent overrides for built-in Skishes tools (`attach_file`, `reactions`, `image_generation`, `memory`, `conversation_search`, `threads`, `scheduled_tasks`, `app_records`, `request_secret`, `ask_questions`, `integration_setup`, `self_profile`, `agent_messaging`, `manage_agents`, `gmail_read`, `gmail_write`, `calendar_read`, `calendar_write`). The `reactions` key covers `react`, which lets the agent respond to your message in the Skishes app with an emoji, sometimes in place of a short reply such as thanks. The `image_generation` key covers `image_generate`, which generates and edits images with `gpt-image-2` using the host's signed-in ChatGPT subscription and appears to models only when ChatGPT is signed in. The `scheduled_tasks` key covers `list_scheduled_tasks`, `save_scheduled_task`, which creates a task without a `taskId` and changes one with it, and `delete_scheduled_task`. Their changes apply at once in a chat with you and wait for your approval elsewhere, unless `taskPreauthorization` allows them. Scripts and earlier conversations that call the older `create_scheduled_task` and `update_scheduled_task` names still reach `save_scheduled_task`, and the same holds for the `fleet_` tools. The `conversation_search` key covers two tools: `conversation_search`, which searches the agent's threads, and `read_thread`, which reads one of them. The `threads` key covers `start_thread`, which starts a new thread with you when you ask for one, sends the first message there, and gives you a link. It works only when the agent answers you in the Skishes app. The `self_profile` key covers `get_my_profile` and `update_my_profile`, which let an agent inspect and edit its own profile in chat (and propose profile edits for approval during scheduled runs). The `agent_messaging` key covers `list_coworkers`, `start_group`, which starts a group chat when you ask for one, `suggest_group`, which offers you one, and `message_agent`, which lets an agent message your other agents directly, in one ongoing conversation with each (supporting quiet `SKISHES_NO_REPLY` replies, `deliver: "user"` to post the reply in your chat with the contacted agent, parallel calls, surfaced approval cards, proposal-only memory writes on the contacted agent, and a matching notice on the recipient agent's feed). The `manage_agents` key starts disabled; when enabled, it gives an agent cross-agent profile tools (`list_agents`, `get_agent`, `create_agent`, `update_agent`), cross-agent scheduled-task tools (`fleet_list_tasks`, `fleet_save_task`, `fleet_delete_task`), and read-only fleet audit tools (`fleet_list_threads`, `fleet_search_conversations`, `fleet_read_thread`, `fleet_usage_summary`, `fleet_get_memory`) for your other agents (excluding `writableFolders`, agent deletion, and granting `manage_agents`). The Gmail and Google Calendar tools also start disabled and need that service on the person's Google connection (see [Google Calendar](#google-calendar)). All other built-in tools start enabled. Set a key to `false` to restrict it, or use **Tools** on the agent's settings page. The rarely used tools, such as the profile, coworker, image, secret, connection, skill-editing, and agent-management tools, load on request: the model sees a one-line list of these groups and loads one when it needs it, which keeps each request smaller. |
 
@@ -499,7 +499,7 @@ The list below it shows every agent. Pick a model there, or in the agent's setti
 its own. To take it back, choose **Default model** at the top of the same menu. **Move all to the
 default model** does that for every agent at once, and **Undo** returns their own models.
 Agents that you made before this setting existed keep their own model, unless it already
-matched your default. A warning triangle in a locked Skish's row means that its model writes its
+matched your default. A warning triangle in a private Skish's row means that its model writes its
 conversations outside the vault. Hover it or tap it to read more.
 
 Click or tap the avatar beside **Name** to open the avatar editor. See
@@ -547,11 +547,11 @@ skishes ask --agent travel "Find a hotel in Lisbon for December 12."
 Skishes creates the `workspace/` folder the first time the agent runs. Changes to
 `agent.json` and `AGENTS.md` apply to the next message; you do not need to restart Skishes.
 
-### Locked Skishes
+### Private Skishes
 
-A locked Skish keeps its chats, notes, and instructions in an encrypted file, and they open only
-with its own passcode. To make one, turn on **Lock this Skish** in **New Skish** and press **Create
-locked Skish**. If the Skish uses Claude Subscription, Skishes first warns you that it writes each
+A private Skish keeps its chats, notes, and instructions in an encrypted file, and they open only
+with its own passcode. To make one, turn on **Make this Skish private** in **New Skish** and press **Create
+private Skish**. If the Skish uses Claude Subscription, Skishes first warns you that it writes each
 conversation to temporary files on this host, outside the vault, while it answers. A short dialog
 then takes three steps:
 
@@ -564,41 +564,41 @@ then takes three steps:
    without typing, or skip it. It needs HTTPS, or `localhost` on the host's own computer, and
    the step says so when the page cannot use it.
 
-Later, open the Skish's settings and press **Manage** under **Private lock** to change its
+Later, open the Skish's settings and press **Manage** under **Private Skish** to change its
 passcode (with the current one or the recovery key), make a new recovery key, which replaces the
 old one, add this device's unlock, or remove a passkey. When the Skish has a passkey, its lock
 screen asks for the passkey first, and **Use the passcode instead** shows the passcode box.
 
 Each browser session unlocks it on its own. It locks again after 5 minutes without use, after a
 minute with the page hidden, at sign-out, when the host restarts, or when you press the lock in its
-header or choose **Lock** in its ⋯ menu in the sidebar, which locks it everywhere. While it is locked, that menu
-has **Unlock**, which opens its passcode screen. The sidebar shows only its name,
+header or choose **Lock** in its ⋯ menu in the sidebar, which locks it everywhere. While it is
+locked, that menu has **Unlock**, which opens its passcode screen. The sidebar shows only its name,
 with a closed lock on its avatar while it is locked and an open one while you have it unlocked.
-While it is locked, its pages show the passcode screen. For now, a locked Skish cannot use files,
+While it is locked, its pages show the passcode screen. For now, a private Skish cannot use files,
 commands, attachments, skills, or other Skishes, and it cannot have a Discord or Slack bot.
 
-To lock a Skish that you already have, open its settings and press **Lock <name>** under
-**Private lock**. Skishes first lists what stops the lock (files in its workspace, pages, a
+To make a Skish that you already have private, open its settings and press **Make private** under
+**Private Skish**. Skishes first lists what stops it (files in its workspace, pages, a
 Discord or Slack bot, or script tasks) and what other Skishes already read (its chats with them,
-its groups, and the About you entries that it saved), with a **Delete** button for each. Locking
+its groups, and the About you entries that it saved), with a **Delete** button for each. This
 moves its chats, notes, tasks, and instructions into the vault, deletes its attachments, takes it
 out of its groups, and removes its plain copy from `skishes.db` and from the update backups.
-Copies that Skishes did not make, such as Time Machine, still hold plain text. **Lock <name>**
-then opens the same three steps. **Unlock**, under **Manage** in the same place, takes the lock
-off for good. It asks for the passcode and moves everything back as plain text.
+Copies that Skishes did not make, such as Time Machine, still hold plain text. **Make <name>
+private** then opens the same three steps. **Make not private**, under **Manage** in the same place,
+removes the passcode for good. It asks for the passcode and moves everything back as plain text.
 
-Other Skishes cannot see a locked Skish at all, even while you have it open: they cannot list it,
-message it, or search it. Notifications from it say only "A locked Skish sent a message". In the
+Other Skishes cannot see a private Skish at all, even while you have it open: they cannot list it,
+message it, or search it. Notifications from it say only "A private Skish sent a message". In the
 CLI, `skishes ask --agent <id>` and `skishes chat --agent <id>` ask for the passcode.
 
-A locked Skish's scheduled tasks wait while it is locked. Turn on **Run scheduled tasks while
+A private Skish's scheduled tasks wait while it is locked. Turn on **Run scheduled tasks while
 locked** in its **Scheduled tasks** settings to keep it open on the host from your first unlock
 until the host restarts, so that a nightly journal prompt runs on time. Each browser still needs
-the passcode. A locked Skish cannot have a script task. See [Locked Skishes](spec.md#locked-skishes) for what the lock
+the passcode. A private Skish cannot have a script task. See [Private Skishes](spec.md#private-skishes) for what the lock
 protects against.
 
 **Deleting an agent** deletes its conversations and scheduled tasks, including their saved model context, and moves its folder, with its workspace, to `~/.skishes/trash/agents/`.
-Any agent can be deleted. A locked Skish must be unlocked first, and its vault goes to the trash
+Any agent can be deleted. A private Skish must be unlocked first, and its vault goes to the trash
 still encrypted. Deleting a person's last agent opens the first-run walkthrough
 again.
 

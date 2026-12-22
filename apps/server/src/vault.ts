@@ -29,10 +29,10 @@ import {
 } from "./vault-crypto.ts";
 
 /**
- * Locked Skishes. Each one keeps its rows in a vault: a whole SQLite database, encrypted in
+ * Private Skishes. Each one keeps its rows in a vault: a whole SQLite database, encrypted in
  * `people/<person>/agents/<agent>/vault.bin`. While it is open, the store answers the Skish's calls
  * from the decrypted copy in memory (see store-vaults.ts), and this service saves it back at most
- * once a second. See "Locked Skishes" in docs/spec.md.
+ * once a second. See "Private Skishes" in docs/spec.md.
  */
 
 /** The wrong tries before the host makes a person wait. */
@@ -47,7 +47,7 @@ export const UNLOCK_IDLE_MS = 5 * 60_000;
 export const UNLOCK_HIDDEN_MS = 60_000;
 /** How often the host ends unlocks that expired, and closes vaults that nobody has unlocked. */
 const SWEEP_MS = 10_000;
-/** The most passkeys that one locked Skish can have. */
+/** The most passkeys that one private Skish can have. */
 const MAX_PASSKEYS = 10;
 
 /**
@@ -168,7 +168,7 @@ export interface VaultsOptions {
   sweepMs?: number;
 }
 
-/** One browser session's unlock of one locked Skish. */
+/** One browser session's unlock of one private Skish. */
 interface Unlock {
   lastActive: number;
 }
@@ -184,7 +184,7 @@ export class Vaults implements VaultProfile {
   private readonly idleMs: number;
   private readonly hiddenMs: number;
   private sweeper: ReturnType<typeof setInterval> | null = null;
-  /** Whether a locked Skish has a turn running, so that its vault stays open until the turn saves. */
+  /** Whether a private Skish has a turn running, so that its vault stays open until the turn saves. */
   isBusy: (personId: string, agentId: string) => boolean = () => false;
   /** Takes a Skish out of its groups before it is locked, because a group's messages stay in `skishes.db`. */
   leaveGroups: (personId: string, agentId: string) => Promise<void> = async () => {};
@@ -210,7 +210,7 @@ export class Vaults implements VaultProfile {
 
   /**
    * Tells the store which of the people's Skishes are locked. Call once at start. A lock or a
-   * removal of a lock that stopped halfway left plain rows of a locked Skish in `skishes.db`, which
+   * removal of a lock that stopped halfway left plain rows of a private Skish in `skishes.db`, which
    * its vault also holds, so they are deleted here.
    */
   start(people: readonly string[]): void {
@@ -227,9 +227,9 @@ export class Vaults implements VaultProfile {
     }
   }
 
-  // Each locked Skish's lock: its passcode, recovery key, and passkeys, which each wrap the vault's key
+  // Each private Skish's lock: its passcode, recovery key, and passkeys, which each wrap the vault's key
 
-  /** A locked Skish's passcode strength, dates, wait after wrong tries, and passkeys. Null when it has no lock. */
+  /** A private Skish's passcode strength, dates, wait after wrong tries, and passkeys. Null when it has no lock. */
   status(personId: string, agentId: string): LockStatus | null {
     const lock = this.options.store.getVaultLock(personId, agentId);
     if (!lock) return null;
@@ -249,7 +249,7 @@ export class Vaults implements VaultProfile {
   }
 
   /**
-   * Adds a passkey that opens one locked Skish, after checking its passcode. The browser made the
+   * Adds a passkey that opens one private Skish, after checking its passcode. The browser made the
    * credential and read its PRF output for `salt`.
    */
   async addPasskey(
@@ -292,7 +292,7 @@ export class Vaults implements VaultProfile {
   }
 
   /**
-   * Changes a locked Skish's passcode, from the current one or from its recovery key. The vault keeps
+   * Changes a private Skish's passcode, from the current one or from its recovery key. The vault keeps
    * its key, so nothing else is rewritten, and the recovery key and passkeys still work.
    */
   async changePasscode(
@@ -315,7 +315,7 @@ export class Vaults implements VaultProfile {
     }
   }
 
-  /** Makes a new recovery key for a locked Skish, after checking its passcode. The old one stops working. */
+  /** Makes a new recovery key for a private Skish, after checking its passcode. The old one stops working. */
   async newRecoveryKey(personId: string, agentId: string, passcode: string): Promise<string> {
     const vaultSecret = await this.unwrapVaultKey(personId, agentId, passcode);
     try {
@@ -385,7 +385,7 @@ export class Vaults implements VaultProfile {
     }
   }
 
-  /** Unwraps a locked Skish's vault key with its passcode or one of its passkeys, counting wrong tries. */
+  /** Unwraps a private Skish's vault key with its passcode or one of its passkeys, counting wrong tries. */
   private async unwrapVaultKey(personId: string, agentId: string, proof: string | PasskeyProof): Promise<Buffer> {
     const lock = this.options.store.getVaultLock(personId, agentId);
     if (!lock) throw new PasscodeError("This Skish has no passcode. Remove its lock from a backup, or delete it.");
@@ -430,7 +430,7 @@ export class Vaults implements VaultProfile {
     }
   }
 
-  /** Unwraps a locked Skish's vault key with its recovery key, which is random, so its tries are not counted. */
+  /** Unwraps a private Skish's vault key with its recovery key, which is random, so its tries are not counted. */
   private recoverVaultKey(personId: string, agentId: string, typed: string): Buffer {
     const lock = this.options.store.getVaultLock(personId, agentId);
     if (!lock) throw new PasscodeError("This Skish has no passcode.");
@@ -458,7 +458,7 @@ export class Vaults implements VaultProfile {
   }
 
   /**
-   * Creates a locked Skish with its vault and its own passcode, and leaves the vault open. Returns
+   * Creates a private Skish with its vault and its own passcode, and leaves the vault open. Returns
    * the Skish and its recovery key, which Skishes shows once. The passcode is checked first.
    */
   async createAgent(
@@ -497,13 +497,13 @@ export class Vaults implements VaultProfile {
   async lockCheck(personId: string, agentId: string): Promise<LockCheck> {
     const agent = this.options.agents.get(agentId, personId);
     if (!agent) throw new AgentInputError("That Skish does not exist.");
-    if (agent.locked) throw new AgentInputError("This Skish is already locked.");
+    if (agent.locked) throw new AgentInputError("This Skish is already private.");
     const found = agentFootprint(this.options.store.db, { personId, agentId });
     const blockers: string[] = [];
     if (existsSync(agent.workspace) && readdirSync(agent.workspace).length > 0) {
-      blockers.push("Its workspace has files. A locked Skish cannot keep files yet, so delete them first.");
+      blockers.push("Its workspace has files. A private Skish cannot keep files yet, so delete them first.");
     }
-    if (found.pages > 0) blockers.push(`It has ${plural(found.pages, "page")}. Delete them first, because a locked Skish cannot keep pages.`);
+    if (found.pages > 0) blockers.push(`It has ${plural(found.pages, "page")}. Delete them first, because a private Skish cannot keep pages.`);
     if (found.connections > 0) blockers.push("It has a Discord or Slack bot. Remove it first, because those apps have no lock.");
     if (found.scriptTasks > 0) {
       blockers.push(`It has ${plural(found.scriptTasks, "script task")}. Delete them first, because a script runs outside the vault.`);
@@ -523,7 +523,7 @@ export class Vaults implements VaultProfile {
    * Locks a Skish that already has history. Its rows go into a new vault, which is saved before
    * anything is deleted. Then its rows leave `skishes.db`, whose file is rewritten so that no
    * deleted text stays in it, and the update backups lose their copies too. Its attachments are
-   * deleted, because a locked Skish keeps no files. Conversations with other Skishes stay where
+   * deleted, because a private Skish keeps no files. Conversations with other Skishes stay where
    * they are. Returns how many update backups were cleaned, the names of those that were not, and
    * the Skish's recovery key, which Skishes shows once.
    */
@@ -544,13 +544,13 @@ export class Vaults implements VaultProfile {
       await this.leaveGroups(personId, agentId);
       // The passcode check and the groups waited, so the Skish may have started an answer or been locked since.
       const agent = this.options.agents.get(agentId, personId);
-      if (!agent || agent.locked) throw new AgentInputError("This Skish is already locked.");
+      if (!agent || agent.locked) throw new AgentInputError("This Skish is already private.");
       if (this.options.store.asHost(() => this.isBusy(personId, agentId))) throw new AgentInputError("It is answering. Wait until it finishes.");
       const db = new Database(":memory:", { strict: true });
       this.options.store.prepareVault(db);
       db.transaction(() => {
         copyAgentRows(this.options.store.db, db, owner);
-        // Attachments are not copied, because a locked Skish keeps no files.
+        // Attachments are not copied, because a private Skish keeps no files.
         db.run("DELETE FROM attachments");
         db.query("INSERT INTO vault_profile (key, value) VALUES ('instructions', $text)").run({ text: agent.instructions });
       })();
@@ -591,13 +591,13 @@ export class Vaults implements VaultProfile {
     const key = vaultKey(personId, agentId);
     const vault = this.open.get(key);
     const agent = this.options.agents.get(agentId, personId);
-    if (!vault || !agent?.locked) throw new AgentInputError("This Skish is not locked.");
+    if (!vault || !agent?.locked) throw new AgentInputError("This Skish is not private.");
     if (this.options.store.asHost(() => this.isBusy(personId, agentId))) throw new AgentInputError("It is answering. Wait until it finishes.");
     const row = vault.db.query("SELECT value FROM vault_profile WHERE key = 'instructions'").get() as { value: string } | null;
     const host = this.options.store.db;
     host.transaction(() => copyAgentRows(vault.db, host, { personId, agentId }))();
     // The rows are in skishes.db before the Skish stops counting as locked. A stop in between
-    // leaves a locked Skish whose plain rows `start` deletes again, with its vault whole.
+    // leaves a private Skish whose plain rows `start` deletes again, with its vault whole.
     this.options.agents.setLocked(agentId, personId, false, row?.value ?? "");
     this.forget(personId, agentId);
     rmSync(this.vaultPath(personId, agentId), { force: true });
@@ -605,7 +605,7 @@ export class Vaults implements VaultProfile {
     return this.options.agents.get(agentId, personId)!;
   }
 
-  /** Deletes a locked Skish's plain rows and attachment files, and rewrites `skishes.db` without them. */
+  /** Deletes a private Skish's plain rows and attachment files, and rewrites `skishes.db` without them. */
   private deleteHostRows(owner: { personId: string; agentId: string }): void {
     const host = this.options.store.db;
     const threads = deleteAgentRows(host, owner);
@@ -615,7 +615,7 @@ export class Vaults implements VaultProfile {
     compact(host);
   }
 
-  /** Opens a locked Skish's vault with its passcode or one of its passkeys. Opening an open vault only checks it. */
+  /** Opens a private Skish's vault with its passcode or one of its passkeys. Opening an open vault only checks it. */
   async openVault(personId: string, agentId: string, proof: string | PasskeyProof): Promise<void> {
     const key = await this.unwrapVaultKey(personId, agentId, proof);
     if (this.isOpen(personId, agentId)) {
@@ -715,7 +715,7 @@ export class Vaults implements VaultProfile {
   }
 
   /**
-   * Forgets a locked Skish that is being deleted: closes its vault without saving and ends its
+   * Forgets a private Skish that is being deleted: closes its vault without saving and ends its
    * unlocks. Deleting its folder then deletes the vault file.
    */
   forget(personId: string, agentId: string): void {
@@ -733,10 +733,10 @@ export class Vaults implements VaultProfile {
     this.options.store.deleteVaultLock(personId, agentId);
   }
 
-  // Unlocks, which let one browser session read one locked Skish
+  // Unlocks, which let one browser session read one private Skish
 
   /**
-   * Opens a locked Skish for one session after checking the passcode. Each session needs its own
+   * Opens a private Skish for one session after checking the passcode. Each session needs its own
    * unlock, even while the vault is open for another.
    */
   async unlock(session: string, personId: string, agentId: string, proof: string | PasskeyProof): Promise<void> {
@@ -860,9 +860,9 @@ export class Vaults implements VaultProfile {
     return this.options.store.hidesAgent(personId, agentId);
   }
 
-  // Instructions, which a locked Skish keeps in its vault
+  // Instructions, which a private Skish keeps in its vault
 
-  /** A locked Skish's instructions, or null when its vault is closed or the current viewer has not unlocked it. */
+  /** A private Skish's instructions, or null when its vault is closed or the current viewer has not unlocked it. */
   instructions(personId: string, agentId: string): string | null {
     const vault = this.open.get(vaultKey(personId, agentId));
     if (!vault || !this.options.store.canView(personId, agentId)) return null;
