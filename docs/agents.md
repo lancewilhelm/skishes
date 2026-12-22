@@ -135,7 +135,7 @@ defaults shown.
 | `builtInTools` | `{}` | The loop's own tools that are turned off for this agent: `{ "web": false, "shell": false, "files": false }`, each optional. `web` covers `web_search` and `web_fetch`, `shell` covers `terminal`, and `files` covers `read_file`, `write_file`, `patch`, and `search_files`. A missing key leaves that tool on. **Built-in tools** in the agent's **Tools** writes it, and only a signed-in person can change it. The agent's own tools cannot, so a model with weaker safeguards cannot turn its shell back on. An unknown key or a value other than `true` or `false` stops the agent with an error. |
 | `writableFolders` | `[]` | Extra folders that the agent may write to, as absolute paths or paths starting with `~/`. |
 | `readOnlyFolders` | `[]` | Extra folders that the agent may read but not change, written the same way. Only the host owner sets them, in this file. |
-| `hostAccess` | none | The host owner's permission for the agent to run commands directly on the host. **Settings → Access** writes it. By hand, write `true`. The agent's tools cannot change it, and a new agent never starts with it. |
+| `hostAccess` | none | The host owner's permission for the agent to run commands directly on the host. **Settings → Access** writes it, with a `level` (`"ask"` or `"full"`), `protectSkishes`, and the `allowed` private places. By hand, `true` means full access, including Skishes' own data. The agent's tools cannot change it, and a new agent never starts with it. |
 | `taskPreauthorization` | none | The changes to its own scheduled tasks that the agent may make outside a chat without asking: `{ "pauseResume": true, "changeTime": true, "oneTime": true }`, each optional. The agent's **Tools → Scheduled tasks** writes it, and only a signed-in person can change it. See [When an agent changes its own tasks](automations.md#when-an-agent-changes-its-own-tasks). |
 | `skillPermission` | none | How much the agent may do with skills without asking: `"use"`, `"ask"`, `"own"`, or `"library"` (see [Skills](#skills)). Without it, the agent follows your choice in **Settings → Skills**. The agent's **Tools → Skills** writes it, and so does **Always allow** on an approval card. |
 | `locked` | none | `true` for a private Skish, whose conversations, memory, and instructions live in its encrypted `vault.bin` beside this file. Only Skishes sets it, when the person creates a private Skish, and no profile edit or tool can change it. A private Skish has no commands, file tools, or tools that reach other Skishes. See [Private Skishes](spec.md#private-skishes). |
@@ -280,8 +280,8 @@ one is fine, so you can grant a notes vault read-only and its `Inbox` writable:
 
 The agent's **Profile → Access** lists both kinds. A folder that is missing, such as an
 unmounted disk, keeps the agent from loading until the folder is back. Read-only folders are
-enforced only in Skishes' sandbox. An agent with host access can read and change every folder
-that the host user can, including these, and its **Access** row says so.
+enforced only in Skishes' sandbox. An agent with host access can change these folders
+too, and its **Access** row says so.
 
 The agent's [scheduled scripts](automations.md#calling-skishes-tools-from-scripts-skishes-tool)
 can read its read-only folders too, but they get none of its writable folders. In the example
@@ -526,7 +526,7 @@ private service](deployment.md#command-network-access).
 **Access** also shows what the agent's commands can reach now: where they run (in Skishes'
 sandbox, or directly on the host), what network they reach, and which folders they can
 change. Only the host owner can let an agent run commands on the host, in [**Settings →
-Access**](deployment.md#host-access). An agent cannot turn host access on for itself
+Access**](deployment.md#host-access), either with questions about private places or with everything. An agent cannot turn host access on for itself
 or for an agent that it creates, and a coworker that it messages keeps its own access.
 
 Each command's processes end when the command ends, including ones that it starts in the

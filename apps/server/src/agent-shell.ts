@@ -1,8 +1,9 @@
 import { closeSync, constants, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { startCommandProxy, type CommandAccess } from "./command-proxy.ts";
-import { bubblewrapHostOfflineCommand, bubblewrapShellCommand, LINUX_SCRIPT_PATH } from "./linux-script-runner.ts";
-import { MAC_SCRIPT_PATH, macHostOfflineCommand, macShellCommand } from "./mac-script-runner.ts";
+import type { HostLimits } from "./host-places.ts";
+import { bubblewrapHostCommand, bubblewrapShellCommand, LINUX_SCRIPT_PATH } from "./linux-script-runner.ts";
+import { MAC_SCRIPT_PATH, macHostCommand, macShellCommand } from "./mac-script-runner.ts";
 import { RunScopes } from "./run-scope.ts";
 import { bundle, type ScriptRunner } from "./script-runner.ts";
 
@@ -21,6 +22,8 @@ export interface ShellPaths {
   network: boolean;
   /** Whether commands run directly on the host, which only the host owner grants. */
   hostCommands: boolean;
+  /** Whether host commands run with limits (see host-places.ts). */
+  hostLimited: boolean;
 }
 
 interface CommandResult {
@@ -50,24 +53,39 @@ export class AgentShell {
 
   constructor(
     private readonly runner: ScriptRunner,
-    private readonly folders: { workspace: string; home: string; writable: string[]; readable?: string[]; network: boolean; hostCommands?: boolean },
+    private readonly folders: { workspace: string; home: string; writable: string[]; readable?: string[]; network: boolean; hostCommands?: boolean; hostLimited?: boolean },
     private readonly access?: CommandAccess,
     private readonly limits?: { headChars?: number; tailChars?: number; maxSpillBytes?: number },
     private readonly scopes: RunScopes = RunScopes.forProcess(),
+    /** Works out a host command's limits just before it runs. */
+    private readonly limitsFor?: (folders: { writable: string[]; readable: string[] }) => HostLimits | null,
   ) {}
+
+  /** Whether commands run on the host with limits (see host-places.ts). */
+  get limited(): boolean {
+    return this.folders.hostCommands === true && this.folders.hostLimited === true;
+  }
 
   async run(command: string, options: { cwd?: string; timeoutMs: number; signal: AbortSignal }): Promise<CommandResult> {
     const runner = this.runner;
     const host = this.folders.hostCommands === true;
     const sandboxed = runner.kind === "mac-sandbox" || runner.kind === "bubblewrap";
-    // A host command with network needs no sandbox. Without network, it needs one that blocks only the network.
-    if (!sandboxed && !(host && this.folders.network)) {
-      const reason = host
+    const { limited } = this;
+    // A host command with network and no limits needs no sandbox.
+    if (!sandboxed && !(host && this.folders.network && !limited)) {
+      const reason = limited
+        ? "This agent's commands run on the host with limits, which need bubblewrap on this computer. Install bubblewrap and restart Skishes, or ask the host owner to change the agent's access."
+        : host
         ? "This agent's commands run on the host with networking off, which needs bubblewrap on this computer. Turn the agent's networking on, or install bubblewrap."
         : runner.kind === "refused" ? runner.reason : "Skishes can run an agent's commands only in its sandbox.";
       return { output: reason, exitCode: null, timedOut: false };
     }
     const paths = this.paths();
+    const limits = limited
+      ? this.limitsFor?.({ writable: [paths.workspace, paths.home, paths.temp, ...paths.writable], readable: paths.readable }) ?? null
+      : null;
+    // The limits are part of the grant, so without them the command does not run.
+    if (limited && !limits) return { output: "Skishes could not work out this command's limits, so it did not run it.", exitCode: null, timedOut: false };
     const cwd = options.cwd ?? paths.workspace;
     const fileName = `command-${++this.commandCount}-${crypto.randomUUID().slice(0, 8)}.txt`;
     const spillHostPath = join(paths.temp, fileName);
@@ -81,8 +99,10 @@ export class AgentShell {
       network = paths.network && !host ? await prepareProxy(mac, this.access?.lan ?? []) : null;
       const marks = mac ? scope.seatbelt() : undefined;
       const argv = host
-        ? paths.network ? ["/bin/sh", "-c", script]
-          : runner.kind === "bubblewrap" ? bubblewrapHostOfflineCommand(runner.bwrap, cwd, script) : macHostOfflineCommand(script, marks)
+        ? paths.network && !limits ? ["/bin/sh", "-c", script]
+          : runner.kind === "bubblewrap"
+            ? bubblewrapHostCommand(runner.bwrap, cwd, script, { network: paths.network, limits, cover: this.scopes.cover() })
+            : macHostCommand(script, { network: paths.network, limits }, marks)
         : runner.kind === "bubblewrap"
           ? bubblewrapShellCommand(runner.bwrap, paths, cwd, script, network?.relay)
           : macShellCommand(paths, script, network?.macPort, marks);
@@ -189,6 +209,7 @@ export class AgentShell {
       readable: existing(this.folders.readable ?? []).filter((folder) => !writable.includes(folder)),
       network: this.folders.network,
       hostCommands: this.folders.hostCommands === true,
+      hostLimited: this.folders.hostCommands === true && this.folders.hostLimited === true,
     };
     return this.prepared;
   }

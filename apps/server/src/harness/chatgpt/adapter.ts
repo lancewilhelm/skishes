@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { builtInToolOf, compactionBudget, type Activity, type BuiltInTools, type CompactionSettings, type HarnessInfo, type LoginStart, type ModelInfo, type ProviderUsage, type TokenUsage, type UsageWindow } from "@skishes/protocol";
 import { AgentShell, type ShellPaths } from "../../agent-shell.ts";
@@ -325,7 +326,8 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         readable: request.access.readableFolders ?? [],
         network: request.access.network,
         hostCommands: request.access.hostCommands,
-      }, access, undefined, this.options.runScopes);
+        hostLimited: request.access.hostLimited,
+      }, access, undefined, this.options.runScopes, (granted) => request.skishesTools?.hostLimits?.(granted) ?? null);
       const target = await this.target(request.model, request.signal);
       const { modelInfo, apiModel } = target;
       const allowTools = apiModel?.tools ?? (this.options.provider?.endpoint ? target.configuration?.tools === true : true);
@@ -406,7 +408,10 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           model: target.model,
           instructions: [
             request.instructions,
-            ...(request.files === false ? [NO_FILES] : environment(folders, builtInTools)),
+            ...(request.files === false ? [NO_FILES] : environment(folders, builtInTools, {
+                canAsk: request.skishesTools?.list().some((tool) => tool.name === "request_host_access") ?? false,
+                approved: folders.hostLimited ? request.skishesTools?.hostLimits?.({ writable: [], readable: [] })?.approved ?? [] : [],
+              })),
             ...(web ? [
               "Use web_search and web_fetch for public sources, and cite the pages you used. Keep private data and local addresses out of queries and URLs.",
             ] : []),
@@ -1209,7 +1214,7 @@ const NO_FILES =
  * The folders and limits of the agent's sandbox, as instructions for the model. An agent with
  * neither shell nor file tools gets none, and one without the shell gets no command notes.
  */
-function environment(folders: ShellPaths, builtIn: BuiltInTools): string[] {
+function environment(folders: ShellPaths, builtIn: BuiltInTools, places: { canAsk: boolean; approved: string[] }): string[] {
   if (!builtIn.shell && !builtIn.files) return [];
   const system = process.platform === "darwin" ? "macOS" : process.platform === "linux" ? "Linux" : process.platform;
   const host = folders.hostCommands;
@@ -1246,8 +1251,20 @@ function environment(folders: ShellPaths, builtIn: BuiltInTools): string[] {
     "- Each command's processes end when that command ends, including ones that it starts in the background. The temporary folder ($TMPDIR) lasts for this turn.",
     host
       ? "- The host owner lets your commands run directly on the host, with the host user's access to its files. File tools are scoped to the workspace, home folder, and granted folders."
+        + (folders.hostLimited ? ` ${limitNote(places)}` : "")
       : "- Commands and file tools are sandboxed. Other files on the host are outside your access.",
   ].join("\n")];
+}
+
+/** What a limited host command cannot reach, and what to do about it. */
+function limitNote({ canAsk, approved }: { canAsk: boolean; approved: string[] }): string {
+  const user = homedir();
+  if (!canAsk) return "Skishes blocks some places there, such as its own data. Do not look for a way around that. sudo and tools that start their own sandbox do not work.";
+  return `Private places are blocked until the host owner opens them: hidden files and folders in ${user}` +
+    (process.platform === "darwin" ? `, ${user}/Library, the Keychain, and opening or controlling other apps` : ", systemd, the desktop's services, and containers") +
+    ". " +
+    (approved.length ? `These are already open, so use them without asking: ${approved.join(", ")}. ` : "") +
+    "When the request needs another one, call request_host_access first, and do not look for another way in. Skishes' own data, sudo, and tools that start their own sandbox never work.";
 }
 
 /** The requested level and fast mode, kept only when the model offers them. */

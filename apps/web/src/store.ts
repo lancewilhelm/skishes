@@ -77,6 +77,7 @@ import {
   type UpdateStatus,
   type UpdateThreadRequest,
   type UserPreferences,
+  type HostAccessChange,
   type HostAccessEntry,
 } from "@skishes/protocol";
 import { type AvatarGesture, gestureDurationMs } from "./avatar/engine.ts";
@@ -1155,10 +1156,21 @@ export function fetchHostAccess(): Promise<HostAccessEntry[] | null> {
   return attemptOrNull(() => api.listHostAccess());
 }
 
-/** Lets one agent run commands directly on the host, or takes that away. Returns the new entry, or null when it failed. */
-export function saveHostAccess(personId: string, agentId: string, enabled: boolean): Promise<HostAccessEntry | null> {
+/** The private places that all of the owner's Skishes may open, or null when the list failed to load. */
+export function fetchHostPlaces(): Promise<string[] | null> {
+  return attemptOrNull(async () => (await api.listHostPlaces()).allowed);
+}
+
+/** Keeps only these places on that list. Returns the new list, or null when it failed. */
+export function keepHostPlaces(places: string[]): Promise<string[] | null> {
   set({ error: null });
-  return attemptOrNull(() => api.setHostAccess(personId, agentId, enabled));
+  return attemptOrNull(async () => (await api.keepHostPlaces(places)).allowed);
+}
+
+/** Changes how much of the host one agent's commands can reach. Returns the new entry, or null when it failed. */
+export function saveHostAccess(personId: string, agentId: string, change: HostAccessChange): Promise<HostAccessEntry | null> {
+  set({ error: null });
+  return attemptOrNull(() => api.setHostAccess(personId, agentId, change));
 }
 
 export function saveMcpPersonAccess(personId: string, enabled: boolean): Promise<string | null> {

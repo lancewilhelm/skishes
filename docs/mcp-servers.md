@@ -207,4 +207,5 @@ the network only through Skishes' proxy, with the same rules as an agent's comma
 
 Skishes stores tokens, header values, and command variables with your account in its local
 secret store, and keeps them out of the model, your agents' folders, and their commands. An
-agent with host access runs as the host's OS user, which can read that store.
+agent that can use everything on the host can read that store only if the host owner turned off
+**Block Skishes' own data** for it, or gave it host access before that setting existed.

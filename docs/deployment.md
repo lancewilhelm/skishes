@@ -434,18 +434,50 @@ with networking off runs in the offline sandbox.
 
 ## Host access
 
-**Host access gives one agent the same file access as the Skishes service account.** Its
-commands can read or change the host's files and credentials, including Skishes data. With
-**Internet for commands** on, they also use the host's own network, including the local
-network and the Skishes web interface. With it off, they run offline, in a sandbox that
-blocks only the network (on Linux, this needs bubblewrap).
+In **Settings → Access**, the host owner chooses what each agent's commands can use, after signing in
+with a password:
 
-The host owner chooses which agents have host access in **Settings → Access**, after
-signing in with a password. The list shows every person's agents and what each one's
-commands can reach. The grant applies from the agent's next answer, and a command that is
-already running keeps the access under which it started. Skishes records each change in
-the host log. The grant is stored as `hostAccess` in the agent's `agent.json`, which the
-agent's own tools cannot change. You can also write `"hostAccess": true` there by hand.
+| Can use | What its commands reach |
+|---|---|
+| **Its own folders** | Skishes' sandbox: the workspace, its home folder, and the folders that you granted. This is the default. |
+| **This computer, ask about private things** | Everything that the Skishes service account can, except private places. The agent asks you in chat before it opens one. |
+| **Everything on this computer** | Everything that the service account can, without asking. That includes credentials, other apps' data, and other people's files that the account can open. |
+
+With **Internet for commands** on, both host levels also use the host's own network, including the local
+network and the Skishes web interface. With it off, commands run offline. What a command reads still
+goes to the model provider.
+
+**Private places** are:
+
+- Every hidden file and folder in the service account's home folder, such as `~/.ssh` and `~/.config`.
+  Installed tools, such as `~/.bun`, `~/.nvm`, and `~/.local/bin`, are readable but not writable.
+- On macOS, also `~/Library`, the Keychain, the SSH agent, and opening or controlling other apps.
+- On Linux, also the sockets of systemd user services, the desktop, containers, and SSH agents.
+
+When an agent needs one, a card in chat shows the exact place and the agent's reason. You can approve
+it for that answer, always for that agent, or always for all of your agents that ask. **Settings →
+Access** lists the saved ones, each with **Remove**. An agent of another person in the household
+cannot ask, because the files belong to the host owner.
+
+**Skishes' own data** (`~/.skishes`) stays blocked at both host levels, apart from the agent's own
+folders. For an agent that can use everything, you can turn off **Block Skishes' own data**.
+
+Limits to know about:
+
+- Commands with a block run in a sandbox, so `sudo` and tools that start their own sandbox, such as
+  Homebrew builds on macOS, do not work. On Linux, this needs bubblewrap.
+- The middle level protects against mistakes and a misled agent. It does not stop a command from changing an ordinary
+  file that you run later, such as a script in a project.
+- An agent that can use everything can start a program outside the sandbox through launchd or systemd.
+  The block on Skishes' data stops accidents there, not a program that sets out to get around it.
+- An agent that had host access before these levels existed keeps everything, including Skishes'
+  data, until you change it.
+
+A change applies from the agent's next answer. An approved place opens at once, and a command that is
+already running keeps the access under which it started. Skishes records each change in the host log.
+The grant is stored as `hostAccess` in the agent's `agent.json`, and the places that are open to all
+of your agents are in `~/.skishes/host-places.json`. You can also write `"hostAccess": true` by
+hand, which allows everything, including Skishes' data.
 
 An agent cannot turn on host access for itself, give it to an agent that it creates, or
 pass it to a coworker, and its tools cannot turn on networking while it has host access.
@@ -464,7 +496,7 @@ including ones that it moved to the background or into a new session. If the hos
 without a chance to clean up, its next start stops what its earlier runs left. Skishes
 keeps marker files for this in `runs/` under `~/.skishes`. It stops only processes that
 carry the mark of one of its own runs in that folder, so services that you started
-yourself keep running. On macOS, a host command with networking on has only its process
+yourself keep running. On macOS, a host command with networking on and no blocks has only its process
 group as a mark, so a process that it moves into a new session can keep running.
 
 ## Running a service next to Skishes
@@ -600,10 +632,11 @@ The service runs with your account's access. Agents see only what you grant in t
   writable one. Each folder must exist. An agent whose folder is missing does not load, and it
   disappears from the list until the folder is back.
 - Changes apply from the agent's next answer. The agent's **Profile → Access** lists both kinds
-  of folders. An agent with [host access](#host-access) can read and change every folder anyway.
+  of folders. An agent with [host access](#host-access) can change them anyway.
 
 Only agents with host access can stop or restart the service. A sandboxed agent cannot reach
-launchd or the systemd user manager. On Linux, a host-access command needs
+launchd or the systemd user manager. An agent that asks
+about private things needs your approval for `apps` on macOS or `services` on Linux first. On Linux, a host-access command needs
 `export XDG_RUNTIME_DIR=/run/user/$(id -u)` before `systemctl --user`.
 
 ### Check that it is healthy, not only running

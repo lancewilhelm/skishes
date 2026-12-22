@@ -104,38 +104,6 @@ works well for the other cases, but Apple does not document it.
 **What would settle it.** A drill with common host tools under an allow-all marking profile,
 or a supported way to tag processes on macOS, such as an Endpoint Security client.
 
-## Should Skishes say more about what host access exposes?
-
-**Status.** Deferred by the host owner on 2026-12-17. Nothing has changed yet.
-
-**Why it matters.** On 2026-12-17, the owner asked an agent about connecting a fitness service.
-The agent reported that it had searched the host user's files, found another agent app's plugin
-in `~/.hermes`, and checked that app's configuration for an API key, without showing the key.
-The owner had turned on host access and was fine with this. Other owners may not expect it.
-
-**What we know.**
-
-- The search was within the grant. A sandboxed agent cannot see the host user's home folder.
-- The confirmation in Settings → Access says that commands can read and change every file that
-  the host user can. It does not name other apps' credentials, Skishes' own secrets, or the data
-  of other people in the household. The [deployment guide](deployment.md#host-access) names
-  credentials and Skishes' data, but not other people.
-- The agent's environment instructions say that it has the host user's access to files. They do
-  not say when to look outside its own folders, or when to ask first.
-- Turning off **Internet for commands** does not keep what a command reads on the host. The
-  output goes to the model provider, and web search and page reading still work.
-
-**Possible changes.**
-
-- Name credentials, Skishes' data, and other people's data in the confirmation, and say what
-  turning off networking does not cover.
-- Tell an agent with host access to stay in its own folders unless the request needs more, and
-  to ask before it opens another app's configuration or credentials. This only guides the
-  model. The sandbox is still the only enforced limit.
-
-**What settles it.** The host owner decides whether to make either change, at the latest before
-people outside this household run Skishes.
-
 ## Should Skishes show a service's health itself?
 
 **Why it matters.** launchd and systemd report a hung service as running. Only the service's

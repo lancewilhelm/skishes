@@ -1,4 +1,5 @@
 import type { ShellPaths } from "./agent-shell.ts";
+import type { HostLimits } from "./host-places.ts";
 import type { ConfinedPaths } from "./script-runner.ts";
 
 /** Seatbelt rules that mark a run's processes (see run-scope.ts), added at the end of a profile. */
@@ -109,19 +110,69 @@ export function macShellCommand(paths: ShellPaths, command: string, proxyPort?: 
 }
 
 /**
- * A profile for an agent with host access whose network is off: everything that the host user
- * may do, except network connections other than local sockets. Tools that start their own
- * sandbox, such as Homebrew's build sandbox, fail inside it, because macOS does not nest them.
+ * A profile for an agent with host access: everything that the host user may do, minus the
+ * limits that follow it. Tools that start their own sandbox, such as Homebrew's build sandbox, fail
+ * inside it, because macOS does not nest them, and so does sudo, because macOS starts no
+ * privileged program in a sandbox. `ps` is one too, so it runs outside. It only lists processes.
  */
-const HOST_OFFLINE_PROFILE = `
+const HOST_PROFILE = `
 (version 1)
 (allow default)
+(allow process-exec (with no-sandbox) (literal "/bin/ps"))
+`;
+
+const OFFLINE_RULES = `
 (deny network-outbound (remote ip))
 (deny network-inbound (local ip))
 (deny network-bind (local ip))
 `;
 
-/** The command that runs a host command without network on macOS. */
-export function macHostOfflineCommand(command: string, marks?: SeatbeltMarks): string[] {
-  return ["/usr/bin/sandbox-exec", ...(marks?.params ?? []), "-p", HOST_OFFLINE_PROFILE + (marks?.rules ?? ""), "/bin/sh", "-c", command];
+/** launchd, Apple events, and other apps start programs outside this sandbox. */
+const NO_APPS_RULES = `
+(deny appleevent-send)
+(deny lsopen)
+(deny job-creation)
+`;
+
+// The sockets belong to the SSH agent, which signs with the keys that the Keychain opened for it.
+const NO_KEYCHAIN_RULES = `
+(deny mach-lookup (global-name "com.apple.SecurityServer" "com.apple.securityd.xpc" "com.apple.secd"))
+(deny network-outbound (remote unix-socket (path-regex #"^/private/(tmp|var/run)/com\\.apple\\.launchd\\.")))
+`;
+
+/** The command that runs a host command in a sandbox on macOS, without network, with limits, or both. */
+export function macHostCommand(command: string, options: { network: boolean; limits?: HostLimits | null }, marks?: SeatbeltMarks): string[] {
+  const params: string[] = [];
+  const bind = (path: string) => {
+    params.push("-D", `P${params.length / 2}=${path}`);
+    return `(param "P${params.length / 2 - 1}")`;
+  };
+  let policy = HOST_PROFILE + (options.network ? "" : OFFLINE_RULES);
+  const { limits } = options;
+  if (limits) {
+    if (limits.apps) policy += NO_APPS_RULES;
+    if (limits.keychain) policy += NO_KEYCHAIN_RULES;
+    for (const path of limits.readOnly) policy += `(deny file-write* (subpath ${bind(path)}))\n`;
+    // The last matching rule wins, so each open folder comes after the blocked one around it.
+    const rules = [
+      ...limits.blocked.map((path) => ({ path, open: null })),
+      ...limits.open.map((item) => ({ path: item.path, open: item })),
+    ].sort((a, b) => a.path.length - b.path.length);
+    for (const { path, open } of rules) {
+      const param = bind(path);
+      if (open) {
+        policy +=
+          `(allow file-read-metadata (path-ancestors ${param}))\n` +
+          `(allow file-read* file-map-executable (subpath ${param}))\n` +
+          (open.write ? `(allow file-write* (subpath ${param}))\n(allow network-outbound (remote unix-socket (subpath ${param})))\n` : "");
+      } else {
+        // Renaming a folder above a blocked one would move it out from under its rule.
+        policy +=
+          `(deny file-read* file-write* file-map-executable (subpath ${param}))\n` +
+          `(deny network-outbound (remote unix-socket (subpath ${param})))\n` +
+          `(deny file-write-unlink (path-ancestors ${param}))\n`;
+      }
+    }
+  }
+  return ["/usr/bin/sandbox-exec", ...params, ...(marks?.params ?? []), "-p", policy + (marks?.rules ?? ""), "/bin/sh", "-c", command];
 }

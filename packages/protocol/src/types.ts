@@ -915,6 +915,26 @@ export interface HostAccessGrant {
   source: HostAccessSource;
   /** ISO time of the grant, or null for a hand edit without one. */
   grantedAt: string | null;
+  /**
+   * "ask": private places, such as credentials and other apps' settings, are blocked until the
+   * host owner approves each one. "full": everything that the host user can reach.
+   */
+  level: HostAccessLevel;
+  /** Whether Skishes' own data stays blocked. It always is at the "ask" level. */
+  protectSkishes: boolean;
+  /** Private places that the host owner always allows this agent: full paths, or a name such as "keychain". */
+  allowed: string[];
+}
+
+export type HostAccessLevel = "ask" | "full";
+
+/** The host owner's change to one agent's host access. */
+export interface HostAccessChange {
+  level: "none" | HostAccessLevel;
+  /** For "full". Defaults to true. */
+  protectSkishes?: boolean;
+  /** The allowed places to keep. It can only take places away, because an approval in chat adds them. */
+  allowed?: string[];
 }
 
 /** What an agent's commands can reach, as Skishes runs them on this host. */

@@ -34,6 +34,7 @@ import {
   SETTINGS_PATHS,
 } from "@skishes/protocol";
 import type { Paths } from "./config.ts";
+import { hostLimited } from "./host-places.ts";
 import { DEFAULT_PERSON_ID } from "./store.ts";
 import { claudeModelId } from "./harness/chatgpt/claude-subscription.ts";
 
@@ -126,6 +127,8 @@ export interface VaultProfile {
 export interface AgentAccess {
   /** Whether commands run directly on the host. Only the host owner grants this. */
   hostCommands: boolean;
+  /** Whether those commands run with limits, which `HostLimits` works out for each one. */
+  hostLimited?: boolean;
   network: boolean;
   /** Which of the loop's own web, shell, and file tools the agent may call. */
   builtInTools: BuiltInTools;
@@ -501,6 +504,7 @@ export class Agents {
       computer: settings.computer,
       access: {
         hostCommands: settings.hostAccess !== undefined,
+        ...(hostLimited(settings.hostAccess ?? null) ? { hostLimited: true } : {}),
         network: settings.network,
         builtInTools: settings.builtInTools,
         writableFolders,
@@ -957,11 +961,15 @@ function parseSettings(id: string, raw: unknown): AgentSettings {
  */
 function parseHostAccess(id: string, raw: unknown): { hostAccess?: HostAccessGrant } {
   if (raw === undefined || raw === false) return {};
-  if (raw === true) return { hostAccess: { source: "file", grantedAt: null } };
+  if (raw === true) return { hostAccess: { source: "file", grantedAt: null, level: "full", protectSkishes: false, allowed: [] } };
   if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
-    const { source, grantedAt } = raw as Record<string, unknown>;
+    // A grant from before the levels has no level. It keeps the full access that it gave.
+    const { source, grantedAt, level = "full", protectSkishes = level === "ask", allowed = [] } = raw as Record<string, unknown>;
+    if ((level !== "ask" && level !== "full") || typeof protectSkishes !== "boolean" || !Array.isArray(allowed) || !allowed.every((place) => typeof place === "string")) {
+      throw new AgentConfigError(id, '"hostAccess" has a level, protectSkishes, or allowed value that Skishes does not know.');
+    }
     if ((source === "owner" || source === "fullAccess" || source === "file") && (grantedAt === null || typeof grantedAt === "string")) {
-      return { hostAccess: { source, grantedAt } };
+      return { hostAccess: { source, grantedAt, level, protectSkishes: protectSkishes || level === "ask", allowed: [...allowed] } };
     }
   }
   throw new AgentConfigError(id, '"hostAccess" must be true, false, or the grant that Skishes saved.');

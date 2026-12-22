@@ -197,8 +197,12 @@ async function terminal(args: Record<string, unknown>, context: ToolContext): Pr
       ? "The command did not run to the end."
       : `Exit code ${result.exitCode}`;
   const output = result.output.trimEnd();
+  // A blocked place looks like any other refused file, so say what it may be.
+  const blocked = context.shell.limited && /operation not permitted|permission denied|read-only file system/i.test(output)
+    ? "\n\nSkishes may have blocked this. If it is a private place that the request needs, ask with request_host_access when you have that tool. Do not look for another way in."
+    : "";
   return {
-    output: `${output || "(no output)"}\n\n${status}`,
+    output: `${output || "(no output)"}\n\n${status}${blocked}`,
     detail: [`$ ${command}`, truncate(output), result.exitCode === 0 ? "" : status].filter(Boolean).join("\n\n"),
     failed: result.exitCode !== 0,
   };

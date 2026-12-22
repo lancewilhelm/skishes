@@ -16,7 +16,7 @@ const SECTION_SENTENCES: Record<SettingsSection, string> = {
   secrets: "Secrets are keys and tokens that stay on this host, and they never appear in chats or Skish workspaces.",
   providers: "Sign in to the AI services that the Skishes on this host run on.",
   people: "Add the people who use this host, and manage how they sign in.",
-  access: "Choose which Skishes may run commands directly on this computer, and which MCP servers people may connect.",
+  access: "Choose what each Skish may use on this computer, and which MCP servers people may connect.",
   systemPrompt: "Edit the sections that Skishes puts together into the system prompt of every Skish.",
   hostFeatures: "Skishes installs this software on this host for everyone who uses it.",
   updates: "Choose how this host gets new versions of Skishes.",

@@ -45,6 +45,8 @@ import {
 } from "@skishes/protocol";
 import { type Agent, type AgentAccess, type AgentEdit, type Agents, editsModel, summarizeAgentRole } from "./agents.ts";
 import { effectiveAccess } from "./command-access.ts";
+import { describeRequestedPlace, hostLimits, namedPlaces, type HostLimits, type SharedHostPlaces } from "./host-places.ts";
+import type { HostLog } from "./host-log.ts";
 import { resolveScriptRunner } from "./script-runner.ts";
 import type { Apps } from "./apps.ts";
 import { MAX_ATTACHMENT_BYTES } from "./attachments.ts";
@@ -88,6 +90,7 @@ import type { Scheduler } from "./scheduler.ts";
 import type { SecretStore } from "./secrets.ts";
 import { SKILL_FILE, type SkillChange, type SkillChangeInput, type SkillLibrary } from "./skills.ts";
 import type { Store } from "./store.ts";
+import { DEFAULT_PERSON_ID } from "./store.ts";
 import { McpOutcomeUnknownError } from "./mcp/client.ts";
 import { MCP_TOOL_PREFIX, readMcpConnection, readMcpToolNames, type McpConnections } from "./mcp/connections.ts";
 import { approvalFiles, MAX_SERVER_BYTES, readServerFolder } from "./mcp/server-files.ts";
@@ -1145,6 +1148,22 @@ const SKISHES_TOOLS = [
   },
 ] as const satisfies readonly ToolDefinition[];
 
+const HOST_ACCESS_TOOL: ToolDefinition = {
+  name: "request_host_access",
+  description:
+    "Ask the host owner to open private places on the host to your commands, which are blocked until they approve. " +
+    "Ask only for what the person's request needs, as exactly as you can, such as one app's settings folder instead of everything. " +
+    `A place is a full path, or one of: ${namedPlaces().join(", ")}. The owner approves it for this answer or for good. If they refuse, do not look for another way in.`,
+  inputSchema: {
+    type: "object",
+    properties: {
+      places: { type: "array", items: { type: "string" }, description: "One to five places." },
+      reason: { type: "string", description: "What you will do there, and why the request needs it, in one short sentence for the person." },
+    },
+    required: ["places", "reason"],
+  },
+};
+
 const COMPUTER_TOOL: ToolDefinition = {
   name: "computer",
   description: "Use this agent’s watchable browser. Open a public website, then inspect the page. Use element numbers from the latest inspection to click or fill a text field. Inspect again after navigation. The person can watch these actions live.",
@@ -1181,6 +1200,11 @@ interface SkishesToolsDeps {
   skills?: SkillLibrary;
   /** Where an agent's commands run and what they reach. Approval cards show it. */
   accessFor?: (agent: AccessSubject) => EffectiveAccess;
+  /** The private places that the host owner allowed for all of their agents that ask. */
+  hostPlaces: SharedHostPlaces;
+  /** Skishes' data folder, which a limited host command can never reach. */
+  skishesHome: string;
+  log: HostLog;
 }
 
 /** What effective access depends on: the agent's own settings and its person's grants. */
@@ -1278,12 +1302,90 @@ export class SkishesTools {
       call: (name: string, args: ToolArguments) => this.call(run, name, args),
       prepareActivity: (name: string, args: ToolArguments) => this.prepareActivity(run, name, args),
       /** Records outside content that the harness itself fetched, such as a web page. */
+      /** The limits for a host command that starts now, or null when the agent no longer has any. */
+      hostLimits: (folders: { writable: string[]; readable: string[] }) => this.hostLimits(run, folders),
       markOutsideContent: (kind: OutsideContent, tool: string, text: string) => this.recordOutsideRead(run, kind, tool, text),
     };
   }
 
   finishTurn(run: RunContext): void {
     this.deps.computers?.finishTurn(run);
+    this.placesForAnswer.delete(run.messageId);
+  }
+
+  /** Places that the host owner opened for one answer, by the answer's message ID. */
+  private readonly placesForAnswer = new Map<string, Set<string>>();
+
+  private hostLimits(run: RunContext, folders: { writable: readonly string[]; readable: readonly string[] }): HostLimits | null {
+    const grant = this.deps.agents.get(run.agentId, run.personId)?.hostAccess;
+    if (!grant) return null;
+    // The host user's private places are the owner's, so what the owner opens for all of their agents stops there.
+    const shared = run.personId === DEFAULT_PERSON_ID ? this.deps.hostPlaces.list() : [];
+    return hostLimits({
+      grant,
+      allowed: [...shared, ...(this.placesForAnswer.get(run.messageId) ?? [])],
+      folders,
+      skishesHome: this.deps.skishesHome,
+    });
+  }
+
+  /** Whether the agent may ask to open private places. Only the host owner can approve that, so only their agents can. */
+  private canAskForPlaces(scope: Pick<RunContext, "agentId" | "personId"> & Partial<Pick<RunContext, "threadId">>): boolean {
+    const agent = this.deps.agents.get(scope.agentId, scope.personId);
+    return scope.personId === DEFAULT_PERSON_ID && agent?.hostAccess?.level === "ask" && agent.access.builtInTools.shell && !agent.locked &&
+      scope.threadId !== undefined && !isScriptRun({ threadId: scope.threadId });
+  }
+
+  private async requestHostAccess(run: RunContext, args: ToolArguments): Promise<Record<string, unknown>> {
+    if (!this.canAskForPlaces(run)) throw new ToolInputError("This agent cannot ask for private places here.");
+    const reason = requireString(args.reason, "Say why you need these places.").trim().slice(0, 500);
+    const wanted = Array.isArray(args.places) ? [...new Set(args.places.filter((place): place is string => typeof place === "string" && place.trim() !== ""))] : [];
+    if (!wanted.length || wanted.length > 5) throw new ToolInputError("Ask for one to five places.");
+    const limits = this.hostLimits(run, { writable: [], readable: [] });
+    if (!limits) throw new ToolInputError("Nothing is blocked for this agent.");
+    const checked = wanted.map((place) => describeRequestedPlace(place, limits, this.deps.skishesHome));
+    const problems = checked.flatMap((item) => ("problem" in item ? [`${item.place}: ${item.problem}`] : []));
+    if (problems.length) throw new ToolInputError(problems.join("\n"));
+    const places = checked.map((item) => item.place);
+    const agentName = run.agentName ?? run.agentId;
+    const these = places.length === 1 ? "this place" : `these ${places.length} places`;
+    const decision = await this.deps.requests.requestApproval(run, {
+      toolName: HOST_ACCESS_TOOL.name,
+      title: places.length === 1 ? "Open a private place on this computer" : `Open ${places.length} private places on this computer`,
+      summary: `${agentName} says: ${reason}\n\nApproving lets its commands read and change ${these} for the rest of this answer. What it reads goes to its model provider.`,
+      details: checked.map((item) => ({ label: "Place", value: "description" in item ? item.description : item.place })),
+      always: [
+        {
+          id: "agent",
+          label: `Always for ${agentName}`,
+          description: `${agentName}'s commands can read and change ${these} from now on, without asking. You can take that back in Settings → Access.`,
+        },
+        {
+          id: "all",
+          label: "Always for all Skishes",
+          description: `The commands of each of your Skishes that asks before it opens private places can read and change ${these} from now on. You can take that back in Settings → Access.`,
+        },
+      ],
+    });
+    if (decision.decision !== "approved") {
+      return { opened: false, decision: decision.decision, reason: decision.note ?? "The person did not open these places. Do not look for another way in." };
+    }
+    // The owner may have changed the agent's access while the card was open.
+    if (!this.canAskForPlaces(run)) throw new ToolInputError("This agent's host access changed while the request was open.");
+    if (decision.always === "all") {
+      this.deps.hostPlaces.save([...this.deps.hostPlaces.list(), ...places]);
+    } else if (decision.always === "agent") {
+      const grant = this.existingAgent(run.agentId, run.personId).hostAccess!;
+      this.deps.agents.setHostAccess(run.agentId, { ...grant, allowed: [...new Set([...grant.allowed, ...places])] }, run.personId);
+    } else {
+      const opened = this.placesForAnswer.get(run.messageId) ?? new Set<string>();
+      for (const place of places) opened.add(place);
+      this.placesForAnswer.set(run.messageId, opened);
+    }
+    const until = decision.always === "all" ? "for all Skishes" : decision.always === "agent" ? "from now on" : "for one answer";
+    this.deps.log.record("warn", "host", `The host owner opened ${places.join(", ")} to ${agentName}'s commands ${until}.`);
+    if (decision.always) this.deps.bus.publish({ type: "agents.changed" }, run.personId);
+    return { opened: true, places, until: decision.always ? "always" : "the end of this answer" };
   }
 
   /** Whether ChatGPT subscription image generation is currently signed in and ready. */
@@ -1350,6 +1452,7 @@ export class SkishesTools {
     if (scope.threadId && !isScriptRun({ threadId: scope.threadId }) && this.deps.computers?.canUse(agent)) {
       tools.push(COMPUTER_TOOL);
     }
+    if (this.canAskForPlaces(scope)) tools.push(HOST_ACCESS_TOOL);
     if (mcp && mcpAvailable) {
       const granted = mcp.list(scope);
       const groups = mcpGroups(granted.map(({ connection }) => connection));
@@ -1395,6 +1498,7 @@ export class SkishesTools {
       if (requestedName === COMPUTER_TOOL.name && this.deps.computers && !isScriptRun(run)) {
         return success(await this.deps.computers.action(run, args));
       }
+      if (requestedName === HOST_ACCESS_TOOL.name) return success(await this.requestHostAccess(run, args));
       const canonical = RENAMED_TOOLS[requestedName] ?? requestedName;
       const name = SKISHES_TOOLS.find((tool) => tool.name === canonical)?.name;
       if (!name) return { kind: "unknown-tool", message: `Unknown tool: ${requestedName}` };

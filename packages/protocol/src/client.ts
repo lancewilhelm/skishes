@@ -15,6 +15,7 @@ import type {
   LockResult,
   LockStatus,
   CreatedLockedAgent,
+  HostAccessChange,
   HostAccessEntry,
   ApiErrorBody,
   AppSource,
@@ -315,9 +316,19 @@ export class SkishesClient {
     return this.request("GET", "/api/host-access");
   }
 
-  /** Lets one agent run commands directly on the host, or takes that away. The host owner only. */
-  setHostAccess(personId: string, agentId: string, enabled: boolean): Promise<HostAccessEntry> {
-    return this.request("PUT", `/api/host-access/${encodeURIComponent(personId)}/${encodeURIComponent(agentId)}`, { enabled });
+  /** Changes how much of the host one agent's commands can reach. The host owner only. */
+  setHostAccess(personId: string, agentId: string, change: HostAccessChange): Promise<HostAccessEntry> {
+    return this.request("PUT", `/api/host-access/${encodeURIComponent(personId)}/${encodeURIComponent(agentId)}`, change);
+  }
+
+  /** The private places that the host owner allowed for all of their agents that ask. */
+  listHostPlaces(): Promise<{ allowed: string[] }> {
+    return this.request("GET", "/api/host-places");
+  }
+
+  /** Keeps only these places from that list. */
+  keepHostPlaces(allowed: string[]): Promise<{ allowed: string[] }> {
+    return this.request("PUT", "/api/host-places", { allowed });
   }
 
   setMcpPersonEnabled(personId: string, enabled: boolean): Promise<{ enabled: boolean }> {
