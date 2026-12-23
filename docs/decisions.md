@@ -3,6 +3,23 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-22. The terminal chat answers what a Skish waits for
+
+**`skishes ask` and `skishes chat` now ask for approvals, answers, and private values.** Before, the
+CLI ignored these requests, so the command waited without a word until someone answered in the web app.
+
+- **An approval needs a typed key.** Enter alone, unknown keys, and lines typed before the prompt
+  opened decide nothing.
+- **Hidden values never share the chat's line editor.** A private Skish that locked during
+  `skishes chat` asked for its passcode while the editor was still listening, so the passcode
+  showed on the screen and stayed in the up-arrow history. The editor now closes first.
+  `skishes auth login` hides the password in the same way.
+- **Control characters are removed from text on a terminal,** because a model or a website could
+  use them to hide part of an approval.
+- **A script keeps waiting** instead of failing, because the person can still answer in the web app
+  or with `skishes chat <thread-id>`.
+- **No full-screen terminal app.** It would be a second client to keep in step with the web app.
+
 ## 2026-12-22. Bots can wear accessories in the Cutout style
 
 **A bot can wear one piece in each of four places (head, eyes, face, and neck), and each piece can

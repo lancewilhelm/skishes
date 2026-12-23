@@ -790,7 +790,13 @@ through the host's proxy, with the person's local-network grants.
 - The web app is an installable PWA with per-device push notifications. A native
   Expo app can follow later and reuse `packages/protocol`.
 - The CLI covers the same chat: `skishes ask "question"` prints one answer, and `skishes chat`
-  opens an interactive conversation.
+  opens an interactive conversation. Both ask for the approvals, answers, and private values that
+  a running answer waits for (`apps/server/src/cli/requests.ts`). An approval has no default, so
+  Enter alone decides nothing. Secrets are typed at a hidden prompt. Control characters are removed
+  from text on a terminal, so that a request cannot rewrite what the person reads. Without a
+  terminal, such as in a script, the CLI says where to answer and keeps waiting. `skishes chat
+  <thread-id>` shows the last six messages, applies the model options, and follows an answer that
+  still runs.
 - **Messaging connections**: an agent can have a Discord bot, a Slack bot, or both. Each
   bot is a separate app that a person creates in the Discord or Slack developer portal,
   and the agent's **Connections** settings show each app and its status in a collapsed

@@ -1,4 +1,4 @@
-import type { ApprovalPendingRequest, PendingRequest, QuestionPendingRequest, SecretPendingRequest } from "@skishes/protocol";
+import { type ApprovalPendingRequest, lineDiff, type PendingRequest, type QuestionPendingRequest, type SecretPendingRequest } from "@skishes/protocol";
 import { useState, type FormEvent } from "react";
 import {
   approvePendingRequest,
@@ -7,7 +7,6 @@ import {
   submitSecretRequest,
 } from "../store.ts";
 import { answerText } from "../question-dock.ts";
-import { lineDiff } from "../line-diff.ts";
 import { AlwaysAllowButton } from "./AlwaysAllowButton.tsx";
 import { Icon } from "./Icon.tsx";
 import { ScanResult } from "./ScanResult.tsx";
