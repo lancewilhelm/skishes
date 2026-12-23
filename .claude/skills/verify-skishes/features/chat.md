@@ -14,6 +14,8 @@ The [feed recipe](./feeds.md) covers them.
 - `chat-cli-ask` asks one question with `skishes ask`, which starts a new thread, and prints the
   answer and the thread ID.
 - `chat-cli-continue` continues a thread with `skishes ask --thread <id>`.
+- `chat-cli-requests` answers questions, approvals, and secret requests in `skishes ask` and
+  `skishes chat`.
 
 ## How to get to it (user POV)
 
@@ -26,7 +28,8 @@ The [feed recipe](./feeds.md) covers them.
   `skishes ask` also reads the question from stdin when stdin is not a terminal.
 - Choose `Stop the answer` in the composer while an answer streams. Not driven yet.
 - Run `skishes chat [<thread-id>]` for a conversation in the terminal. It needs a terminal, so
-  `$V cli` cannot drive it. Not driven yet.
+  `$V cli` cannot drive it. Run it under a pseudo-terminal, such as Python's `pty` module, with
+  `SKISHES_URL` and `SKISHES_HOME` set to the run. Send `fake ask_questions {...}` to see a question.
 
 ## Driving it with skishes-verify
 

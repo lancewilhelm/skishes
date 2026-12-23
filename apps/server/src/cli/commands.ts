@@ -1,18 +1,19 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { createInterface } from "node:readline/promises";
 import {
   isMemoryBlock,
   memoryBlockLabel,
-  type Activity,
   type HarnessInfo,
   type Message,
+  type ThreadDetail,
   SkishesApiError,
   SkishesClient,
 } from "@skishes/protocol";
 import { resolvePaths, resolveServerUrl } from "../config.ts";
 import { ChatGptAuth } from "../harness/chatgpt/auth.ts";
-import { streamAnswer, type AnswerOutput } from "./stream.ts";
+import { RequestPrompter } from "./requests.ts";
+import { followAnswer, streamAnswer, type AnswerOutput } from "./stream.ts";
+import { plainText, type Prompts, Terminal } from "./terminal.ts";
 
 const tty = process.stdout.isTTY === true;
 const dim = (text: string) => (tty ? `\x1b[2m${text}\x1b[22m` : text);
@@ -64,13 +65,54 @@ export async function connect(url?: string): Promise<SkishesClient> {
 
 export class CliError extends Error {}
 
-const terminalOutput: AnswerOutput = {
-  text: (chunk) => process.stdout.write(chunk),
-  activity: (activity: Activity) => {
-    const mark = activity.status === "failed" ? "✗" : "·";
-    process.stderr.write(dim(`${mark} ${activity.title}\n`));
-  },
-};
+/** Whether a person can see a question in this terminal and type an answer. */
+const interactive = () => process.stdin.isTTY === true && process.stderr.isTTY === true;
+
+/** Prints an answer, and asks the person for what it waits for, such as an approval. */
+async function printAnswer(
+  api: SkishesClient,
+  threadId: string,
+  prompts: Prompts,
+  stop: () => void,
+  run: (out: AnswerOutput) => Promise<Message | null>,
+): Promise<Message | null> {
+  let lineOpen = false;
+  const note = (text: string) => {
+    process.stderr.write((lineOpen ? "\n" : "") + text);
+    lineOpen = false;
+  };
+  const prompter = new RequestPrompter({ api, threadId, prompts: interactive() ? prompts : null, write: note, stop });
+  try {
+    return await run({
+      text: (chunk) => prompter.show(() => {
+        process.stdout.write(tty ? plainText(chunk) : chunk);
+        lineOpen = !chunk.endsWith("\n");
+      }),
+      activity: (activity) => prompter.show(() => note(dim(`${activity.status === "failed" ? "✗" : "·"} ${plainText(activity.title)}\n`))),
+      requests: (requests) => prompter.update(requests),
+    });
+  } finally {
+    await prompter.finish();
+  }
+}
+
+/** The messages that `skishes chat` shows when it continues a conversation. */
+const RECENT_MESSAGES = 6;
+
+function printRecent(detail: ThreadDetail, baseUrl: string): void {
+  // The answer that still runs prints when it finishes.
+  const messages = detail.messages.filter((message) => (message.role === "user" || message.role === "assistant") && message.status !== "streaming");
+  const recent = messages.slice(-RECENT_MESSAGES);
+  if (detail.hasEarlier || messages.length > recent.length) process.stdout.write(dim(`Earlier messages: ${baseUrl}/t/${detail.thread.id}\n`));
+  for (const message of recent) {
+    const text = plainText(message.text).trim();
+    const files = message.attachments.map((file) => dim(`[file: ${plainText(file.name)}]`));
+    const lines = [...(text ? [message.role === "user" ? `${bold("›")} ${text}` : text] : []), ...files];
+    if (lines.length > 0) process.stdout.write(`${lines.join("\n")}\n`);
+    if (message.status === "failed") process.stdout.write(dim(`Skishes could not answer: ${plainText(message.error ?? "")}\n`));
+    if (message.status === "interrupted") process.stdout.write(dim("Stopped.\n"));
+  }
+}
 
 function finishAnswer(message: Message): void {
   if (message.text && !message.text.endsWith("\n")) process.stdout.write("\n");
@@ -103,13 +145,13 @@ function readChoice(args: string[], i: number, choice: CliChoice): number {
  * Opens a private Skish for this CLI session, asking for its passcode in the terminal.
  * Does nothing for any other Skish. A Skish locks again after 5 idle minutes, as in the web app.
  */
-async function unlockIfLocked(api: SkishesClient, agentId: string | undefined): Promise<void> {
+async function unlockIfLocked(api: SkishesClient, agentId: string | undefined, prompts: Prompts): Promise<void> {
   if (!agentId) return;
   const agent = (await api.listAgents()).find((item) => item.id === agentId);
   if (!agent?.locked || agent.unlocked) return;
   if (!process.stdin.isTTY) throw new CliError(`${agent.name} is locked. Run this in a terminal to type its passcode.`);
   for (;;) {
-    const passcode = await readHidden(`Passcode for ${agent.name}: `);
+    const passcode = await prompts.hidden(`Passcode for ${agent.name}: `);
     try {
       await api.unlockAgent(agent.id, passcode);
       return;
@@ -128,38 +170,15 @@ async function lockedThreadHint(api: SkishesClient, error: unknown): Promise<nev
   throw error;
 }
 
-/** Reads a line without showing it, for a passcode. */
-function readHidden(prompt: string): Promise<string> {
-  process.stdout.write(prompt);
-  const stdin = process.stdin;
-  stdin.setRawMode(true);
-  stdin.resume();
-  stdin.setEncoding("utf8");
-  return new Promise((resolve, reject) => {
-    let value = "";
-    const finish = () => {
-      stdin.off("data", onData);
-      stdin.setRawMode(false);
-      stdin.pause();
-      process.stdout.write("\n");
-    };
-    const onData = (chunk: string) => {
-      for (const char of chunk) {
-        if (char === "\r" || char === "\n") {
-          finish();
-          resolve(value);
-          return;
-        }
-        if (char === "\u0003") {
-          finish();
-          reject(new CliError("Cancelled."));
-          return;
-        }
-        value = char === "\u007f" || char === "\b" ? value.slice(0, -1) : value + char;
-      }
-    };
-    stdin.on("data", onData);
-  });
+/** Reads a conversation that the person continues, after it applies the model options that they passed. */
+async function openThread(api: SkishesClient, threadId: string, choice: CliChoice): Promise<ThreadDetail> {
+  const { agentId: _agentId, ...change } = choice;
+  try {
+    if (Object.keys(change).length > 0) await api.updateThread(threadId, change);
+    return await api.getThread(threadId);
+  } catch (error) {
+    return lockedThreadHint(api, error);
+  }
 }
 
 export async function ask(args: string[]): Promise<number> {
@@ -180,18 +199,20 @@ export async function ask(args: string[]): Promise<number> {
   if (!question.trim()) throw new CliError('Ask a question, for example: skishes ask "Is it going to rain today?"');
 
   const api = await connect();
-  await unlockIfLocked(api, choice.agentId);
-  if (threadId) {
-    const { agentId: _agentId, ...change } = choice;
-    if (Object.keys(change).length > 0) await api.updateThread(threadId, change).catch((error) => lockedThreadHint(api, error));
-    else await api.getThread(threadId).catch((error) => lockedThreadHint(api, error));
-  }
-  threadId ??= (await api.createThread(choice)).id;
   const stop = new AbortController();
-  process.once("SIGINT", () => stop.abort());
-  const message = await streamAnswer(api, threadId, question, terminalOutput, stop.signal);
+  const onInterrupt = () => {
+    // A second Ctrl-C leaves without waiting for the host.
+    if (stop.signal.aborted) process.exit(130);
+    stop.abort();
+  };
+  const terminal = new Terminal({ keepOpen: false, onInterrupt });
+  await unlockIfLocked(api, choice.agentId, terminal);
+  if (threadId) await openThread(api, threadId, choice);
+  const thread = threadId ?? (await api.createThread(choice)).id;
+  process.on("SIGINT", onInterrupt);
+  const message = (await printAnswer(api, thread, terminal, onInterrupt, (out) => streamAnswer(api, thread, question, out, stop.signal)))!;
   finishAnswer(message);
-  process.stderr.write(dim(`Continue with: skishes chat ${threadId}\n`));
+  process.stderr.write(dim(`Continue with: skishes chat ${thread}\n`));
   return message.status === "failed" ? 1 : 0;
 }
 
@@ -204,25 +225,38 @@ export async function chat(args: string[]): Promise<number> {
     if (next >= 0) i = next;
     else threadId = args[i] ?? null;
   }
-  await unlockIfLocked(api, choice.agentId);
-  if (threadId) {
-    const detail = await api.getThread(threadId).catch((error) => lockedThreadHint(api, error));
-    process.stdout.write(dim(`Continuing "${detail.thread.title}"\n`));
-  }
-  process.stdout.write(dim("Type a message. /new starts a new chat, /exit quits.\n"));
-
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
   let current: AbortController | null = null;
-  rl.on("SIGINT", () => {
+  const onInterrupt = () => {
     if (current) current.abort();
-    else rl.close();
-  });
+    else terminal.close();
+  };
+  const terminal = new Terminal({ keepOpen: true, onInterrupt });
+  await unlockIfLocked(api, choice.agentId, terminal);
+
+  const answer = async (thread: string, run: (out: AnswerOutput, signal: AbortSignal) => Promise<Message | null>) => {
+    const { signal } = (current = new AbortController());
+    try {
+      const message = await printAnswer(api, thread, terminal, onInterrupt, (out) => run(out, signal));
+      if (message) finishAnswer(message);
+    } finally {
+      current = null;
+    }
+  };
 
   try {
+    if (threadId) {
+      const thread = threadId;
+      const detail = await openThread(api, thread, choice);
+      process.stdout.write(dim(`Continuing "${plainText(detail.thread.title)}"\n`));
+      printRecent(detail, api.baseUrl);
+      // An answer can still be running, and it can wait for an approval.
+      await answer(thread, (out, signal) => followAnswer(api, thread, out, signal));
+    }
+    process.stdout.write(dim("Type a message. /new starts a new chat, /exit quits.\n"));
     for (;;) {
       let line: string;
       try {
-        line = (await rl.question(bold("› "))).trim();
+        line = (await terminal.message(bold("› "))).trim();
       } catch {
         break;
       }
@@ -233,32 +267,24 @@ export async function chat(args: string[]): Promise<number> {
         process.stdout.write(dim("Started a new chat.\n"));
         continue;
       }
-      current = new AbortController();
       try {
-        threadId ??= (await api.createThread(choice)).id;
-        finishAnswer(await streamAnswer(api, threadId, line, terminalOutput, current.signal));
+        const thread = (threadId ??= (await api.createThread(choice)).id);
+        await answer(thread, (out, signal) => streamAnswer(api, thread, line, out, signal));
       } catch (error) {
         // A private Skish that locked itself while idle asks for the passcode again.
         const agentId = choice.agentId;
         const locked = error instanceof SkishesApiError && (error.status === 423 || error.status === 404) && agentId !== undefined &&
           (await api.listAgents()).some((agent) => agent.id === agentId && agent.locked && !agent.unlocked);
         if (locked) {
-          rl.pause();
-          try {
-            await unlockIfLocked(api, choice.agentId);
-          } finally {
-            rl.resume();
-          }
+          await unlockIfLocked(api, agentId, terminal);
           process.stderr.write(dim("Unlocked. Send your message again.\n"));
           continue;
         }
         process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
-      } finally {
-        current = null;
       }
     }
   } finally {
-    rl.close();
+    terminal.close();
   }
   return 0;
 }
@@ -513,12 +539,12 @@ export async function auth(args: string[]): Promise<number> {
       if (!process.stdin.isTTY) {
         throw new CliError("Pass --username and --password when running without a TTY.");
       }
-      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      const terminal = new Terminal({ keepOpen: false, onInterrupt: () => process.exit(130) });
       try {
-        if (!username) username = (await rl.question("Username: ")).trim();
-        if (!password) password = await rl.question("Password: ");
+        if (!username) username = (await terminal.question("Username: ")).trim();
+        if (!password) password = await terminal.hidden("Password: ");
       } finally {
-        rl.close();
+        terminal.close();
       }
     }
     const result = await api.login({ username, password, mode: "cli", label: "Skishes CLI" });

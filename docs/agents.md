@@ -787,7 +787,12 @@ In the terminal, `skishes ask` and `skishes chat` take `--harness`, `--model`, `
 skishes ask --harness claude-subscription --model claude-haiku-5-5 "Summarize today's weather in Lisbon."
 skishes ask --harness claude-subscription --model claude-sonnet-5-5 "List the files in my workspace."
 skishes ask --thread <id> --model gpt-6.2-astra "Now in two sentences."
+skishes chat <id> --effort high
 ```
+
+When a Skish needs an approval, an answer, or a private value, both commands ask for it in the
+terminal. Press Ctrl-C to stop the answer instead. In a script, they print the conversation's
+address and wait until you answer there or with `skishes chat <id>` in a terminal.
 
 The model picker lists the models from each provider and their available settings.
 Claude Subscription lists each model by its number, with Sonnet 5.5 as the default:
