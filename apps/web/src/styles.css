@@ -3483,6 +3483,7 @@ a.message-link:focus-visible {
 .composer-files {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-end;
   gap: 6px;
   padding: 2px 4px 0;
 }
@@ -3525,6 +3526,43 @@ a.message-link:focus-visible {
 .composer-file-remove:hover {
   background: var(--hover);
   color: var(--text);
+}
+
+.composer-file.picture {
+  position: relative;
+  padding: 0;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.composer-file.picture img {
+  display: block;
+  height: 80px;
+  min-width: 56px;
+  max-width: 180px;
+  object-fit: cover;
+}
+
+/* The button sits on the picture, so its colors cannot depend on the theme. */
+.composer-file.picture .composer-file-remove {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 22px;
+  height: 22px;
+  background: rgb(0 0 0 / 65%);
+  color: #fff;
+}
+
+.composer-file.picture .composer-file-remove:hover {
+  background: rgb(0 0 0 / 85%);
+}
+
+/* A larger area to tap than the button shows. */
+.composer-file.picture .composer-file-remove::after {
+  content: "";
+  position: absolute;
+  inset: -5px -5px -10px -10px;
 }
 
 .composer-editor-mount {

@@ -528,7 +528,9 @@ through the host's proxy, with the person's local-network grants.
     the title, and the ⋯ menu, and one opened from its row on the roster has **Back to
     Skishes** instead. An app's header has a way back, its name, and **Chat**,
     **Source**, and **History**. An app opened from All apps or Search goes back there.
-  - **The message box** floats over the conversation, with `+` to attach a file. In a
+  - **The message box** floats over the conversation, with `+` to attach a file. A picture
+    that is attached, pasted, or dropped shows as a small preview in the box until it is sent,
+    and any other file shows its name and size. In a
     thread, the model picker sits under the message box, as it does on a computer, so the
     box keeps its full width for typing. The feed has no model picker. On a phone, every
     model picker opens its choices in a sheet from the bottom of the screen instead of a menu.

@@ -198,6 +198,8 @@ Preconditions:
   `$V browser eval 'const i = document.querySelector("input[type=file]"); const d = new
   DataTransfer(); d.items.add(new File(["note"], "note.txt")); i.files = d.files;
   i.dispatchEvent(new Event("change", {bubbles: true})); true'`, then send.
+  Before you send, a file that the browser can draw as a picture shows as a preview
+  (`.composer-file.picture`), and `note.txt` shows its name and size.
 - **Out of sight.** The sidebar still reads `All threads · 0` for a fresh run, the search window
   finds none of its words, and `GET /api/threads` leaves it out. In
   `$SKISHES_VERIFY_RUN/home/skishes.db`, `SELECT id FROM threads WHERE temporary = 1` lists it.

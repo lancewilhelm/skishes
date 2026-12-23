@@ -27,8 +27,8 @@ import { usePhoneLayout } from "../hooks.ts";
 import { advance, buildAnswers, canAdvance, type DockState, goTo, initialDock, toggleOption } from "../question-dock.ts";
 import { answerQuestions, getState, openSettings, setComposing, useStore } from "../store.ts";
 import { MentionMark } from "./MentionMark.tsx";
-import { formatFileSize } from "./Attachments.tsx";
 import { ComposerEditor } from "./ComposerEditor.tsx";
+import { ComposerFile } from "./ComposerFile.tsx";
 import { Icon } from "./Icon.tsx";
 import { QuestionDock } from "./QuestionDock.tsx";
 import { EmptyState } from "./EmptyState.tsx";
@@ -406,21 +406,11 @@ export function Composer({ agentId, members, running, autoFocus, placeholder = "
       {files.length > 0 && (
         <div className="composer-files" aria-label="Attached files">
           {files.map((file, index) => (
-            <span key={`${file.name}-${file.size}-${index}`} className="composer-file">
-              <Icon name="file" size={14} />
-              <span className="composer-file-name" title={file.name}>
-                {file.name}
-              </span>
-              <span className="composer-file-size">{formatFileSize(file.size)}</span>
-              <button
-                type="button"
-                className="composer-file-remove"
-                onClick={() => removeFile(index)}
-                aria-label={`Remove ${file.name}`}
-              >
-                <Icon name="close" size={12} />
-              </button>
-            </span>
+            <ComposerFile
+              key={`${file.name}-${file.size}-${index}`}
+              file={file}
+              onRemove={() => removeFile(index)}
+            />
           ))}
         </div>
       )}
