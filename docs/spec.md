@@ -1600,7 +1600,8 @@ Inbox and the two sidebar modes.
   (`pinnedAgents`), so they follow the person to every device.
 - **Pinned threads.** The pin button in a thread's header, or **Pin thread** in its ⋯ menu,
   keeps the thread under its agent's row in the sidebar, in the order that the threads were
-  pinned. Pinned threads show under every agent, not only the current one. An arrow on the
+  pinned. Pinned threads show under every agent, not only the current one. A thin line runs
+  down from the agent's avatar and branches to each thread listed under it. An arrow on the
   agent's row folds them away, and a folded row shows how many are pinned. A folded agent's
   dot still shows when one of its threads needs the person. When **Show open threads in the
   sidebar** is on, the current agent's pinned threads come first, up to eight other open ones
@@ -1609,7 +1610,7 @@ Inbox and the two sidebar modes.
   settled thread moves it back to open. The feed, a group, and a conversation between two agents cannot be pinned. The
   host keeps the pin on the thread (`pinnedAt`), so it follows the person to every device,
   and each browser keeps which agents are folded.
-- **Thread rows.** Each row shows the thread's origin icon, its title, one status dot, and
+- **Thread rows.** Each row shows the thread's title, its origin icon, one status dot, and
   its time. The dot is amber when the thread waits for the person and blue when it has
   memory proposals. A ⋯ menu holds **Pin thread** (or **Unpin thread**), **Rename**,
   **Settle**, and **Delete**. Settling stays

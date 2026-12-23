@@ -445,10 +445,8 @@ function ThreadRow({
         onClick={onOpen}
         {...longPress}
       >
-        <span className="thread-origin-slot">
-          <ThreadMark thread={thread} size={13} avatarSize={16} />
-        </span>
         <span className="thread-title">{title}</span>
+        <ThreadMark thread={thread} size={13} avatarSize={16} />
         <StatusDotMark dot={threadDot(thread)} />
         <RowTime thread={thread} working={thread.status === "running"}>{threadTimeLabel(thread, now)}</RowTime>
       </button>

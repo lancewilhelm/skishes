@@ -320,8 +320,8 @@ function RosterThread({ thread, now }: { thread: ThreadSummary; now: number }) {
         onClick={() => openThread(thread.id, { historyState: { skishesFromRoot: true } })}
         {...longPress}
       >
-        <ThreadMark thread={thread} size={14} />
         <span className="roster-text">{thread.title}</span>
+        <ThreadMark thread={thread} size={14} />
         <StatusDotMark dot={threadDot(thread)} />
         <RowTime className="roster-time" thread={thread} working={thread.status === "running"}>{threadTimeLabel(thread, now)}</RowTime>
       </button>

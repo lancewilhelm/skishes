@@ -5,7 +5,7 @@ import { AgentAvatar } from "./AgentAvatar.tsx";
 import { ThreadOrigin } from "./Icon.tsx";
 
 /**
- * The mark before a thread's title: the agents' avatars for a group, the other agent's avatar for
+ * The mark beside a thread's title: the agents' avatars for a group, the other agent's avatar for
  * a thread with one other agent, as seen from the open agent's page, and otherwise the icon for
  * where the thread started.
  */

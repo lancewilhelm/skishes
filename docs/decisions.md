@@ -3,6 +3,14 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-22. A line joins a Skish to the threads under it
+
+**A thin line runs from a Skish's avatar to each thread listed under its row,** in the sidebar and
+on a phone, because the indent alone did not show whose threads they were. The owner chose it over
+one shared card, which looked heavy and close to the highlight of the open thread, and over a small
+avatar on each thread, which already means "from" or "with" another Skish. The icon for where a
+thread started moved from before the title to beside the time, to make room for the line.
+
 ## 2026-12-22. The terminal chat answers what a Skish waits for
 
 **`skishes ask` and `skishes chat` now ask for approvals, answers, and private values.** Before, the

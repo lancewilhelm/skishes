@@ -729,7 +729,7 @@ menu button in the top-left corner to reach the same sidebar.
   the agent's feed.
 - **Pin a thread** that you keep going back to with the pin button at the top of the thread, or
   with **Pin thread** in its ⋯ menu. It then stays under its agent in the sidebar, or in the
-  list of Skishes on a phone, so one press opens it. It also moves to **Pinned**, at the top of
+  list of Skishes on a phone, so one press opens it. A thin line joins it to its agent's avatar. It also moves to **Pinned**, at the top of
   the agent's **Threads** tab. The arrow on the agent's row folds the
   threads away and shows how many are pinned. Press the pin again when you no longer need the
   thread there. Settling a thread also unpins it.

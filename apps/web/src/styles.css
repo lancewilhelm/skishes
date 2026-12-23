@@ -506,12 +506,53 @@ textarea:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  margin: 1px 0 6px 25px;
+  margin: 1px 0 6px 44px;
 }
 
 /* The titles line up with the agents' names, and the times with the agents' times. */
 .agent-threads .thread-link {
-  padding-right: 8px;
+  padding: 6px 8px 6px 13px;
+}
+
+/* A line runs down from the middle of the agent's avatar and branches to each of its threads.
+   ::before draws the branch, and ::after carries the line on to the next thread. */
+.agent-threads .thread-row,
+.roster-threads .roster-item {
+  --branch-left: -16px;
+  --branch-width: 14px;
+  --branch-rise: 7px;
+  --branch-color: color-mix(in srgb, var(--text) 36%, var(--bg));
+}
+
+.agent-threads .thread-row::before,
+.roster-threads .roster-item::before {
+  content: "";
+  position: absolute;
+  top: calc(-1 * var(--branch-rise));
+  left: var(--branch-left);
+  width: var(--branch-width);
+  height: calc(50% + var(--branch-rise));
+  border: solid var(--branch-color);
+  border-width: 0 0 1px 1px;
+  border-bottom-left-radius: 10px;
+  pointer-events: none;
+}
+
+.agent-threads .thread-row:has(+ .thread-row)::after,
+.roster-threads .roster-item:has(+ .roster-item)::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: -1px;
+  left: var(--branch-left);
+  width: 1px;
+  background: var(--branch-color);
+  pointer-events: none;
+}
+
+/* This button is not one of the threads, so it has no branch. Its text lines up with their titles. */
+.agent-threads .all-threads {
+  margin-left: -19px;
 }
 
 .all-threads {
@@ -9826,6 +9867,12 @@ button.delegation-agent-chip:focus-visible {
 
   .roster-threads {
     margin-bottom: 4px;
+  }
+
+  .roster-threads .roster-item {
+    --branch-left: 38px;
+    --branch-width: 26px;
+    --branch-rise: 6px;
   }
 
   /* A pinned thread's title lines up with the agents' names. */
