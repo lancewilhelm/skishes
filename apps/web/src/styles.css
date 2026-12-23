@@ -9649,6 +9649,12 @@ button.delegation-agent-chip:focus-visible {
     pointer-events: auto;
   }
 
+  /* The + button is at the right edge, so its menu opens toward the left. */
+  .mobile-top .new-chat-menu {
+    left: auto;
+    right: 0;
+  }
+
   .mobile-bottom {
     position: absolute;
     left: 12px;
