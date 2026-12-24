@@ -1,6 +1,6 @@
 import { DEFAULT_PALETTE } from "./palette.ts";
-import { SKILL_PERMISSIONS } from "./types.ts";
-import type { AvatarGaze, FollowUpMode, FontPreference, NewAgentModel, SkillPermission, ThemePreference, UserPreferences } from "./types.ts";
+import { SKILL_PERMISSIONS, WEB_PERMISSIONS } from "./types.ts";
+import type { AvatarGaze, FollowUpMode, FontPreference, NewAgentModel, SkillPermission, ThemePreference, UserPreferences, WebPermission } from "./types.ts";
 
 export const THEME_PREFERENCES: readonly ThemePreference[] = ["system", "light", "dark"];
 export const FONT_PREFERENCES: readonly FontPreference[] = [
@@ -76,11 +76,16 @@ export const DEFAULT_PREFERENCES: Readonly<UserPreferences> = {
   followUp: "steer",
   newAgentModel: null,
   skillPermission: "ask",
+  webPermission: "ask",
   pinnedAgents: [],
 };
 
 export function isSkillPermission(value: unknown): value is SkillPermission {
   return SKILL_PERMISSIONS.includes(value as SkillPermission);
+}
+
+export function isWebPermission(value: unknown): value is WebPermission {
+  return WEB_PERMISSIONS.includes(value as WebPermission);
 }
 
 /**

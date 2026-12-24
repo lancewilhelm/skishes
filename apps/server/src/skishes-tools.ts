@@ -2248,23 +2248,43 @@ export class SkishesTools {
    * Once a conversation has read outside content, that content could make the agent put private data
    * into an address of its own making, which the site at that address then receives. So the agent may
    * open only addresses that the person wrote or that stood in something it read, such as search
-   * results. The person approves any other one.
+   * results. The person approves any other one, unless they allowed this agent to open them.
    */
   private async webAddressProblem(run: RunContext, addresses: readonly string[]): Promise<string | null> {
-    if (this.outsideReads(run).length === 0) return null;
+    if (this.mayOpenAnyAddress(run) || this.outsideReads(run).length === 0) return null;
     const unknown = addresses.filter((address) => URL.canParse(address.trim()) && !this.knownAddress(run.threadId, address));
     if (unknown.length === 0) return null;
     const advice = "Search for the page with web_search, and open an address from the results.";
     if (scheduledTaskOf(run)) {
-      return `This conversation read outside content, so a scheduled run opens only addresses that the person wrote or that it read. ${advice}`;
+      return `This conversation read outside content, so a scheduled run opens only addresses that the person wrote or that it read. ${advice} The person can allow other addresses under Tools in your settings.`;
     }
     const decision = await this.deps.requests.requestApproval(run, {
       toolName: "web_fetch",
       title: unknown.length === 1 ? "Open a web address" : `Open ${unknown.length} web addresses`,
       summary: "The agent wrote this address itself, after it read outside content. The site receives the whole address, so check that it holds nothing private.",
       details: [...unknown.map((address) => ({ label: "Address", value: address.trim() })), ...this.outsideRow(run)],
+      always: webAlwaysOptions(this.agentById(run.agentId, run.personId).name),
     });
+    if (decision.always) this.rememberWebPermission(run, decision.always);
     return decision.decision === "approved" ? null : `The person did not approve opening this address. ${decision.note ?? advice}`;
+  }
+
+  /** Whether the person lets this agent open addresses of its own making: its own choice, or theirs for all agents. */
+  private mayOpenAnyAddress(run: RunContext): boolean {
+    const own = this.deps.agents.list(run.personId).find((agent) => agent.id === run.agentId)?.webPermission;
+    return (own ?? this.deps.store.getPreferences(run.personId).webPermission) === "allow";
+  }
+
+  /** Saves the choice that the person made on a card, and approves the other cards that it covers. */
+  private rememberWebPermission(run: RunContext, always: string): void {
+    if (always === "everyone") {
+      const preferences = this.deps.store.updatePreferences({ webPermission: "allow" }, run.personId);
+      this.deps.bus.publish({ type: "preferences.changed", preferences }, run.personId);
+    }
+    // For everyone, this agent's own "ask" would keep the new choice from covering it.
+    this.deps.agents.update(run.agentId, { webPermission: always === "everyone" ? null : "allow" }, run.personId);
+    this.deps.bus.publish({ type: "agents.changed" }, run.personId);
+    this.deps.requests.approveWaiting("web_fetch", (other) => other.personId === run.personId && this.mayOpenAnyAddress(other));
   }
 
   private knownAddress(threadId: string, address: string): boolean {
@@ -4042,6 +4062,23 @@ function describeTaskUpdate(current: TaskFields, next: TaskFields): ApprovalDeta
 function formatTaskModel(task: Pick<TaskFields, "harness" | "model" | "effort">): string {
   const parts = [task.harness ?? "The Skish's provider", task.model ?? "default model", ...(task.effort ? [task.effort] : [])];
   return parts.join(" · ");
+}
+
+/** How the person can approve a web address and stop being asked, for one agent or for all. */
+function webAlwaysOptions(name: string): ApprovalAlwaysOption[] {
+  const risk = "A web page or an email could then trick it into sending something private in an address.";
+  return [
+    {
+      id: "agent",
+      label: "Always allow",
+      description: `${name} opens any web address without asking first, also in scheduled runs. ${risk} You can change this under Tools in ${name}'s settings.`,
+    },
+    {
+      id: "everyone",
+      label: "Allow for all Skishes",
+      description: `Each of your Skishes, including ones that you make later, opens any web address without asking first, also in scheduled runs. ${risk} A Skish with its own choice keeps it. You can change this in Settings → Defaults.`,
+    },
+  ];
 }
 
 const USE_ONLY = "The person lets you use skills but not change them. They can change this under Tools in your settings, or make the change themselves in Settings → Skills.";

@@ -10,6 +10,7 @@ import {
   DEFAULT_SPEECH_VOICE,
   isLocalSpeechVoice,
   isSkillPermission,
+  isWebPermission,
   readSkillPermission,
   isBuiltInToolId,
   isSkishesToolId,
@@ -29,6 +30,7 @@ import {
   type LocalSpeechVoice,
   type NewAgentModel,
   type SkillPermission,
+  type WebPermission,
   type SkishesToolId,
   type TaskPreauthorization,
   SETTINGS_PATHS,
@@ -82,6 +84,8 @@ interface AgentSettings {
   taskPreauthorization: TaskPreauthorization;
   /** Whether the agent asks before it turns on a skill. The person's preference when it is missing. */
   skillPermission?: SkillPermission;
+  /** Whether the agent asks before it opens an address of its own making. The person's preference when it is missing. */
+  webPermission?: WebPermission;
   /** Whether a person granted this agent a computer. */
   computer: boolean;
   /** How the agent looks. Skishes picks a random bot when it is missing. */
@@ -166,6 +170,8 @@ export interface Agent {
   taskPreauthorization: TaskPreauthorization;
   /** Whether the agent asks before it turns on a skill, or null to follow the person's preference. */
   skillPermission: SkillPermission | null;
+  /** Whether the agent asks before it opens an address of its own making, or null to follow the person's preference. */
+  webPermission: WebPermission | null;
   computer: boolean;
   access: AgentAccess;
   /** Who gave the agent host access and when, or null when its commands run in the sandbox. */
@@ -245,6 +251,8 @@ export interface AgentEdit {
   runWhileLocked?: boolean;
   /** Only the person sets it, in settings or on an approval card. Null follows their preference. */
   skillPermission?: SkillPermission | null;
+  /** Only the person sets it, in settings or on an approval card. Null follows their preference. */
+  webPermission?: WebPermission | null;
   /** A bot or letters. Pictures are set with `setAvatarImage`. */
   avatar?: AgentAvatar;
   voice?: LocalSpeechVoice;
@@ -509,6 +517,7 @@ export class Agents {
       tools: settings.locked ? lockedTools(resolveEnabledTools(settings.tools)) : resolveEnabledTools(settings.tools),
       taskPreauthorization: settings.taskPreauthorization,
       skillPermission: settings.skillPermission ?? null,
+      webPermission: settings.webPermission ?? null,
       computer: settings.computer,
       access: {
         hostCommands: settings.hostAccess !== undefined,
@@ -873,6 +882,10 @@ function applyEditToRaw(
     if (edit.skillPermission) raw.skillPermission = edit.skillPermission;
     else delete raw.skillPermission;
   }
+  if (edit.webPermission !== undefined) {
+    if (edit.webPermission) raw.webPermission = edit.webPermission;
+    else delete raw.webPermission;
+  }
   if (edit.runWhileLocked !== undefined) {
     if (!current.locked) throw new AgentInputError("Only a private Skish can run its scheduled tasks while it is locked.");
     if (edit.runWhileLocked) raw.runWhileLocked = true;
@@ -957,6 +970,7 @@ function parseSettings(id: string, raw: unknown): AgentSettings {
     memory: parseMemorySettings(id, value.memory),
     tools: parseToolsSettings(id, value.tools),
     taskPreauthorization: parseTaskPreauthorization(id, value.taskPreauthorization),
+    ...(value.webPermission === undefined ? {} : { webPermission: field("webPermission", isWebPermission, '"ask" or "allow"') }),
     ...(value.skillPermission === undefined
       ? {}
       : { skillPermission: readSkillPermission(value.skillPermission) ?? field("skillPermission", isSkillPermission, '"use", "ask", "own", or "library"') }),

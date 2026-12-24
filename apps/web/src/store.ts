@@ -60,6 +60,7 @@ import {
   type LocalSpeechVoice,
   type SkishesToolId,
   type SkillPermission,
+  type WebPermission,
   type TaskPreauthorization,
   type BuiltInTools,
   type QuestionAnswer,
@@ -2099,6 +2100,14 @@ export function saveAgentTaskPreauthorization(
 export function saveAgentSkillPermission(agentId: string, skillPermission: SkillPermission | null): Promise<boolean> {
   return attempt(async () => {
     await api.updateAgent(agentId, { skillPermission });
+    await loadAgents();
+  });
+}
+
+/** Whether the agent asks before it opens an address of its own making. Null follows the choice in Settings → Defaults. */
+export function saveAgentWebPermission(agentId: string, webPermission: WebPermission | null): Promise<boolean> {
+  return attempt(async () => {
+    await api.updateAgent(agentId, { webPermission });
     await loadAgents();
   });
 }

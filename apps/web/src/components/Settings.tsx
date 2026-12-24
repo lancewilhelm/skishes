@@ -111,7 +111,7 @@ const GROUPS: SectionGroup[] = [
     label: "Your Skishes",
     items: [
       { id: "models", icon: "spark", keywords: "default model all skishes provider reasoning effort fast claude chatgpt" },
-      { id: "defaults", icon: "chat", keywords: "conversations steer queue follow-up compact feeds thread titles" },
+      { id: "defaults", icon: "chat", keywords: "conversations steer queue follow-up web addresses links approval always allow compact feeds thread titles" },
       { id: "skills", icon: "note", keywords: "install search clawhub skills.sh" },
       { id: "emoji", icon: "reaction", keywords: "custom reactions react slackmojis picture upload meaning" },
       { id: "labs", icon: "flask", keywords: "experimental context stats voice calls confetti" },

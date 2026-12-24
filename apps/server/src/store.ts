@@ -17,6 +17,7 @@ import {
   readAvatarGaze,
   isFollowUpMode,
   readSkillPermission,
+  isWebPermission,
   readNewAgentModel,
   readPinnedAgents,
   isPalette,
@@ -4123,6 +4124,7 @@ export class Store {
       followUp: patch.followUp ?? current.followUp,
       newAgentModel: patch.newAgentModel !== undefined ? patch.newAgentModel : current.newAgentModel,
       skillPermission: patch.skillPermission ?? current.skillPermission,
+      webPermission: patch.webPermission ?? current.webPermission,
       pinnedAgents: patch.pinnedAgents ?? current.pinnedAgents,
     };
     this.db
@@ -4974,6 +4976,7 @@ function normalizePreferences(value: unknown): UserPreferences {
     followUp: isFollowUpMode(data.followUp) ? data.followUp : DEFAULT_PREFERENCES.followUp,
     newAgentModel: readNewAgentModel(data.newAgentModel),
     skillPermission: readSkillPermission(data.skillPermission) ?? DEFAULT_PREFERENCES.skillPermission,
+    webPermission: isWebPermission(data.webPermission) ? data.webPermission : DEFAULT_PREFERENCES.webPermission,
     pinnedAgents: readPinnedAgents(data.pinnedAgents),
   };
 }
