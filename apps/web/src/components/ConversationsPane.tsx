@@ -214,7 +214,7 @@ function ThreadTitles() {
       <p className="field-note">
         Without a title model, Skishes names each thread after the start of its first message. With one, Skishes asks it for a
         short title after the first answer. It sends the first message and the start of the answer to that provider.
-        Scheduled runs keep their task names, and a title that you edit stays.
+        Scheduled runs keep their task names, and a title that you edit stays. Threads with a private Skish are never sent.
       </p>
       {error && (
         <p className="field-note error" role="alert">

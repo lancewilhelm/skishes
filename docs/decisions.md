@@ -3,6 +3,14 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-23. A private Skish's threads never go to the title model
+
+**A thread with a private Skish keeps the start of its first message as its title.** Before, the first
+message and the start of the answer went to the title model, which the host owner sets for the whole host
+and which can be on another provider than the Skish. Someone who runs a private Skish on a local model
+would not expect that. The Skish's own model could write the title instead, but that is one more request
+for little gain, and a person can still rename the thread.
+
 ## 2026-12-23. Outside content cannot rewrite a Skish without a card, and hostile text cannot freeze the host
 
 **A security review found that a chat approved more than the person asked for, and that three text
