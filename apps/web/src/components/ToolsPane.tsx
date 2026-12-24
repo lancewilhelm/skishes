@@ -29,6 +29,7 @@ import {
 
 import { ComputerPermission } from "./AgentComputer.tsx";
 import { AgentSkillPermission } from "./SkillPermissionChoice.tsx";
+import { AgentWebPermission } from "./WebPermissionChoice.tsx";
 
 export function ToolsPane({ agent }: { agent: AgentSummary }) {
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -236,6 +237,7 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
                     ))}
                   </div>
                 )}
+                {cap.id === "web" && enabled && <AgentWebPermission agent={agent} />}
               </article>
             );
           })}

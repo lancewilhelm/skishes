@@ -19,6 +19,7 @@ import {
   isConfettiIntensity,
   isFollowUpMode,
   isSkillPermission,
+  isWebPermission,
   isPinnedAgents,
   MAX_PINNED_AGENTS,
   isUsagePeriod,
@@ -1821,6 +1822,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       tools: agent.tools,
       taskPreauthorization: agent.taskPreauthorization,
       skillPermission: agent.skillPermission,
+      webPermission: agent.webPermission,
       ...(agent.computer ? { computerEnabled: true } : {}),
       network: agent.access.network,
       builtInTools: agent.access.builtInTools,
@@ -1896,6 +1898,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     }
     readField(body, edit, "voice", isLocalSpeechVoice, "Unknown local speech voice.");
     readField(body, edit, "skillPermission", (value) => value === null || isSkillPermission(value), 'skillPermission must be "use", "ask", "own", "library", or null.');
+    readField(body, edit, "webPermission", (value) => value === null || isWebPermission(value), 'webPermission must be "ask", "allow", or null.');
     readField(body, edit, "skills", (value) => Array.isArray(value) && value.every(isText), "Skills must be a list of skill names.");
     return edit;
   }
@@ -2441,6 +2444,7 @@ function readPreferencesPatch(body: Record<string, unknown>): UpdatePreferencesR
     `confettiIntensity must be a whole number from ${CONFETTI_INTENSITY.min} to ${CONFETTI_INTENSITY.max}.`,
   );
   readField(body, patch, "skillPermission", isSkillPermission, 'skillPermission must be "use", "ask", "own", or "library".');
+  readField(body, patch, "webPermission", isWebPermission, 'webPermission must be "ask" or "allow".');
   readField(body, patch, "followUp", isFollowUpMode, 'followUp must be "steer" or "queue".');
   readField(
     body,

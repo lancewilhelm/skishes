@@ -71,6 +71,8 @@ export interface QuestionOutcome {
 
 interface ActiveWaiter {
   kind: PendingRequest["kind"];
+  /** For an approval, the turn that asked and the tool that it asked for. */
+  approval?: { run: RunContext; toolName: string };
   resolve: (value: unknown) => void;
 }
 
@@ -165,14 +167,15 @@ export class PendingRequestService {
       },
       createdAt: now,
     });
+    const approval = { run, toolName: input.toolName };
     const stopped: ApprovalDecision = { decision: "cancelled", note: STOPPED };
-    if (!expiry) return this.wait(request, { signal: run.signal, stopped });
+    if (!expiry) return this.wait(request, { signal: run.signal, stopped, approval });
 
     const timer = this.clock.setTimeout(() => {
       const note = `Nobody answered ${expiry.reason}, so it expired and nothing was done.`;
       this.settle(request, { status: "expired", resolutionNote: note, resolvedAt: this.clock.now() }, { decision: "expired", note } satisfies ApprovalDecision);
     }, Math.max(0, expiry.at - now));
-    return this.wait(request, { signal: run.signal, stopped, onSettled: () => this.clock.clearTimeout(timer) });
+    return this.wait(request, { signal: run.signal, stopped, approval, onSettled: () => this.clock.clearTimeout(timer) });
   }
 
   /** When an approval in a scheduled run expires, and why then. Null outside a scheduled run. */
@@ -327,12 +330,13 @@ export class PendingRequestService {
   }
 
   /** Pauses until the request is settled. When `until.signal` aborts first, the request is cancelled and this returns `until.stopped`. */
-  private wait<T>(request: StoredPendingRequest, until?: { signal?: AbortSignal; stopped: T; onSettled?: () => void }): Promise<T> {
+  private wait<T>(request: StoredPendingRequest, until?: { signal?: AbortSignal; stopped: T; approval?: ActiveWaiter["approval"]; onSettled?: () => void }): Promise<T> {
     return new Promise<T>((resolve) => {
       const onAbort = () => this.settle(request, { status: "cancelled", resolutionNote: STOPPED }, until!.stopped);
       until?.signal?.addEventListener("abort", onAbort, { once: true });
       this.waiters.set(request.id, {
         kind: request.kind,
+        ...(until?.approval ? { approval: until.approval } : {}),
         resolve: (value) => {
           until?.signal?.removeEventListener("abort", onAbort);
           until?.onSettled?.();
@@ -370,6 +374,13 @@ export class PendingRequestService {
   /** Approves a pending approval request and resumes the waiting tool call. */
   approve(id: string, note?: string, personId = DEFAULT_PERSON_ID, always?: string): PendingRequest {
     return this.decide(id, "approved", note, personId, always);
+  }
+
+  /** Approves the cards for one tool that already wait, after the person chose to stop being asked for these turns. */
+  approveWaiting(toolName: string, covers: (run: RunContext) => boolean): void {
+    for (const [id, { approval }] of [...this.waiters]) {
+      if (approval?.toolName === toolName && covers(approval.run)) this.approve(id, undefined, approval.run.personId);
+    }
   }
 
   /** Rejects a pending approval request and notifies the waiting tool call. */

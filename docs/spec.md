@@ -900,6 +900,12 @@ its current state, including progress from a turn that is still running.
   shows an approval card with the whole address, and a scheduled run gets a refusal. The conversation's
   record of outside content decides this, and that record follows reports, group results, and messages
   between agents into other conversations (see [memory.md](memory.md#outside-content)).
+  **Always allow** on the card lets that agent open any address from then on, also in scheduled runs, and
+  **Allow for all Skishes** does so for every agent. Either one also approves the cards that already wait
+  for the agents that it covers. An agent's own choice is `webPermission` (`"ask"` or `"allow"`) in its
+  `agent.json`, and it wins over the one in the person's preferences, which is `"ask"` by default. The
+  **Web search and page reading** card in an agent's **Tools** and **Settings → Defaults** show them. Agent
+  tools cannot change them.
 - **Skill installs.** The host contacts GitHub, skills.sh, ClawHub, or an address that a
   person gave only when that person searches for a skill or reviews one to install, and
   then sends only `skishes` as its user agent. A public address may not redirect to a private

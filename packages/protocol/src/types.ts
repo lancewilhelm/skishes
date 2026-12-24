@@ -1059,6 +1059,8 @@ export interface AgentSummary {
   taskPreauthorization: TaskPreauthorization;
   /** How much the agent may do with skills without asking, or null to follow the person's preference. */
   skillPermission: SkillPermission | null;
+  /** Whether the agent asks before it opens a web address of its own making, or null to follow the person's preference. */
+  webPermission: WebPermission | null;
   /** Whether commands that the agent runs can use the network. */
   network: boolean;
   /** Which of Skishes' own web, shell, and file tools the agent has. */
@@ -1100,6 +1102,8 @@ export interface AgentFields {
   runWhileLocked?: boolean;
   /** The agent's own tools cannot change it. Null follows the person's preference. */
   skillPermission?: SkillPermission | null;
+  /** The agent's own tools cannot change it. Null follows the person's preference. */
+  webPermission?: WebPermission | null;
   /** The voice for local voice calls. A new agent without one uses Alba. */
   voice?: LocalSpeechVoice;
   /** The names of the person's skills to turn on for this agent. */
@@ -1356,6 +1360,13 @@ export type FontPreference =
 export const SKILL_PERMISSIONS = ["use", "ask", "own", "library"] as const;
 export type SkillPermission = (typeof SKILL_PERMISSIONS)[number];
 
+/**
+ * Whether an agent may open a web address of its own making after its conversation read outside
+ * content: "ask" shows a card first, and "allow" opens it at once, also in a scheduled run.
+ */
+export const WEB_PERMISSIONS = ["ask", "allow"] as const;
+export type WebPermission = (typeof WEB_PERMISSIONS)[number];
+
 /** Appearance and interface preferences synced per person on the host. */
 export interface UserPreferences {
   theme: ThemePreference;
@@ -1411,6 +1422,11 @@ export interface UserPreferences {
    * `skillPermission` replaces it. "ask" by default.
    */
   skillPermission: SkillPermission;
+  /**
+   * Whether the person's agents ask before they open a web address of their own making. An agent's
+   * own `webPermission` replaces it. "ask" by default.
+   */
+  webPermission: WebPermission;
   /**
    * The IDs of the agents that the person pinned to the top of the sidebar, in the order that
    * they appear there. IDs of agents that no longer exist are ignored.

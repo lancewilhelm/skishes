@@ -3,6 +3,21 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-24. The person can let an agent open any web address without asking
+
+**The card for a web address that an agent wrote itself now offers Always allow, for that agent, and Allow
+for all Skishes.** The card arrived a day earlier. In a news report it came back for one page after another,
+and a scheduled run skips such pages without asking.
+
+- **The choice covers every address, not one site.** An agent that does research opens new sites all the time,
+  so a list of sites would keep asking. The cost is that a page or an email could trick an allowed agent into
+  sending something private in an address. The card and the settings say so, and asking stays the default.
+- **It covers scheduled runs too.** They cannot show the card, so otherwise the choice would not help a report.
+- **One answer settles the cards that already wait** for the agents that it covers, because an agent often
+  opens several pages at once.
+- **It works like the choice for skills.** An agent's own `webPermission` wins over the person's, and the
+  agent's tools cannot set either one.
+
 ## 2026-12-23. An agent asks before it opens an address of its own making, and outside content keeps its mark
 
 **A security review found that a web page or an email could make an agent send private data out in a web

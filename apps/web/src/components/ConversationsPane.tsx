@@ -12,17 +12,20 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, loadHarnesses, updatePreferences, useHarnesses, useStore } from "../store.ts";
 import { ModelPickerField } from "./ModelPicker.tsx";
 import { Switch } from "./Switch.tsx";
+import { WebPermissionDefault } from "./WebPermissionChoice.tsx";
 import { errorMessage } from "../errors.ts";
 import { Loading } from "./EmptyState.tsx";
 
 /**
- * Settings → Defaults. Everyone chooses what their messages do during an answer. Only the
+ * Settings → Defaults. Everyone chooses what their messages do during an answer, and
+ * whether their Skishes ask before they open web addresses of their own making. Only the
  * host owner sees feed compaction and thread titles, which apply to the whole host.
  */
 export function ConversationsPane({ isOwner }: { isOwner: boolean }) {
   return (
     <div className="secrets-pane">
       <FollowUpChoice />
+      <WebPermissionDefault />
       {isOwner && <FeedCompaction />}
       {isOwner && <ThreadTitles />}
     </div>
