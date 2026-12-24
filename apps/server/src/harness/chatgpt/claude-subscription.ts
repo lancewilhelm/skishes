@@ -215,6 +215,7 @@ export class ClaudeSubscription {
     const system = join(root, "system.md");
     try {
       const { messages, tools } = encodeAnthropic(input);
+      markForCache(messages.at(-1)?.content ?? []);
       // Replay Skishes' history in the request so that Claude receives the original tool calls and results.
       // Keep the CLI's account, endpoint, and authentication intact.
       writeFileSync(settings, JSON.stringify({
@@ -262,6 +263,16 @@ export class ClaudeSubscription {
       rmSync(root, { recursive: true, force: true });
     }
   }
+}
+
+/**
+ * Puts a cache breakpoint on the newest message, so that the next request reads the conversation
+ * from the cache. Skishes' messages replace the ones that Claude Code marks itself. The API allows
+ * four breakpoints and Claude Code uses two, so Skishes adds only one. Thinking blocks cannot carry one.
+ */
+function markForCache(content: Record<string, unknown>[]): void {
+  const block = content.findLast(({ type }) => type !== "thinking" && type !== "redacted_thinking");
+  if (block) block.cache_control = { type: "ephemeral" };
 }
 
 /** Claude's allowance windows, in the order that Claude Code shows them. */

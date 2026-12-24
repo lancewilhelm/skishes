@@ -70,7 +70,7 @@ describe("Anthropic Messages codec", () => {
     ]);
   });
 
-  test("honors maxOutputTokens and keeps messages and tools free of cache_control for Claude Subscription", () => {
+  test("honors maxOutputTokens and puts cache_control only at the top level", () => {
     const encoded = encodeAnthropic({
       model: "claude-test",
       instructions: "System",

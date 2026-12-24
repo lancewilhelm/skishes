@@ -3,6 +3,23 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-23. Cache the conversation on Claude Subscription
+
+**Each Claude Subscription request now marks its newest message with one cache breakpoint, so the
+next request reads the conversation from the cache.** Skishes replaces Claude Code's messages with
+its own, and those had no breakpoint. Only the tools and instructions were cached, and every
+request paid the full input price for the whole conversation.
+
+- **Found in live use.** On the owner's host, uncached conversation was 79% of Claude's input
+  tokens. The benchmarks missed it because their conversations are short.
+- **Measured.** The same three-message chat, with eight model requests on Opus 5.6, ran on hosts
+  with the old and the new code. Uncached input fell from 69,998 tokens to 22, and the cost
+  weighted by API prices fell by 53%. The time stayed the same.
+- **One breakpoint, not two.** The API allows four, and Claude Code uses two of its own. A request
+  with five is refused, so one stays spare. One was enough even after a round of 30 tool calls.
+- **The cost.** Writing to the cache costs 1.25 times plain input, and the cache lasts five
+  minutes. A turn with one request and no follow-up in that time costs slightly more than before.
+
 ## 2026-12-22. A line joins a Skish to the threads under it
 
 **A thin line runs from a Skish's avatar to each thread listed under its row,** in the sidebar and
