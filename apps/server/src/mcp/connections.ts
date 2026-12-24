@@ -58,6 +58,8 @@ interface ConnectionConfig {
 
 /** The last part of each command server's error output, kept in memory for Settings. */
 const MAX_ERROR_OUTPUT = 4000;
+/** The least time between two refreshes that a server starts itself. */
+const NOTICE_INTERVAL_MS = 5 * 60_000;
 
 type SignIn =
   | { kind: "new"; id: string; name: string; headers: Record<string, string>; transport: "http" | "sse" }
@@ -112,15 +114,23 @@ export class McpConnections {
   private readonly changing = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly errorOutput = new Map<string, string>();
 
-  /** A server said that its tools changed. Refresh once things settle, which revokes changed grants. */
+  /** When a server's own notice may start the next refresh of a connection. */
+  private readonly nextNotice = new Map<string, number>();
+
+  /**
+   * A server said that its tools changed. Refresh once things settle, which revokes changed grants. A
+   * server can send such notices without end, so later ones wait until five minutes have passed.
+   */
   private toolsChanged(key: string): void {
     clearTimeout(this.changing.get(key));
+    const wait = Math.max(1_000, (this.nextNotice.get(key) ?? 0) - Date.now());
     const timer = setTimeout(() => {
       this.changing.delete(key);
       const [personId, id] = key.split(":") as [string, string];
-      if (!this.findConnection(personId, id)) return;
+      if (!this.findConnection(personId, id)) return void this.nextNotice.delete(key);
+      this.nextNotice.set(key, Date.now() + NOTICE_INTERVAL_MS);
       void this.refresh(personId, id).catch(() => {});
-    }, 1_000);
+    }, wait);
     timer.unref?.();
     this.changing.set(key, timer);
   }

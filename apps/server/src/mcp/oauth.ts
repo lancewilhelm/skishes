@@ -203,11 +203,13 @@ function signInCredentials(redirectUrl: string, previous: McpOAuthCredentials | 
  * (RFC 8414 §3.3), which happens before it registers a client or sends a code. Skishes accepts one
  * such mistake, which Strava makes: an issuer with a path, whose metadata names only its own origin.
  */
-async function authorize(provider: OAuthClientProvider, options: Parameters<typeof auth>[1]): ReturnType<typeof auth> {
+async function authorize(provider: SkishesOAuthProvider, options: Parameters<typeof auth>[1]): ReturnType<typeof auth> {
   try {
     return await auth(provider, options);
   } catch (error) {
     if (!namesOwnOrigin(error)) throw error;
+    // The second run fetches the metadata again, with the SDK's check off, so it must say the same.
+    provider.acceptedIssuer = (error as IssuerMismatchError).received;
     return auth(provider, { ...options, skipIssuerMetadataValidation: true });
   }
 }
@@ -230,6 +232,8 @@ class SkishesOAuthProvider implements OAuthClientProvider {
   /** Keep the SDK's notes out of the host's output. Skishes reports failures itself. */
   readonly sdkLogger = {};
   authorizationUrl?: URL;
+  /** The one issuer that the sign-in server's metadata may name, when the SDK does not check it. */
+  acceptedIssuer?: string;
   private verifier?: string;
 
   constructor(
@@ -293,7 +297,11 @@ class SkishesOAuthProvider implements OAuthClientProvider {
     return this.verifier;
   }
 
+  /** The SDK calls this before it registers a client, opens the sign-in page, or sends a code. */
   saveDiscoveryState(state: OAuthDiscoveryState): void {
+    if (this.acceptedIssuer !== undefined && state.authorizationServerMetadata?.issuer !== this.acceptedIssuer) {
+      throw new McpClientError("Issuer mismatch: the MCP server's sign-in server changed its name during the sign-in.", 502);
+    }
     this.credentials.discovery = { ...state };
   }
 

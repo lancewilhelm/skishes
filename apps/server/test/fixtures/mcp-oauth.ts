@@ -9,7 +9,7 @@ const ISSUER = "https://auth-oauth.example";
  * An MCP server that requires OAuth, with its own authorization server. It registers clients
  * dynamically, checks PKCE, and issues access and refresh tokens. `authorize` plays the browser.
  */
-export function serveMcpOAuthFixture(options: { authorizationServer?: string; issuer?: string } = {}) {
+export function serveMcpOAuthFixture(options: { authorizationServer?: string; issuer?: string; /** The issuer from the second metadata request on. */ laterIssuer?: string } = {}) {
   const authorizationServer = options.authorizationServer ?? ISSUER;
   const metadataPath = `/.well-known/oauth-authorization-server${new URL(authorizationServer).pathname.replace(/\/$/u, "")}`;
   const clients = new Map<string, { redirectUris: string[] }>();
@@ -17,6 +17,7 @@ export function serveMcpOAuthFixture(options: { authorizationServer?: string; is
   const accessTokens = new Set<string>();
   const refreshTokens = new Set<string>();
   const log: string[] = [];
+  let metadataRequests = 0;
   let serial = 0;
   const next = (prefix: string) => `${prefix}-${++serial}`;
   const serverInfo = { name: "oauth-fixture", version: "1.0.0" };
@@ -39,8 +40,9 @@ export function serveMcpOAuthFixture(options: { authorizationServer?: string; is
         return Response.json({ resource: MCP_OAUTH_ENDPOINT, authorization_servers: [authorizationServer] });
       }
       if (url.pathname === metadataPath) {
+        metadataRequests += 1;
         return Response.json({
-          issuer: options.issuer ?? authorizationServer,
+          issuer: (metadataRequests > 1 ? options.laterIssuer : undefined) ?? options.issuer ?? authorizationServer,
           authorization_endpoint: `${ISSUER}/authorize`,
           token_endpoint: `${ISSUER}/token`,
           registration_endpoint: `${ISSUER}/register`,

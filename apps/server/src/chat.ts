@@ -427,6 +427,23 @@ export class ChatService {
     return this.addCard(this.feedFor(agentId, personId), card, text);
   }
 
+  /**
+   * Records in a thread the texts that its next turn reads from other threads, when those threads read
+   * outside content. Otherwise an email that a scheduled run repeats in its report would count as the
+   * agent's own words. Returns the kinds of that content.
+   */
+  private carryOutsideReads(threadId: string, copied: ReadonlyArray<{ from: string; text: string }>): OutsideContent[] {
+    const all = new Set<OutsideContent>();
+    for (const { from, text } of copied) {
+      if (from === threadId) continue;
+      for (const kind of this.store.outsideReadKinds(from)) {
+        all.add(kind);
+        this.store.recordOutsideRead({ threadId, kind, tool: "copied", text });
+      }
+    }
+    return [...all];
+  }
+
   /** Adds a card to a thread and tells the person's open apps. */
   private addCard(thread: StoredThread, card: MessageCard, text: string): Message {
     const message = this.store.addMessage({ threadId: thread.id, role: "card", text, status: "complete", card });
@@ -1055,12 +1072,17 @@ export class ChatService {
    * agent answers that message there. The agent wrote it, not the person, so the first turn
    * follows the rules of a message between agents.
    */
-  startThread(input: { personId: string; agentId: string; title: string; message: string }): ThreadSummary {
+  startThread(input: { personId: string; agentId: string; title: string; message: string; fromThreadId?: string }): ThreadSummary {
     const { id } = this.createThread(input.agentId, { title: input.title }, input.personId);
     // The link in the agent's answer shows this title, so the title model does not replace it.
     this.store.updateThread(id, { title: input.title, titleEdited: true });
     try {
-      this.send(id, input.message, [], { trigger: "agent", personId: input.personId, openedBy: input.agentId });
+      this.send(id, input.message, [], {
+        trigger: "agent",
+        personId: input.personId,
+        openedBy: input.agentId,
+        ...(input.fromThreadId ? { outsideFrom: input.fromThreadId } : {}),
+      });
     } catch (error) {
       void this.deleteThread(id, input.personId).catch(() => {});
       throw error;
@@ -1111,6 +1133,7 @@ export class ChatService {
         trigger: "agent",
         personId: input.personId,
         work: { fromAgentId: input.agentId, reportThreadId: input.reportThreadId },
+        outsideFrom: input.reportThreadId,
       });
     } catch (error) {
       void this.deleteThread(group.id, input.personId).catch(() => {});
@@ -1519,6 +1542,7 @@ export class ChatService {
     const sent = this.send(threadId, input.message, [], {
       trigger: "agent",
       personId: input.personId,
+      outsideFrom: input.callerThreadId,
       delegation: {
         callerAgentId: input.callerAgentId,
         callerAgentName: input.callerAgentName,
@@ -1894,6 +1918,8 @@ export class ChatService {
       work?: { reportThreadId?: string; /** The agent that gives the goal for the person. */ fromAgentId?: string };
       /** The agent that started the thread for the person and wrote this first message. */
       openedBy?: string;
+      /** The thread whose turn wrote this message. What it read from outside may be in the message. */
+      outsideFrom?: string;
     } = {},
   ): SendMessageResponse {
     const text = rawText.trim();
@@ -2014,6 +2040,9 @@ export class ChatService {
     if (options.openedBy) promptText = `${OPENED_THREAD_NOTE}\n\n${promptText}`;
     let history: Iterable<{ id: string; role: Message["role"]; text: string; fromAgentId: string | null }> = this.store.recentMessageTexts(threadId);
     let overflowFeedCards: Message[] = [];
+    // Texts from other threads that this turn reads, which may repeat outside content that was read there.
+    const copied = results.flatMap((result) => result.work?.threadId ? [{ from: result.work.threadId, text: result.text }] : []);
+    if (options.outsideFrom) copied.push({ from: options.outsideFrom, text });
     if (results.length) {
       promptText = `${results.map((result) => groupResultNote(this.store, result)).join("\n\n")}\n\n${promptText}`;
       const shown = new Set(results.map((result) => result.id));
@@ -2025,6 +2054,7 @@ export class ChatService {
     if (thread.source === "feed") {
       // The context shows the newest cards in full, so the earlier conversation leaves them out.
       const cards = this.store.listCardsSinceLastAnswer(threadId);
+      copied.push(...cards.flatMap((message) => copiedCard(this.store, message)));
       const newest = cards.slice(-FEED_CARD_LIMIT);
       overflowFeedCards = cards.slice(0, Math.max(0, cards.length - FEED_CARD_LIMIT));
       promptText = `${feedContext(this.store, agent, thread, newest, overflowFeedCards.length)}\n\n${promptText}`;
@@ -2060,6 +2090,7 @@ export class ChatService {
       ...(options.openedBy ? { fromAgentId: options.openedBy } : {}),
       ...(options.work ? { work: { kind: "goal" } } : {}),
     });
+    const outsideContent = this.carryOutsideReads(threadId, copied);
 
     // Freeze the agent's memory block on the first turn so instructions stay stable during the thread.
     // A turn in a shared conversation starts a new session, so it reads the memory as it is now.
@@ -2219,6 +2250,7 @@ export class ChatService {
       fast: choice.fast,
       trigger,
       taskId: thread.taskId,
+      outsideContent,
       ...(options.delegation
         ? {
             surface: {
@@ -2375,6 +2407,8 @@ export class ChatService {
     fast: boolean;
     trigger: RunTrigger;
     taskId: string | null;
+    /** The kinds of outside content in the texts that this turn got from other threads. */
+    outsideContent: readonly OutsideContent[];
     surface?: Pick<RunContext, "surfaceThreadId" | "surfaceMessageId" | "surfaceAgentId" | "delegationChain" | "scheduledTaskId">;
     /** The note on the app versions that this turn saves. */
     appNote: string;
@@ -2454,7 +2488,7 @@ export class ChatService {
       taskId: input.taskId,
       signal: input.signal,
       ...input.surface,
-      outsideContent: new Set<OutsideContent>(),
+      outsideContent: new Set<OutsideContent>(input.outsideContent),
     };
     const partMeta = (now: number): StoredMessageMeta => ({
       durationMs: Math.max(0, now - message.createdAt),
@@ -2839,6 +2873,15 @@ const SOURCE_NAMES: Record<ThreadSource, string> = {
  * What a feed turn tells the model before the person's message: the cards since its last
  * answer, with each linked thread's current title, and the person's open threads with the agent.
  */
+/** The text of a feed card that came from another thread, and that thread. */
+function copiedCard(store: Store, message: Message): Array<{ from: string; text: string }> {
+  const card = message.card;
+  if (card?.kind === "report") return [{ from: card.threadId, text: message.text }];
+  if (card?.kind !== "agent-message") return [];
+  const posted = card.postedMessageId ? store.getMessage(card.postedMessageId)?.text : undefined;
+  return [{ from: card.threadId, text: [card.prompt, card.reply, posted].filter(Boolean).join("\n") }];
+}
+
 function feedContext(store: Store, agent: Agent, feed: StoredThread, cards: Message[], hidden: number): string {
   const { personId } = feed;
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;

@@ -2762,6 +2762,15 @@ export class Store {
     );
   }
 
+  /** The outside reads in a thread whose text holds `part` exactly. */
+  outsideReadsWithText(threadId: string, part: string): string[] {
+    return this.all(
+      "SELECT text FROM outside_reads WHERE thread_id = $threadId AND instr(text, $part) > 0",
+      { threadId, part },
+      (row: { text: string }) => row.text,
+    );
+  }
+
   /** The texts of the person's own messages in a thread. Messages that another agent sent do not count. */
   personTexts(threadId: string): string[] {
     return this.all(
@@ -3926,22 +3935,32 @@ export class Store {
   /**
    * Deletes the oldest versions beyond the limits, because an agent can change its pages without
    * end. The latest version of each page counts first, so it is the last to go. `octet_length` reads
-   * a size without reading the page.
+   * a size without reading the page. Ranking the rows in SQL would copy every page to sort them,
+   * which took most of a second at the size limit.
    */
   private pruneAppVersions(personId: string, agentId: string): void {
-    this.db
-      .query(
-        `DELETE FROM app_versions WHERE rowid IN (
-           SELECT id FROM (
-             SELECT id, age, SUM(size) OVER (ORDER BY age > 1, created_at DESC, id DESC) AS total
-             FROM (
-               SELECT rowid AS id, created_at, octet_length(html) AS size, ROW_NUMBER() OVER (PARTITION BY slug ORDER BY version DESC) AS age
-               FROM app_versions WHERE person_id = $personId AND agent_id = $agentId
-             )
-           ) WHERE age > $versions OR total > $bytes
-         )`,
+    const rows = this.db
+      .query<{ id: number; slug: string; size: number }, { personId: string; agentId: string }>(
+        `SELECT rowid AS id, slug, octet_length(html) AS size FROM app_versions
+         WHERE person_id = $personId AND agent_id = $agentId ORDER BY created_at DESC, version DESC`,
       )
-      .run({ personId, agentId, versions: MAX_APP_VERSIONS, bytes: MAX_APP_VERSION_BYTES });
+      .all({ personId, agentId });
+    const kept = new Map<string, number>();
+    const latest: typeof rows = [];
+    const older: typeof rows = [];
+    const drop: number[] = [];
+    for (const row of rows) {
+      const count = (kept.get(row.slug) ?? 0) + 1;
+      kept.set(row.slug, count);
+      if (count > MAX_APP_VERSIONS) drop.push(row.id);
+      else (count === 1 ? latest : older).push(row);
+    }
+    let bytes = 0;
+    for (const row of [...latest, ...older]) {
+      bytes += row.size;
+      if (bytes > MAX_APP_VERSION_BYTES) drop.push(row.id);
+    }
+    for (const id of drop) this.db.query("DELETE FROM app_versions WHERE rowid = $id").run({ id });
   }
 
   /** An app's versions, newest first. */

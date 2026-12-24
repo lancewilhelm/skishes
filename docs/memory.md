@@ -193,12 +193,18 @@ the conversation's record, as the tool that read it returns:
 | `web` | the loop's `web_search` and `web_fetch`, and the agent's `computer` |
 | `mcp` | every MCP tool, including its errors |
 
+**Text that moves between conversations keeps its mark.** When a scheduled report, a group's
+result, or a message between agents enters a conversation, and the conversation that it came from
+had read outside content, Skishes records its text there too, with the same kinds. The same goes for
+the first message of a thread or a group that an agent starts. So an account number from an email
+still needs a card after a scheduled run repeated it in the feed.
+
 The record lasts as long as the conversation. It is kept in the `outside_reads` table, with a
 full-text index, so it survives a restart and the feed's compaction, and it leaves with the
 conversation when the person deletes the thread or clears the feed.
 
 The same record makes an agent ask before it saves new instructions or a new task prompt in that
-conversation. See [spec.md](spec.md#skishes-tools-and-approvals).
+conversation, and before `web_fetch` opens an address that the agent wrote itself. See [spec.md](spec.md#skishes-tools-and-approvals).
 
 ### When a change waits for the person
 
@@ -251,9 +257,9 @@ These do not count as outside content:
   pasted email is guarded only by the memory policy. `mem-provenance-pasted` in the behavior
   benchmark measures it.
 - **Files that the person attaches.** The person chose them, as with pasted text.
-- **Other agents' replies and threads** (`message_agent`, `fleet_read_thread`,
-  `fleet_search_conversations`, `fleet_get_memory`). They are the person's own agents, and an
-  agent's memory changes in a turn that another agent started are already proposals.
+- **Other agents' threads** (`fleet_read_thread`, `fleet_search_conversations`,
+  `fleet_get_memory`). They are the person's own agents, and an agent's memory changes in a turn
+  that another agent started are already proposals.
 - **The person's own conversations with the agent** (`conversation_search`, `read_thread`). They
   hold what the person typed and what the agent answered. The policy still says not to save
   facts found there unless the person confirms them.

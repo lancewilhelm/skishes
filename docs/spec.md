@@ -350,7 +350,8 @@ needs. Its saved connections and grants work once the owner activates it. See
 configured, and to the authorization servers that those servers name for OAuth, and only after
 a person acts: adding, refreshing, or signing in to a connection, approving a call, or
 answering a server's request for input. A server's notice that its tools changed starts a
-refresh only on a session that a person's request opened. Command servers reach the network
+refresh only on a session that a person's request opened, and at most once in five minutes. A tool's
+definition may take 64 KB, and all of a server's definitions 512 KB. Command servers reach the network
 through the host's proxy, with the person's local-network grants.
 
 ## Interface
@@ -893,6 +894,12 @@ its current state, including progress from a turn that is still running.
   schedule changes outside a chat also require approval, except the narrow kinds that the
   person allowed for that agent, so that an email or another agent cannot set up recurring
   work that nobody saw.
+- **Made-up web addresses.** Once a conversation has read outside content, `web_fetch` opens an
+  address at once only when the person wrote it or when it stood in something that the agent read,
+  such as search results. Any other address could carry private data to the site that it names, so it
+  shows an approval card with the whole address, and a scheduled run gets a refusal. The conversation's
+  record of outside content decides this, and that record follows reports, group results, and messages
+  between agents into other conversations (see [memory.md](memory.md#outside-content)).
 - **Skill installs.** The host contacts GitHub, skills.sh, ClawHub, or an address that a
   person gave only when that person searches for a skill or reviews one to install, and
   then sends only `skishes` as its user agent. A public address may not redirect to a private
@@ -2659,8 +2666,8 @@ reach the model, an agent's workspace, or a command's environment other than the
    client in the secret store, lists the tools, and saves the connection. **Sign in again** replaces revoked tokens and keeps the
    grants. In chat, `mcp_connect` returns the sign-in link for the person. The sign-in server's
    metadata must name the issuer that the MCP server listed (RFC 8414). One exception: an HTTPS
-   issuer with a path may name its own bare origin, as Strava's does. Any other mismatch stops
-   the sign-in before Skishes registers or sends a code. MCP and sign-in requests carry the user
+   issuer with a path may name its own bare origin, as Strava's does, and must name it again when Skishes repeats the
+   request. Any other mismatch stops the sign-in before Skishes registers or sends a code. MCP and sign-in requests carry the user
    agent `skishes`.
 2. **Local servers and custom headers.** Done. A host setting, **Allow local MCP servers**, starts
    off. When the owner turns it on, a server URL may use HTTP or HTTPS and may resolve to

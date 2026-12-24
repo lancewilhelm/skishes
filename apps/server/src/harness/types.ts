@@ -72,7 +72,8 @@ export interface TurnRequest {
   /** When the person sent this turn's message, as a line that goes with the message. */
   sentAt?: string;
   /** In-process Skishes tools scoped to this turn. */
-  skishesTools?: Omit<ReturnType<SkishesTools["forTurn"]>, "prepareActivity" | "markOutsideContent" | "hostLimits"> & {
+  skishesTools?: Omit<ReturnType<SkishesTools["forTurn"]>, "prepareActivity" | "markOutsideContent" | "webAddressProblem" | "hostLimits"> & {
+    webAddressProblem?: ReturnType<SkishesTools["forTurn"]>["webAddressProblem"];
     hostLimits?: ReturnType<SkishesTools["forTurn"]>["hostLimits"];
     prepareActivity?: ReturnType<SkishesTools["forTurn"]>["prepareActivity"];
     markOutsideContent?: ReturnType<SkishesTools["forTurn"]>["markOutsideContent"];

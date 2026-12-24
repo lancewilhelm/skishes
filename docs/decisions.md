@@ -3,6 +3,24 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-23. An agent asks before it opens an address of its own making, and outside content keeps its mark
+
+**A security review found that a web page or an email could make an agent send private data out in a web
+address, and that text from outside lost its mark when it moved to another conversation.**
+
+- **Made-up addresses need a card.** This starts once the conversation has read outside content. An address
+  opens at once when the person wrote it, or when it stood in something that the agent read, such as search
+  results. Every other one could hold a note or a password for the site that it names. A scheduled run gets a
+  refusal instead of a card, because nobody may be there, and the refusal tells it to search first.
+  The cost is a card when an agent opens a page that it knows from memory, late in a conversation.
+- **Reports, group results, and messages between agents carry the mark.** A chat could save an account number
+  from a scheduled report without a card, although the run itself could not. This replaces the earlier
+  rule that another agent's reply never counts as outside content.
+- **An MCP server cannot load the host.** One tool's definition may take 64 KB, and all of them 512 KB. A server's
+  own notices start at most one refresh every five minutes. A person can refresh at any time.
+- **The issuer exception for Strava accepts one exact name.** The sign-in server is asked twice, and the second
+  answer was not checked. It must now name the same issuer as the first.
+
 ## 2026-12-23. Sign-ins end everywhere that they reach, and shared resources have limits
 
 **A security review found places that outlived a sign-in, and ways for one member or agent to fill the host.**

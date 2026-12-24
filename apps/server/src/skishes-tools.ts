@@ -107,6 +107,7 @@ import {
   type McpElicitationResult,
   type McpElicitationValue,
 } from "./mcp/elicitation.ts";
+import { addressForms, namesHost, quotesAddress } from "./web-addresses.ts";
 import { isScriptRun, markOutsideContent, type OutsideContent, type RunContext } from "./mcp/tokens.ts";
 
 interface ToolDefinition {
@@ -1311,10 +1312,12 @@ export class SkishesTools {
       list: () => this.list(run),
       call: (name: string, args: ToolArguments) => this.call(run, name, args),
       prepareActivity: (name: string, args: ToolArguments) => this.prepareActivity(run, name, args),
-      /** Records outside content that the harness itself fetched, such as a web page. */
       /** The limits for a host command that starts now, or null when the agent no longer has any. */
       hostLimits: (folders: { writable: string[]; readable: string[] }) => this.hostLimits(run, folders),
+      /** Records outside content that the harness itself fetched, such as a web page. */
       markOutsideContent: (kind: OutsideContent, tool: string, text: string) => this.recordOutsideRead(run, kind, tool, text),
+      /** Why the harness may not open these web addresses, or null when it may. It can ask the person first. */
+      webAddressProblem: (addresses: readonly string[]) => this.webAddressProblem(run, addresses),
     };
   }
 
@@ -2241,6 +2244,36 @@ export class SkishesTools {
     return kinds.length ? [{ label: "This conversation read", value: kinds.map((kind) => OUTSIDE_CONTENT_NAMES[kind]).join(", ") }] : [];
   }
 
+  /**
+   * Once a conversation has read outside content, that content could make the agent put private data
+   * into an address of its own making, which the site at that address then receives. So the agent may
+   * open only addresses that the person wrote or that stood in something it read, such as search
+   * results. The person approves any other one.
+   */
+  private async webAddressProblem(run: RunContext, addresses: readonly string[]): Promise<string | null> {
+    if (this.outsideReads(run).length === 0) return null;
+    const unknown = addresses.filter((address) => URL.canParse(address.trim()) && !this.knownAddress(run.threadId, address));
+    if (unknown.length === 0) return null;
+    const advice = "Search for the page with web_search, and open an address from the results.";
+    if (scheduledTaskOf(run)) {
+      return `This conversation read outside content, so a scheduled run opens only addresses that the person wrote or that it read. ${advice}`;
+    }
+    const decision = await this.deps.requests.requestApproval(run, {
+      toolName: "web_fetch",
+      title: unknown.length === 1 ? "Open a web address" : `Open ${unknown.length} web addresses`,
+      summary: "The agent wrote this address itself, after it read outside content. The site receives the whole address, so check that it holds nothing private.",
+      details: [...unknown.map((address) => ({ label: "Address", value: address.trim() })), ...this.outsideRow(run)],
+    });
+    return decision.decision === "approved" ? null : `The person did not approve opening this address. ${decision.note ?? advice}`;
+  }
+
+  private knownAddress(threadId: string, address: string): boolean {
+    const { store } = this.deps;
+    const person = store.personTexts(threadId);
+    return person.some((text) => namesHost(text, address)) || addressForms(address).some((form) =>
+      person.some((text) => quotesAddress(text, form)) || store.outsideReadsWithText(threadId, form).some((text) => quotesAddress(text, form)));
+  }
+
   /** Names what started this turn, for an approval card. */
   private describeTrigger(run: RunContext): string {
     if (run.trigger === "chat") return `This chat, which read ${this.outsideReads(run).map((kind) => OUTSIDE_CONTENT_NAMES[kind]).join(", ")}`;
@@ -2800,6 +2833,9 @@ export class SkishesTools {
       ...(deliver === "user" ? { deliver } : {}),
     };
 
+    // The answer may repeat outside content that the other agent read.
+    if (result.reply) for (const kind of this.deps.store.outsideReadKinds(result.threadId)) this.recordOutsideRead(run, kind, "message_agent", result.reply);
+
     if (result.status !== "complete") {
       const errorText = result.error ?? `${target.name} did not finish answering.`;
       return {
@@ -2900,7 +2936,7 @@ export class SkishesTools {
     const message = requireString(args.message, "Provide the first message of the thread.");
     const problem = this.deps.chat.threadProblem(run);
     if (problem) throw new ToolInputError(problem);
-    const thread = this.deps.chat.startThread({ personId: run.personId, agentId: run.agentId, title, message });
+    const thread = this.deps.chat.startThread({ personId: run.personId, agentId: run.agentId, title, message, fromThreadId: run.threadId });
     return success(
       {
         started: true,
