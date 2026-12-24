@@ -2903,15 +2903,16 @@ private Skish on the host, every method runs as written.
   is set on the **You** page. A passcode opens only its own Skish, so learning one opens no other.
   Each unlock still opens one Skish in one browser session.
 - **One box with a strength meter.** A passcode needs at least 6 characters. The meter and the host
-  rate it by one rule (`passcodeStrength` in `packages/protocol/src/passcode.ts`): digits only, or
-  fewer than 8 characters, is **Weak**; fewer than 12 characters and four words is **Fair**; 16
-  characters of two kinds or more, or five words, is **Very strong**; anything else is **Strong**.
+  rate it by one rule (`passcodeStrength` in `packages/protocol/src/passcode.ts`): digits only,
+  fewer than 8 characters, or fewer than four different ones, is **Weak**; fewer than 12 characters is
+  **Fair**; 16 characters of two kinds or more, or with five different words, is **Very strong**; anything
+  else is **Strong**. Spaces and dashes do not count, so `1 2 3 4 5 6` is a six-digit code.
   A weak passcode shows the warning from before: "A 6-digit code is easy to type, but someone who
   copies this computer could guess it in about a day. A passphrase of 12 characters or four words
   is much stronger." (with "A short passcode" in place of "A 6-digit code" when it has letters).
   The reason is that someone who copies a vault can guess offline, without the host's delay, and
   at 70 ms a guess a million codes take about 20 hours on one computer. The host refuses the
-  person's account password as a passcode.
+  person's account password as a passcode, and it slows down repeated tries as it does at sign-in.
 - **A device key for a weak or fair passcode.** Its vault key is wrapped with the passcode
   together with a random device key that the host keeps outside the data folder: in the macOS
   Keychain, or on Linux in a file with mode `0600` under `~/.config/skishes/`. A copy of the data
@@ -2988,7 +2989,7 @@ Sign-in does not protect a session that another program can read, such as the CL
   passcode box. The passkey sends the credential's ID and its PRF output in place of the passcode. The host never stores the output, so
   it still holds no key that opens a vault by itself. The output is the proof, as the passcode is,
   so the host does not check the passkey's signature. A wrong output counts as a wrong try.
-  Changing the passcode keeps the passkeys, because they wrap the same vault key. Removing a
+  Changing the passcode locks the Skish in every other session. It keeps the passkeys, because they wrap the same vault key. Removing a
   passkey deletes its wrap. WebAuthn needs HTTPS or `localhost` with a host name, not an IP
   address, so the button shows only there. The third step of the lock dialog names this device's
   unlock from the browser's description of it (`deviceUnlock` in `apps/web/src/passkey.ts`):
@@ -3014,7 +3015,10 @@ A private Skish is sealed in both directions.
   only to its own Skish notes, which stay in the vault. Its memory tool offers no About you block.
 - **Skills.** It reads the person's skill library. `skill_manage` cannot change the library,
   because every Skish reads it.
-- **Groups.** It cannot join or start a group.
+- **Groups.** It cannot join or start a group, and it does not answer in a conversation with another
+  Skish that is older than its lock.
+- **Its settings.** Its name and avatar can change while it is locked. Everything else, such as its
+  tools, network, model, and passkeys, needs it unlocked in that session.
 
 #### Other places that could show its content
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { passcodeStrength } from "@skishes/protocol";
 import { GateHarness, testHosts } from "./fixtures/test-app.ts";
@@ -75,6 +75,12 @@ describe("vault crypto", () => {
     expect(passcodeStrength("four short words here")).toBe("strong");
     expect(passcodeStrength("Correct-horse-battery")).toBe("very strong");
     expect(passcodeStrength("five words is very strong")).toBe("very strong");
+    // A short code with spaces, dashes, or full-width digits is still a short code.
+    for (const code of ["1 2 3 4 5 6", "12-34-56-78", "1 2 3 4 5 6 7 8 9", "１２３４５６７８", "aaaaaaaaaaaa", "      1     "]) {
+      expect(passcodeStrength(code)).toBe("weak");
+    }
+    expect(passcodeStrength("ab ab ab ab ab ab ab ab")).toBe("weak");
+    expect(passcodeStrength("a b c d e f g h")).toBe("fair");
   });
 });
 
@@ -240,6 +246,57 @@ describe("vaults", () => {
     now += 60_000;
     await vaults.openVault("default", agent.id, PASSPHRASE);
     expect(store.getVaultLock("default", agent.id)).toMatchObject({ failedTries: 0, retryAt: null });
+  });
+
+  test("counts wrong passcodes one by one when many arrive at once", async () => {
+    const { app } = await start();
+    const { agent } = await app.vaults.createAgent("default", NEW_AGENT, PASSPHRASE);
+    app.vaults.closeVault("default", agent.id);
+    const tries = await Promise.allSettled(Array.from({ length: 12 }, () => app.vaults.openVault("default", agent.id, "wrong passphrase here")));
+    const reasons = tries.map((entry) => entry.status === "rejected" ? String(entry.reason) : "opened");
+    expect(reasons.filter((reason) => reason.includes("That passcode is wrong"))).toHaveLength(5);
+    expect(reasons.filter((reason) => reason.includes("Too many wrong tries"))).toHaveLength(7);
+    expect(app.store.getVaultLock("default", agent.id)).toMatchObject({ failedTries: 5 });
+  });
+
+  test("a problem after the vault opened never saves it under another key", async () => {
+    const home = tempHome();
+    const store = tempStore();
+    const { Vaults } = await import("../src/vault.ts");
+    const { Agents } = await import("../src/agents.ts");
+    const vaults = new Vaults({ store, home, agents: new Agents(join(home, "people"), home), deviceKeys: new FileDeviceKeys(join(home, "key")) });
+    const { agent } = await vaults.createAgent("default", NEW_AGENT, PASSPHRASE);
+    vaults.closeVault("default", agent.id);
+    // The folder of update backups cannot be listed.
+    writeFileSync(join(home, "backups"), "not a folder");
+    await vaults.openVault("default", agent.id, PASSPHRASE);
+    store.asHost(() => newThread(store, agent.id));
+    vaults.closeVault("default", agent.id);
+    await vaults.openVault("default", agent.id, PASSPHRASE);
+    expect(store.asHost(() => store.listThreadsForAgent(agent.id, "default"))).toHaveLength(1);
+  });
+
+  test("a new passcode locks the Skish in every other session", async () => {
+    const { app } = await start();
+    const { agent } = await app.vaults.createAgent("default", NEW_AGENT, PASSPHRASE, "phone");
+    await app.vaults.unlock("laptop", "default", agent.id, PASSPHRASE);
+    await app.vaults.changePasscode("default", agent.id, { passcode: PASSPHRASE }, "another long passphrase", "laptop");
+    expect(app.vaults.unlockedBy("laptop").size).toBe(1);
+    expect(app.vaults.unlockedBy("phone").size).toBe(0);
+  });
+
+  test("a private Skish joins no shared conversation, and only an unlocked session changes what it can reach", async () => {
+    const { app, client } = await start();
+    const { agent } = await client.createLockedAgent(NEW_AGENT, PASSPHRASE);
+    const other = await client.createAgent({ ...NEW_AGENT, name: "Helper" });
+    await expect(client.createGroup({ memberIds: [other.id, agent.id] })).rejects.toMatchObject({ status: 400 });
+    // A conversation between the two that is older than the lock.
+    const { thread } = app.store.createAgentPair({ title: "Old", agentId: other.id, harness: "fake", model: null, effort: null, fast: false, peerAgentId: agent.id });
+    await expect(client.sendMessage(thread.id, "@Journal list your notes")).rejects.toMatchObject({ status: 400 });
+    await client.lockAgent(agent.id);
+    await expect(client.updateAgent(agent.id, { tools: { gmail_read: true } })).rejects.toMatchObject({ status: 423 });
+    await expect(client.updateAgent(agent.id, { network: true })).rejects.toMatchObject({ status: 423 });
+    expect((await client.updateAgent(agent.id, { name: "Diary" })).name).toBe("Diary");
   });
 
   test("changes the passcode with the recovery key, and a weak passcode needs the device key", async () => {

@@ -3,7 +3,19 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
-## 2026-12-24. A command cannot replace the folders that Skishes gives it
+## 2026-12-23. Private Skishes count every wrong passcode, and hold their settings behind the lock
+
+**A security review found ways around the passcode of a private Skish, and one way to lose a vault.**
+
+- **Tries run one after another.** Before, many tries sent at once all passed before the first wrong one counted.
+- **Spaces, dashes, and full-width digits no longer make a passcode stronger.** `1 2 3 4 5 6` was rated very
+  strong, so its vault did not take the device key. A passcode keeps its old rating until it is changed.
+- **An open vault keeps its own copy of its key.** A problem right after opening erased the
+  key while the vault stayed open, and the next save then used the erased key.
+- **A new passcode locks the Skish in every other session.** Changing its tools, network, model, or
+  passkeys needs it unlocked, and it answers in no conversation with other Skishes.
+
+## 2026-12-23. A command cannot replace the folders that Skishes gives it
 
 **A security review found that a command could put a link in place of a folder that it may write, and
 that the next command's sandbox then followed the link.** Four rules now stop this:

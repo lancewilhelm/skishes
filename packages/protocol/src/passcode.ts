@@ -9,19 +9,22 @@ export const PASSCODE_MIN_LENGTH = 6;
 export type PasscodeStrength = "weak" | "fair" | "strong" | "very strong";
 
 /**
- * Rates a passcode of at least six characters, or returns null for a shorter one. Digits only, or
- * fewer than 8 characters, are weak. Fewer than 12 characters and four words are fair. Sixteen
- * characters with two or more of lowercase, uppercase, digits, and symbols, or five words, are very
- * strong. Anything else is strong.
+ * Rates a passcode of at least six characters, or returns null for a shorter one. Digits only, fewer
+ * than 8 characters, or fewer than 4 different ones are weak. Fewer than 12 characters are fair. Sixteen
+ * characters with two or more of lowercase, uppercase, digits, and symbols, or with five different words, are very
+ * strong. Anything else is strong. Spaces and dashes do not count, and a word has two or more letters.
  */
 export function passcodeStrength(passcode: string): PasscodeStrength | null {
-  const length = [...passcode].length;
-  if (length < PASSCODE_MIN_LENGTH) return null;
-  const words = passcode.trim().split(/\s+/).filter(Boolean).length;
-  const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9\s]/].filter((pattern) => pattern.test(passcode)).length;
-  if (/^\d+$/.test(passcode) || length < 8) return "weak";
-  if (length < 12 && words < 4) return "fair";
-  if ((length >= 16 && kinds >= 2) || words >= 5) return "very strong";
+  if ([...passcode].length < PASSCODE_MIN_LENGTH) return null;
+  // The host reads a passcode in this form, so full-width digits are digits.
+  const text = passcode.normalize("NFKC");
+  const words = new Set(text.toLowerCase().match(/\p{L}{2,}/gu)).size;
+  const plain = text.replace(/[\s\p{Pd}]/gu, "");
+  const { length } = [...plain];
+  const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9\s]/].filter((pattern) => pattern.test(plain)).length;
+  if (/^\p{Nd}+$/u.test(plain) || new Set(plain).size < 4 || length < 8) return "weak";
+  if (length < 12) return "fair";
+  if (length >= 16 && (kinds >= 2 || words >= 5)) return "very strong";
   return "strong";
 }
 

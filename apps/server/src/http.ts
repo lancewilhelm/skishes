@@ -747,15 +747,15 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       PUT: api(async (req, server, ctx) => {
         const agent = lockedAgent(req.params.id!, ctx);
         const body = await readJson(req);
-        const passcode = await readNewPasscode(body, ctx);
         const proof = typeof body.recoveryKey === "string"
           ? { recoveryKey: body.recoveryKey }
           : typeof body.currentPasscode === "string"
             ? { passcode: body.currentPasscode }
             : null;
         if (!proof) throw new ChatError(400, "Give the current passcode or the recovery key.");
+        const passcode = await readNewPasscode(body, ctx);
         server.timeout(req, 30);
-        await options.vaults.changePasscode(ctx.person.id, agent.id, proof, passcode);
+        await options.vaults.changePasscode(ctx.person.id, agent.id, proof, passcode, streamScope(ctx));
         return json(lockStatus(agent));
       }),
     },
@@ -790,7 +790,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     },
     "/api/agents/:id/lock/passkeys/:credential": {
       DELETE: api((req, _server, ctx) => {
-        const agent = lockedAgent(req.params.id!, ctx);
+        const agent = lockedAgent(ownAgent(req.params.id!, ctx).id, ctx);
         if (!options.vaults.removePasskey(ctx.person.id, agent.id, req.params.credential!)) throw new ChatError(404, "That passkey does not exist.");
         return json(lockStatus(agent));
       }),
@@ -893,8 +893,9 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       PATCH: api(async (req, _server, ctx) => {
         const edit = readAgentEdit(await readJson(req), ctx);
         const id = req.params.id!;
-        // Keeping a private Skish open needs its passcode in this session, as reading it does.
-        if (edit.runWhileLocked !== undefined) ownAgent(id, ctx);
+        // What a private Skish can reach, which model reads it, and whether it stays open need its
+        // passcode in this session, as reading it does. Its name and avatar show while it is locked.
+        if (Object.keys(edit).some((key) => key !== "name" && key !== "avatar")) ownAgent(id, ctx);
         if (edit.followsDefaultModel) await saveDefaultModel(ctx.person.id);
         const agent = options.agents.update(id, edit, ctx.person.id);
         if (edit.tools !== undefined || edit.builtInTools !== undefined) chat.resetSessionsForAgent(agent.id, ctx.person.id);
