@@ -70,8 +70,9 @@ import {
   type UserPreferences,
   type PasscodeStrength,
 } from "@skishes/protocol";
+import { SCHEMA_VERSION } from "./schema-version.ts";
 
-export const SCHEMA_VERSION = 54;
+export { SCHEMA_VERSION };
 
 /** A route from VAULT_ROUTES with its method's types erased, as the store applies it. */
 type AnyVaultRoute =

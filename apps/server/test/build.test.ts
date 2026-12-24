@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { generateKeyPairSync } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { SCHEMA_VERSION } from "../src/store.ts";
@@ -33,6 +34,27 @@ describe("build identity", () => {
       commit,
       schemaVersion: SCHEMA_VERSION,
     });
+  });
+
+  test("signing a release reads the build's identity from the source, and never runs the build", () => {
+    const folder = join(root, "release");
+    mkdirSync(folder);
+    const ran = join(root, "ran");
+    // A build that leaves a file when something runs it.
+    writeFileSync(join(folder, `skishes-${process.platform}-${process.arch}`), `#!/bin/sh\ntouch "${ran}"\necho '{"version":"9.9.9","channel":"dev"}'\n`, { mode: 0o755 });
+    const pair = generateKeyPairSync("ed25519");
+    const env = { SKISHES_CHANNEL: "dev", SKISHES_BUILD_NUMBER: "42", SKISHES_COMMIT: commit, SKISHES_VERSION: "" };
+    const signed = run(["bun", "scripts/release-manifest.ts", folder], {
+      ...env,
+      SKISHES_RELEASE_SIGNING_KEY: pair.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+      SKISHES_RELEASE_PUBLIC_KEY: pair.publicKey.export({ type: "spki", format: "pem" }).toString(),
+    });
+    expect(signed).toMatchObject({ code: 0, stderr: "" });
+    expect(existsSync(ran)).toBe(false);
+    const identity = { version: "0.2.0-dev.42+0123456", channel: "dev", commit, schemaVersion: SCHEMA_VERSION };
+    expect(JSON.parse(readFileSync(join(folder, "manifest.json"), "utf8"))).toMatchObject(identity);
+    // The release workflow compares this with what the build reports.
+    expect(JSON.parse(run(["bun", "scripts/build-identity.ts"], env).stdout)).toEqual(identity);
   });
 
   test("a stable build carries the release version", () => {

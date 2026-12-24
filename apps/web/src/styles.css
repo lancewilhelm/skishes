@@ -7523,6 +7523,9 @@ dl.access-rows dd {
   color: var(--text);
   word-break: break-word;
   white-space: pre-wrap;
+  /* A prompt or instructions show in full, so a long one scrolls inside the card. */
+  max-height: 320px;
+  overflow-y: auto;
 }
 
 .secret-fields {

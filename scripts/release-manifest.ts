@@ -3,9 +3,11 @@
 //
 //   SKISHES_RELEASE_SIGNING_KEY="$(cat key.pem)" bun scripts/release-manifest.ts dist
 //
-// The folder holds skishes-<os>-<arch> files from `bun scripts/build.ts --all`. The version,
-// channel, commit, and schema version come from running the build for this machine, so
-// the manifest describes what the binaries report. The script checks the signature against
+// The folder holds skishes-<os>-<arch> files from `bun scripts/build.ts --all`. Set the same
+// SKISHES_CHANNEL, SKISHES_VERSION, SKISHES_BUILD_NUMBER, and SKISHES_COMMIT as for that build (see
+// build-identity.ts). The script never runs a build, because a build holds the code of every
+// package and this script holds the signing key. The build job checks that a build reports the
+// same values, and so does each host before it installs one. The script checks the signature against
 // the public key in apps/server/src/release-key.ts (or SKISHES_RELEASE_PUBLIC_KEY, for test
 // builds), so that a secret that does not match the committed key fails here and not on
 // every host.
@@ -20,6 +22,7 @@ import {
   signBytes,
   verifySignature,
 } from "../apps/server/src/release.ts";
+import { buildIdentity } from "./build-identity.ts";
 
 function main(folder: string): void {
   const privateKey = process.env.SKISHES_RELEASE_SIGNING_KEY;
@@ -29,13 +32,7 @@ function main(folder: string): void {
 
   const names = readdirSync(folder).filter((name) => /^skishes-(darwin|linux)-(arm64|x64)$/.test(name));
   if (names.length === 0) fail(`${folder} has no skishes-<os>-<arch> builds.`);
-  const native = join(folder, `skishes-${process.platform}-${process.arch}`);
-  // The build must not see the key. An environment of its own keeps it out.
-  const { SKISHES_RELEASE_SIGNING_KEY: _key, ...env } = process.env;
-  const proc = Bun.spawnSync([native, "version", "--json"], { stdout: "pipe", stderr: "pipe", env });
-  if (proc.exitCode !== 0) fail(`${native} version --json failed: ${proc.stderr.toString()}`);
-  const build = JSON.parse(proc.stdout.toString()) as Pick<ReleaseManifest, "version" | "channel" | "commit" | "schemaVersion">;
-  if (build.channel !== "dev" && build.channel !== "stable") fail(`${native} is a ${build.channel} build.`);
+  const build = buildIdentity();
 
   const manifest: ReleaseManifest = {
     format: MANIFEST_FORMAT,

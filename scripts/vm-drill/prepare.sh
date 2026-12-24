@@ -15,7 +15,6 @@ BUNDLE="${1:?usage: prepare.sh <bundle folder> [arm64|x64]}"
 ARCH="${2:-$(uname -m | sed -e 's/aarch64/arm64/' -e 's/x86_64/x64/')}"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 COMMIT="$(git -C "$REPO" rev-parse HEAD)"
-NATIVE="$(bun -e 'console.log(`${process.platform}-${process.arch}`)')"
 
 rm -rf "$BUNDLE"
 mkdir -p "$BUNDLE/bin" "$BUNDLE/key" "$BUNDLE/release/download/dev"
@@ -38,11 +37,9 @@ echo "Building dev 1 and dev 2 for linux-${ARCH}..."
 build 1 "linux-$ARCH" "$BUNDLE/bin/skishes-dev1"
 RELEASE="$BUNDLE/release/download/dev"
 build 2 "linux-$ARCH" "$RELEASE/skishes-linux-$ARCH"
-# release-manifest.ts reads the version from the build for this machine, so it needs one too.
-[ "$NATIVE" = "linux-$ARCH" ] || build 2 "$NATIVE" "$RELEASE/skishes-$NATIVE"
-(cd "$REPO" && SKISHES_RELEASE_SIGNING_KEY="$(cat "$BUNDLE/key/private.pem")" SKISHES_RELEASE_PUBLIC_KEY="$PUBLIC" \
+(cd "$REPO" && SKISHES_CHANNEL=dev SKISHES_BUILD_NUMBER=2 SKISHES_COMMIT="$COMMIT" \
+  SKISHES_RELEASE_SIGNING_KEY="$(cat "$BUNDLE/key/private.pem")" SKISHES_RELEASE_PUBLIC_KEY="$PUBLIC" \
   bun scripts/release-manifest.ts "$RELEASE" >/dev/null)
-[ "$NATIVE" = "linux-$ARCH" ] || rm -f "$RELEASE/skishes-$NATIVE"
 cp "$REPO/scripts/vm-drill/guest.sh" "$BUNDLE/guest.sh"
 chmod +x "$BUNDLE/guest.sh" "$BUNDLE/bin/skishes-dev1"
 echo "Bundle ready in $BUNDLE (commit ${COMMIT:0:7}, linux-$ARCH)."

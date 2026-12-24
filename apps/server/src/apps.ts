@@ -49,8 +49,12 @@ interface AppFile {
 
 /** The app's default name: the text of its `<title>`, or the slug when it has none. */
 function appName(html: string, slug: string): string {
-  const match = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
-  const title = match?.[1]?.replace(/\s+/g, " ").trim() ?? "";
+  // Each step searches once from where the last one ended. One pattern for the whole element would
+  // start again at every "<title", which takes seconds on a page that repeats it.
+  const from = html.search(/<title/i);
+  const rest = from === -1 ? "" : html.slice(html.indexOf(">", from) + 1 || html.length);
+  const end = rest.search(/<\/title>/i);
+  const title = end === -1 ? "" : rest.slice(0, end).replace(/\s+/g, " ").trim();
   return title ? title.slice(0, MAX_APP_NAME_LENGTH).trimEnd() : slug;
 }
 

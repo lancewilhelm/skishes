@@ -218,6 +218,15 @@ with the person and wait for approval on every other trigger: a scheduled run, a
 another agent started, or a scheduled script, which cannot ask and so fails. In a turn that
 another agent started, the card appears in the conversation where the request began.
 
+Two kinds of change wait for a card in a chat too, for the agent's own profile and for the agents
+and tasks that it manages:
+
+- **More reach.** Turning on a tool, or Internet for commands, that is off now.
+- **New work after outside content.** New instructions, a new agent, a new task, or a changed task prompt or
+  script, once the conversation has read outside content (see
+  [memory.md](memory.md#outside-content)). An email could have written it, and it would act later
+  with nobody there. The card shows the whole text and what the conversation read.
+
 For its own scheduled tasks, the person can turn on three opt-ins per agent, in its
 **Scheduled tasks** tool settings (`taskPreauthorization` in `agent.json`): pausing or
 resuming, moving a task's time without running it more often, and creating a one-time task at
@@ -874,7 +883,8 @@ its current state, including progress from a turn that is still running.
   the workspace so that shell commands and file tools cannot alter `agent.json` (which
   holds `writableFolders` and `readOnlyFolders`) or corrupt settings. An agent with `self_profile` enabled can
   change its own profile fields through Skishes' validated `update_my_profile` tool;
-  interactive chat applies edits immediately, scheduled runs wait for approval, and
+  interactive chat applies most edits immediately (see
+  [Skishes tools and approvals](#skishes-tools-and-approvals)), scheduled runs wait for approval, and
   background scripts cannot call it.
 - Secrets for integrations live in the Skishes store. Skishes handles tool calls itself and
   only passes their permitted results to the model.
@@ -890,7 +900,8 @@ its current state, including progress from a turn that is still running.
 - **Updates.** The host contacts GitHub only after the host owner turns on update checks
   or presses Check now, and then sends only `skishes/<version> (<channel>)` as its user
   agent. Each release manifest is signed with Ed25519, and a download must match the
-  signed size and SHA-256. See [Updates](#updates).
+  signed size and SHA-256. The job that holds the signing key never runs a build, and releases
+  come only from `main`. See [Updates](#updates).
 
 ## Updates
 
@@ -2014,8 +2025,8 @@ before the next:
      validates every field before saving atomically, publishes `agents.changed` so that
      the web app updates at once, and resets the agent's sessions when `tools` changes.
      `writableFolders` and `readOnlyFolders` remain host-owner-only in `agent.json` on disk.
-   - During an interactive chat, `update_my_profile` applies changes immediately. During a
-     scheduled run, it opens an approval card that lists each proposed change and waits
+   - During an interactive chat, `update_my_profile` applies changes immediately, except for more
+     reach and for instructions after outside content. During a scheduled run, it opens an approval card that lists each proposed change and waits
      for the person to approve or reject it. Scheduled scripts cannot call it.
 2. **Create and edit other agents. Built.** The `manage_agents` capability starts off on
    every agent and is granted per agent in its **Tools** tab. It exposes four tools, all
@@ -2032,7 +2043,7 @@ before the next:
      `writableFolders` or `readOnlyFolders`, or grant `manage_agents` to an agent that does not already have it;
      only the person can grant `manage_agents` in the **Tools** tab. Deleting agents stays
      human-only in the web app. During interactive chat, creates and edits apply
-     immediately; during scheduled runs, each create or edit waits for an approval card;
+     immediately, with the same two exceptions; during scheduled runs, each create or edit waits for an approval card;
      scheduled scripts cannot call them.
 3. **Fleet audits and meta-agent tooling. Built.** Bundled under the same opt-in
    `manage_agents` capability (so granting an agent permission to manage your staff gives

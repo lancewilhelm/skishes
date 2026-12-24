@@ -160,6 +160,8 @@ async function main(argv: string[]): Promise<number> {
       await (await import("./computers/install.ts")).installComputerPackages(true);
       process.stdout.write("Agent computer packages are installed.\n");
       return 0;
+    case "__search-worker":
+      return (await import("./search-worker.ts")).runSearchWorker();
     case "__command-relay":
       return (await import("./command-relay.ts")).runCommandRelay(args);
     case "version":

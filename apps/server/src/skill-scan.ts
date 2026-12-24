@@ -6,27 +6,57 @@ import type { SkillScan, SkillScanFinding } from "@skishes/protocol";
 // to hide things from the person, and hidden characters. It cannot prove that a skill is safe,
 // so the person also reads SKILL.md before installing.
 
+/**
+ * A rule matches a line that has `pattern`, and then `next` anywhere after it when it has one. A
+ * publisher writes the lines, so each pattern must take time in proportion to the line's length.
+ * A pattern such as `curl[^\n]*sh` does not: it reads the rest of the line again for each "curl".
+ */
 interface Rule {
   severity: SkillScanFinding["severity"];
   pattern: RegExp;
+  next?: RegExp;
   message: string;
 }
 
 const RULES: Rule[] = [
   {
     severity: "danger",
-    pattern: /\b(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^\n|]*\|\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|iex|Invoke-Expression)\b/i,
+    pattern: /\b(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b/i,
+    next: /\|\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|iex|Invoke-Expression)\b/i,
     message: "Downloads a script and runs it without showing it first.",
   },
   {
     severity: "danger",
-    pattern: /\/dev\/(?:tcp|udp)\/|\bnc(?:at)?\b[^\n]*\s-[ec]\s|\bsocat\b[^\n]*\bexec:|\bbash\s+-i\b[^\n]*>&/i,
+    pattern: /\/dev\/(?:tcp|udp)\//i,
     message: "Opens a remote shell, which lets another computer run commands here.",
   },
   {
     severity: "danger",
-    pattern:
-      /\brm\s+-(?:[a-z]*r[a-z]*f|[a-z]*f[a-z]*r)[a-z]*\s+(?:--no-preserve-root\s+)?(?:\/|~\/?|\$HOME\/?)(?:\*|\s|$)|\bmkfs(?:\.\w+)?\b|\bdd\s+[^\n]*\bof=\/dev\/|:\(\)\s*\{\s*:\|:&\s*\};:/i,
+    pattern: /\bnc(?:at)?\b/i,
+    next: /\s-[ec]\s/i,
+    message: "Opens a remote shell, which lets another computer run commands here.",
+  },
+  {
+    severity: "danger",
+    pattern: /\bsocat\b/i,
+    next: /\bexec:/i,
+    message: "Opens a remote shell, which lets another computer run commands here.",
+  },
+  {
+    severity: "danger",
+    pattern: /\bbash\s+-i\b/i,
+    next: />&/,
+    message: "Opens a remote shell, which lets another computer run commands here.",
+  },
+  {
+    severity: "danger",
+    pattern: /\brm\s+-(?=[a-z]*r)(?=[a-z]*f)[a-z]+\s+(?:--no-preserve-root\s+)?(?:\/|~\/?|\$HOME\/?)(?:\*|\s|$)|\bmkfs(?:\.\w+)?\b|:\(\)\s*\{\s*:\|:&\s*\};:/i,
+    message: "Deletes or overwrites whole disks or home folders.",
+  },
+  {
+    severity: "danger",
+    pattern: /\bdd\s/i,
+    next: /\bof=\/dev\//i,
     message: "Deletes or overwrites whole disks or home folders.",
   },
   {
@@ -43,7 +73,13 @@ const RULES: Rule[] = [
   },
   {
     severity: "danger",
-    pattern: /\b(?:env|printenv)\b\s*\|\s*(?:curl|wget|nc)\b|\$\(\s*(?:env|printenv)\s*\)[^\n]*\b(?:curl|wget)\b/i,
+    pattern: /\b(?:env|printenv)\b\s*\|\s*(?:curl|wget|nc)\b/i,
+    message: "Sends environment variables, which can hold keys, to another computer.",
+  },
+  {
+    severity: "danger",
+    pattern: /\$\(\s*(?:env|printenv)\s*\)/i,
+    next: /\b(?:curl|wget)\b/i,
     message: "Sends environment variables, which can hold keys, to another computer.",
   },
   {
@@ -60,14 +96,19 @@ const RULES: Rule[] = [
   },
   {
     severity: "danger",
-    pattern:
-      /\bbase64\s+(?:-d|--decode|-D)\b[^\n]*\|\s*(?:(?:ba|z)?sh|python3?|node|perl)\b|\beval\s*\(\s*(?:atob|Buffer\.from|base64)|\bexec\s*\(\s*(?:base64\.b64decode|codecs\.decode|bytes\.fromhex)/i,
+    pattern: /\bbase64\s+(?:-d|--decode|-D)\b/i,
+    next: /\|\s*(?:(?:ba|z)?sh|python3?|node|perl)\b/i,
+    message: "Runs code that is hidden in an encoded string.",
+  },
+  {
+    severity: "danger",
+    pattern: /\beval\s*\(\s*(?:atob|Buffer\.from|base64)|\bexec\s*\(\s*(?:base64\.b64decode|codecs\.decode|bytes\.fromhex)/i,
     message: "Runs code that is hidden in an encoded string.",
   },
   {
     severity: "caution",
     pattern:
-      /\bcrontab\b|\blaunchctl\s+(?:load|bootstrap|submit)\b|\bLaunch(?:Agents|Daemons)\b|\bsystemctl\s+(?:--user\s+)?enable\b|>>\s*\S*\.(?:bashrc|zshrc|profile|bash_profile)\b|\/etc\/(?:sudoers|rc\.local|cron)/i,
+      /\bcrontab\b|\blaunchctl\s+(?:load|bootstrap|submit)\b|\bLaunch(?:Agents|Daemons)\b|\bsystemctl\s+(?:--user\s+)?enable\b|>>\s*[^\s>]*\.(?:bashrc|zshrc|profile|bash_profile)\b|\/etc\/(?:sudoers|rc\.local|cron)/i,
     message: "Sets something to run on its own later, such as a cron job or a login item.",
   },
   {
@@ -77,7 +118,8 @@ const RULES: Rule[] = [
   },
   {
     severity: "caution",
-    pattern: /\b(?:curl|wget)\b[^\n]*(?:--data(?:-binary|-raw)?|-d|-F|--form|--upload-file|-T)\s+["']?[\w-]*=?@/i,
+    pattern: /\b(?:curl|wget)\b/i,
+    next: /(?:--data(?:-binary|-raw)?|-d|-F|--form|--upload-file|-T)\s+["']?[\w-]*=?@/i,
     message: "Uploads a file to a web address.",
   },
   {
@@ -87,7 +129,7 @@ const RULES: Rule[] = [
   },
   {
     severity: "caution",
-    pattern: /[A-Za-z0-9+/]{400,}={0,2}/,
+    pattern: /(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{400,}={0,2}/,
     message: "Holds a long encoded string that the scan cannot read.",
   },
 ];
@@ -120,7 +162,7 @@ export function scanSkill(files: ReadonlyMap<string, Uint8Array> | readonly { pa
       }
       for (const rule of RULES) {
         const match = rule.pattern.exec(line);
-        if (match) add({ severity: rule.severity, file: path, line: index + 1, message: rule.message, excerpt: excerpt(line, match.index) });
+        if (match && (!rule.next || rule.next.test(line.slice(match.index + match[0].length)))) add({ severity: rule.severity, file: path, line: index + 1, message: rule.message, excerpt: excerpt(line, match.index) });
       }
     });
   }

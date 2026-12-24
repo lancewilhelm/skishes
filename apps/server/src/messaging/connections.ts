@@ -714,11 +714,14 @@ function finalText(message: Message, adapter: MessagingAdapter): string {
   return [body || "(No answer.)", summary].filter(Boolean).join("\n\n");
 }
 
+/** The most text of one row that an approval shows in Discord or Slack, whose messages are short. */
+const MAX_APPROVAL_ROW = 2000;
+
 function approvalText(request: Extract<PendingRequest, { kind: "approval" }>): string {
   return [
     `**Approval needed · ${request.title}**`,
     request.summary,
-    ...request.details.map((row) => `${row.label}: ${row.value}`),
+    ...request.details.map((row) => `${row.label}: ${row.value.length > MAX_APPROVAL_ROW ? `${row.value.slice(0, MAX_APPROVAL_ROW)}…\n**Cut here. Open this thread in Skishes to read all of it before you approve.**` : row.value}`),
     request.scan?.verdict === "dangerous" ? "**The scan found dangerous patterns.**" : "",
     request.files?.length ? "Open this thread in Skishes to read the files before you approve." : "",
   ]

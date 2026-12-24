@@ -63,7 +63,8 @@ report, the report lists what was done in its place. See
 An agent with the **Scheduled tasks** tool can create, change, pause, and delete its own
 tasks with `save_scheduled_task` and `delete_scheduled_task`. In a chat with you, a change
 applies at once. Anywhere else, such as in a scheduled run or in a message from another
-Skish, the change waits for your approval. Profile changes and the **Manage other Skishes**
+Skish, the change waits for your approval. A new task, or a changed prompt or script, also waits
+in a chat that has read outside content, such as an email or a web page. Profile changes and the **Manage other Skishes**
 tools follow the same rule.
 
 The approval card names the task, shows each change as old → new (such as "Weekdays at

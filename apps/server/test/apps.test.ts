@@ -167,6 +167,15 @@ describe("personal apps", () => {
     expect(await client.listApps("default")).toMatchObject([{ slug: "notes", version: 1 }]);
   });
 
+  test("a page that repeats its title tag is listed quickly", async () => {
+    const { client, workspace } = start();
+    writeApp(workspace, "open", "<title>".repeat(150_000));
+    writeApp(workspace, "closed", `${"<title".repeat(150_000)}>Plan</title>`);
+    const started = performance.now();
+    expect((await client.listApps("default")).map((app) => app.name).sort()).toEqual(["Plan", "open"]);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   test("a thumbnail uses a saved revision and disables active content", async () => {
     const { client, workspace } = start();
     writeApp(workspace, "budget", BUDGET_1 +

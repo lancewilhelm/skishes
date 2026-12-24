@@ -133,7 +133,7 @@ export const SKISHES_TOOL_CATALOG: readonly SkishesToolDefinition[] = [
     id: "scheduled_tasks",
     name: "Scheduled tasks",
     description:
-      "View, create, update, pause, or delete scheduled tasks that belong to this Skish. Changes apply at once in a chat with you. Elsewhere, such as in a scheduled run or a message from another Skish, they wait for your approval unless you allow them below.",
+      "View, create, update, pause, or delete scheduled tasks that belong to this Skish. Changes apply at once in a chat with you, but new or changed instructions for a task wait for your approval after the chat has read outside content, such as an email. Elsewhere, such as in a scheduled run or a message from another Skish, they wait for your approval unless you allow them below.",
     mcpTools: [
       "list_scheduled_tasks",
       "save_scheduled_task",
@@ -176,7 +176,7 @@ export const SKISHES_TOOL_CATALOG: readonly SkishesToolDefinition[] = [
     id: "self_profile",
     name: "Edit own profile",
     description:
-      "Read and update this Skish's own name, avatar, instructions, default provider and model, memory limits, command networking, and tool permissions. Changes apply immediately in chat and wait for your approval during scheduled runs.",
+      "Read and update this Skish's own name, avatar, instructions, default provider and model, memory limits, command networking, and tool permissions. Most changes apply immediately in chat. Turning on a tool or Internet for commands waits for your approval, and so do new instructions after the chat has read outside content, such as an email. In scheduled runs, every change waits.",
     mcpTools: ["get_my_profile", "update_my_profile"],
     defaultEnabled: true,
   },
