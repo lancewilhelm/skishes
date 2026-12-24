@@ -3047,6 +3047,8 @@ A private Skish is sealed in both directions.
   scheduled report.
 - **Search:** the search dialog and `/api/search/messages` include it only in a session that has
   unlocked it.
+- **Thread titles:** its threads keep the start of their first message as the title. Skishes never
+  sends them to the title model, which may be on another provider than the Skish.
 - **Usage:** its stats are in the vault, so Usage leaves it out.
 - **CLI:** `skishes ask` and `skishes chat` ask for the passcode without showing it, and ask again
   when the Skish locks during `skishes chat`. A message without `--agent` goes to the first Skish

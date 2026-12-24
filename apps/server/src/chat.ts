@@ -2271,7 +2271,8 @@ export class ChatService {
       })
       .catch((error: unknown) => this.logFor(threadId, () => console.error(`The answer in thread ${threadId} failed:`, error)));
     this.running.set(threadId, { controller, done });
-    if (isFirst && !shared && !thread.reportDraft && !thread.temporary && !thread.titleEdited && wantsModelTitle(thread.source)) {
+    // The title model may be another provider, so a private Skish's messages never go to it.
+    if (isFirst && !shared && !agent.locked && !thread.reportDraft && !thread.temporary && !thread.titleEdited && wantsModelTitle(thread.source)) {
       const from = options.delegation?.callerAgentName ?? TITLE_INPUT_FROM_PERSON;
       void done.then(() => this.writeTitle(threadId, updated.title, { from, text }, assistantMessage.id));
     }

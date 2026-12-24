@@ -613,6 +613,9 @@ Copies that Skishes did not make, such as Time Machine, still hold plain text. *
 private** then opens the same three steps. **Make not private**, under **Manage** in the same place,
 removes the passcode for good. It asks for the passcode and moves everything back as plain text.
 
+Skishes never sends a private Skish's messages to the title model, so its threads keep the start of
+their first message as their title.
+
 Other Skishes cannot see a private Skish at all, even while you have it open: they cannot list it,
 message it, or search it. Notifications from it say only "A private Skish sent a message". In the
 CLI, `skishes ask --agent <id>` and `skishes chat --agent <id>` ask for the passcode.
