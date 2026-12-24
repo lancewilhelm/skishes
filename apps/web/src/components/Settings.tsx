@@ -543,6 +543,10 @@ function EndpointForm({ harness, onDone }: { harness?: HarnessInfo; onDone: () =
   const [apiKey, setApiKey] = useState("");
   const [model, setModel] = useState(configuration?.model ?? "");
   const [tools, setTools] = useState(configuration?.tools ?? false);
+  const [contextWindow, setContextWindow] = useState(configuration?.contextWindow?.toString() ?? "");
+  const [parameters, setParameters] = useState(configuration?.parameters ? JSON.stringify(configuration.parameters, null, 2) : "");
+  // Saved advanced settings show at once, so nobody misses that they change the answers.
+  const [advanced] = useState(Boolean(contextWindow || parameters));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -551,7 +555,10 @@ function EndpointForm({ harness, onDone }: { harness?: HarnessInfo; onDone: () =
     setBusy(true);
     setError(undefined);
     try {
-      const input = { name, baseUrl, model, tools, ...(apiKey ? { apiKey } : {}) };
+      const input = {
+        name, baseUrl, model, tools, ...(apiKey ? { apiKey } : {}),
+        contextWindow: readContextWindow(contextWindow), parameters: readParameters(parameters),
+      };
       if (harness) await api.configureModelProvider(harness.id, input);
       else await api.addModelEndpoint(input);
       await loadHarnesses();
@@ -612,6 +619,31 @@ function EndpointForm({ harness, onDone }: { harness?: HarnessInfo; onDone: () =
         <strong>Supports tool calls</strong>
         <span className="field-note">Turn this on when the server&apos;s models accept tools. Without it, Skishes only chats.</span>
       </Switch>
+      <details className="access endpoint-advanced" open={advanced}>
+        <summary>Advanced</summary>
+        <div className="fields">
+          <label className="field">
+            <span>Context window in tokens (optional)</span>
+            <input inputMode="numeric" autoComplete="off" placeholder="32768" value={contextWindow} onChange={(e) => setContextWindow(e.target.value)} />
+            <span className="field-note">
+              How much the server&apos;s models can hold. Skishes uses it to decide when to summarize a long
+              conversation. Leave it empty to use the size that the server reports.
+            </span>
+          </label>
+          <label className="field">
+            <span>Extra request parameters (optional)</span>
+            <textarea
+              rows={5} spellCheck={false} autoCapitalize="off" autoComplete="off"
+              placeholder={'{\n  "temperature": 0.6,\n  "top_p": 0.95\n}'}
+              value={parameters} onChange={(e) => setParameters(e.target.value)}
+            />
+            <span className="field-note">
+              A JSON object that Skishes adds to every request to this endpoint. The server decides which
+              parameters it accepts.
+            </span>
+          </label>
+        </div>
+      </details>
       {error && <p className="field-note error" role="alert">{error}</p>}
       <div className="provider-actions">
         <button type="submit" className="button primary" disabled={busy}>{harness ? "Save" : "Add endpoint"}</button>
@@ -620,6 +652,29 @@ function EndpointForm({ harness, onDone }: { harness?: HarnessInfo; onDone: () =
       </div>
     </form>
   );
+}
+
+/** Reads "32768" or "32,768". Empty is null, which goes back to the size that the server reports. */
+function readContextWindow(text: string): number | null {
+  const digits = text.replace(/[\s,]/g, "");
+  if (!digits) return null;
+  if (!/^\d+$/.test(digits)) throw new Error("Enter the context window as a number of tokens, such as 32768.");
+  return Number(digits);
+}
+
+/** Reads the extra request parameters. The host checks which fields they may set. */
+function readParameters(text: string): Record<string, unknown> | null {
+  if (!text.trim()) return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw new Error("The extra request parameters are not valid JSON. Check the quotes and commas.");
+  }
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error('Extra request parameters must be a JSON object, such as {"temperature": 0.6}.');
+  }
+  return value as Record<string, unknown>;
 }
 
 /** "Ada", "Ada and Bo", or "Ada, Bo, and Cy". */

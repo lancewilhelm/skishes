@@ -16,7 +16,7 @@ export interface AvailableModel {
   info: ModelInfo;
   tools: boolean;
   images: boolean;
-  /** The model's context window in tokens, when the provider's model list says. */
+  /** The model's context window in tokens, when the host owner or the provider's model list says. */
   contextWindow?: number;
   /** The model's maximum output tokens, when the provider's model list says. */
   maxOutputTokens?: number;
@@ -84,7 +84,12 @@ export class ApiModelProvider {
     }
     const preferred = config.model;
     if (preferred && !models.some(({ info }) => info.id === preferred)) {
-      models.unshift({ info: { id: preferred, name: preferred }, tools: this.endpoint ? config.tools === true : true, images: !this.endpoint });
+      models.unshift({
+        info: { id: preferred, name: preferred },
+        tools: this.endpoint ? config.tools === true : true,
+        images: !this.endpoint,
+        ...(config.contextWindow ? { contextWindow: config.contextWindow } : {}),
+      });
     }
     if (models.length) {
       const first = models.find(({ info }) => info.id === preferred) ?? models[0]!;
@@ -105,9 +110,11 @@ export class ApiModelProvider {
    * Sends a turn's request with no timeout of its own. A server such as llama-swap loads the model
    * on the first request, which can take minutes before the first byte, and Bun's fetch sets no
    * default timeout either (a 330-second wait succeeded on Bun 1.4.5). Only the turn's signal stops it.
+   *
+   * An endpoint's extra parameters go first, so a field that Skishes sets always wins.
    */
   respond(config: StoredModelProvider, signal: AbortSignal, body: Record<string, unknown>): Promise<Response> {
-    return this.call(this.spec.path, config, signal, body);
+    return this.call(this.spec.path, config, signal, { ...config.parameters, ...body });
   }
 
   private model(value: unknown, config: StoredModelProvider): AvailableModel | null {
@@ -123,7 +130,8 @@ export class ApiModelProvider {
     const routerImages = architecture && typeof architecture === "object" && "input_modalities" in architecture &&
       Array.isArray(architecture.input_modalities) && architecture.input_modalities.includes("image");
     const images = this.id === "openrouter" ? Boolean(routerImages) : !this.endpoint;
-    const contextWindow = contextWindowOf(value);
+    // The owner's number wins, because a server can report the model's limit and load less than that.
+    const contextWindow = config.contextWindow ?? contextWindowOf(value);
     const maxOutputTokens = this.id === "anthropic" ? anthropicMaxOutputTokensOf(value) : undefined;
     const efforts = this.id === "anthropic" ? anthropicEffortsOf(value) : [];
     const fast = this.id === "anthropic" && ANTHROPIC_FAST_MODELS.has(value.id);

@@ -170,8 +170,9 @@ The web app and CLI see normalized events for text, tool activity, and turn outc
 
 The host owner can add any number of named OpenAI-compatible Chat Completions endpoints under
 **Settings → Providers**. llama-swap, vLLM, Ollama, LM Studio, Groq, and Together are examples.
-Each endpoint has a name, a base URL, an optional API key, an optional default model ID, and a
-**Supports tool calls** switch. Each endpoint is its own provider: it has its own harness ID, it
+Each endpoint has a name, a base URL, an optional API key, an optional default model ID, a
+**Supports tool calls** switch, and two optional **Advanced** settings: a context window and extra
+request parameters. Each endpoint is its own provider: it has its own harness ID, it
 shows under its name in every model picker and in agent settings, and usage stats label its
 answers with that name. The owner can add, edit, and remove endpoints while Skishes runs.
 
@@ -188,6 +189,14 @@ answers with that name. The owner can add, edit, and remove endpoints while Skis
   model ID is set, Skishes offers that model alone. Endpoints receive text only, with no images.
 - **Tools.** The switch applies to every model on the endpoint. With it off, Skishes sends no
   tool definitions and the model only chats.
+- **Context window.** The owner can give the size in tokens (1,000 to 10,000,000) for every model
+  on the endpoint. It wins over the size that the server reports, because a server can load a
+  model with less context than the model allows. With neither, compaction uses its fallback budget.
+- **Extra request parameters.** The owner can give one JSON object, such as
+  `{"temperature": 0.6}`, which Skishes adds to every model request to the endpoint, including the
+  ones that write titles and summaries. It cannot set `model`, `messages`, `stream`,
+  `stream_options`, `tools`, or `tool_choice`. Skishes does not check whether the server accepts a
+  parameter. The other providers have no such setting.
 - **Changes.** A new base URL forgets the saved key and starts new sessions for the endpoint's
   conversations. A new name shows at once.
 - **Removal.** Agents, scheduled tasks, and conversations that used a removed endpoint move to the

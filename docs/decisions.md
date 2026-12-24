@@ -3,6 +3,24 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-23. Endpoints take a context window and extra request parameters
+
+**An OpenAI-compatible endpoint has two new optional settings under Advanced: a context window, and
+a JSON object that Skishes adds to every request.** The owner asked for control over temperature
+and similar settings on custom endpoints.
+
+- **One JSON field instead of sliders.** Servers accept different parameters, and the useful ones
+  for local models go beyond sampling, such as `chat_template_kwargs` in llama.cpp. Fixed controls
+  would offer settings that some servers ignore or refuse. Skishes refuses only the fields that its
+  own loop sets.
+- **The context window** came from the same review. Skishes knew it only when the model list
+  reported it, so compaction could run too late for a small local model. The owner's number wins
+  over the reported one, because a server can load a model with less context than it allows.
+- **Both belong to the endpoint,** like the tool switch, and not to a model or a Skish. A person
+  who needs two sets of values adds the server twice. A Skish's character belongs in its
+  instructions.
+- **Only endpoints have them.** Subscriptions and the named API providers stay as they were.
+
 ## 2026-12-23. Cache the conversation on Claude Subscription
 
 **Each Claude Subscription request now marks its newest message with one cache breakpoint, so the
