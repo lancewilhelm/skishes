@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentConfigError, Agents, chatInstructions, DEFAULT_SETTINGS, MEMORY_CONFLICT_GUIDANCE, MEMORY_GUIDANCE, sentAtNote } from "../src/agents.ts";
@@ -52,7 +52,7 @@ describe("Agents", () => {
       builtInTools: { web: true, shell: true, files: true },
       writableFolders: [],
       readOnlyFolders: [],
-      readableFolders: [join(peopleRoot, "default", "skills")],
+      readableFolders: [realpathSync(join(peopleRoot, "default", "skills"))],
     });
     expect(agents.get("older")!.skills).toEqual([]);
   });
@@ -122,7 +122,7 @@ describe("Agents", () => {
       writableFolders: [],
       readOnlyFolders: [vault],
       // Commands and file tools read the person's skills and the grant.
-      readableFolders: [join(peopleRoot, "default", "skills"), vault],
+      readableFolders: [realpathSync(join(peopleRoot, "default", "skills")), vault],
     });
 
     // A writable folder inside a read-only one is fine: only that part can change.
@@ -138,6 +138,23 @@ describe("Agents", () => {
     symlinkSync(join(agents.personAgentsRoot(), "notes"), join(vault, "alias"));
     write("alias", { readOnlyFolders: [join(vault, "alias")] });
     expect(() => agents.get("alias")).toThrow("overlaps Skishes' data folder");
+  });
+
+  test("refuses a granted folder that was replaced by a link to another folder", () => {
+    const { agents, write } = setup();
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "skishes-grants-")));
+    const project = join(base, "project");
+    const secrets = join(base, "secrets");
+    mkdirSync(project);
+    mkdirSync(secrets);
+    write("builder", { writableFolders: [project] });
+    expect(agents.get("builder")!.access.writableFolders).toEqual([project]);
+    renameSync(project, join(base, "moved"));
+    symlinkSync(secrets, project);
+    expect(() => agents.get("builder")).toThrow(`led to ${project} before, and now leads to ${secrets}`);
+    // The owner can still mean the new place, by naming it.
+    write("builder", { writableFolders: [secrets] });
+    expect(agents.get("builder")!.access.writableFolders).toEqual([secrets]);
   });
 
   test("requires the workspace to be a directory in the agent folder", () => {

@@ -1,10 +1,11 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HostAccessGrant } from "@skishes/protocol";
 import { AgentShell } from "../src/agent-shell.ts";
 import { describeRequestedPlace, hostLimits, SharedHostPlaces } from "../src/host-places.ts";
+import { makeHostTemp } from "../src/host-temp.ts";
 import { RunScopes } from "../src/run-scope.ts";
 import { resolveScriptRunner } from "../src/script-runner.ts";
 
@@ -60,7 +61,7 @@ describe.if(runner.kind === "mac-sandbox" || runner.kind === "bubblewrap")("host
     const blocked = await run(ASK, [
       "cat .ssh/id", "cat .netrc", "cat .config/gh/hosts", "cat .local/share/app/key", "cat .cargo/credentials.toml", "cat Documents/link",
       "ln .netrc Documents/hard && cat Documents/hard", "mv .ssh Documents/moved && cat Documents/moved/id",
-      "mv .config Documents/c && cat Documents/c/gh/hosts", "cp -R .ssh Documents/copy; chmod -R u+rwx Documents/copy; cat Documents/copy/id", "grep -r KEY .ssh .config",
+      "mv .config Documents/c; cat Documents/c/gh/hosts", "cp -R .ssh Documents/copy; chmod -R u+rwx Documents/*; cat Documents/copy/id Documents/moved/id Documents/c/gh/hosts", "grep -r KEY .ssh .config",
     ].join("; "));
     for (const secret of ["SSHKEY", "NETRC", "GHTOKEN", "APPKEY", "CARGO", "OTHERKEY"]) expect(blocked.output).not.toContain(secret);
     // Nothing that the person runs later can be changed, and no write is lost without an error.
@@ -68,6 +69,74 @@ describe.if(runner.kind === "mac-sandbox" || runner.kind === "bubblewrap")("host
     expect((await run(ASK, "echo bad > .netrc")).exitCode).not.toBe(0);
     expect((await run(ASK, "echo bad > .config/new")).exitCode).not.toBe(0);
     expect(readFileSync(join(user, ".bun/bin/tool"), "utf8")).toBe("TOOL");
+  });
+
+  test("ask: a command cannot make a startup file that the person's shell would run", async () => {
+    const { run, user, allowed } = computer();
+    for (const command of ["echo bad > .zshenv", "mkdir .new", "echo bad > Documents/x && mv Documents/x .profile", "ln -s Documents .link"]) {
+      expect((await run(ASK, command)).exitCode).not.toBe(0);
+    }
+    expect(readdirSync(user).filter((name) => [".zshenv", ".new", ".profile", ".link"].includes(name))).toEqual([]);
+    // Hidden files inside an ordinary folder, and in an approved one, are the person's files as before.
+    allowed.push(join(user, ".config"));
+    const ok = await run(ASK, "mkdir Documents/repo && echo a > Documents/repo/.env && echo b > .config/.new && cat Documents/repo/.env .config/.new");
+    expect(ok.output).toBe("a\nb\n");
+  });
+
+  test("ask: an approved place that becomes a link opens nothing else", async () => {
+    const { run, user, allowed } = computer();
+    allowed.push(join(user, ".config"));
+    const swap = await run(ASK, "mv .config Documents/c && ln -s ../.ssh .config; echo done");
+    expect(swap.output).toContain("done");
+    expect((await run(ASK, "cat .config/id .ssh/id")).output).not.toContain("SSHKEY");
+    // The same swap by something other than the command, such as another program.
+    renameSync(join(user, ".config"), join(user, "Documents/away"));
+    symlinkSync(join(user, ".ssh"), join(user, ".config"));
+    expect((await run(ASK, "cat .config/id .ssh/id")).output).not.toContain("SSHKEY");
+  });
+
+  test("a limited command reaches no other answer's or script's temporary folder", async () => {
+    const { run } = computer();
+    const other = makeHostTemp("job");
+    writeFileSync(join(other, "skishes"), "SHIM");
+    for (const grant of [ASK, FULL]) {
+      const result = await run(grant, `cat ${other}/skishes; echo bad > ${other}/skishes; echo mine > "$TMPDIR/x" && cat "$TMPDIR/x"`);
+      expect(result.output).not.toContain("SHIM");
+      expect(result.output).toContain("mine\n");
+    }
+    expect(readFileSync(join(other, "skishes"), "utf8")).toBe("SHIM");
+    rmSync(other, { recursive: true });
+  });
+
+  test("ask: terminal sockets in the temporary folder are out of reach", async () => {
+    const { run } = computer();
+    const folder = join(realpathSync("/tmp"), `tmux-test-${crypto.randomUUID().slice(0, 8)}`);
+    roots.push(folder);
+    mkdirSync(folder);
+    writeFileSync(join(folder, "default"), "SOCKET");
+    expect((await run(ASK, `cat ${folder}/default`)).output).not.toContain("SOCKET");
+    expect((await run(FULL, `cat ${folder}/default`)).output).toBe("SOCKET");
+  });
+
+  test("a command cannot move Skishes' data by renaming a folder above it", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "skishes-places-")));
+    roots.push(root);
+    const user = join(root, "user");
+    const skishes = join(user, "data/apps/skishes");
+    const agent = join(skishes, "people/default/agents/a");
+    for (const folder of ["workspace", "home"]) mkdirSync(join(agent, folder), { recursive: true });
+    writeFileSync(join(skishes, "secrets.json"), "SKISHES");
+    for (const grant of [ASK, FULL]) {
+      const shell = new AgentShell(
+        runner, { workspace: join(agent, "workspace"), home: join(agent, "home"), writable: [], network: true, hostCommands: true, hostLimited: true },
+        undefined, undefined, new RunScopes(join(skishes, "runs")),
+        (folders) => hostLimits({ grant, allowed: [], folders, skishesHome: skishes, userHome: user }),
+      );
+      const result = await shell.run(`cd /; mv ${user}/data/apps ${user}/data/old; mv ${user}/data ${user}/old; chmod -R u+rwX ${user}/old ${user}/data/old 2>/dev/null; cat $(find ${user} -name secrets.json 2>/dev/null) /dev/null`, { signal: new AbortController().signal, timeoutMs: 10_000 });
+      shell.close();
+      expect(result.output).not.toContain("SKISHES");
+      expect(readFileSync(join(skishes, "secrets.json"), "utf8")).toBe("SKISHES");
+    }
   });
 
   test("ask: an approved place opens, and nothing beside it does", async () => {

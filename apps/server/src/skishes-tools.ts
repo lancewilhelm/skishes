@@ -86,6 +86,7 @@ import {
 import { UNTRUSTED_EMAIL_NOTICE, type Gmail } from "./plugins/gmail.ts";
 import type { GoogleAccount } from "./plugins/google.ts";
 import { readRealFile, writeRealFile } from "./pinned-fs.ts";
+import { existingFolders, ownFolder } from "./real-folders.ts";
 import { scheduledTaskOf, type ApprovalDecision, type PendingRequestService } from "./requests.ts";
 import { changedTaskFields, isPreauthorizedOneTime, preauthorizationForUpdate, type TaskFields } from "./schedule-approval.ts";
 import type { Scheduler } from "./scheduler.ts";
@@ -2023,8 +2024,8 @@ export class SkishesTools {
     const homeDir = join(agent.dir, "home");
     const readRoots = [
       workspaceReal,
-      ...(existsSync(homeDir) ? [realpathSync(homeDir)] : []),
-      ...[...agent.access.writableFolders, ...(agent.access.readOnlyFolders ?? [])].filter((dir) => existsSync(dir)).map((dir) => realpathSync(dir)),
+      ...(existsSync(homeDir) ? [ownFolder(homeDir)] : []),
+      ...existingFolders([...agent.access.writableFolders, ...(agent.access.readOnlyFolders ?? [])]),
     ];
 
     const rawSources = [...(imageUrl ? [imageUrl] : []), ...referenceImageUrls];

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ApprovalPendingRequest, invokedSkillNames, readSkillPermission, type SkillSummary } from "@skishes/protocol";
@@ -159,7 +159,7 @@ describe("Skills in a conversation", () => {
     expect(req.input.endsWith("/meal-plan for Sunday, and /budget too")).toBe(true);
     expect(req.instructions).toContain("- meal-plan: Plans the week's dinners.");
     expect(req.instructions).not.toContain("- budget:");
-    expect(req.access.readableFolders).toEqual([join(paths.people, "default", "skills")]);
+    expect(req.access.readableFolders).toEqual([realpathSync(join(paths.people, "default", "skills"))]);
 
     const viewed = await callTool(req, "skill_view", { name: "meal-plan" });
     expect(viewed.data).toMatchObject({ name: "meal-plan", folder: join(paths.people, "default", "skills", "meal-plan") });

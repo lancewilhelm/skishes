@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import type { HostAccessGrant } from "@skishes/protocol";
+import { hostTempRoot } from "./host-temp.ts";
 
 /**
  * What a host command may not touch. An agent with host access otherwise works as the host user.
@@ -14,6 +15,12 @@ export interface HostLimits {
   readOnly: string[];
   /** Real paths inside a blocked one that stay reachable. */
   open: Array<{ path: string; write: boolean }>;
+  /**
+   * The host user's home folder, where commands may not make hidden files, such as a missing
+   * `.zshenv` that the person's next shell would run. Linux cannot block names that do not exist, so
+   * there commands can make nothing directly in this folder. Folders inside it are not affected.
+   */
+  home: string | null;
   /** macOS only: stops commands from using the Keychain. */
   keychain: boolean;
   /** macOS only: stops commands from opening or controlling other apps, which run without these limits. */
@@ -60,10 +67,28 @@ function real(path: string): string | null {
   }
 }
 
-/** Linux sockets that reach programs outside the sandbox: the user's services, containers, and SSH agents. */
-function sockets(): string[] {
-  const agents = readdirSync("/tmp").filter((name) => name.startsWith("ssh-")).map((name) => `/tmp/${name}`);
-  return [`/run/user/${process.getuid?.() ?? 0}`, "/run/docker.sock", "/run/podman/podman.sock", ...agents];
+export function isFolder(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** Sockets of SSH agents, editors, and terminals such as tmux, which can type into a shell outside the sandbox. */
+const TEMP_SOCKETS = /^(?:ssh-|tmux-|zellij-|vscode-|u?screens?$|\.screen$)/;
+
+/** Sockets that reach programs outside the sandbox. On Linux, also the user's services and containers. */
+function sockets(platform: string): string[] {
+  const found = [...new Set(["/tmp", tmpdir()].flatMap((folder) => real(folder) ?? []))].flatMap((folder) => {
+    try {
+      return readdirSync(folder).filter((name) => TEMP_SOCKETS.test(name)).flatMap((name) => real(join(folder, name)) ?? []);
+    } catch {
+      return [];
+    }
+  });
+  if (platform !== "linux") return found;
+  return [...found, ...[`/run/user/${process.getuid?.() ?? 0}`, "/run/docker.sock", "/run/podman/podman.sock", "/run/screen", "/run/tmux"].filter((path) => existsSync(path))];
 }
 
 /**
@@ -110,7 +135,9 @@ export function hostLimits(input: {
   const userHome = real(input.userHome ?? homedir()) ?? homedir();
   const skishes = real(input.skishesHome) ?? input.skishesHome;
   const allowed = new Set([...(input.grant.allowed ?? []), ...input.allowed]);
-  const allowedPaths = [...allowed].filter((place) => place.startsWith("/")).flatMap((path) => real(path) ?? []);
+  const allowedPaths = [...allowed]
+    // An approval saves the real path. One that leads elsewhere now was replaced by a link.
+    .filter((place) => place.startsWith("/") && real(place) === place);
   const open: HostLimits["open"] = [
     ...input.folders.readable.map((path) => ({ path, write: false })),
     ...input.folders.writable.map((path) => ({ path, write: true })),
@@ -123,18 +150,22 @@ export function hostLimits(input: {
     open.push(...readOnly.map((path) => ({ path, write: false })));
     // An approval never opens Skishes' own data.
     open.push(...allowedPaths.filter((path) => !within(path, skishes) && !within(skishes, path)).map((path) => ({ path, write: true })));
-    if (platform === "linux" && !allowed.has("services")) blocked.push(...sockets().filter((path) => existsSync(path)));
+    if (!allowed.has(platform === "linux" ? "services" : "apps")) blocked.push(...sockets(platform));
   }
+  // The temporary folders of other answers and scripts, which hold their files and tool tokens.
+  blocked.push(hostTempRoot());
   const reachable = (path: string) => open.some((item) => item.write && within(path, item.path));
   blocked = blocked.filter((path) => !reachable(path));
   if (!blocked.some((path) => within(skishes, path))) blocked.push(skishes);
   readOnly = readOnly.filter((path) => !blocked.some((place) => within(path, place)) && !reachable(path));
+  const home = asks && !reachable(userHome) ? userHome : null;
   return {
+    home,
     // A place inside another needs no rule of its own, unless an open folder lies between them.
     blocked: blocked.filter((path, index) => blocked.indexOf(path) === index && !blocked.some((other) =>
       other !== path && within(path, other) && !open.some((item) => within(path, item.path) && within(item.path, other)))),
     readOnly,
-    open: open.filter((item) => blocked.some((path) => within(item.path, path))),
+    open: open.filter((item) => blocked.some((path) => within(item.path, path)) || (item.write && home !== null && item.path.startsWith(join(home, ".")))),
     keychain: asks && platform === "darwin" && !allowed.has("keychain"),
     apps: asks && platform === "darwin" && !allowed.has("apps"),
     approved: asks ? [...allowed] : [],
@@ -153,7 +184,7 @@ export function describeRequestedPlace(raw: string, limits: HostLimits, skishesH
   // In an agent's commands, ~ is its own home folder, so this only accepts the full path.
   if (!input.startsWith("/")) return { place: input, problem: `Use a full path, such as ${join(userHome, ".config/gh")}, or one of: ${namedPlaces(platform).join(", ")}.` };
   const path = real(resolve(input));
-  if (!path) return { place: input, problem: "It does not exist." };
+  if (!path) return { place: input, problem: "It does not exist. Ask the person to make it if you need it." };
   const skishes = real(skishesHome) ?? skishesHome;
   if (within(path, skishes)) return { place: path, problem: "It holds Skishes' own data, which commands can never open." };
   if (!limits.blocked.some((blocked) => within(path, blocked))) {

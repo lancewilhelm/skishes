@@ -1,6 +1,7 @@
-import { lstatSync, readlinkSync, statSync } from "node:fs";
+import { accessSync, constants, lstatSync, readdirSync, readlinkSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { ShellPaths } from "./agent-shell.ts";
-import type { HostLimits } from "./host-places.ts";
+import { isFolder, within, type HostLimits } from "./host-places.ts";
 import type { ConfinedPaths } from "./script-runner.ts";
 
 /** Where a script on Linux finds commands, after the run folder's `skishes`. */
@@ -117,7 +118,23 @@ export function bubblewrapHostCommand(
 }
 
 function limitMounts(limits: HostLimits, cover: string | undefined): string[] {
-  const steps: string[] = limits.readOnly.flatMap((path) => ["--ro-bind", path, path]);
+  const { home } = limits;
+  const steps: string[] = [];
+  const writable = (path: string) => steps.push("--dev-bind", path, path);
+  // A mounted folder cannot be renamed. Without this, a command could move a folder above a blocked one.
+  // Each mount covers those below it, so the outer folders come first.
+  const above = [...new Set(limits.blocked.flatMap(movableAbove))]
+    .filter((path) => path !== home && ![...limits.blocked, ...limits.readOnly].some((other) => within(path, other)))
+    .sort((a, b) => a.length - b.length);
+  const inHome = (path: string) => home !== null && within(path, home);
+  above.filter((path) => !inHome(path)).forEach(writable);
+  if (home) {
+    // A read-only home folder, with each visible file and folder in it writable again.
+    steps.push("--ro-bind", home, home);
+    readdirSync(home).filter((name) => !name.startsWith(".")).map((name) => join(home, name)).filter(isPlain).forEach(writable);
+  }
+  above.filter(inHome).forEach(writable);
+  steps.push(...limits.readOnly.flatMap((path) => ["--ro-bind", path, path]));
   const covered: string[] = [];
   const mounts = [
     ...limits.blocked.map((path) => ({ path, open: null })),
@@ -139,12 +156,28 @@ function limitMounts(limits: HostLimits, cover: string | undefined): string[] {
   return steps;
 }
 
-function isFolder(path: string): boolean {
+/** Whether `path` is a file or folder that can be mounted, and not a link. */
+function isPlain(path: string): boolean {
   try {
-    return statSync(path).isDirectory();
+    const stat = lstatSync(path);
+    return stat.isDirectory() || stat.isFile();
   } catch {
     return false;
   }
+}
+
+/** The folders above `path` that the host user could rename. */
+function movableAbove(path: string): string[] {
+  const folders: string[] = [];
+  for (let folder = dirname(path); folder !== dirname(folder); folder = dirname(folder)) {
+    try {
+      accessSync(dirname(folder), constants.W_OK);
+      folders.push(folder);
+    } catch {
+      // Its parent is not writable, so it stays where it is.
+    }
+  }
+  return folders;
 }
 
 /** A computer has its own filesystem, process, and network namespaces. Chromium sets up

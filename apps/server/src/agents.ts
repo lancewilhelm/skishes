@@ -35,6 +35,7 @@ import {
 } from "@skishes/protocol";
 import type { Paths } from "./config.ts";
 import { hostLimited } from "./host-places.ts";
+import { FolderGrants } from "./real-folders.ts";
 import { DEFAULT_PERSON_ID } from "./store.ts";
 import { claudeModelId } from "./harness/chatgpt/claude-subscription.ts";
 
@@ -364,7 +365,11 @@ export class Agents {
     private readonly peopleRoot: string,
     private readonly skishesHome: string,
     readonly defaultHarness: () => string = () => DEFAULT_SETTINGS.harness,
-  ) {}
+  ) {
+    this.folderGrants = new FolderGrants(join(skishesHome, "folder-grants.json"));
+  }
+
+  private readonly folderGrants: FolderGrants;
 
   private vaultProfile: VaultProfile | null = null;
   private savedDefaultModel: (personId: string) => NewAgentModel | null = () => null;
@@ -512,7 +517,7 @@ export class Agents {
         builtInTools: settings.builtInTools,
         writableFolders,
         readOnlyFolders,
-        readableFolders: [this.skillsFolder(personId), ...readOnlyFolders],
+        readableFolders: [realpathSync(this.skillsFolder(personId)), ...readOnlyFolders],
       },
       hostAccess: settings.hostAccess ?? null,
       dir,
@@ -745,6 +750,10 @@ export class Agents {
     const target = realpathSync(path);
     if (foldersOverlap(target, realpathSync(home))) {
       throw new AgentConfigError(id, `"${folder}" overlaps Skishes' data folder, ${home}.`);
+    }
+    const earlier = this.folderGrants.check(path, target);
+    if (earlier) {
+      throw new AgentConfigError(id, `"${folder}" led to ${earlier} before, and now leads to ${target}. If you moved it, write "${target}" in ${field} instead.`);
     }
     return target;
   }

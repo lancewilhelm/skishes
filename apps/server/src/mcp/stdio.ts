@@ -1,9 +1,10 @@
-import { mkdirSync, realpathSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { prepareProxy } from "../agent-shell.ts";
 import type { CommandAccess } from "../command-proxy.ts";
 import { bubblewrapShellCommand, LINUX_SCRIPT_PATH } from "../linux-script-runner.ts";
 import { MAC_SCRIPT_PATH, macShellCommand } from "../mac-script-runner.ts";
+import { ownFolder } from "../real-folders.ts";
 import type { RunScopes } from "../run-scope.ts";
 import type { ScriptRunner } from "../script-runner.ts";
 import { McpClientError, type McpStdioCommand } from "./client.ts";
@@ -19,6 +20,16 @@ const RESERVED_ENV = new Set([
   "PATH", "HOME", "TMPDIR", "LANG", "TERM", "USER", "SHELL", "PWD",
   "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "NODE_USE_ENV_PROXY",
 ]);
+
+/** Variables that load code into the sandbox program itself, before the sandbox starts. */
+const LOADER_ENV = /^(?:LD_|DYLD_|GLIBC_TUNABLES$|GCONV_PATH$|LOCPATH$|NLSPATH$)/i;
+
+/** Refuses a variable that would run outside the sandbox. */
+function checkLoaderEnv(name: string): void {
+  if (LOADER_ENV.test(name)) {
+    throw new McpClientError(`${name} would apply outside the sandbox. Set it in the command instead: env ${name}=… and then the server's command.`, 400);
+  }
+}
 
 /** Checks a command, its arguments, and environment variables that a person entered. */
 export function validateStdioServer(input: { command: unknown; args?: unknown; env?: unknown }): StdioServerConfig {
@@ -38,6 +49,7 @@ export function validateStdioServer(input: { command: unknown; args?: unknown; e
     const value = typeof entry?.value === "string" ? entry.value : "";
     if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name)) throw new McpClientError("Variable names use letters, digits, and underscores, and do not start with a digit.", 400);
     if (RESERVED_ENV.has(name.toUpperCase()) || name.toUpperCase().startsWith("SKISHES_")) throw new McpClientError(`Skishes sets ${name} itself.`, 400);
+    checkLoaderEnv(name);
     if (!value || Buffer.byteLength(value) > 8192 || value.includes("\0")) throw new McpClientError(`Enter a value for ${name} of up to 8 KB.`, 400);
     if (name in env) throw new McpClientError(`Add ${name} once.`, 400);
     env[name] = value;
@@ -75,8 +87,11 @@ export async function prepareStdioServer(input: {
   if (runner.kind !== "mac-sandbox" && runner.kind !== "bubblewrap") {
     throw new McpClientError(runner.kind === "refused" ? runner.reason : "Skishes can run MCP server commands only in its sandbox.", 409);
   }
-  mkdirSync(join(input.folder, "tmp"), { recursive: true, mode: 0o700 });
-  const folder = realpathSync(input.folder);
+  // Settings that were saved before this check existed.
+  Object.keys(config.env).forEach(checkLoaderEnv);
+  mkdirSync(input.folder, { recursive: true, mode: 0o700 });
+  const folder = ownFolder(input.folder);
+  mkdirSync(join(folder, "tmp"), { recursive: true, mode: 0o700 });
   const temp = join(folder, "tmp");
   const script = `exec ${describeStdioServer(config)}`;
   const mac = runner.kind === "mac-sandbox";

@@ -1521,10 +1521,12 @@ Skishes runs every agent through its own loop. See [decisions.md](decisions.md).
    **Settings → Access**, the host owner can let a chosen agent run commands
    on the host as the host user, at one of two levels. At the `ask` level, a sandbox allows
    everything except private places (hidden files and folders in the host user's home folder,
-   and the places that `host-places.ts` names) and Skishes' own data. The agent calls
+   and the places that `host-places.ts` names) and Skishes' own data. It also cannot make hidden files
+   in the home folder. On Linux, that folder itself is read-only, and the visible files and folders in it are
+   writable. The agent calls
    `request_host_access` to open one, and the host owner approves it for that answer, for the
    agent, or for all of their agents. Skishes works out the limits before each command, so an
-   approval counts at once. At the `full` level, commands reach everything that the host user can,
+   approval counts at once. An approved place that a link has replaced opens nothing. At the `full` level, commands reach everything that the host user can,
    except Skishes' own data unless the owner allows that too. A grant from before the
    levels keeps full access with Skishes' data. A command whose limits cannot be applied does
    not run. Host access and networking are separate: with networking off, the sandbox also

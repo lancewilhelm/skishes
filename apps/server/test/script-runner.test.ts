@@ -91,8 +91,8 @@ test("a scheduled script's macOS profile lets it read the read-only folders and 
   expect(command).toContain("R1=/srv/vault");
   expect(profile).toContain('(allow file-read* file-map-executable (subpath (param "R0") (param "R1")))');
   expect(profile).toContain('(allow file-read-metadata (path-ancestors (param "R0") (param "R1")))');
-  // The only write rule names the workspace and the run's temporary folder.
-  const writes = profile.split("\n").filter((line) => line.includes("file-write"));
+  // The only rule that allows writes to files names the workspace and the run's temporary folder.
+  const writes = profile.split("\n").filter((line) => line.startsWith("(allow") && line.includes("file-write"));
   expect(writes).toEqual([
     '(allow file-read* file-write* file-map-executable (subpath (param "WORKSPACE") (param "TEMP")))',
     '(allow file-write-data (literal "/dev/null" "/dev/zero"))',
@@ -109,7 +109,7 @@ test("a read-only folder that disappeared after the agent loaded is left out of 
   mkdirSync(workspace, { recursive: true });
   const confined = await startConfinedScript({ kind: "bubblewrap", bwrap: "/usr/bin/bwrap" }, {
     workspace, skishesHome: home, personId: "default", agentId: "a", script: "true",
-    readOnlyFolders: [vault, join(home, "unmounted")], token: "t", handleMessage: async () => null,
+    readOnlyFolders: [realpathSync(vault), join(home, "unmounted")], token: "t", handleMessage: async () => null,
   });
   try {
     const binds = confined.command.flatMap((value, index) => (value === "--ro-bind" ? [confined.command[index + 1]] : []));
