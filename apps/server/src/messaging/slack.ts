@@ -12,6 +12,7 @@ import {
 
 const API = "https://slack.com/api";
 const MAX_RATE_LIMIT_RETRIES = 3;
+const MAX_FILE_REDIRECTS = 3;
 const BOT_TOKEN_ERRORS = new Set(["invalid_auth", "not_authed", "account_inactive", "token_revoked", "token_expired"]);
 
 /** A Slack app over Socket Mode (a WebSocket) for events, and the Web API for posts. */
@@ -67,9 +68,28 @@ export class SlackAdapter extends SocketAdapter implements MessagingAdapter {
   }
 
   async download(file: InboundFile): Promise<Uint8Array> {
-    const res = await this.fetchImpl(file.url, { headers: { authorization: `Bearer ${this.options.botToken}` } });
-    if (!res.ok) throw new Error(`Slack returned ${res.status} for a file.`);
-    return new Uint8Array(await res.arrayBuffer());
+    let url = file.url;
+    for (let redirects = 0; redirects <= MAX_FILE_REDIRECTS; redirects++) {
+      // Whoever adds a remote file chooses its address, and the request carries the bot's token.
+      if (!this.servesFiles(url)) throw new Error("This file is not on Slack.");
+      const res = await this.fetchImpl(url, { headers: { authorization: `Bearer ${this.options.botToken}` }, redirect: "manual" });
+      const next = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+      if (next) {
+        url = new URL(next, url).href;
+        continue;
+      }
+      if (!res.ok) throw new Error(`Slack returned ${res.status} for a file.`);
+      return new Uint8Array(await res.arrayBuffer());
+    }
+    throw new Error("Slack sent too many redirects for a file.");
+  }
+
+  /** Whether an address is on Slack, or on the stand-in for its API that a test uses. */
+  private servesFiles(address: string): boolean {
+    if (!URL.canParse(address)) return false;
+    const url = new URL(address);
+    if (this.options.apiBase && url.origin === new URL(this.options.apiBase).origin) return true;
+    return url.protocol === "https:" && url.port === "" && /(?:^|\.)slack(?:-gov)?\.com$/.test(url.hostname);
   }
 
   footnote(line: string): string {
@@ -81,7 +101,9 @@ export class SlackAdapter extends SocketAdapter implements MessagingAdapter {
       channel: target.channelId,
       text,
       blocks,
+      // A preview makes Slack fetch the address, which would send it to that site with nobody pressing it.
       unfurl_links: false,
+      unfurl_media: false,
       ...(target.threadId ? { thread_ts: target.threadId } : {}),
     })) as { channel: string; ts: string };
     // A reply in the post's Slack thread continues the post's Skishes thread.

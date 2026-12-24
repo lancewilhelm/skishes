@@ -467,7 +467,7 @@ export class ConnectionService {
         }
       }
       if (skipped.length) {
-        await adapter.post(event.reply, `Skishes could not take ${skipped.join(", ")}. Files must be 25 MB or smaller.`);
+        await adapter.post(event.reply, `Skishes could not take ${skipped.join(", ")}. Files must be uploaded to the chat and be 25 MB or smaller.`);
       }
       if (!event.text.trim() && attachmentIds.length === 0) return;
 
@@ -566,7 +566,7 @@ export class ConnectionService {
         const card: MemoryCard = { connectionId, message: null, settled: null };
         this.memoryCards.set(proposal.id, [...(this.memoryCards.get(proposal.id) ?? []), card]);
         const post = async () => {
-          const posted = await adapter.postApproval(target, memoryCardText(proposal), proposal.id, "memory");
+          const posted = await postCard(adapter, target, memoryCardText(proposal, Infinity), memoryCardText(proposal), proposal.id, "memory");
           card.message = posted;
           // A reply to the card continues the answer's thread.
           for (const key of posted.keys) this.options.store.bindConversation(connectionId, key, threadId);
@@ -628,7 +628,7 @@ export class ConnectionService {
         try {
           placeholder.message =
             request.kind === "approval"
-              ? await adapter.postApproval(turn.target, approvalText(request), request.id)
+              ? await postCard(adapter, turn.target, approvalText(request), approvalText(request, CUT_ROW), request.id, "request")
               : await adapter.post(
                   turn.target,
                   request.kind === "question"
@@ -714,14 +714,24 @@ function finalText(message: Message, adapter: MessagingAdapter): string {
   return [body || "(No answer.)", summary].filter(Boolean).join("\n\n");
 }
 
-/** The most text of one row that an approval shows in Discord or Slack, whose messages are short. */
-const MAX_APPROVAL_ROW = 2000;
+/**
+ * Posts a card with its buttons when the platform's message holds all of its text. Otherwise it posts
+ * a shorter one without buttons, so that nobody approves text that the card does not show.
+ */
+async function postCard(adapter: MessagingAdapter, target: ReplyTarget, full: string, short: string, id: string, subject: "request" | "memory"): Promise<Posted> {
+  if (full.length <= adapter.maxLength) return adapter.postApproval(target, full, id, subject);
+  const note = "\n**This is too long to show here. Open Skishes to read all of it and answer.**";
+  return adapter.post(target, `${short.slice(0, adapter.maxLength - note.length)}${note}`);
+}
 
-function approvalText(request: Extract<PendingRequest, { kind: "approval" }>): string {
+/** The most text of one row on an approval that is too long for one message. */
+const CUT_ROW = 300;
+
+function approvalText(request: Extract<PendingRequest, { kind: "approval" }>, rowLimit = Infinity): string {
   return [
     `**Approval needed · ${request.title}**`,
     request.summary,
-    ...request.details.map((row) => `${row.label}: ${row.value.length > MAX_APPROVAL_ROW ? `${row.value.slice(0, MAX_APPROVAL_ROW)}…\n**Cut here. Open this thread in Skishes to read all of it before you approve.**` : row.value}`),
+    ...request.details.map((row) => `${row.label}: ${row.value.length > rowLimit ? `${row.value.slice(0, rowLimit)}…` : row.value}`),
     request.scan?.verdict === "dangerous" ? "**The scan found dangerous patterns.**" : "",
     request.files?.length ? "Open this thread in Skishes to read the files before you approve." : "",
   ]
@@ -746,16 +756,16 @@ function memoryHeading(entry: Pick<MemoryEntry, "block" | "proposedAction">): st
   }
 }
 
-/** Quotes text on a card, cut short enough that a card with two quotes fits in one Discord message. */
-function quote(text: string): string {
+/** Quotes text on a card. The usual limit lets a card with two quotes fit in one Discord message. */
+function quote(text: string, limit = MEMORY_QUOTE_LIMIT): string {
   const flat = text.trim().replace(/\n{2,}/g, "\n");
   const quoted = flat.split("\n").map((line) => `> ${line}`).join("\n");
-  return quoted.length > MEMORY_QUOTE_LIMIT ? `${quoted.slice(0, MEMORY_QUOTE_LIMIT - 1).trimEnd()}…` : quoted;
+  return quoted.length > limit ? `${quoted.slice(0, limit - 1).trimEnd()}…` : quoted;
 }
 
-function memoryCardText(proposal: MemoryEntry): string {
-  const lines = [`**Memory proposal · ${memoryHeading(proposal)}**`, quote(proposal.text)];
-  if (proposal.proposedAction === "replace" && proposal.targetText) lines.push("Replaces:", quote(proposal.targetText));
+function memoryCardText(proposal: MemoryEntry, limit?: number): string {
+  const lines = [`**Memory proposal · ${memoryHeading(proposal)}**`, quote(proposal.text, limit)];
+  if (proposal.proposedAction === "replace" && proposal.targetText) lines.push("Replaces:", quote(proposal.targetText, limit));
   if (proposal.flaggedReason) lines.push(`Skishes flagged this text: ${proposal.flaggedReason}`);
   return lines.join("\n");
 }

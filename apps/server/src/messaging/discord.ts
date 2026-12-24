@@ -36,6 +36,12 @@ interface GatewayFrame {
   d?: any;
 }
 
+/**
+ * Discord fetches each link in a message to draw a preview, which would send the whole address to
+ * that site with nobody pressing it. An answer that outside content steered could hide data there.
+ */
+const SUPPRESS_EMBEDS = 1 << 2;
+
 /** A Discord bot over the Gateway (a WebSocket) for events, and the REST API for posts. */
 export class DiscordAdapter extends SocketAdapter implements MessagingAdapter {
   readonly maxLength = 2000;
@@ -80,6 +86,7 @@ export class DiscordAdapter extends SocketAdapter implements MessagingAdapter {
   async edit(message: MessageRef, text: string): Promise<void> {
     await this.rest("PATCH", `/channels/${message.channelId}/messages/${message.messageId}`, {
       content: text,
+      flags: SUPPRESS_EMBEDS,
       components: [],
       allowed_mentions: { parse: [] },
     });
@@ -103,6 +110,7 @@ export class DiscordAdapter extends SocketAdapter implements MessagingAdapter {
   private async send(target: ReplyTarget, body: Record<string, unknown>): Promise<Posted> {
     const message = (await this.rest("POST", `/channels/${target.channelId}/messages`, {
       ...body,
+      flags: SUPPRESS_EMBEDS,
       allowed_mentions: { parse: [] },
       ...(target.replyTo ? { message_reference: { message_id: target.replyTo, fail_if_not_exists: false } } : {}),
     })) as { id: string; channel_id: string };
@@ -266,7 +274,7 @@ export class DiscordAdapter extends SocketAdapter implements MessagingAdapter {
         id: `interaction:${data.id}`,
         userId,
         forgets: [`dm:${data.channel_id}`],
-        respond: (text) => callback({ type: 4, data: { content: text } }),
+        respond: (text) => callback({ type: 4, data: { content: text, flags: SUPPRESS_EMBEDS } }),
       });
       return;
     }

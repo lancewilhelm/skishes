@@ -141,6 +141,8 @@ interface State {
    * pages that the reader scrolled back to.
    */
   messages: Record<string, Message[]>;
+  /** The Skish that each loaded thread belongs to, so that locking a private one removes them all. */
+  threadOwners: Record<string, string>;
   /** Whether the host has older messages than the ones loaded for each thread. */
   earlier: Record<string, boolean>;
   /** The threads whose older page is loading. */
@@ -354,6 +356,7 @@ function emptySession() {
     feeds: {},
     threads: [],
     messages: {},
+    threadOwners: {},
     earlier: {},
     loadingEarlier: {},
     messageTarget: null,
@@ -859,8 +862,10 @@ async function loadThreads(): Promise<void> {
  * Stores a loaded thread's newest messages, proposals, and requests. `before` holds the messages
  * from when the load started, so that a message which arrived since then stays.
  */
-function storeDetail(current: State, detail: ThreadDetail, before?: State["messages"]): Partial<State> {
+export function storeDetail(current: State, detail: ThreadDetail, before?: State["messages"]): Partial<State> {
   const id = detail.thread.id;
+  // A private Skish may have locked while this was on its way.
+  if (isClosed(current.agents.find((agent) => agent.id === detail.thread.agentId))) return {};
   const loaded = current.messages[id];
   const merged = mergeNewest(
     loaded && { messages: loaded, hasEarlier: current.earlier[id] ?? false },
@@ -869,6 +874,7 @@ function storeDetail(current: State, detail: ThreadDetail, before?: State["messa
   );
   return {
     messages: { ...current.messages, [id]: merged.messages },
+    threadOwners: { ...current.threadOwners, [id]: detail.thread.agentId },
     earlier: { ...current.earlier, [id]: merged.hasEarlier },
     proposals: { ...current.proposals, [id]: detail.proposals ?? [] },
     pendingRequests: {
@@ -1679,16 +1685,21 @@ export function isClosed(agent: AgentSummary | null | undefined): boolean {
  * Drops what this page holds of each private Skish that is closed now, such as after it locked
  * itself when idle: its threads, their messages, its apps, and its memory and tasks.
  */
-function forgetClosed(current: State, agents: readonly AgentSummary[]): Partial<State> {
+export function forgetClosed(current: State, agents: readonly AgentSummary[]): Partial<State> {
   const closed = new Set(agents.filter(isClosed).map((agent) => agent.id));
   if (closed.size === 0) return {};
-  const gone = new Set(current.threads.filter((thread) => closed.has(thread.agentId)).map((thread) => thread.id));
+  // The thread list may have loaded first, without this Skish's threads, so the owner of each loaded thread counts too.
+  const gone = new Set([
+    ...current.threads.filter((thread) => closed.has(thread.agentId)).map((thread) => thread.id),
+    ...Object.entries(current.threadOwners).filter(([, agentId]) => closed.has(agentId)).map(([id]) => id),
+  ]);
   if (gone.size === 0 && ![...closed].some((id) => id in current.feeds || id in current.apps || id in current.memories || id in current.tasks)) return {};
   const keep = <T,>(record: Record<string, T>, byThread: boolean): Record<string, T> =>
     Object.fromEntries(Object.entries(record).filter(([key]) => !(byThread ? gone.has(key) : closed.has(key))));
   return {
     threads: current.threads.filter((thread) => !gone.has(thread.id)),
     messages: keep(current.messages, true),
+    threadOwners: keep(current.threadOwners, true),
     earlier: keep(current.earlier, true),
     proposals: keep(current.proposals, true),
     pendingRequests: keep(current.pendingRequests, true),
@@ -2807,6 +2818,8 @@ export async function logoutAccount(): Promise<void> {
   }
   try {
     await api.logout();
+    // The browser may keep this page and show it again on Back, so nothing of this person stays in it.
+    showSignIn();
     location.replace("/");
   } catch (error) {
     startEventStream();
@@ -3151,7 +3164,10 @@ window.addEventListener("pagehide", () => {
 window.addEventListener("pageshow", (event) => {
   const id = hiddenTemporaryChat;
   hiddenTemporaryChat = null;
-  if (!event.persisted || !id) return;
+  if (!event.persisted) return;
+  // The person may have signed out in another tab while the browser kept this page.
+  void handleUnauthorized();
+  if (!id) return;
   forgetThread(id);
   leaveThread(id);
 });
