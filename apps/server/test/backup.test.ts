@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
   chmodSync,
   closeSync,
@@ -12,7 +12,7 @@ import {
   truncateSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { SkishesClient, type StreamEvent } from "@skishes/protocol";
 import { BackupError, createBackup, MANIFEST_NAME, restoreBackup, verifyBackup } from "../src/backup.ts";
 import { HostLock } from "../src/host-lock.ts";
@@ -312,6 +312,53 @@ describe("a restored copy", () => {
     // Activation lasts. The next start is an ordinary host.
     const again = start(options, target);
     expect((await again.client.hostState()).restoredCopy).toBeNull();
+  });
+
+  test("a restore ends the sign-ins, invites, and notification devices that the backup holds", async () => {
+    const home = tempHome();
+    const { app, client, url } = start({}, home);
+    await client.updateAccount({ username: "owner", newPassword: "owner-secret-password" });
+    const { token } = await new SkishesClient(url).login({ username: "owner", password: "owner-secret-password", mode: "cli" });
+    const owner = new SkishesClient(url, undefined, { token: token! });
+    const sam = await owner.createPerson({ name: "Sam", username: "sam" });
+    app.store.upsertPushSubscription({ id: "phone", personId: "default", endpoint: "https://fcm.googleapis.com/phone", p256dh: "k", auth: "a", label: null });
+    await stop(app);
+    const out = join(tempHome(), "copy.tar");
+    createBackup({ home, out });
+
+    const target = join(tempHome(), "copy");
+    restoreBackup(out, target);
+    const copy = start({}, target);
+    await expect(new SkishesClient(copy.url, undefined, { token: token! }).listAgents()).rejects.toMatchObject({ status: 401 });
+    await expect(new SkishesClient(copy.url).acceptInvite(sam.inviteToken!, { password: "sam-secret-password" })).rejects.toThrow();
+    expect(copy.app.store.listPushSubscriptions("default")).toEqual([]);
+    expect(await new SkishesClient(copy.url).login({ username: "owner", password: "owner-secret-password", mode: "cli" })).toHaveProperty("token");
+  });
+
+  test("the unpacked copy of the database is never in a folder that others can open", async () => {
+    const { home } = await household();
+    const folder = tempHome();
+    chmodSync(folder, 0o755);
+    const seen = new Set<string>();
+    const query = Database.prototype.query;
+    const spy = spyOn(Database.prototype, "query").mockImplementation(function (this: Database, sql: string) {
+      const statement = query.call(this, sql);
+      if (sql.startsWith("VACUUM INTO")) {
+        const run = statement.run.bind(statement);
+        statement.run = ((params: { target: string }) => {
+          seen.add(((statSync(dirname(params.target)).mode & 0o777)).toString(8));
+          return run(params);
+        }) as typeof statement.run;
+      }
+      return statement as never;
+    });
+    try {
+      createBackup({ home, out: join(folder, "copy.tar") });
+    } finally {
+      spy.mockRestore();
+    }
+    expect([...seen]).toEqual(["700"]);
+    expect(readdirSync(folder)).toEqual(["copy.tar"]);
   });
 
   test("only the host owner can activate a restored copy", async () => {

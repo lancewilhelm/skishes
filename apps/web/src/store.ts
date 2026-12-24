@@ -2833,6 +2833,8 @@ export async function updateMyAccount(input: UpdateAccountRequest): Promise<{ ok
     const auth = await api.authStatus();
     set({ auth });
     startEventStream();
+    // A new password gives this browser a new sign-in.
+    void resumePushDevice().catch(() => {});
     return { ok: true };
   } catch (error) {
     return { ok: false, error: errorMessage(error) };
@@ -3012,6 +3014,17 @@ export function subscribePushDevice(input: SubscribePushRequest): Promise<boolea
   });
 }
 
+/**
+ * Signing out stops this browser's notifications, and signing in again continues them. The host does
+ * nothing when this person never turned them on here, or removed this device.
+ */
+async function resumePushDevice(): Promise<void> {
+  if (!("serviceWorker" in navigator)) return;
+  const registration = await navigator.serviceWorker.getRegistration("/");
+  const subscription = await registration?.pushManager?.getSubscription();
+  if (subscription) await api.resumePush(subscription.endpoint);
+}
+
 export function unsubscribePushDevice(target: { id?: string; endpoint?: string }): Promise<boolean> {
   return attempt(async () => {
     await api.unsubscribePush(target);
@@ -3049,6 +3062,7 @@ function loadEverything(): void {
   void loadPreferences().catch(() => {});
   void loadIntegrations().catch(() => {});
   void loadHostState();
+  void resumePushDevice().catch(() => {});
   reloadMcp();
   if (state.auth?.person?.role === "owner") {
     void loadPeople().catch(() => {});

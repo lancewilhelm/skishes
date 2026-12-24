@@ -98,6 +98,10 @@ const DEFAULT_PUSH_PREFERENCES: PushPreferences = {
   replies: false,
 };
 
+/** How many versions of one page are kept, and how many bytes the versions of all of an agent's pages may take. */
+export const MAX_APP_VERSIONS = 200;
+const MAX_APP_VERSION_BYTES = 250 * 1024 * 1024;
+
 export interface StoredPushSubscription extends PushSubscriptionSummary {
   personId: string;
   p256dh: string;
@@ -906,6 +910,16 @@ export class Store {
     if (version < 52) this.migrateToV52();
     if (version < 53) this.migrateToV53();
     if (version < 54) this.migrateToV54();
+    if (version < 55) this.migrateToV55();
+  }
+
+  /** Ties each device's notifications to the sign-in that turned them on. */
+  private migrateToV55(): void {
+    this.db.transaction(() => {
+      const column = this.db.query("SELECT 1 FROM pragma_table_info('push_subscriptions') WHERE name = 'session_id'").get();
+      if (!column) this.db.run("ALTER TABLE push_subscriptions ADD COLUMN session_id TEXT");
+      this.db.run("PRAGMA user_version = 55");
+    })();
   }
 
   /**
@@ -2570,6 +2584,13 @@ export class Store {
     return this.one(`SELECT ${EMOJI_COLUMNS} FROM custom_emoji WHERE name = $name`, { name }, (row: StoredEmoji) => row);
   }
 
+  /** How many custom emoji the host has, and how many of them one person added. */
+  countEmoji(personId: string): { host: number; person: number } {
+    return this.db
+      .query<{ host: number; person: number }, [string]>("SELECT COUNT(*) AS host, COUNT(*) FILTER (WHERE added_by = ?) AS person FROM custom_emoji")
+      .get(personId)!;
+  }
+
   /** Adds a custom emoji, or returns null when the name is taken. */
   addEmoji(input: Omit<StoredEmoji, "createdAt"> & { mimeType: string; image: Uint8Array }): StoredEmoji | null {
     const added = this.db
@@ -3898,7 +3919,29 @@ export class Store {
          RETURNING version`,
       )
       .get({ ...input, createdAt }) as { version: number };
+    this.pruneAppVersions(input.personId, input.agentId);
     return { version: row.version, sha256: input.sha256, createdAt };
+  }
+
+  /**
+   * Deletes the oldest versions beyond the limits, because an agent can change its pages without
+   * end. The latest version of each page counts first, so it is the last to go. `octet_length` reads
+   * a size without reading the page.
+   */
+  private pruneAppVersions(personId: string, agentId: string): void {
+    this.db
+      .query(
+        `DELETE FROM app_versions WHERE rowid IN (
+           SELECT id FROM (
+             SELECT id, age, SUM(size) OVER (ORDER BY age > 1, created_at DESC, id DESC) AS total
+             FROM (
+               SELECT rowid AS id, created_at, octet_length(html) AS size, ROW_NUMBER() OVER (PARTITION BY slug ORDER BY version DESC) AS age
+               FROM app_versions WHERE person_id = $personId AND agent_id = $agentId
+             )
+           ) WHERE age > $versions OR total > $bytes
+         )`,
+      )
+      .run({ personId, agentId, versions: MAX_APP_VERSIONS, bytes: MAX_APP_VERSION_BYTES });
   }
 
   /** An app's versions, newest first. */
@@ -4613,15 +4656,34 @@ export class Store {
     );
   }
 
-  listPushSubscriptions(personId = DEFAULT_PERSON_ID): StoredPushSubscription[] {
+  /**
+   * The person's devices that get notifications. A device whose sign-in ended gets none until the
+   * same person signs in on it again. A null session means that the host had no sign-in when the
+   * device was added, or that an older Skishes added it.
+   */
+  listPushSubscriptions(personId = DEFAULT_PERSON_ID, now = Date.now()): StoredPushSubscription[] {
     return this.all(
       `SELECT id, person_id, endpoint, p256dh, auth, label, created_at, last_used_at
        FROM push_subscriptions
        WHERE person_id = $personId
+         AND (session_id IS NULL OR session_id IN (SELECT id FROM auth_sessions WHERE person_id = $personId AND expires_at > $now))
        ORDER BY created_at DESC`,
-      { personId },
+      { personId, now },
       toPushSubscription,
     );
+  }
+
+  /** Ties a device that the person already added to their current sign-in. Returns whether that changed anything. */
+  resumePushSubscription(personId: string, endpoint: string, sessionId: string | null): boolean {
+    return this.db
+      .query(`UPDATE push_subscriptions SET session_id = $sessionId
+              WHERE person_id = $personId AND endpoint = $endpoint AND session_id IS NOT $sessionId`)
+      .run({ personId, endpoint, sessionId }).changes > 0;
+  }
+
+  /** Stops notifications to the person's devices that no sign-in is known for, when all sign-ins end. */
+  private pauseUntiedPushSubscriptions(personId: string): void {
+    this.db.query("UPDATE push_subscriptions SET session_id = '' WHERE person_id = $personId AND session_id IS NULL").run({ personId });
   }
 
   upsertPushSubscription(input: {
@@ -4631,20 +4693,22 @@ export class Store {
     p256dh: string;
     auth: string;
     label: string | null;
+    sessionId?: string | null;
     now?: number;
   }): StoredPushSubscription {
     const now = input.now ?? Date.now();
     this.db
       .query(
-        `INSERT INTO push_subscriptions (id, person_id, endpoint, p256dh, auth, label, created_at, last_used_at)
-         VALUES ($id, $personId, $endpoint, $p256dh, $auth, $label, $now, NULL)
+        `INSERT INTO push_subscriptions (id, person_id, endpoint, p256dh, auth, label, session_id, created_at, last_used_at)
+         VALUES ($id, $personId, $endpoint, $p256dh, $auth, $label, $sessionId, $now, NULL)
          ON CONFLICT(endpoint) DO UPDATE SET
            person_id = excluded.person_id,
+           session_id = excluded.session_id,
            p256dh = excluded.p256dh,
            auth = excluded.auth,
            label = COALESCE(excluded.label, push_subscriptions.label)`,
       )
-      .run({ ...input, now });
+      .run({ ...input, sessionId: input.sessionId ?? null, now });
     const row = this.db
       .query(
         `SELECT id, person_id, endpoint, p256dh, auth, label, created_at, last_used_at
@@ -4771,6 +4835,7 @@ export class Store {
   }
 
   deleteAuthSessionsForPerson(personId: string): number {
+    this.pauseUntiedPushSubscriptions(personId);
     return this.db.query("DELETE FROM auth_sessions WHERE person_id = $personId").run({ personId }).changes;
   }
 
@@ -4859,6 +4924,7 @@ export class Store {
       const person = this.updatePerson(personId, { passwordHash });
       if (!person) return null;
       this.db.query("DELETE FROM auth_sessions WHERE person_id = $personId AND id IS NOT $keepSessionId").run({ personId, keepSessionId });
+      this.pauseUntiedPushSubscriptions(personId);
       this.db.query("DELETE FROM person_invites WHERE person_id = $personId AND used_at IS NULL").run({ personId });
       return person;
     })();

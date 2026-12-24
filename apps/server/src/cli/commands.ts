@@ -19,22 +19,33 @@ const tty = process.stdout.isTTY === true;
 const dim = (text: string) => (tty ? `\x1b[2m${text}\x1b[22m` : text);
 const bold = (text: string) => (tty ? `\x1b[1m${text}\x1b[22m` : text);
 
-function readSavedCliToken(): string | null {
-  if (process.env.SKISHES_TOKEN?.trim()) return process.env.SKISHES_TOKEN.trim();
+/** The saved sign-in and the host that it belongs to. Older files name no host, and then `origin` is null. */
+function readSavedSession(): { token: string; origin: string | null } | null {
   const path = resolvePaths().cliSession;
   if (!existsSync(path)) return null;
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as { token?: unknown };
-    return typeof parsed.token === "string" && parsed.token.trim() ? parsed.token.trim() : null;
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as { token?: unknown; origin?: unknown };
+    if (typeof parsed.token !== "string" || !parsed.token.trim()) return null;
+    return { token: parsed.token.trim(), origin: typeof parsed.origin === "string" ? parsed.origin : null };
   } catch {
     return null;
   }
 }
 
-function saveCliToken(token: string, username: string): void {
+/** The token to send to `url`. A saved one goes only to the host that gave it, or, from an older file, to this machine. */
+export function cliTokenFor(url: string): string | null {
+  if (process.env.SKISHES_TOKEN?.trim()) return process.env.SKISHES_TOKEN.trim();
+  const saved = readSavedSession();
+  const target = URL.parse(url);
+  if (!saved || !target) return null;
+  const matches = saved.origin === null ? ["127.0.0.1", "localhost", "[::1]"].includes(target.hostname) : saved.origin === target.origin;
+  return matches ? saved.token : null;
+}
+
+function saveCliToken(token: string, username: string, url: string): void {
   const path = resolvePaths().cliSession;
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  writeFileSync(path, JSON.stringify({ token, username, savedAt: Date.now() }, null, 2) + "\n", { mode: 0o600 });
+  writeFileSync(path, JSON.stringify({ token, username, origin: new URL(url).origin, savedAt: Date.now() }, null, 2) + "\n", { mode: 0o600 });
   try {
     chmodSync(path, 0o600);
   } catch {
@@ -48,12 +59,15 @@ function clearCliToken(): void {
 }
 
 function client(url = resolveServerUrl()): SkishesClient {
-  return new SkishesClient(url, undefined, { token: readSavedCliToken() });
+  return new SkishesClient(url, undefined, { token: cliTokenFor(url) });
 }
 
 /** Fails with a helpful message when the host is not running. */
 export async function connect(url?: string): Promise<SkishesClient> {
-  const api = client(url);
+  return checkRunning(client(url));
+}
+
+async function checkRunning(api: SkishesClient): Promise<SkishesClient> {
   try {
     await api.health();
   } catch (error) {
@@ -504,7 +518,8 @@ export async function auth(args: string[]): Promise<number> {
     return 0;
   }
 
-  const api = await connect();
+  // Signing in needs no earlier sign-in, so it sends none.
+  const api = sub === "login" ? await checkRunning(new SkishesClient(resolveServerUrl())) : await connect();
 
   if (sub === "whoami") {
     const status = await api.authStatus();
@@ -518,6 +533,10 @@ export async function auth(args: string[]): Promise<number> {
   }
 
   if (sub === "logout") {
+    const saved = readSavedSession()?.origin;
+    if (saved && saved !== new URL(api.baseUrl).origin) {
+      throw new CliError(`The saved sign-in is for ${saved}. Run \`SKISHES_URL=${saved} skishes auth logout\` to end it.`);
+    }
     try {
       await api.logout();
     } catch {
@@ -549,7 +568,7 @@ export async function auth(args: string[]): Promise<number> {
     }
     const result = await api.login({ username, password, mode: "cli", label: "Skishes CLI" });
     if (!result.token) throw new CliError("Skishes did not return a CLI session token.");
-    saveCliToken(result.token, result.person.username);
+    saveCliToken(result.token, result.person.username, api.baseUrl);
     process.stdout.write(`Signed in as ${result.person.name} (@${result.person.username}).\n`);
     return 0;
   }

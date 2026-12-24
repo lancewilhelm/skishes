@@ -28,6 +28,10 @@ const AGENT_CHANGED = "The agent changed this page while you were editing. Copy 
 const UNSAFE_FOLDER = "The page's folder is gone, or something other than a folder is in its place, so Skishes did not write the page.";
 const UNREADABLE_PAGE = "Something that Skishes cannot read as a page, such as a link or a folder, is in the page's place, so Skishes did not replace it.";
 
+/** How many pages of one agent Skishes shows, and how large they may be together. */
+const MAX_APPS = 200;
+const MAX_APPS_BYTES = 50 * 1024 * 1024;
+
 type AppAgent = Pick<Agent, "id" | "personId" | "workspace">;
 
 /** A request that Skishes refuses, with the HTTP status that says why. */
@@ -160,14 +164,28 @@ function appFile(slug: string, bytes: Buffer): AppFile {
   return { slug, html: bytes.toString("utf8"), sha256: createHash("sha256").update(bytes).digest("hex") };
 }
 
-function readAppFiles(workspace: string, settings: ReadonlyMap<string, AppDisposition>): AppFile[] {
+/**
+ * The agent's pages, up to a number and a total size, because each one is read into memory. Pages
+ * that Skishes already knows come first, so that a flood of new folders cannot push them out.
+ */
+function readAppFiles(workspace: string, settings: ReadonlyMap<string, AppDisposition>, known: ReadonlyMap<string, unknown>): AppFile[] {
   let slugs: string[];
   try {
     slugs = readdirSync(join(workspace, "apps"));
   } catch {
     return [];
   }
-  return slugs.filter((slug) => settings.get(slug)?.kind !== "deleted").flatMap((slug) => readAppFile(workspace, slug) ?? []);
+  const files: AppFile[] = [];
+  let bytes = 0;
+  const wanted = slugs.filter((slug) => settings.get(slug)?.kind !== "deleted").sort();
+  for (const slug of [...wanted.filter((slug) => known.has(slug)), ...wanted.filter((slug) => !known.has(slug))]) {
+    const file = readAppFile(workspace, slug);
+    if (!file) continue;
+    bytes += Buffer.byteLength(file.html);
+    if (files.length === MAX_APPS || bytes > MAX_APPS_BYTES) break;
+    files.push(file);
+  }
+  return files;
 }
 
 /**
@@ -377,8 +395,8 @@ export class Apps {
    */
   snapshot(agent: AppAgent, note: string) {
     const settings = this.store.appSettings(agent.personId, agent.id);
-    const files = readAppFiles(agent.workspace, settings);
     const latest = this.store.latestAppVersions(agent.personId, agent.id);
+    const files = readAppFiles(agent.workspace, settings, latest);
     const changed = files.filter((file) => latest.get(file.slug)?.sha256 !== file.sha256);
     for (const file of changed) latest.set(file.slug, this.save(agent, file, "agent", note));
     const key = `${agent.personId}/${agent.id}`;

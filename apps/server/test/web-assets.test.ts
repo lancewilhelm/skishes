@@ -34,6 +34,13 @@ const browser = { "accept-encoding": "gzip, deflate, br, zstd" };
 const noEncoding = { "accept-encoding": "" };
 
 describe("the built web app", () => {
+  test("no other site can show the page in a frame", async () => {
+    const res = await fetch(`${start()}/t/some-thread`);
+    expect(await res.text()).toBe(page);
+    expect(res.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
+    expect(res.headers.get("x-frame-options")).toBe("DENY");
+  });
+
   test("gzips a hashed script and lets the browser keep it for a year", async () => {
     const url = start();
     const res = await fetch(`${url}/chunk-abc123.js`, { headers: browser, decompress: false });

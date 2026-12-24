@@ -1041,6 +1041,11 @@ export class SkishesClient {
     return this.request("POST", "/api/push/subscriptions", input);
   }
 
+  /** Continues notifications on a device that this person added before, once they signed in on it again. */
+  resumePush(endpoint: string): Promise<void> {
+    return this.request("POST", "/api/push/resume", { endpoint });
+  }
+
   unsubscribePush(input: UnsubscribePushRequest): Promise<void> {
     return this.request("DELETE", "/api/push/subscriptions", input);
   }

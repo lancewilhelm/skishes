@@ -681,13 +681,19 @@ export function startHttp(options: HttpOptions): Server<undefined> {
               auth: typeof keys.auth === "string" ? keys.auth : "",
             },
             ...(typeof body.label === "string" ? { label: body.label } : {}),
-          }),
+          }, ctx.sessionId),
           201,
         );
       }),
       DELETE: noContentApi(async (req, ctx) => {
         const body = await readJson(req);
         options.push.unsubscribe(ctx.person.id, pickFields(body, { id: "string", endpoint: "string" }));
+      }),
+    },
+    "/api/push/resume": {
+      POST: noContentApi(async (req, ctx) => {
+        const body = await readJson(req);
+        options.push.resume(ctx.person.id, typeof body.endpoint === "string" ? body.endpoint : "", ctx.sessionId);
       }),
     },
     "/api/push/preferences": {

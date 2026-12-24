@@ -117,6 +117,12 @@ sign-ins, and Skishes does not encrypt it. Keep it on an encrypted disk, or encr
 a tool such as `age`. Without credentials, sign in to providers, Google, and bots again after
 a restore. Browsers then need to allow notifications again, because the push key changes.
 
+A restore ends every sign-in, unused invite, and reset link, because the backup may hold some that
+you ended after you made it, such as those of a lost phone. It also removes the devices that got
+notifications for anyone with a password. Everyone signs in again. The passwords are those from the
+time of the backup, so **if somebody changed a password since then because it was known to others,
+change it again** before you make the restored host reachable.
+
 #### Restoring
 
 ```sh
@@ -201,6 +207,9 @@ password set, loopback requests sign in automatically. Once you set a password i
 the **You** page or add another household member in **Settings → People**, Skishes
 requires sign-in for both the web app and the CLI (`skishes auth login`). It stops when you
 close the terminal. To keep it running, see [An always-on server](#an-always-on-server).
+
+The CLI remembers which host gave it a sign-in, and sends the sign-in to no other host. When you
+point the CLI at another address with `SKISHES_URL`, sign in there too.
 
 Sign out on a shared computer to end that browser session in all of its tabs.
 Other browsers and devices stay signed in. A turn continues on the host even if
@@ -927,6 +936,9 @@ Open **Notifications** on the **You** page on any device that is signed in over 
   and Edge on Windows (`notify.windows.com`), over HTTPS on the standard port. It removes
   any other saved device the next time it sends, never follows a redirect from a push
   service, and gives up on a delivery after 10 seconds.
+- A device gets notifications only while the sign-in that turned them on lasts. A password change,
+  a reset link, or an expired sign-in stops them. They continue once the same person signs in on
+  that device again.
 - Signing out automatically unregisters that browser's push endpoint so that shared
   devices do not continue receiving alerts for the previous account.
 

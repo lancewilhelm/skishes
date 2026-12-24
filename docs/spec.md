@@ -1292,7 +1292,7 @@ records the commit and the check for each one. In short:
   and output. A detected batch is saved until its summary reaches the Inbox, and a
   failed summary is retried without running the script again.
 - **Household privacy (findings 4 and 6–10).** Push goes only to browser push
-  services. Private files stay out of the browser cache. Gmail disconnect and one-time
+  services, and only while the sign-in that added the device lasts. Private files stay out of the browser cache. Gmail disconnect and one-time
   links hold under concurrent requests. Provider details need sign-in. External images
   in a reply load only when the reader asks.
 - **Long threads (findings 14–16).** Dividers, startup loading, and sending a message
@@ -1938,7 +1938,10 @@ notes before it:
 - When the person saves the source in Skishes, Skishes saves a version under their name. The save
   names the version that the edit started from, and Skishes refuses it when the agent changed
   the file in the meantime, so neither edit is lost.
-- **History** lists the versions. The person can open an old version and restore it.
+- **History** lists the versions. The person can open an old version and restore it. Skishes keeps
+  the newest 200 versions of a page, and 250 MB of versions for each agent. The oldest go first.
+- Skishes shows up to 200 pages of an agent, with 50 MB of HTML in all. Pages that it already knows
+  come first.
   A restore writes that version back to the file and saves it as a new version, so it can
   be undone too.
 
@@ -2312,7 +2315,8 @@ and lets a person talk with several of them in one group chat:
 
 A person can react to an agent's answer with emoji, and an agent can react to the person's
 message, including in place of a text reply. Both can use standard emoji and the host's own
-custom emoji.
+custom emoji. A person can add 100 of them, and a host holds 300. An agent reads the meanings
+that its own person or the host owner wrote, and only the names of the others.
 
 - **Shape.** `Message.reactions` is a list of `{ emoji, agentId? }`, oldest first. A reaction
   without an `agentId` is the person's. `emoji` is one standard emoji, or the name of a custom
