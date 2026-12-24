@@ -227,6 +227,8 @@ export class ChatError extends Error {
 }
 
 const FEED_TITLE = "Feed";
+/** What a private Skish answers in a shared conversation would leave its vault. */
+const PRIVATE_ALONE = "A private Skish cannot take part in a conversation with other Skishes.";
 const ONLY_GROUPS_WORK = "Only a group can work something out without you.";
 const SHARED_QUEUES = "A message in a conversation that several agents share waits for the current answer.";
 /** How the agents' shared conversation names the person. */
@@ -1134,6 +1136,7 @@ export class ChatService {
     const agents = [...new Set(input.memberIds)].map((id) => {
       const agent = this.loadAgent(id, personId);
       if (!agent) throw new ChatError(404, `There is no agent named "${id}".`);
+      if (agent.locked) throw new ChatError(400, PRIVATE_ALONE);
       return agent;
     });
     const [first, second, ...rest] = agents;
@@ -1921,6 +1924,8 @@ export class ChatService {
           : this.answerersFor(thread, text);
     const agent = this.loadAgent(answererId, thread.personId);
     if (!agent) throw new ChatError(409, `The agent "${answererId}" no longer exists.`);
+    // The conversation can be older than the lock. Its messages are outside the Skish's vault.
+    if (shared && agent.locked) throw new ChatError(400, PRIVATE_ALONE);
     // The default model can change while a private Skish's vault is closed, when its feed cannot move.
     if (thread.source === "feed" && agent.followsDefaultModel) {
       this.applyAgentChoices(threadId);

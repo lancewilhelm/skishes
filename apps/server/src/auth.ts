@@ -112,7 +112,9 @@ export class AuthService {
   /** Whether `text` is the person's account password, which a private Skish's passcode must not be. */
   async isAccountPassword(personId: string, text: string): Promise<boolean> {
     const hash = this.options.store.getPerson(personId)?.passwordHash;
-    return hash ? Bun.password.verify(text, hash) : false;
+    if (!hash) return false;
+    // Tries count like those at sign-in, but under a name that no account can have, so they never delay the person's sign-in.
+    return this.passwords.check(`passcode ${personId}`, text, hash);
   }
 
   async login(input: LoginRequest): Promise<{ person: PersonSummary; token: string; mode: "browser" | "cli" }> {

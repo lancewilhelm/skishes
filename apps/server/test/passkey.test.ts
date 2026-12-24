@@ -56,7 +56,7 @@ describe("unlocking with a passkey", () => {
   });
 
   test("a wrong secret counts as a wrong try, and a removed passkey opens nothing", async () => {
-    const { client } = await lockedHost();
+    const { app, client } = await lockedHost();
     const { agent: journal } = await client.createLockedAgent(NEW_AGENT, PASSPHRASE);
     const passkey = fakePasskey();
     await client.addPasskey(journal.id, { ...passkey, passcode: PASSPHRASE, label: "Face ID" });
@@ -69,6 +69,11 @@ describe("unlocking with a passkey", () => {
     // The wait applies to the right passkey too.
     await expect(client.unlockAgentWithPasskey(journal.id, passkey)).rejects.toMatchObject({ status: 429 });
 
+    // A session that has not unlocked the Skish cannot remove its passkeys.
+    await expect(client.removePasskey(journal.id, passkey.credentialId)).rejects.toMatchObject({ status: 423 });
+    // The wait ends.
+    app.store.recordVaultTry("default", journal.id, true, null);
+    await client.unlockAgent(journal.id, PASSPHRASE);
     expect((await client.removePasskey(journal.id, passkey.credentialId)).passkeys).toEqual([]);
     await expect(client.removePasskey(journal.id, passkey.credentialId)).rejects.toMatchObject({ status: 404 });
   });

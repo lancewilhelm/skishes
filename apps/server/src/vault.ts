@@ -185,6 +185,8 @@ export class Vaults implements VaultProfile {
   private readonly unlocks = new Map<string, Map<string, Unlock>>();
   /** For each session, its pages and whether each is visible, with the time that the last one was hidden. */
   private readonly pages = new Map<string, { visible: Set<string>; hiddenSince: number | null }>();
+  /** For each private Skish, the end of the latest try to open it. */
+  private readonly tries = new Map<string, Promise<void>>();
   private readonly now: () => number;
   private readonly saveDelayMs: number;
   private readonly idleMs: number;
@@ -308,6 +310,8 @@ export class Vaults implements VaultProfile {
     agentId: string,
     proof: { passcode: string } | { recoveryKey: string },
     next: string,
+    /** The session that changes it. Every other session has to unlock the Skish again. */
+    session?: string,
   ): Promise<void> {
     const problem = passcodeProblem(next);
     if (problem) throw new PasscodeError(problem);
@@ -318,6 +322,10 @@ export class Vaults implements VaultProfile {
       const lock = this.options.store.getVaultLock(personId, agentId)!;
       const wrap = await this.wrapWithPasscode(personId, agentId, vaultSecret, next);
       this.options.store.saveVaultLock({ ...lock, ...wrap, passcodeChangedAt: this.now() });
+      const unlocks = this.unlocks.get(vaultKey(personId, agentId));
+      for (const other of [...(unlocks?.keys() ?? [])]) if (other !== session) unlocks!.delete(other);
+      if (unlocks?.size === 0) this.lock(personId, agentId);
+      else this.onUnlocksChanged(personId);
     } finally {
       vaultSecret.fill(0);
     }
@@ -393,8 +401,25 @@ export class Vaults implements VaultProfile {
     }
   }
 
-  /** Unwraps a private Skish's vault key with its passcode or one of its passkeys, counting wrong tries. */
+  /**
+   * Unwraps a private Skish's vault key with its passcode or one of its passkeys, counting wrong tries.
+   * Tries for one Skish run one after another, so that many at once cannot all pass before the first
+   * wrong one counts.
+   */
   private async unwrapVaultKey(personId: string, agentId: string, proof: string | PasskeyProof): Promise<Buffer> {
+    const vault = vaultKey(personId, agentId);
+    const earlier = this.tries.get(vault) ?? Promise.resolve();
+    const attempt = earlier.then(() => this.tryUnwrap(personId, agentId, proof));
+    const settled = attempt.then(() => {}, () => {});
+    this.tries.set(vault, settled);
+    try {
+      return await attempt;
+    } finally {
+      if (this.tries.get(vault) === settled) this.tries.delete(vault);
+    }
+  }
+
+  private async tryUnwrap(personId: string, agentId: string, proof: string | PasskeyProof): Promise<Buffer> {
     const lock = this.options.store.getVaultLock(personId, agentId);
     if (!lock) throw new PasscodeError("This Skish has no passcode. Remove its lock from a backup, or delete it.");
     const now = this.now();
@@ -644,18 +669,23 @@ export class Vaults implements VaultProfile {
       const db = Database.deserialize(plain, { strict: true });
       plain.fill(0);
       const { threads, copied } = copyStrayMcpOutcomes(this.options.store.db, db, { personId, agentId });
-      this.attach(personId, agentId, db, key, header);
+      // The open vault keeps its own copy of the key, so a failure below cannot erase the key that saves it.
+      this.attach(personId, agentId, db, Buffer.from(key), header);
       this.options.log?.forgetAgent(personId, agentId, threads);
       if (copied > 0) {
         this.save(personId, agentId);
         deleteStrayMcpOutcomes(this.options.store.db, threads);
       }
       if (this.options.home) {
-        for (const backup of await listUpdateBackups(this.options.home)) scrubMcpOutcomes(join(backup.path, "skishes.db"), threads);
+        try {
+          for (const backup of await listUpdateBackups(this.options.home)) scrubMcpOutcomes(join(backup.path, "skishes.db"), threads);
+        } catch (error) {
+          // The vault is open. The next time it opens, this runs again.
+          console.error(`Skishes could not clean an update backup: ${error instanceof Error ? error.message : String(error)}`);
+        }
       }
-    } catch (error) {
+    } finally {
       key.fill(0);
-      throw error;
     }
   }
 
