@@ -125,6 +125,7 @@ export const VAULT_ROUTES: VaultRoutes = {
   // Outside reads
   recordOutsideRead: { by: "row", table: "threads", id: (input) => input.threadId },
   outsideReadKinds: { by: "row", table: "threads", id: (id) => id },
+  outsideReadsWithText: { by: "row", table: "threads", id: (id) => id },
   outsideReadWith: { by: "row", table: "threads", id: (id) => id },
 
   // MCP calls that got no answer, with their arguments

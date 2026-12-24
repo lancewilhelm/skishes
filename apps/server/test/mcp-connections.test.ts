@@ -105,6 +105,25 @@ test("MCP access, accounts, and grants stay scoped to the person and agent", asy
   });
 });
 
+test("a server that keeps saying that its tools changed starts one refresh, and not one for each notice", async () => {
+  await withFixture(async (fixture, client) => {
+    await client.setMcpHostEnabled(true);
+    await client.setMcpPersonEnabled("default", true);
+    const { id } = await connected(client, { ...setup, token: MCP_FIXTURE_ALICE_TOKEN });
+    const lists = () => fixture.requests.filter(({ method }) => method === "tools/list").length;
+    const before = lists();
+    fixture.transport.onToolsChanged!(`default:${id}`);
+    await Bun.sleep(1_300);
+    expect(lists()).toBe(before + 1);
+    fixture.transport.onToolsChanged!(`default:${id}`);
+    await Bun.sleep(1_300);
+    expect(lists()).toBe(before + 1);
+    // The person can still refresh at any time.
+    await client.refreshMcpConnection(id);
+    expect(lists()).toBe(before + 2);
+  });
+});
+
 test("revoking Integration setup during discovery blocks the next request and leaves no connection", async () => {
   const seen = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
@@ -288,8 +307,13 @@ test("a sign-in server whose metadata names only its own origin still works, and
   oauth.expireAccessTokens();
   expect((await client.refreshMcpConnection(connection!.id)).signInRequired).toBe(false);
 
-  for (const issuer of ["https://evil.example", "https://auth-oauth.example/other", "http://auth-oauth.example"]) {
-    const wrong = serveMcpOAuthFixture({ authorizationServer: "https://auth-oauth.example/mcp-issuer", issuer });
+  // The accepted mistake must stand in the second answer too, which could otherwise name an honest server.
+  const accepted = "https://auth-oauth.example";
+  for (const [issuer, laterIssuer] of [
+    ["https://evil.example"], ["https://auth-oauth.example/other"], ["http://auth-oauth.example"],
+    [accepted, "https://honest.example"], [accepted, "https://auth-oauth.example/other"],
+  ]) {
+    const wrong = serveMcpOAuthFixture({ authorizationServer: "https://auth-oauth.example/mcp-issuer", issuer, laterIssuer });
     defer(() => wrong.close());
     const other = start({ harnessOverride: "fake", mcpTransport: wrong.transport, mcpOAuthFetch: wrong.oauthFetch });
     await other.client.setMcpHostEnabled(true);

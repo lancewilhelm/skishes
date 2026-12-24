@@ -1150,6 +1150,10 @@ async function executeTool(
   }
   if (web && isExaTool(name)) {
     try {
+      if (name === "web_fetch" && Array.isArray(args.urls)) {
+        const problem = await skishesTools?.webAddressProblem?.(args.urls.filter((url): url is string => typeof url === "string"));
+        if (problem) return { output: `Error: ${problem}`, detail: problem, failed: true };
+      }
       const output = await web.call(name, args, context.signal);
       skishesTools?.markOutsideContent?.("web", name, output);
       return { output, failed: false };

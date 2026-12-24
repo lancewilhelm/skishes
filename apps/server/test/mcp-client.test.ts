@@ -544,3 +544,26 @@ test("a modern server's input request reaches the call that asked, and the call 
     server.stop(true);
   }
 });
+
+test("refuses a server whose tool definitions are too large", async () => {
+  const schema = (bytes: number) => ({ type: "object", description: "x".repeat(bytes) });
+  const catalogOf = async (sizes: number[]) => {
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
+      const message = await request.json().catch(() => null) as { id?: number; method: string } | null;
+      if (message?.id === undefined) return new Response(null, { status: 202 });
+      const result = message.method === "initialize"
+        ? { protocolVersion: "2025-11-25", serverInfo: { name: "big", version: "1" }, capabilities: { tools: {} } }
+        : message.method === "tools/list" ? { tools: sizes.map((size, n) => ({ name: `tool_${n}`, inputSchema: schema(size) })) } : null;
+      return Response.json(result ? { jsonrpc: "2.0", id: message.id, result } : { jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "Unknown" } });
+    } });
+    try {
+      const transport = createMcpTransport({ fetch: (_address, init) => fetch(new URL("/mcp", server.url), init) });
+      return (await transport.list({ endpoint: "https://mcp.example/mcp" })).length;
+    } finally {
+      server.stop(true);
+    }
+  };
+  expect(await catalogOf(Array(8).fill(60_000))).toBe(8);
+  await expect(catalogOf([1_000, 70_000])).rejects.toThrow("tool tool_1 describes its input with more than 64 KB");
+  await expect(catalogOf(Array(10).fill(60_000))).rejects.toThrow("more than 512 KB");
+});

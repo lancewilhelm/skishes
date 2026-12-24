@@ -133,6 +133,9 @@ const MAX_TOOL_RESULT_BYTES = 64 * 1024;
 const MAX_TOOL_DESCRIPTION_CHARS = 2_000;
 const MAX_CATALOG_TOOLS = 128;
 const MAX_TOOL_PAGES = 8;
+/** Skishes hashes, saves, and reads tool definitions again and again, in the process that everyone shares. */
+const MAX_TOOL_SCHEMA_BYTES = 64 * 1024;
+const MAX_CATALOG_BYTES = 512 * 1024;
 const MAX_OAUTH_RESPONSE_BYTES = 256 * 1024;
 
 /**
@@ -626,11 +629,16 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number; q
       const { tools } = await client.listTools(undefined, request);
       if (tools.length > MAX_CATALOG_TOOLS) throw new McpClientError("The MCP server returned too many tools.");
       const names = new Set<string>();
+      let bytes = 0;
       const catalog = tools.map(({ name, description, inputSchema }) => {
         if (!/^[A-Za-z0-9_.-]{1,128}$/.test(name) || names.has(name)) {
           throw new McpClientError("The MCP server returned invalid or duplicate tool names.");
         }
         names.add(name);
+        const size = Buffer.byteLength(JSON.stringify(inputSchema));
+        bytes += size;
+        if (size > MAX_TOOL_SCHEMA_BYTES) throw new McpClientError(`The MCP server's tool ${name} describes its input with more than ${MAX_TOOL_SCHEMA_BYTES / 1024} KB.`);
+        if (bytes > MAX_CATALOG_BYTES) throw new McpClientError(`The MCP server describes its tools with more than ${MAX_CATALOG_BYTES / 1024} KB.`);
         return { name, description: description?.slice(0, MAX_TOOL_DESCRIPTION_CHARS) ?? "", inputSchema };
       });
       checkForSecrets(catalog, secretsOf(target));

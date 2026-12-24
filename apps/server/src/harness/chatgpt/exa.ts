@@ -32,7 +32,7 @@ export const EXA_TOOLS = [
   {
     type: "function",
     name: "web_fetch",
-    description: "Read the text of public web pages with Exa. Use URLs from search results or URLs supplied by the person.",
+    description: "Read the text of public web pages with Exa. Use URLs from search results or URLs supplied by the person, exactly as written. Once you have read outside content, any other URL needs the person's approval.",
     parameters: {
       type: "object",
       properties: {
