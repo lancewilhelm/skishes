@@ -475,11 +475,18 @@ Memory proposals reach the bot in the same way. When an answer in a bot conversa
 memory change, for example because the agent read an email first, a card follows the answer
 for each proposal. The card names the block (About you or Skish notes), says whether the change
 adds, replaces, or removes an entry, and quotes the text, with **Approve** and **Reject**
-buttons. A replacement also quotes the entry that it replaces. A very long entry is cut short on
-the card, and the web app shows all of it. Answering on the bot or in the web app settles both,
+buttons. A replacement also quotes the entry that it replaces. Answering on the bot or in the web app settles both,
 and the bot's card changes to "Saved" or "Not saved". To edit the text before you save it, use
 the web app. One answer shows at most five cards, and a line after them says how many more wait
 in Skishes. A reply to a card continues the answer's thread.
+
+A card with buttons always shows the whole text. When the text is too long for one message, the
+card is cut short, has no buttons, and asks you to open Skishes to read all of it and answer. This
+applies to approvals and to memory proposals.
+
+Bot messages do not show link previews, because Discord and Slack would open each link by
+themselves. The agent can read files that you upload to the chat. A file that Slack only links to,
+such as one on Google Drive, is not read.
 
 Bot cards offer only **Approve** and **Reject**. **Always allow**, which lets an agent run an
 MCP tool, save memory, or change skills without asking, is in the web app, where an info icon

@@ -3,6 +3,24 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-23. Bot cards show all of what they ask, and an answer cannot hold a form
+
+**A security review found ways for hostile text to hide in a bot's card, to leave through a bot's
+message, and to stay in the web app too long.**
+
+- **A bot card with buttons shows its whole text.** A long memory was cut at 700 characters, so its end could
+  be approved unread. A card that is too long for one message now has no buttons and points to Skishes. We chose
+  this over a card in several messages, because the buttons could then stand far from the text.
+- **Bots send no link previews.** Discord and Slack fetch a previewed address at once, so an answer that outside
+  content steered could send data to a site with no click.
+- **The Slack token goes only to Slack.** The person who adds a remote file chooses its address. Skishes now
+  checks that address, and each redirect, before it sends the token.
+- **Answers cannot hold forms or the app's own markers.** Task list checkboxes stay. The page's policy also
+  stops a form from being sent to another site.
+- **Locking and signing out remove everything.** The web app remembers which Skish each loaded thread belongs
+  to, so a lock removes them all. Signing out clears the page before it leaves, and a page that the browser kept
+  checks its sign-in when it is shown again.
+
 ## 2026-12-23. A private Skish's threads never go to the title model
 
 **A thread with a private Skish keeps the start of its first message as its title.** Before, the first

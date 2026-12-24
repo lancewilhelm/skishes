@@ -12,6 +12,8 @@ interface FakeSlackMessage {
   bot_id?: string;
   text: string;
   blocks: unknown[];
+  /** Whether Slack may fetch the links in the message to draw previews. */
+  previews?: boolean;
   files?: Array<{ id: string; name: string; mimetype: string; size: number; url_private_download: string }>;
   /** Every text that this message had, oldest first. Bot messages grow as Skishes edits them. */
   history: string[];
@@ -204,12 +206,13 @@ export class FakeSlack extends FakeService {
           text,
           blocks: body.blocks ?? [],
           history: [text],
+          previews: body.unfurl_links !== false || body.unfurl_media !== false,
           ...(body.thread_ts ? { thread_ts: String(body.thread_ts) } : {}),
         };
         this.messages.push(message);
         this.changed();
         // Slack sends the bot's own messages back as events, which the app must skip.
-        const { history: _history, ...event } = message;
+        const { history: _history, previews: _previews, ...event } = message;
         this.deliver("events_api", {
           type: "event_callback",
           event_id: `Ev${++this.counter}`,

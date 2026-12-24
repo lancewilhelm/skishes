@@ -9,6 +9,7 @@ interface FakeDiscordMessage {
   author: { id: string; username: string; bot?: boolean };
   content: string;
   components: unknown[];
+  flags?: number;
   message_reference?: { message_id: string; channel_id: string };
   attachments: Array<{ id: string; filename: string; content_type: string; size: number; url: string }>;
   /** Every content that this message had, oldest first. Bot messages grow as Skishes edits them. */
@@ -294,6 +295,7 @@ export class FakeDiscord extends FakeService {
         author: { id: this.botId, username: this.botName, bot: true },
         content,
         components: body?.components ?? [],
+        ...(body?.flags ? { flags: Number(body.flags) } : {}),
         attachments: [],
         history: [content],
         ...(body?.message_reference?.message_id
