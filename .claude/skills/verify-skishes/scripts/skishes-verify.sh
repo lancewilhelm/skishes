@@ -336,19 +336,24 @@ service_env() {
   )
 }
 
+# Sets `identity` to the settings that name a build, for the build and for its manifest.
+release_identity() {
+  identity=(SKISHES_CHANNEL="$1" SKISHES_COMMIT="$(git -C "$REPO" rev-parse HEAD)"
+    SKISHES_RELEASE_PUBLIC_KEY="$(cat "$RUN_DIR/release-key/public.pem")")
+  if [ "$1" = dev ]; then identity+=(SKISHES_BUILD_NUMBER="$2"); else identity+=(SKISHES_VERSION="$2"); fi
+}
+
 # Builds Skishes for this machine with a baked version and this run's test release key.
 build_release() {
-  local out="$1" channel="$2" value="$3"
-  local identity=(SKISHES_CHANNEL="$channel" SKISHES_COMMIT="$(git -C "$REPO" rev-parse HEAD)"
-    SKISHES_RELEASE_PUBLIC_KEY="$(cat "$RUN_DIR/release-key/public.pem")")
-  if [ "$channel" = dev ]; then identity+=(SKISHES_BUILD_NUMBER="$value"); else identity+=(SKISHES_VERSION="$value"); fi
+  local out="$1" identity
+  release_identity "$2" "$3"
   (cd "$REPO" && env -i "${CLEAN_ENV[@]}" "${identity[@]}" bun scripts/build.ts --outfile "$out") \
     >>"$RUN_DIR/logs/build.log" 2>&1 || die "the build failed; see $RUN_DIR/logs/build.log"
 }
 
 # Builds a release for this machine, signs its manifest with the CI script, and serves it.
 publish_release() {
-  local channel="$1" value="$2" tag
+  local channel="$1" value="$2" tag identity
   case "$channel" in
     dev) [[ "$value" =~ ^[0-9]+$ ]] || die "usage: updates publish dev <build number>"; tag=dev ;;
     stable) [[ "$value" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "usage: updates publish stable <x.y.z>"; tag="v$value" ;;
@@ -359,8 +364,9 @@ publish_release() {
   rm -rf "$dir"
   mkdir -p "$dir"
   build_release "$dir/skishes-$target" "$channel" "$value"
-  (cd "$REPO" && env -i "${CLEAN_ENV[@]}" SKISHES_RELEASE_SIGNING_KEY="$(cat "$RUN_DIR/release-key/private.pem")" \
-    SKISHES_RELEASE_PUBLIC_KEY="$(cat "$RUN_DIR/release-key/public.pem")" bun scripts/release-manifest.ts "$dir") \
+  release_identity "$channel" "$value"
+  (cd "$REPO" && env -i "${CLEAN_ENV[@]}" "${identity[@]}" \
+    SKISHES_RELEASE_SIGNING_KEY="$(cat "$RUN_DIR/release-key/private.pem")" bun scripts/release-manifest.ts "$dir") \
     || die "signing the manifest failed"
   [ "$channel" = stable ] && printf '%s\n' "$tag" >"$RUN_DIR/release/latest"
   jq -c '{version, channel, schemaVersion}' "$dir/manifest.json"

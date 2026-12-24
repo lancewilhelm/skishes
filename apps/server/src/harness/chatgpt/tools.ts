@@ -3,6 +3,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import type { Activity, BuiltInTools } from "@skishes/protocol";
 import { DEFAULT_MAX_SPILL_BYTES, type AgentShell } from "../../agent-shell.ts";
 import { readRealFile, writeRealFile } from "../../pinned-fs.ts";
+import { PatternSearch, SearchTimeout, type SearchMatch } from "../../search-worker.ts";
 import { describeSkishesTool, firstLine, hostOf, namedTitle, titlesFor, truncate, type NamedTitles } from "../activities.ts";
 
 // The tools of Skishes' agent loop. The names and arguments follow Hermes Agent's core tools,
@@ -19,6 +20,8 @@ const MAX_READ_FILE_BYTES = 20_000_000;
 const MAX_SEARCH_FILE_BYTES = 2_000_000;
 /** How long a search runs before other work on the host gets a turn. */
 const SEARCH_SLICE_MS = 10;
+/** How long a search may spend on matching a pattern that has repeats, in all files together. */
+const SEARCH_BUDGET_MS = 20_000;
 const SKIPPED_FOLDERS = new Set([".git", "node_modules", ".venv", "venv", "__pycache__"]);
 
 export interface ToolContext {
@@ -27,6 +30,8 @@ export interface ToolContext {
   builtInTools: BuiltInTools;
   /** The real paths that file tools may use: the workspace first, then the home folder and granted folders. */
   roots: string[];
+  /** Replaces SEARCH_BUDGET_MS in tests. */
+  searchBudgetMs?: number;
   /** Real paths that file tools may read but not change, such as the person's skills. */
   readOnlyRoots?: string[];
   home: string;
@@ -273,11 +278,10 @@ async function searchFiles(args: Record<string, unknown>, context: ToolContext):
   const base = resolvePath(context, typeof args.path === "string" && args.path ? args.path : ".", "read");
   const baseStat = statOrThrow(base, args.path ?? ".");
   const limit = Math.min(200, Math.max(1, optionalNumber(args, "limit") ?? 50));
-  const anywhere = (glob: string) => new Bun.Glob(glob.includes("/") ? glob : `**/${glob}`);
-  const results: string[] = [];
   const pause = pauses(context.signal);
 
   if (args.target === "files") {
+    const results: string[] = [];
     const glob = anywhere(pattern);
     for (const file of walk(base, context)) {
       await pause();
@@ -287,35 +291,61 @@ async function searchFiles(args: Record<string, unknown>, context: ToolContext):
     return results.length ? results.join("\n") : "No files matched.";
   }
 
-  let regex: RegExp;
+  let search: PatternSearch;
   try {
-    regex = new RegExp(pattern);
+    search = new PatternSearch(pattern, context.searchBudgetMs ?? SEARCH_BUDGET_MS, context.signal);
   } catch (error) {
     throw new ToolError(`The pattern is not a valid regular expression: ${error instanceof Error ? error.message : String(error)}`);
   }
+  try {
+    return await searchContent(args, context, search, base, baseStat.isFile(), limit, pause);
+  } finally {
+    search.close();
+  }
+}
+
+async function searchContent(
+  args: Record<string, unknown>,
+  context: ToolContext,
+  search: PatternSearch,
+  base: string,
+  oneFile: boolean,
+  limit: number,
+  pause: () => Promise<void> | void,
+): Promise<string> {
+  const results: string[] = [];
   const only = typeof args.file_glob === "string" && args.file_glob ? anywhere(args.file_glob) : null;
-  const files = baseStat.isFile() ? [base] : walk(base, context);
-  const maxFileBytes = baseStat.isFile() ? DEFAULT_MAX_SPILL_BYTES : MAX_SEARCH_FILE_BYTES;
-  search: for (const file of files) {
+  const maxFileBytes = oneFile ? DEFAULT_MAX_SPILL_BYTES : MAX_SEARCH_FILE_BYTES;
+  for (const file of oneFile ? [base] : walk(base, context)) {
     await pause();
-    if (only && !only.match(baseStat.isFile() ? basename(file) : relative(base, file))) continue;
+    if (only && !only.match(oneFile ? basename(file) : relative(base, file))) continue;
     const size = statSync(file).size;
     if (size > maxFileBytes) {
-      if (baseStat.isFile()) {
+      if (oneFile) {
         throw new ToolError(`${show(context, file)} is too large to search (${size.toLocaleString("en-US")} bytes). Use read_file with offset and limit instead.`);
       }
       continue;
     }
     const bytes = readRealFile(file, maxFileBytes);
     if (bytes.includes(0)) continue;
-    const lines = bytes.toString("utf8").split("\n");
-    for (let index = 0; index < lines.length; index++) {
-      if (!regex.test(lines[index]!)) continue;
-      results.push(`${show(context, file)}:${index + 1}:${lines[index]!.slice(0, 300)}`);
-      if (results.length >= limit) break search;
+    let matches: SearchMatch[];
+    try {
+      matches = await search.lines(bytes.toString("utf8"), limit - results.length);
+    } catch (error) {
+      if (context.signal.aborted) throw new ToolError("The search stopped.");
+      if (!(error instanceof SearchTimeout)) throw error;
+      const found = results.length ? ` It found these before that:\n${results.join("\n")}` : "";
+      throw new ToolError(`The search took too long and stopped at ${show(context, file)}. Use a pattern with fewer repeats, or search fewer files.${found}`);
     }
+    for (const [index, line] of matches) results.push(`${show(context, file)}:${index + 1}:${line}`);
+    if (results.length >= limit) break;
   }
   return results.length ? results.join("\n") : "No matches.";
+}
+
+/** Matches a glob without a slash in any folder. */
+function anywhere(glob: string): Bun.Glob {
+  return new Bun.Glob(glob.includes("/") ? glob : `**/${glob}`);
 }
 
 /** Lets the host answer other requests every few milliseconds of a long search, and ends the search when the turn stops. */

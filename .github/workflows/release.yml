@@ -9,7 +9,8 @@
 # the private key in the SKISHES_RELEASE_SIGNING_KEY secret (see scripts/release-key.sh).
 #
 # The build job runs the code of every package, so it gets no key and a token that can only read.
-# The publish job signs and publishes, and installs no packages. Actions are pinned to a commit,
+# The publish job signs and publishes. It installs no packages and never runs a build, and only the
+# steps that publish get the token that can write. Both channels release from main only. Actions are pinned to a commit,
 # because a tag can move to other code.
 name: Release
 
@@ -43,6 +44,11 @@ concurrency:
 env:
   CHANNEL: ${{ inputs.channel || 'dev' }}
   STABLE_VERSION: ${{ inputs.version }}
+  # Both jobs read these through scripts/build-identity.ts.
+  SKISHES_CHANNEL: ${{ inputs.channel || 'dev' }}
+  SKISHES_VERSION: ${{ inputs.channel == 'stable' && inputs.version || '' }}
+  SKISHES_BUILD_NUMBER: ${{ github.run_number }}
+  SKISHES_COMMIT: ${{ github.sha }}
 
 jobs:
   build:
@@ -54,13 +60,15 @@ jobs:
         with:
           bun-version: 1.4.5
 
+      - name: Check the branch
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Releases come from main. Run the workflow on main."
+          exit 1
+
       - name: Check the stable version
         if: env.CHANNEL == 'stable'
         run: |
-          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
-            echo "::error::Stable releases come from main. Run the workflow on main."
-            exit 1
-          fi
           if ! printf '%s' "$STABLE_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "::error::Enter the stable version, such as 0.2.0."
             exit 1
@@ -80,12 +88,11 @@ jobs:
       - run: bun run test
 
       - name: Build
-        env:
-          SKISHES_CHANNEL: ${{ env.CHANNEL }}
-          SKISHES_VERSION: ${{ env.STABLE_VERSION }}
-          SKISHES_BUILD_NUMBER: ${{ github.run_number }}
-          SKISHES_COMMIT: ${{ github.sha }}
         run: bun scripts/build.ts --all --outdir dist
+
+      # The publish job signs what build-identity.ts says, without running a build.
+      - name: Check that the build reports what the manifest will say
+        run: diff <(dist/skishes-linux-x64 version --json | jq -S .) <(bun scripts/build-identity.ts | jq -S .)
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -96,11 +103,10 @@ jobs:
 
   publish:
     needs: build
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -115,9 +121,6 @@ jobs:
           name: builds
           path: dist
 
-      # An artifact does not keep the permission to run a file.
-      - run: chmod +x dist/skishes-*
-
       - name: Sign the manifest
         env:
           SKISHES_RELEASE_SIGNING_KEY: ${{ secrets.SKISHES_RELEASE_SIGNING_KEY || secrets.STAF_RELEASE_SIGNING_KEY }}
@@ -125,6 +128,8 @@ jobs:
 
       - name: Publish the dev build
         if: env.CHANNEL == 'dev'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           version=$(jq -r .version dist/manifest.json)
           gh release delete dev --cleanup-tag --yes || true
@@ -135,6 +140,8 @@ jobs:
 
       - name: Publish the stable release
         if: env.CHANNEL == 'stable'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "v$STABLE_VERSION" dist/skishes-* dist/manifest.json dist/manifest.json.sig \
             --latest --target "$GITHUB_SHA" --title "Skishes $STABLE_VERSION" --generate-notes

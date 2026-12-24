@@ -21,6 +21,7 @@ import {
   LITTLE_SHAPES,
   parseAvatar,
   SKILL_PERMISSIONS,
+  resolveEnabledTools,
   SKISHES_TOOL_CATALOG,
   type Activity,
   type AgentMemorySettings,
@@ -422,7 +423,7 @@ const SKISHES_TOOLS = [
     description:
       "Create or change one of this agent's scheduled tasks. Leave out taskId to create a task, which needs name and schedule. With taskId, only the fields that you include change. " +
       "A task runs a prompt in a scheduled thread, a workspace script with `skishes tool` access and no model calls, or both: the script first, then the agent only if the script prints output. " +
-      "In a chat with the person, changes apply at once. Elsewhere, such as in a scheduled run or a message from another agent, a change waits for the person's approval unless they allowed that kind of change for you.",
+      "In a chat with the person, changes apply at once, except that a new task, prompt, or script waits for their approval once the conversation has read outside content, such as an email or a web page. Elsewhere, such as in a scheduled run or a message from another agent, a change waits for the person's approval unless they allowed that kind of change for you.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: objectSchema([], {
       taskId: { type: "string", description: "The task to change, from list_scheduled_tasks. Leave it out to create a task." },
@@ -737,7 +738,7 @@ const SKISHES_TOOLS = [
   {
     name: "update_my_profile",
     description:
-      "Change this agent's own profile. Only the fields that you include change. It cannot set extra writable or read-only folders, or grant manage_agents. Changes apply at once in chat; in a scheduled run, they wait for the person's approval.",
+      "Change this agent's own profile. Only the fields that you include change. It cannot set extra writable or read-only folders, or grant manage_agents. Changes apply at once in chat, except that these wait for the person's approval: turning on a tool or Internet for commands, and new instructions once the conversation has read outside content. In a scheduled run, every change waits.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     inputSchema: objectSchema([], PROFILE_FIELD_PROPERTIES),
   },
@@ -1262,6 +1263,13 @@ const OUTSIDE_CONTENT_TOOLS: Readonly<Record<string, OutsideContent>> = {
   calendar_list_events: "calendar",
   calendar_get_event: "calendar",
   computer: "web",
+};
+
+const OUTSIDE_CONTENT_NAMES: Readonly<Record<OutsideContent, string>> = {
+  email: "email",
+  calendar: "calendar events",
+  web: "web pages",
+  mcp: "results from connected tools",
 };
 
 /** The kind of outside content that a tool's result carries, or null for a tool whose result does not. */
@@ -2134,6 +2142,7 @@ export class SkishesTools {
       title: `Create scheduled task "${fields.name}"`,
       summary: `${fields.agent.name} wants to create a new scheduled task, "${fields.name}".`,
       details: describeTaskCreate(fields),
+      newWork: true,
     });
     if ("refused" in gate) return gate.refused;
     const task = this.deps.scheduler.createTask(run.agentId, input, Date.now(), run.personId);
@@ -2150,6 +2159,7 @@ export class SkishesTools {
       title: `Change scheduled task "${existing.name}"`,
       summary: `${agentName} wants to change its scheduled task "${existing.name}".`,
       details: describeTaskUpdate(existing, next),
+      newWork: changesTaskWork(existing, next),
     });
     if ("refused" in gate) return gate.refused;
     const updated = this.deps.scheduler.updateTask(taskId, patch, Date.now(), run.personId);
@@ -2177,16 +2187,18 @@ export class SkishesTools {
 
   /**
    * Lets a change to the agent's own scheduled tasks through: at once in a chat, at once when the
-   * person preauthorized its kind, and otherwise after the person approves a card. A scheduled
+   * person preauthorized its kind, and otherwise after the person approves a card. In a chat that
+   * read outside content, `newWork`, which is a new task or a changed prompt or script, needs the
+   * card too: an email could have written it, and it would run later with nobody there. A scheduled
    * script cannot show a card, so a change that needs one fails there.
    */
   private async gateTaskChange(
     run: RunContext,
     kind: TaskPreauthorizationId | "none" | null,
     doneKey: "created" | "updated" | "deleted",
-    card: { title: string; summary: string; details: ApprovalDetailRow[] },
+    card: { title: string; summary: string; details: ApprovalDetailRow[]; newWork?: boolean },
   ): Promise<{ applied: Record<string, unknown> } | { refused: Record<string, unknown> }> {
-    if (run.trigger === "chat" || kind === "none") return { applied: {} };
+    if (kind === "none" || (run.trigger === "chat" && !(card.newWork && this.outsideReads(run).length > 0))) return { applied: {} };
     const agent = this.existingAgent(run.agentId, run.personId);
     if (kind && agent.taskPreauthorization[kind]) return { applied: { preauthorized: true } };
     if (isScriptRun(run)) {
@@ -2218,8 +2230,20 @@ export class SkishesTools {
     return { applied: { approved: true } };
   }
 
+  /** The kinds of outside content that this turn or an earlier one in the thread read. */
+  private outsideReads(run: RunContext): OutsideContent[] {
+    return [...new Set([...(run.outsideContent ?? []), ...this.deps.store.outsideReadKinds(run.threadId)])];
+  }
+
+  /** A card's row that says which outside content the conversation read, when it read any. */
+  private outsideRow(run: RunContext): ApprovalDetailRow[] {
+    const kinds = this.outsideReads(run);
+    return kinds.length ? [{ label: "This conversation read", value: kinds.map((kind) => OUTSIDE_CONTENT_NAMES[kind]).join(", ") }] : [];
+  }
+
   /** Names what started this turn, for an approval card. */
   private describeTrigger(run: RunContext): string {
+    if (run.trigger === "chat") return `This chat, which read ${this.outsideReads(run).map((kind) => OUTSIDE_CONTENT_NAMES[kind]).join(", ")}`;
     const taskId = scheduledTaskOf(run);
     const task = taskId ? this.deps.store.getScheduledTask(taskId) : null;
     const scheduled = task ? `the scheduled run of "${task.name}"` : "a scheduled run";
@@ -2973,7 +2997,8 @@ export class SkishesTools {
     this.deps.chat.checkHarness(input.harness, null);
     this.deps.agents.validateCreate(input, run.personId, exactId);
 
-    if (run.trigger !== "chat") {
+    const asks = run.trigger !== "chat" || this.outsideReads(run).length > 0;
+    if (asks) {
       const refused = await this.approve(run, "created", "The person did not approve creating this agent.", {
         toolName: "create_agent",
         title: "Create Skish",
@@ -2986,6 +3011,7 @@ export class SkishesTools {
             hostAccess: null,
             access: { hostCommands: false, network: input.network ?? true, writableFolders: [] },
           })),
+          ...this.outsideRow(run),
         ],
       });
       if (refused) return refused;
@@ -2999,7 +3025,7 @@ export class SkishesTools {
 
     return {
       created: true,
-      ...(run.trigger !== "chat" ? { approved: true } : {}),
+      ...(asks ? { approved: true } : {}),
       profile: this.formatAgentProfile(created),
     };
   }
@@ -3037,7 +3063,8 @@ export class SkishesTools {
     const input = parseCreateTaskArgs(args);
     const fields = this.deps.scheduler.validateCreateTask(agentId, input, Date.now(), run.personId);
 
-    if (run.trigger !== "chat") {
+    const asks = run.trigger !== "chat" || this.outsideReads(run).length > 0;
+    if (asks) {
       const refused = await this.approve(run, "created", "The person did not approve creating this scheduled task.", {
         toolName: "fleet_save_task",
         title: "Create scheduled task",
@@ -3046,6 +3073,7 @@ export class SkishesTools {
           { label: "Skish", value: `${target.name} (${target.id})` },
           ...describeTaskCreate(fields),
           ...(input.reporting ? [{ label: "Reporting", value: input.reporting }] : []),
+          ...this.outsideRow(run),
         ],
       });
       if (refused) return refused;
@@ -3055,7 +3083,7 @@ export class SkishesTools {
     const task = this.deps.scheduler.createTask(agentId, input, Date.now(), run.personId);
     return {
       created: true,
-      ...(run.trigger !== "chat" ? { approved: true } : {}),
+      ...(asks ? { approved: true } : {}),
       task: formatFleetTask(task, target.name),
     };
   }
@@ -3073,12 +3101,13 @@ export class SkishesTools {
     }
     const next = { ...this.deps.scheduler.validateUpdateTask(taskId, patch, Date.now(), run.personId), reporting: patch.reporting };
 
-    if (run.trigger !== "chat") {
+    const asks = run.trigger !== "chat" || (changesTaskWork(existing, next) && this.outsideReads(run).length > 0);
+    if (asks) {
       const refused = await this.approve(run, "updated", "The person did not approve updating this scheduled task.", {
         toolName: "fleet_save_task",
         title: "Update scheduled task",
         summary: `Update scheduled task "${existing.name}" on ${target.name} (${target.id}).`,
-        details: [{ label: "Skish", value: `${target.name} (${target.id})` }, ...describeTaskUpdate(existing, next)],
+        details: [{ label: "Skish", value: `${target.name} (${target.id})` }, ...describeTaskUpdate(existing, next), ...this.outsideRow(run)],
       });
       if (refused) return refused;
       this.deps.scheduler.validateUpdateTask(taskId, patch, Date.now(), run.personId);
@@ -3087,7 +3116,7 @@ export class SkishesTools {
     const updated = this.deps.scheduler.updateTask(taskId, patch, Date.now(), run.personId);
     return {
       updated: true,
-      ...(run.trigger !== "chat" ? { approved: true } : {}),
+      ...(asks ? { approved: true } : {}),
       task: formatFleetTask(updated, target.name),
     };
   }
@@ -3457,7 +3486,8 @@ export class SkishesTools {
     }
     this.deps.agents.validateUpdate(targetAgentId, edit, run.personId);
 
-    if (run.trigger !== "chat") {
+    const asks = run.trigger !== "chat" || widensReach(current, edit) || (edit.instructions !== undefined && this.outsideReads(run).length > 0);
+    if (asks) {
       const refused = await this.approve(run, "updated", "The person did not approve updating this agent's profile.", {
         toolName,
         title: "Update Skish profile",
@@ -3467,6 +3497,7 @@ export class SkishesTools {
           ...describeProfileEdit(current, edit),
           // A network change changes what commands can reach. Show the result before approval.
           ...(edit.network !== undefined ? accessRows(this.accessOf(current, edit.network)).map((row) => ({ ...row, label: `${row.label} after this change` })) : []),
+          ...this.outsideRow(run),
         ],
       });
       if (refused) return refused;
@@ -3489,7 +3520,7 @@ export class SkishesTools {
 
     return {
       updated: true,
-      ...(run.trigger !== "chat" ? { approved: true } : {}),
+      ...(asks ? { approved: true } : {}),
       changedFields,
       profile: this.formatAgentProfile(updated),
     };
@@ -3947,7 +3978,7 @@ function describeTaskCreate(task: TaskFields): ApprovalDetailRow[] {
     { label: "Schedule", value: formatScheduleSummary(task.schedule) },
   ];
   if (!task.enabled) rows.push({ label: "Starts", value: "Paused" });
-  if (task.prompt) rows.push({ label: "Prompt", value: preview(task.prompt) });
+  if (task.prompt) rows.push({ label: "Prompt", value: task.prompt });
   if (task.script) rows.push({ label: "Script", value: task.script });
   if (task.harness !== null || task.model !== null || task.effort !== null) rows.push({ label: "Model", value: formatTaskModel(task) });
   if (task.fast) rows.push({ label: "Fast mode", value: "On, which costs more" });
@@ -3962,7 +3993,7 @@ function describeTaskUpdate(current: TaskFields, next: TaskFields): ApprovalDeta
   if (changed.has("name")) rows.push({ label: "Name", value: change(current.name, next.name) });
   if (changed.has("schedule")) rows.push({ label: "Schedule", value: change(formatScheduleSummary(current.schedule), formatScheduleSummary(next.schedule)) });
   if (changed.has("enabled")) rows.push({ label: "Status", value: next.enabled ? "Paused → Resumed" : "Running → Paused" });
-  if (changed.has("prompt")) rows.push({ label: "New prompt", value: next.prompt ? preview(next.prompt) : "(cleared)" });
+  if (changed.has("prompt")) rows.push({ label: "New prompt", value: next.prompt || "(cleared)" });
   if (changed.has("script")) rows.push({ label: "New script", value: next.script ?? "(removed)" });
   if (changed.has("harness") || changed.has("model") || changed.has("effort")) {
     rows.push({ label: "Model", value: change(formatTaskModel(current), formatTaskModel(next)) });
@@ -4068,6 +4099,19 @@ function sameSkillChange(a: SkillChange, b: SkillChange): boolean {
     a.files.every((file, index) => file.path === b.files[index]!.path && sameBytes(file.before, b.files[index]!.before) && sameBytes(file.after, b.files[index]!.after));
 }
 
+/** Whether an edit turns on a tool, or Internet for commands, that the person has off now. */
+function widensReach(current: Agent, edit: AgentEdit): boolean {
+  if (edit.network === true && !current.access.network) return true;
+  const enabled = resolveEnabledTools(current.tools);
+  return Object.entries(edit.tools ?? {}).some(([id, on]) => on === true && !enabled[id as SkishesToolId]);
+}
+
+/** Whether a change to a task gives it a new prompt or script, so that it does something else. */
+function changesTaskWork(current: TaskFields, next: TaskFields): boolean {
+  const changed = changedTaskFields(current, next) as string[];
+  return changed.includes("prompt") || changed.includes("script");
+}
+
 /** Prevents any agent from granting manage_agents to itself or to another agent. */
 function checkNonDelegableTools(
   currentTools: Partial<Record<SkishesToolId, boolean>> | undefined,
@@ -4134,7 +4178,7 @@ function describeAgentCreate(input: AgentCreateInput, exactId?: string): Approva
     rows.push({ label: "Tools", value: parts.join(", ") });
   }
   if (input.instructions.trim()) {
-    rows.push({ label: "Instructions", value: preview(input.instructions) });
+    rows.push({ label: "Instructions", value: input.instructions });
   }
   return rows;
 }
@@ -4325,7 +4369,7 @@ function describeProfileEdit(current: Agent, edit: AgentEdit): ApprovalDetailRow
   if (edit.instructions !== undefined) {
     rows.push({
       label: "Instructions",
-      value: edit.instructions.trim() ? preview(edit.instructions) : "(cleared)",
+      value: edit.instructions.trim() ? edit.instructions : "(cleared)",
     });
   }
   return rows;

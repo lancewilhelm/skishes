@@ -197,6 +197,9 @@ The record lasts as long as the conversation. It is kept in the `outside_reads` 
 full-text index, so it survives a restart and the feed's compaction, and it leaves with the
 conversation when the person deletes the thread or clears the feed.
 
+The same record makes an agent ask before it saves new instructions or a new task prompt in that
+conversation. See [spec.md](spec.md#skishes-tools-and-approvals).
+
 ### When a change waits for the person
 
 When a chat turn adds or replaces an entry, the `memory` tool compares the new text with the

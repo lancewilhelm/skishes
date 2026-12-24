@@ -744,6 +744,32 @@ describe("Skishes' agent loop tools", () => {
     expect(await search).toMatchObject({ output: "Error: The search stopped.", failed: true });
   });
 
+  test("ends a search whose pattern takes too long, while the host keeps working", async () => {
+    const workspace = agentWorkspace();
+    writeFileSync(join(workspace, "a.txt"), "aab\n");
+    writeFileSync(join(workspace, "b.txt"), "a".repeat(200_000));
+    const context = { roots: [workspace], home: workspace, signal: new AbortController().signal, searchBudgetMs: 1500 } as unknown as Parameters<typeof runTool>[2];
+    let longest = 0;
+    let last = performance.now();
+    const timer = setInterval(() => {
+      longest = Math.max(longest, performance.now() - last);
+      last = performance.now();
+    }, 5);
+    try {
+      const { output, failed } = await runTool("search_files", { pattern: "a.*a.*a.*b" }, context);
+      expect(failed).toBe(true);
+      expect(output).toContain("The search took too long and stopped at b.txt");
+      expect(longest).toBeLessThan(500);
+    } finally {
+      clearInterval(timer);
+    }
+    // A pattern with repeats still finds its lines, with their numbers.
+    writeFileSync(join(workspace, "b.txt"), "one\ntwo 22\nthree 333\n");
+    expect(await runTool("search_files", { pattern: "\\d{2,}$" }, context)).toEqual({ output: "b.txt:2:two 22\nb.txt:3:three 333", failed: false });
+    expect(await runTool("search_files", { pattern: "\\d+", limit: 1 }, context)).toEqual({ output: "b.txt:2:two 22", failed: false });
+    expect((await runTool("search_files", { pattern: "(" }, context)).output).toContain("not a valid regular expression");
+  });
+
   test("refuses a file that is too large for the host's memory, without reading it", async () => {
     const workspace = agentWorkspace();
     writeFileSync(join(workspace, "disk.img"), "");

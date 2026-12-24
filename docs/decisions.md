@@ -3,6 +3,25 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-23. Outside content cannot rewrite a Skish without a card, and hostile text cannot freeze the host
+
+**A security review found that a chat approved more than the person asked for, and that three text
+searches could stop the host.**
+
+- **A chat is no longer a blanket approval.** An agent asks before it turns on a tool or Internet for commands
+  that the person has off. Once the conversation has read outside content, it also asks before it saves new
+  instructions, a new agent, or a task's prompt or script. Memory had this rule already, and those texts act
+  with more force than a memory. Everything else still applies at once, so an ordinary chat shows no
+  new cards. The card shows the whole text, and no longer cuts it at 2,000 characters.
+- **Hostile text costs little time.** The patterns for page titles and the skill scan now read each line
+  once. A model writes the pattern of `search_files`, so nothing can promise that it is quick. A pattern
+  with repeats runs in a process of its own, which Skishes ends after 20 seconds in all. A worker
+  thread was not enough: ending one did not stop the pattern that it ran.
+- **The job that signs a release never runs a build.** A build holds the code of every package. The manifest's
+  version, commit, and schema version now come from the source, and the build job checks that the build reports
+  the same. Only the steps that publish get the token that can write, and dev builds come only from `main`, as
+  stable ones did.
+
 ## 2026-12-23. Private Skishes count every wrong passcode, and hold their settings behind the lock
 
 **A security review found ways around the passcode of a private Skish, and one way to lose a vault.**
