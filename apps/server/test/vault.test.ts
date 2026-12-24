@@ -115,7 +115,7 @@ describe("store routing for private Skishes", () => {
       return typeof descriptor.value === "function";
     });
     const privateMethods = new Set([
-      "all", "one", "migrate", "createMessageSearch", "pauseInterruptedWork", "writeAppSetting", "mcpUnknownOutcomes",
+      "all", "one", "migrate", "createMessageSearch", "pauseInterruptedWork", "writeAppSetting", "pruneAppVersions", "pauseUntiedPushSubscriptions", "mcpUnknownOutcomes",
       "hostSettings", "updateBackupsToKeep", "within", "sealed", "installVaultRoutes", "route", "scopedIterator",
       "setLocked", "isLocked", "isVaultOpen", "attachVault", "prepareVault", "detachVault", "openVaultKeys", "asViewer", "asAgent", "actsForPrivateSkish", "asHost", "canView", "hidesAgent", "vaultOfThread",
       "visibleVaults",

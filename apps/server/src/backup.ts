@@ -163,9 +163,12 @@ export function createBackup(options: CreateBackupOptions): CreatedBackup {
   }
 
   const partial = join(dirname(out), `.${basename(out)}.partial-${randomBytes(4).toString("hex")}`);
-  const snapshot = join(dirname(out), `.${basename(out)}.db-${randomBytes(4).toString("hex")}`);
+  // SQLite makes the copy with the process's usual permissions, so it goes in a folder that only this user can open.
+  let snapshotFolder: string | null = null;
   let fd: number | null = null;
   try {
+    snapshotFolder = mkdtempSync(join(dirname(out), `.${basename(out)}.db-`));
+    const snapshot = join(snapshotFolder, "skishes.db");
     const { schemaVersion, temporaryThreadIds } = snapshotDatabase(join(home, "skishes.db"), snapshot);
     // A temporary chat's files go with it, like its rows in the copy.
     const leftOut = new Set(temporaryThreadIds.map((id) => `attachments/${id}`));
@@ -230,7 +233,7 @@ export function createBackup(options: CreateBackupOptions): CreatedBackup {
   } finally {
     closeQuietly(fd);
     rmSync(partial, { force: true });
-    rmSync(snapshot, { force: true });
+    if (snapshotFolder) rmSync(snapshotFolder, { recursive: true, force: true });
     lock.release();
   }
 }
@@ -549,6 +552,7 @@ export function restoreBackup(file: string, target: string, now = Date.now()): R
     mkdirSync(staging, { mode: 0o700 });
     extract(file, manifest, staging);
     checkDatabase(join(staging, "skishes.db"), manifest.schemaVersion);
+    endSignIns(join(staging, "skishes.db"));
     writeRestoredMarker(staging, {
       restoredAt: now,
       backupCreatedAt: manifest.createdAt,
@@ -568,6 +572,27 @@ export function restoreBackup(file: string, target: string, now = Date.now()): R
   }
   lock.release();
   return { home, manifest };
+}
+
+/**
+ * Ends every sign-in, unused invite, and reset link in a restored database, and removes the devices
+ * that got notifications for a person with a password. The backup may hold some that were ended after
+ * it was made, such as those of a stolen phone.
+ */
+function endSignIns(path: string): void {
+  const db = new Database(path);
+  try {
+    db.transaction(() => {
+      const has = (table: string) => db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) !== null;
+      if (has("auth_sessions")) db.run("DELETE FROM auth_sessions");
+      if (has("person_invites")) db.run("DELETE FROM person_invites WHERE used_at IS NULL");
+      if (has("push_subscriptions") && has("people")) {
+        db.run("DELETE FROM push_subscriptions WHERE person_id IN (SELECT id FROM people WHERE password_hash IS NOT NULL)");
+      }
+    })();
+  } finally {
+    db.close();
+  }
 }
 
 /** What a restore may find in its target folder: nothing, or what a killed restore left behind. */

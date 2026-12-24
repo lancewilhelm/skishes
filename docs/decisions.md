@@ -3,6 +3,23 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-23. Sign-ins end everywhere that they reach, and shared resources have limits
+
+**A security review found places that outlived a sign-in, and ways for one member or agent to fill the host.**
+
+- **Notifications belong to a sign-in.** Before, a device kept getting them after a password change signed it
+  out. The device now pauses instead of being deleted, so signing in on it again is enough. Devices from older
+  versions keep working until the next password change or until the web app opens on them, which ties them.
+- **A restore ends all sign-ins, invites, and reset links.** A backup would otherwise bring back access that
+  the owner had ended. Passwords cannot be checked this way, so the guide asks to change them.
+- **The CLI's sign-in goes only to the host that gave it.** A file from an older CLI names no host, so it goes
+  only to an address on the same machine.
+- **Other sites cannot show Skishes in a frame**, and a backup's temporary database is in a private folder.
+- **A member's emoji meanings reach only their own agents.** They are text in the instructions, so they
+  could steer another person's agent. The host owner's meanings still reach every agent.
+- **Limits:** 100 emoji for each person and 300 for each host. 200 pages and 50 MB of them for each agent.
+  200 versions of each page and 250 MB of versions for each agent, after which the oldest go first.
+
 ## 2026-12-23. Outside content cannot rewrite a Skish without a card, and hostile text cannot freeze the host
 
 **A security review found that a chat approved more than the person asked for, and that three text

@@ -6,6 +6,8 @@ type FileRoute = { GET: (req: Request) => Promise<Response> };
 
 /** Build hashes are in the names of everything except the page, so a new build has new names. */
 const IMMUTABLE = "public, max-age=31536000, immutable";
+/** Another site must not show the app in a frame, where it could trick a person into a click. A page cannot say this in its own HTML. */
+const NO_FRAMES = { "content-security-policy": "frame-ancestors 'none'", "x-frame-options": "DENY" };
 /** Images are already compressed, so only text gets gzipped. */
 const COMPRESSIBLE = /^(text\/|application\/(javascript|json|manifest\+json)|image\/svg\+xml)/;
 
@@ -19,15 +21,15 @@ export function webRoutes(bundle: HTMLBundle): Record<string, HTMLBundle | FileR
   if (!bundle.files) return { "/*": bundle };
   const routes: Record<string, FileRoute> = {};
   for (const file of bundle.files) {
-    if (file.loader === "html") routes["/*"] = fileRoute(file, "no-cache");
+    if (file.loader === "html") routes["/*"] = fileRoute(file, "no-cache", NO_FRAMES);
     else routes[`/${basename(file.path)}`] = fileRoute(file, IMMUTABLE);
   }
   return routes;
 }
 
-function fileRoute(file: BuiltFile, cacheControl: string): FileRoute {
+function fileRoute(file: BuiltFile, cacheControl: string, extra: Record<string, string> = {}): FileRoute {
   const compressible = COMPRESSIBLE.test(file.headers["content-type"]);
-  const headers: Record<string, string> = { ...file.headers, "cache-control": cacheControl };
+  const headers: Record<string, string> = { ...file.headers, "cache-control": cacheControl, ...extra };
   if (compressible) headers.vary = "accept-encoding";
   let plain: Uint8Array<ArrayBuffer> | undefined;
   let gzipped: Uint8Array | undefined;

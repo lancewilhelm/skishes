@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { EMOJI_IMAGE_MAX_BYTES, SkishesApiError, SkishesClient, customEmojiPath } from "@skishes/protocol";
-import { customEmojiInstructions } from "../src/emoji.ts";
+import { customEmojiInstructions, explainReaction } from "../src/emoji.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import type { TurnOutcome, TurnRequest } from "../src/harness/types.ts";
 import { callTool, type ToolReply } from "./fixtures/skishes-tools.ts";
@@ -114,12 +114,47 @@ describe("Custom emoji", () => {
   });
 
   test("a very large set keeps the newest meanings and lists the rest by name", () => {
-    const emoji = Array.from({ length: 60 }, (_, index) => ({ name: `emoji-${index}`, description: "m".repeat(200), createdAt: index }));
-    const text = customEmojiInstructions(emoji);
+    const emoji = Array.from({ length: 60 }, (_, index) => ({ name: `emoji-${index}`, description: "m".repeat(200), createdAt: index, addedBy: "sam" }));
+    const text = customEmojiInstructions(emoji, "sam");
     expect(text.length).toBeLessThan(7_500);
     expect(text).toContain("- :emoji-59: m");
     expect(text).toContain(":emoji-0:");
     expect(text).not.toContain("- :emoji-0:");
-    expect(customEmojiInstructions([])).toBe("");
+    expect(customEmojiInstructions([], "sam")).toBe("");
+
+    const many = Array.from({ length: 300 }, (_, index) => ({ name: `e${index}`.padEnd(40, "x"), description: "", createdAt: index, addedBy: "sam" }));
+    const names = customEmojiInstructions(many, "sam");
+    expect(names.length).toBeLessThan(3_600);
+    expect(names).toMatch(/, and \d+ more$/);
+  });
+
+  test("an agent reads only the meanings that its own person or the host owner wrote", () => {
+    const emoji = ["default", "sam", "kim"].map((addedBy, createdAt) => ({ name: `by-${addedBy}`, description: `meaning of ${addedBy}`, createdAt, addedBy }));
+    const text = customEmojiInstructions(emoji, "sam");
+    expect(text).toContain("- :by-default: meaning of default");
+    expect(text).toContain("- :by-sam: meaning of sam");
+    expect(text).toContain(":by-kim:");
+    expect(text).not.toContain("meaning of kim");
+
+    const { app } = startHost();
+    const picture = { mimeType: "image/png", image: new Uint8Array([1]) };
+    app.store.addEmoji({ name: "by-kim", description: "meaning of kim", addedBy: "kim", ...picture });
+    expect(explainReaction(app.store, ":by-kim:", "sam")).toBe(":by-kim:");
+    expect(explainReaction(app.store, ":by-kim:", "kim")).toBe(":by-kim: (meaning of kim)");
+  });
+
+  test("a person and a host can add only so many emoji", async () => {
+    const { app, client } = startHost();
+    const fill = (from: number, to: number, addedBy: string) => {
+      for (let n = from; n < to; n++) app.store.addEmoji({ name: `e-${n}`, description: "", mimeType: "image/png", image: new Uint8Array([1]), addedBy });
+    };
+    const add = () => statusOf(client.addEmoji({ name: "one-more", description: "", image: picture() }));
+    fill(0, 100, "default");
+    expect(await add()).toBe(409);
+    await client.deleteEmoji("e-0");
+    fill(100, 301, "sam");
+    expect(await add()).toBe(409);
+    await client.deleteEmoji("e-1");
+    expect(await add()).toBe(200);
   });
 });

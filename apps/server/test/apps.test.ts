@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { MAX_APP_NAME_LENGTH, SkishesClient, type AppRecord, type StreamEvent } from "@skishes/protocol";
 import { type App } from "../src/app.ts";
 import { resolvePaths } from "../src/config.ts";
-import { SCHEMA_VERSION, Store } from "../src/store.ts";
+import { MAX_APP_VERSIONS, SCHEMA_VERSION, Store } from "../src/store.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { browserClient } from "./fixtures/browser-client.ts";
 import { callTool } from "./fixtures/skishes-tools.ts";
@@ -17,6 +17,41 @@ import { EventBus } from "../src/bus.ts";
 import { lstatSync, renameSync, unlinkSync } from "node:fs";
 
 const hosts = testHosts();
+
+test("a flood of pages stays within the limits, and does not push out a page that Skishes knows", async () => {
+  const { app, client, workspace } = start();
+  writeApp(workspace, "zoo", "<title>Zoo</title>");
+  await turn(app, client, "make a page");
+  for (let n = 0; n < 250; n++) writeApp(workspace, `a-${n}`, `<title>${n}</title>`);
+  const pages = await client.listApps("default");
+  expect(pages).toHaveLength(200);
+  expect(pages.map((page) => page.slug)).toContain("zoo");
+});
+
+test("large pages stop at a total size", async () => {
+  const { client, workspace } = start();
+  const big = "x".repeat(4.9 * 1024 * 1024);
+  for (let n = 0; n < 12; n++) writeApp(workspace, `big-${n}`, `${n}${big}`);
+  expect((await client.listApps("default")).length).toBe(10);
+});
+
+test("old versions of a page go once it has too many, and its latest one stays", () => {
+  const store = new Store(":memory:");
+  const add = (slug: string, html: string) => store.addAppVersion({ personId: "default", agentId: "a", slug, sha256: html.slice(0, 9), html, author: "agent", note: "" });
+  add("still", "one version");
+  for (let n = 1; n <= MAX_APP_VERSIONS + 5; n++) add("busy", `version ${n}`);
+  const versions = store.listAppVersions("default", "a", "busy").map((item) => item.version);
+  expect(versions).toHaveLength(MAX_APP_VERSIONS);
+  expect([versions[0], versions.at(-1)]).toEqual([MAX_APP_VERSIONS + 5, 6]);
+
+  // 60 versions of 5 MB pass the total for one agent. The old ones go before the page with one version.
+  const big = "y".repeat(5 * 1024 * 1024);
+  for (let n = 0; n < 60; n++) add("large", `${n}${big}`);
+  expect(store.listAppVersions("default", "a", "large")).toHaveLength(49);
+  expect(store.listAppVersions("default", "a", "still")).toHaveLength(1);
+  expect(store.listAppVersions("default", "a", "busy")).toHaveLength(1);
+  store.close();
+}, 30_000);
 
 function start(home?: string) {
   const harness = new FakeHarness();

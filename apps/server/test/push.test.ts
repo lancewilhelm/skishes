@@ -8,6 +8,8 @@ import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { buildVapidAuthHeader, encryptWebPushPayload, generateVapidKeyPair } from "../src/push.ts";
 import { FileDeviceKeys } from "../src/vault.ts";
+import { Store } from "../src/store.ts";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -296,6 +298,60 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
     await until(() => sent.length === 2);
     const recovery = JSON.parse(decryptAes128Gcm(sent[1]!.body, keys.ecdh, keys.authBuf));
     expect(recovery.body).toContain("working again");
+  });
+
+  test("a device gets notifications only while the sign-in that added it lasts", async () => {
+    const { app, url, client: first } = startPushApp();
+    const password = "owner-secret-password";
+    const signIn = async (secret = password) => {
+      const { token } = await new SkishesClient(url).login({ username: "owner", password: secret, mode: "cli" });
+      return new SkishesClient(url, undefined, { token: token! });
+    };
+    const add = (client: SkishesClient, name: string) => {
+      const keys = makeSubscriberKeys();
+      return client.subscribePush({ endpoint: `https://fcm.googleapis.com/${name}`, keys: { p256dh: keys.p256dh, auth: keys.auth } });
+    };
+    const devices = () => app.store.listPushSubscriptions("default").map((sub) => sub.endpoint.split("/").at(-1)!).sort();
+
+    // A device from before sign-in was on belongs to no session, so a new password stops it.
+    await add(first, "early");
+    expect(devices()).toEqual(["early"]);
+    await first.updateAccount({ username: "owner", newPassword: password });
+    expect(devices()).toEqual([]);
+
+    const phone = await signIn();
+    const laptop = await signIn();
+    await add(phone, "phone");
+    await add(laptop, "laptop");
+    expect(devices()).toEqual(["laptop", "phone"]);
+    await phone.logout();
+    expect(devices()).toEqual(["laptop"]);
+
+    // Changing the password on the laptop signs out every other session.
+    const thief = await signIn();
+    await add(thief, "thief");
+    await laptop.updateAccount({ currentPassword: password, newPassword: "another-secret-password" });
+    expect(devices()).not.toContain("thief");
+
+    // Signing in again continues a device that this person added, and never one that was removed.
+    const again = await signIn("another-secret-password");
+    await again.resumePush("https://fcm.googleapis.com/phone");
+    expect(devices()).toContain("phone");
+    await again.unsubscribePush({ endpoint: "https://fcm.googleapis.com/phone" });
+    await again.resumePush("https://fcm.googleapis.com/phone");
+    expect(devices()).not.toContain("phone");
+  });
+
+  test("a device that an older Skishes added keeps working after the update", () => {
+    const path = join(mkdtempSync(join(tmpdir(), "skishes-push-")), "skishes.db");
+    const old = new Store(path);
+    old.db.run("ALTER TABLE push_subscriptions DROP COLUMN session_id");
+    old.db.run("INSERT INTO push_subscriptions (id, person_id, endpoint, p256dh, auth, label, created_at, last_used_at) VALUES ('a', 'default', 'https://fcm.googleapis.com/a', 'k', 'a', NULL, 1, NULL)");
+    old.db.run("PRAGMA user_version = 54");
+    old.close();
+    const updated = new Store(path);
+    expect(updated.listPushSubscriptions("default").map((sub) => sub.id)).toEqual(["a"]);
+    updated.close();
   });
 
   test("says only that a private Skish sent a message, with no name and no text", async () => {

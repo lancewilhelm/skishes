@@ -1971,7 +1971,7 @@ export class ChatService {
     if (reactions.length) {
       const list = reactions
         .map(({ emoji, text, card }) => {
-          const reaction = emoji.map((item) => explainReaction(this.store, item)).join(" and ");
+          const reaction = emoji.map((item) => explainReaction(this.store, item, thread.personId)).join(" and ");
           if (card?.kind !== "report") return `${reaction} to your message: "${excerpt(text)}"`;
           const run = this.store.getThread(card.threadId);
           const name = run && run.personId === thread.personId ? `"${run.title}"` : "a scheduled run";
@@ -2195,7 +2195,7 @@ export class ChatService {
         base.text,
         ...(thread.reportDraft ? [SCHEDULED_REPORT_INSTRUCTIONS] : []),
         ...(isMcpToolEnabled("react", agent.tools) && answersInApp(thread.source, trigger)
-          ? [REACTION_INSTRUCTIONS, customEmojiInstructions(this.store.listEmoji())].filter(Boolean)
+          ? [REACTION_INSTRUCTIONS, customEmojiInstructions(this.store.listEmoji(), thread.personId)].filter(Boolean)
           : []),
         ...(isMcpToolEnabled("message_agent", agent.tools) && !shared && !thread.temporary && answersInApp(thread.source, trigger)
           ? this.coworkerInstructions(agent, threadId, trigger, !options.voiceCallId)

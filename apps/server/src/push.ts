@@ -276,7 +276,8 @@ export class PushService {
     };
   }
 
-  subscribe(personId: string, input: SubscribePushRequest): PushSubscriptionSummary {
+  /** Adds a device. It gets notifications only while the sign-in `sessionId` lasts, or always on a host without sign-in. */
+  subscribe(personId: string, input: SubscribePushRequest, sessionId: string | null = null): PushSubscriptionSummary {
     const endpoint = validateEndpoint(input.endpoint);
     const p256dh = validateBase64UrlKey(input.keys?.p256dh, 65, "p256dh", true);
     const auth = validateBase64UrlKey(input.keys?.auth, 16, "auth", false);
@@ -289,9 +290,17 @@ export class PushService {
       p256dh,
       auth,
       label,
+      sessionId,
     });
     this.options.bus.publish({ type: "push.changed" }, personId);
     return toSummary(saved);
+  }
+
+  /** Continues notifications on a device that the person added before, after they signed in on it again. */
+  resume(personId: string, endpoint: string, sessionId: string | null): void {
+    if (this.options.store.resumePushSubscription(personId, endpoint, sessionId)) {
+      this.options.bus.publish({ type: "push.changed" }, personId);
+    }
   }
 
   unsubscribe(personId: string, target: UnsubscribePushRequest): void {
