@@ -1383,11 +1383,15 @@ point the host runs as a service on the owner's MacBook or Linux box.
      edit has the full answer and a one-line step summary, and long answers split at the
      platform's limit. Inbound images and files become attachments.
    - Approval cards in a bot conversation have **Approve** and **Reject** buttons and also
-     appear in the web app. Answering in either place settles both.
+     appear in the web app. Answering in either place settles both. A card shows all of its
+     text. When that does not fit in one message (2,000 characters on Discord, 3,900 on Slack), the
+     card is cut, has no buttons, and says to open Skishes to read all of it and answer.
+   - Bot messages show no link previews, because a preview makes the platform fetch the address.
+     The bot's Slack token goes only to files on Slack's own HTTPS addresses.
    - Memory proposals from a bot's answer, or from a scheduled run whose result goes to the
      bot, follow it as cards with **Approve** and **Reject**: one card for each proposal, at
-     most five for one answer. A card names the block and the action and quotes the text, cut
-     to fit Discord's 2,000 characters. Answering in either place settles both, and the card
+     most five for one answer. A card names the block and the action and quotes the text.
+     Answering in either place settles both, and the card
      changes to "Saved" or "Not saved". Editing the text before saving needs the web app.
    - **Send scheduled task results** delivers the agent's finished scheduled tasks to the
      bot's direct message. It is off by default. If a reply arrives before the platform
@@ -3047,6 +3051,8 @@ A private Skish is sealed in both directions.
   scheduled report.
 - **Search:** the search dialog and `/api/search/messages` include it only in a session that has
   unlocked it.
+- **Thread titles:** its threads keep the start of their first message as the title. Skishes never
+  sends them to the title model, which may be on another provider than the Skish.
 - **Usage:** its stats are in the vault, so Usage leaves it out.
 - **CLI:** `skishes ask` and `skishes chat` ask for the passcode without showing it, and ask again
   when the Skish locks during `skishes chat`. A message without `--agent` goes to the first Skish

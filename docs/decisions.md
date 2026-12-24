@@ -20,6 +20,32 @@ how Skishes is built or used. Newest first.
 - **Limits:** 100 emoji for each person and 300 for each host. 200 pages and 50 MB of them for each agent.
   200 versions of each page and 250 MB of versions for each agent, after which the oldest go first.
 
+## 2026-12-23. Bot cards show all of what they ask, and an answer cannot hold a form
+
+**A security review found ways for hostile text to hide in a bot's card, to leave through a bot's
+message, and to stay in the web app too long.**
+
+- **A bot card with buttons shows its whole text.** A long memory was cut at 700 characters, so its end could
+  be approved unread. A card that is too long for one message now has no buttons and points to Skishes. We chose
+  this over a card in several messages, because the buttons could then stand far from the text.
+- **Bots send no link previews.** Discord and Slack fetch a previewed address at once, so an answer that outside
+  content steered could send data to a site with no click.
+- **The Slack token goes only to Slack.** The person who adds a remote file chooses its address. Skishes now
+  checks that address, and each redirect, before it sends the token.
+- **Answers cannot hold forms or the app's own markers.** Task list checkboxes stay. The page's policy also
+  stops a form from being sent to another site.
+- **Locking and signing out remove everything.** The web app remembers which Skish each loaded thread belongs
+  to, so a lock removes them all. Signing out clears the page before it leaves, and a page that the browser kept
+  checks its sign-in when it is shown again.
+
+## 2026-12-23. A private Skish's threads never go to the title model
+
+**A thread with a private Skish keeps the start of its first message as its title.** Before, the first
+message and the start of the answer went to the title model, which the host owner sets for the whole host
+and which can be on another provider than the Skish. Someone who runs a private Skish on a local model
+would not expect that. The Skish's own model could write the title instead, but that is one more request
+for little gain, and a person can still rename the thread.
+
 ## 2026-12-23. Outside content cannot rewrite a Skish without a card, and hostile text cannot freeze the host
 
 **A security review found that a chat approved more than the person asked for, and that three text

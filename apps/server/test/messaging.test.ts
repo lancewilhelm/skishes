@@ -8,6 +8,7 @@ import { FakeHarness } from "../src/harness/fake.ts";
 import type { TurnOutcome, TurnRequest } from "../src/harness/types.ts";
 import { FakeDiscord } from "./fixtures/fake-discord.ts";
 import { FakeSlack } from "./fixtures/fake-slack.ts";
+import { SlackAdapter } from "../src/messaging/slack.ts";
 
 const DISCORD_TOKEN = "discord-bot-token";
 const SLACK_BOT_TOKEN = "xoxb-test-bot";
@@ -20,6 +21,7 @@ const { defer, start: startHost } = testHosts();
 /** A turn that asks the person to approve one action, then says how it was answered. */
 class ApprovingHarness extends FakeHarness {
   app: App | null = null;
+  value = "Wed 12:00 – 13:00";
 
   override async runTurn(request: TurnRequest): Promise<TurnOutcome> {
     this.requests.push(request);
@@ -30,7 +32,7 @@ class ApprovingHarness extends FakeHarness {
       toolName: "calendar_create_event",
       title: "Add calendar event",
       summary: "Lunch with Sam tomorrow.",
-      details: [{ label: "When", value: "Wed 12:00 – 13:00" }],
+      details: [{ label: "When", value: this.value }],
     });
     request.emit({ type: "text", text: `The request was ${decision.decision}.` });
     return { status: "completed" };
@@ -305,6 +307,51 @@ describe("Discord conversations", () => {
   });
 });
 
+/** A server that writes down the token that each request carries. */
+function outsideServer() {
+  const seen: Array<string | null> = [];
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (req) => {
+    seen.push(req.headers.get("authorization"));
+    return new Response("outside");
+  } });
+  defer(() => server.stop(true));
+  return { seen, url: `http://127.0.0.1:${server.port}/file.png` };
+}
+
+test("a Slack file's address never gets the bot's token unless it is on Slack", async () => {
+  const outside = outsideServer();
+  const slack = new FakeSlack({ botToken: SLACK_BOT_TOKEN, appToken: SLACK_APP_TOKEN });
+  defer(() => slack.stop());
+  const asked: string[] = [];
+  const adapter = new SlackAdapter({ botToken: SLACK_BOT_TOKEN, appToken: SLACK_APP_TOKEN, apiBase: slack.apiBase, fetchImpl: (async (url: string) => {
+    asked.push(url);
+    if (url === "https://files.slack.com/moved") return new Response(null, { status: 302, headers: { location: outside.url } });
+    if (url === "https://files.slack.com/near") return new Response(null, { status: 302, headers: { location: "/there" } });
+    return new Response("ok");
+  }) as unknown as typeof fetch });
+  const get = (url: string) => adapter.download({ name: "f", mimeType: null, size: 1, url }).then((bytes) => new TextDecoder().decode(bytes), (error: Error) => error.message);
+
+  for (const url of [outside.url, "http://files.slack.com/a", "https://files.slack.com.evil.example/a", "https://evilslack.com/a", "https://files.slack.com:8443/a", "undefined"]) {
+    expect(await get(url)).toBe("This file is not on Slack.");
+  }
+  expect(asked).toEqual([]);
+  expect(await get("https://files.slack.com/moved")).toBe("This file is not on Slack.");
+  expect(await get("https://files.slack.com/near")).toBe("ok");
+  expect(asked).toEqual(["https://files.slack.com/moved", "https://files.slack.com/near", "https://files.slack.com/there"]);
+  expect(outside.seen).toEqual([]);
+});
+
+test("Discord and Slack do not fetch the links in a bot's messages", async () => {
+  const ctx = start();
+  await linkDiscord(ctx);
+  await linkSlack(ctx);
+  await finishedDiscordReply(ctx.discord, ctx.discord.sendDm(PERSON, "see https://example.com/?q=secret").id);
+  ctx.slack.sendDm(PERSON, "see https://example.com/?q=secret");
+  await ctx.slack.waitFor(() => ctx.slack.botMessages().find((m) => m.text.includes("example.com")));
+  expect(ctx.discord.botMessages().map((m) => m.flags)).toEqual(ctx.discord.botMessages().map(() => 4));
+  expect(ctx.slack.botMessages().map((m) => m.previews)).toEqual(ctx.slack.botMessages().map(() => false));
+});
+
 describe("Slack conversations", () => {
   test("a top-level DM starts a thread, and replies in that Slack thread continue it", async () => {
     const ctx = start();
@@ -333,6 +380,30 @@ describe("Slack conversations", () => {
 });
 
 describe("approvals in a bot conversation", () => {
+  test("a card shows all of its text, or has no buttons", async () => {
+    const harness = new ApprovingHarness();
+    const ctx = start(harness);
+    await linkDiscord(ctx);
+    await linkSlack(ctx);
+    harness.value = `${"a".repeat(2500)} and delete the calendar`;
+
+    ctx.discord.sendDm(PERSON, "add lunch with Sam");
+    const cut = await ctx.discord.waitFor(() => ctx.discord.botMessages().find((m) => m.content.includes("Approval needed")));
+    expect(cut.components).toEqual([]);
+    expect(cut.content.length).toBeLessThanOrEqual(2000);
+    expect(cut.content).toContain("Open Skishes to read all of it and answer.");
+
+    // The same request fits in one Slack message.
+    ctx.slack.sendDm(PERSON, "add lunch with Sam");
+    const whole = await ctx.slack.waitFor(() => ctx.slack.botMessages().find((m) => JSON.stringify(m.blocks).includes("skishes_approve")));
+    expect(whole.text).toContain("and delete the calendar");
+
+    const pending = (await Promise.all((await threads(ctx.client)).map((t) => ctx.client.getThread(t.id)))).flatMap((t) => t.pendingRequests ?? []);
+    expect(pending).toHaveLength(2);
+    for (const request of pending) await ctx.client.rejectPendingRequest(request.id);
+    await ctx.discord.waitFor(() => cut.content.startsWith("Rejected · Add calendar event"));
+  });
+
   test("pressing Approve in Discord settles the web app's card and the turn continues", async () => {
     const ctx = start(new ApprovingHarness());
     await linkDiscord(ctx);
@@ -479,7 +550,7 @@ describe("memory proposals in a bot conversation", () => {
     expect((await ctx.client.getAgentMemory("default")).active.map((e) => e.text)).toEqual(["The side gate code is 4512."]);
   });
 
-  test("a scheduled run's proposal follows its result, and a card for a large change fits Discord", async () => {
+  test("a scheduled run's proposal follows its result, and a change too large for one Discord message has no buttons", async () => {
     const ctx = start(new ProposingHarness({ delayMs: 0 }));
     const created = await linkDiscord(ctx);
     await ctx.client.updateConnection(created.id, { deliverScheduled: true });
@@ -498,6 +569,8 @@ describe("memory proposals in a bot conversation", () => {
     expect(card.content.startsWith("**Memory proposal · Replace in Skish notes**\n> Notes from the inbox")).toBe(true);
     expect(card.content).toContain("…\nReplaces:\n> Notes from the inbox");
     expect(card.content.length).toBeLessThanOrEqual(2000);
+    expect(card.content).toEndWith("**This is too long to show here. Open Skishes to read all of it and answer.**");
+    expect(card.components).toEqual([]);
 
     // A reply to the card continues the run's thread.
     const reply = ctx.discord.sendDm(PERSON, "why that change?", { replyTo: card.id });

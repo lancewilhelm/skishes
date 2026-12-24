@@ -18,6 +18,14 @@ DOMPurify.addHook("afterSanitizeAttributes", (node) => {
   }
 });
 
+// A reply must not hold a working form, because one could ask for a password and send it to another
+// site. Only the checkboxes that Markdown makes for a task list stay, and nobody can press those.
+DOMPurify.addHook("uponSanitizeElement", (node, data) => {
+  if (data.tagName !== "input") return;
+  const input = node as Element;
+  if (input.getAttribute("type") !== "checkbox" || !input.hasAttribute("disabled")) input.remove();
+});
+
 /** Marks a placeholder for an external image. Its value is the image URL. */
 export const EXTERNAL_IMAGE_ATTR = "data-external-image";
 
@@ -220,8 +228,10 @@ function linkMentions(body: HTMLElement, agents: readonly MentionedAgent[]): voi
 function markdownBody(text: string, loadedImages: ReadonlySet<string>): HTMLElement {
   const html = DOMPurify.sanitize(marked.parse(text, { async: false }), {
     USE_PROFILES: { html: true },
-    FORBID_TAGS: ["style"],
-    FORBID_ATTR: ["style", "srcset", "background"],
+    FORBID_TAGS: ["style", "form", "button", "select", "option", "textarea"],
+    FORBID_ATTR: ["style", "srcset", "background", "action", "formaction"],
+    // Skishes marks its own elements with data attributes, such as the button that loads an image.
+    ALLOW_DATA_ATTR: false,
   });
   // DOMParser documents are inert, so nothing here fetches a resource.
   const body = new DOMParser().parseFromString(html, "text/html").body;

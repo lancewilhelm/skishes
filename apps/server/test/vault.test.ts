@@ -208,6 +208,25 @@ describe("vaults", () => {
     expect(filesContaining(home, "Keep my journal private")).toEqual([]);
   });
 
+  test("a private Skish's thread keeps the start of its first message, and never reaches the title model", async () => {
+    const fake = new FakeHarness();
+    fake.completion = () => "A title from the model";
+    const { app, client } = await startSignedIn({
+      harnessOverride: "fake",
+      harnesses: [fake],
+      deviceKeys: new FileDeviceKeys(join(tempHome(), "device-key")),
+    });
+    await client.updateTitleSettings({ harness: "fake" });
+    const { agent } = await client.createLockedAgent(NEW_AGENT, PASSPHRASE);
+    const thread = await client.createThread({ agentId: agent.id });
+    await client.sendMessage(thread.id, "Something only for you");
+    await app.chat.waitForThread(thread.id);
+    // A title request would run after the answer finishes.
+    await Bun.sleep(20);
+    expect((await client.getThread(thread.id)).thread.title).toBe("Something only for you");
+    expect(fake.completions).toEqual([]);
+  });
+
   test("opens a vault again with the passcode, after a restart", async () => {
     const first = await start();
     const { agent } = await first.client.createLockedAgent(NEW_AGENT, PASSPHRASE);
