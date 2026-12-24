@@ -613,6 +613,8 @@ through the host's proxy, with the person's local-network grants.
   preference ([memory.md](memory.md#when-a-message-conflicts-with-a-saved-preference)), appears
   only in conversations whose memory snapshot has entries, so it changes no more often than the
   snapshot itself.
+  Each Claude Subscription request marks its newest message as a cache breakpoint, because
+  Skishes' messages replace the ones that Claude Code would mark.
   The chat loop sends the enabled tools that most turns use with their full definitions. See the [agent benchmark findings](research/agent-benchmark-findings.md).
 - **Tools on request.** Rarely used tools stay out of each request's definitions, in groups:
   `profile`, `coworkers`, `images`, `secrets`, `connections`, `skill_editing`, and

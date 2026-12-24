@@ -60,8 +60,12 @@ assert.equal(settings.fastMode, false);
 const extraBody = JSON.parse(settings.env.CLAUDE_CODE_EXTRA_BODY);
 assert.equal("cache_control" in extraBody, false);
 assert.equal("max_tokens" in extraBody, false);
-assert.equal(JSON.stringify(extraBody).includes("cache_control"), false);
 const { messages, tools } = extraBody;
+// Only the newest block carries a cache breakpoint. Claude Code adds its own, and the API allows four.
+const newest = messages.at(-1).content.at(-1);
+assert.deepEqual(newest.cache_control, { type: "ephemeral" });
+delete newest.cache_control;
+assert.equal(JSON.stringify(extraBody).includes("cache_control"), false);
 assert(tools.some((tool: { name: string }) => tool.name === "read_file"));
 if (args.includes("api-error")) {
   // Claude Code reports an API rejection as a synthetic assistant message with an error code.
