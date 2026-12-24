@@ -351,6 +351,58 @@ test("a host owner adds, renames, and removes OpenAI-compatible endpoints throug
     .toEqual([{ id: two.id, label: "Groq-like" }]);
 });
 
+test("an endpoint adds its extra parameters to each request, and its context window wins over the server's", async () => {
+  const { store, settings, workspace } = tempStore();
+  const parameters = { temperature: 0.6, chat_template_kwargs: { enable_thinking: false } };
+  const id = settings.addEndpoint({ name: "Workstation", baseUrl: "http://127.0.0.1:9/v1", tools: true, contextWindow: 32_768, parameters });
+  const posted: Array<Record<string, unknown>> = [];
+  let listed = true;
+  const provider = new ApiModelProvider(id, settings, (async (input, init) => {
+    if (String(input).endsWith("/models")) {
+      return listed ? Response.json({ data: [{ id: "qwen", max_model_len: 262_144 }] }) : new Response(null, { status: 404 });
+    }
+    posted.push(JSON.parse(String(init?.body)));
+    return events([
+      { model: "qwen", choices: [{ index: 0, delta: { content: "Ready." }, finish_reason: "stop" }] },
+      { choices: [], usage: { prompt_tokens: 120, completion_tokens: 6 } },
+      "[DONE]",
+    ]);
+  }) as typeof fetch);
+  const loop = new ChatGptLoopAdapter({ provider, history: store });
+  const turn = () => loop.runTurn(turnRequest({ input: "Hi", cwd: workspace }));
+  const window = async () => (await turn()).report?.usage?.contextWindow;
+
+  expect(await window()).toBe(32_768);
+  expect(posted[0]).toMatchObject({ ...parameters, model: "qwen", stream: true });
+  expect(posted[0]!.tools).toBeArray();
+
+  // Other edits keep both settings, and null clears them.
+  expect(settings.configure(id, { name: "GPU box" })).toMatchObject({ contextWindow: 32_768, parameters });
+  expect(settings.configure(id, { contextWindow: null, parameters: null })).not.toContainAnyKeys(["contextWindow", "parameters"]);
+  expect(await window()).toBe(262_144);
+  expect(posted[1]).not.toContainAnyKeys(["temperature", "chat_template_kwargs"]);
+
+  // The window also covers a default model that the server does not list.
+  listed = false;
+  settings.configure(id, { model: "unlisted", contextWindow: 8_000 });
+  expect(await window()).toBe(8_000);
+});
+
+test("an endpoint refuses parameters that Skishes sets itself, and settings of the wrong shape", () => {
+  const { settings } = tempStore();
+  const id = settings.addEndpoint({ name: "Workstation", baseUrl: "http://127.0.0.1:9/v1" });
+  for (const key of ["model", "messages", "stream", "stream_options", "tools", "tool_choice"]) {
+    expect(() => settings.configure(id, { parameters: { temperature: 1, [key]: null } })).toThrow(`Skishes sets ${key} itself`);
+  }
+  for (const parameters of [[], "temperature", 1]) expect(() => settings.configure(id, { parameters })).toThrow("must be a JSON object");
+  expect(() => settings.configure(id, { parameters: { stop: "x".repeat(9_000) } })).toThrow("too long");
+  for (const contextWindow of [0, 999, 1_000.5, 10_000_001, "32768"]) {
+    expect(() => settings.configure(id, { contextWindow })).toThrow("whole number of tokens");
+  }
+  expect(() => settings.configure("openai", { apiKey: "fixture", parameters: { temperature: 1 } })).toThrow("Only endpoints");
+  expect(settings.describe(id)).toEqual({ name: "Workstation", baseUrl: "http://127.0.0.1:9/v1", hasKey: false, tools: false });
+});
+
 test("a saved Local model becomes the first endpoint and keeps its ID, agents, and sessions", async () => {
   const root = tempHome();
   const local = fakeEndpoint(["fixture"], "Local model replied.");

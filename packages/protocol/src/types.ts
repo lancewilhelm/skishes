@@ -1161,7 +1161,20 @@ export interface ModelProviderConfiguration {
   baseUrl?: string;
   model?: string;
   tools?: boolean;
+  /** The context window in tokens that the host owner gave for an endpoint's models. */
+  contextWindow?: number;
+  /** Fields that Skishes adds to each request to an endpoint, such as `temperature`. */
+  parameters?: Record<string, unknown>;
 }
+
+/**
+ * Request fields that Skishes sets itself, so an endpoint's extra parameters cannot name them.
+ * The agent loop depends on each one.
+ */
+export const RESERVED_ENDPOINT_PARAMETERS = ["model", "messages", "stream", "stream_options", "tools", "tool_choice"] as const;
+
+/** The context windows, in tokens, that an endpoint accepts. */
+export const ENDPOINT_CONTEXT_WINDOW_RANGE = { min: 1_000, max: 10_000_000 } as const;
 
 export interface ConfigureModelProvider {
   apiKey?: string;
@@ -1170,6 +1183,10 @@ export interface ConfigureModelProvider {
   baseUrl?: string;
   model?: string;
   tools?: boolean;
+  /** Only for endpoints. Null goes back to the window that the server reports. */
+  contextWindow?: number | null;
+  /** Only for endpoints. Null or an empty object removes the saved parameters. */
+  parameters?: Record<string, unknown> | null;
 }
 
 /** What removing an endpoint changed. Agents, tasks, and conversations that used it move to `movedTo`. */

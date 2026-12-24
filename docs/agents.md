@@ -218,8 +218,21 @@ images. You can add as many endpoints as you like, and each one is its own provi
 "Local model" that you set up before named endpoints becomes the first endpoint, and its agents
 keep using it.
 
-**Edit endpoint** changes an endpoint's name, address, key, model, or tool switch. A new address
-forgets the saved key. **Remove endpoint** moves the Skishes, conversations, and scheduled tasks
+An endpoint also has two optional settings under **Advanced**, which apply to every model on it:
+
+- **Context window in tokens** tells Skishes how much the models can hold, so that it summarizes a
+  long conversation in time. Set it when the server loads a model with less context than the model
+  allows, or when the server does not report a size, as with Ollama. Leave it empty to use the size
+  that the server reports.
+- **Extra request parameters** is a JSON object that Skishes adds to every request, such as
+  `{"temperature": 0.6, "top_p": 0.95}`. Servers accept different parameters. For example,
+  `{"chat_template_kwargs": {"enable_thinking": false}}` turns off thinking in llama.cpp for models
+  that support it. Skishes sets the model, messages, streaming, and tools itself, so the object
+  cannot change those.
+
+To use different settings for two models on one server, add the server twice under two names.
+
+**Edit endpoint** changes any of these settings. A new address forgets the saved key. **Remove endpoint** moves the Skishes, conversations, and scheduled tasks
 that used it to the default provider and its default model. The confirmation names those Skishes
 first. A server that loads models on demand, such as llama-swap, can take a minute or two to
 answer the first message, and Skishes waits for it. Skishes saves API keys on the host and uses

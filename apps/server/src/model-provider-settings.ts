@@ -1,4 +1,7 @@
-import { isEndpointId, MODEL_PROVIDER_IDS, type ModelProviderConfiguration, type ModelProviderId } from "@skishes/protocol";
+import {
+  ENDPOINT_CONTEXT_WINDOW_RANGE, isEndpointId, MODEL_PROVIDER_IDS, RESERVED_ENDPOINT_PARAMETERS,
+  type ModelProviderConfiguration, type ModelProviderId,
+} from "@skishes/protocol";
 import { SecretStore } from "./secrets.ts";
 
 export interface StoredModelProvider {
@@ -8,7 +11,13 @@ export interface StoredModelProvider {
   baseUrl?: string;
   model?: string;
   tools?: boolean;
+  /** The context window in tokens for an endpoint's models, which wins over what the server reports. */
+  contextWindow?: number;
+  /** Extra fields for each request to an endpoint. */
+  parameters?: Record<string, unknown>;
 }
+
+const MAX_PARAMETERS_LENGTH = 8_192;
 
 export class ModelProviderInputError extends Error {}
 
@@ -44,7 +53,7 @@ export class ModelProviderSettings {
   }
 
   describe(id: string): ModelProviderConfiguration {
-    const { apiKey, name, baseUrl, model, tools } = this.get(id);
+    const { apiKey, name, baseUrl, model, tools, contextWindow, parameters } = this.get(id);
     const endpointName = isEndpointId(id) ? name ?? LEGACY_ENDPOINT_NAME : undefined;
     return {
       hasKey: Boolean(apiKey),
@@ -52,6 +61,8 @@ export class ModelProviderSettings {
       ...(baseUrl === undefined ? {} : { baseUrl }),
       ...(model === undefined ? {} : { model }),
       ...(tools === undefined ? {} : { tools }),
+      ...(contextWindow === undefined ? {} : { contextWindow }),
+      ...(parameters === undefined ? {} : { parameters }),
     };
   }
 
@@ -75,6 +86,11 @@ export class ModelProviderSettings {
     }
     if (input.baseUrl !== undefined && !endpoint) throw new ModelProviderInputError("Only endpoints use a custom base URL.");
     if (input.name !== undefined && !endpoint) throw new ModelProviderInputError("Only endpoints have a name.");
+    if (!endpoint && (input.contextWindow !== undefined || input.parameters !== undefined)) {
+      throw new ModelProviderInputError("Only endpoints have a context window setting and extra request parameters.");
+    }
+    const contextWindow = input.contextWindow === undefined ? current.contextWindow : endpointContextWindow(input.contextWindow);
+    const parameters = input.parameters === undefined ? current.parameters : endpointParameters(input.parameters);
     const name = endpoint ? this.endpointName(id, input.name, current.name) : undefined;
     const baseUrl = endpoint ? endpointBaseUrl(input.baseUrl ?? current.baseUrl) : undefined;
     // A key belongs to its server, so a new address forgets the old key.
@@ -84,6 +100,8 @@ export class ModelProviderSettings {
     const next: StoredModelProvider = {
       ...(apiKey ? { apiKey } : {}), ...(name ? { name } : {}), ...(baseUrl ? { baseUrl } : {}), ...(model ? { model } : {}),
       ...(endpoint ? { tools: input.tools === true || (input.tools === undefined && current.tools === true) } : {}),
+      ...(contextWindow === undefined ? {} : { contextWindow }),
+      ...(parameters === undefined ? {} : { parameters }),
     };
     this.records.set({ key: id, value: JSON.stringify(next) });
     return this.describe(id);
@@ -108,6 +126,27 @@ function optionalString(value: unknown, label: string, limit: number): string | 
   if (value === undefined) return undefined;
   if (typeof value !== "string" || value.length > limit) throw new ModelProviderInputError(`${label} is invalid.`);
   return value.trim();
+}
+
+function endpointContextWindow(value: unknown): number | undefined {
+  if (value === null) return undefined;
+  const { min, max } = ENDPOINT_CONTEXT_WINDOW_RANGE;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
+    throw new ModelProviderInputError(`The context window must be a whole number of tokens from ${min.toLocaleString("en-US")} to ${max.toLocaleString("en-US")}.`);
+  }
+  return value;
+}
+
+function endpointParameters(value: unknown): Record<string, unknown> | undefined {
+  if (value === null) return undefined;
+  if (typeof value !== "object" || Array.isArray(value)) {
+    throw new ModelProviderInputError('Extra request parameters must be a JSON object, such as {"temperature": 0.6}.');
+  }
+  const parameters = value as Record<string, unknown>;
+  const reserved = RESERVED_ENDPOINT_PARAMETERS.filter((key) => Object.hasOwn(parameters, key));
+  if (reserved.length) throw new ModelProviderInputError(`Skishes sets ${reserved.join(", ")} itself. Remove ${reserved.length === 1 ? "it" : "them"} from the extra request parameters.`);
+  if (JSON.stringify(parameters).length > MAX_PARAMETERS_LENGTH) throw new ModelProviderInputError("The extra request parameters are too long.");
+  return Object.keys(parameters).length ? parameters : undefined;
 }
 
 function endpointBaseUrl(value: unknown): string {
