@@ -1263,6 +1263,7 @@ function limitNote({ canAsk, approved }: { canAsk: boolean; approved: string[] }
   return `Private places are blocked until the host owner opens them: hidden files and folders in ${user}` +
     (process.platform === "darwin" ? `, ${user}/Library, the Keychain, and opening or controlling other apps` : ", systemd, the desktop's services, and containers") +
     ". " +
+    (process.platform === "darwin" ? `You cannot make hidden files directly in ${user} either. ` : `You can work in the folders in ${user}, but you cannot make anything directly in it. `) +
     (approved.length ? `These are already open, so use them without asking: ${approved.join(", ")}. ` : "") +
     "When the request needs another one, call request_host_access first, and do not look for another way in. Skishes' own data, sudo, and tools that start their own sandbox never work.";
 }

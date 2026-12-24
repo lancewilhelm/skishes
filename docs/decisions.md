@@ -3,6 +3,29 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-24. A command cannot replace the folders that Skishes gives it
+
+**A security review found that a command could put a link in place of a folder that it may write, and
+that the next command's sandbox then followed the link.** Four rules now stop this:
+
+- **The sandbox keeps each folder in place.** On macOS, a command cannot rename or delete the folders
+  that it was given, or a folder above one. On Linux they are mounts, which cannot be renamed, and
+  the folders above a blocked one are now mounts too.
+- **The host does not follow a link.** An agent's workspace and home folder and an MCP server's folder must be real
+  folders. Skishes records where each granted folder leads in `folder-grants.json`, and refuses a
+  grant that leads elsewhere later. A person who moved a folder writes its new path in `agent.json`.
+  An approved private place opens nothing once a link replaces it.
+- **At the ask level, a command cannot make hidden files in the home folder.** A new `~/.zshenv`
+  would run outside the sandbox. Bubblewrap cannot block a name that does not exist, so on Linux the
+  home folder itself is read-only, and the visible files and folders in it stay writable. The cost is that a
+  command there cannot make `~/new-project`, only `~/projects/new-project`.
+- **All temporary folders share one parent that limited commands cannot open.** Before, one agent could change the
+  files of another agent's running script.
+
+An MCP server's settings can no longer hold variables such as `LD_PRELOAD`, which acted on the sandbox
+program itself. macOS still lets a command read other programs' environment variables, and no sandbox rule
+stops that, so [deployment.md](deployment.md#host-access) says so.
+
 ## 2026-12-23. Endpoints take a context window and extra request parameters
 
 **An OpenAI-compatible endpoint has two new optional settings under Advanced: a context window, and

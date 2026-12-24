@@ -1,9 +1,11 @@
-import { closeSync, constants, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync, writeSync } from "node:fs";
+import { closeSync, constants, mkdirSync, openSync, realpathSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { startCommandProxy, type CommandAccess } from "./command-proxy.ts";
 import type { HostLimits } from "./host-places.ts";
+import { makeHostTemp } from "./host-temp.ts";
 import { bubblewrapHostCommand, bubblewrapShellCommand, LINUX_SCRIPT_PATH } from "./linux-script-runner.ts";
 import { MAC_SCRIPT_PATH, macHostCommand, macShellCommand } from "./mac-script-runner.ts";
+import { existingFolders, ownFolder } from "./real-folders.ts";
 import { RunScopes } from "./run-scope.ts";
 import { bundle, type ScriptRunner } from "./script-runner.ts";
 
@@ -190,23 +192,16 @@ export class AgentShell {
   paths(): ShellPaths {
     if (this.prepared) return this.prepared;
     mkdirSync(this.folders.home, { recursive: true, mode: 0o700 });
-    // Keep the path short and outside every folder that the agent can write.
-    const temp = realpathSync(mkdtempSync(process.platform === "darwin" ? "/private/tmp/skishes-turn-" : "/tmp/skishes-turn-"));
-    const existing = (folders: readonly string[]) => folders.flatMap((folder) => {
-      try {
-        return [realpathSync(folder)];
-      } catch {
-        return [];
-      }
-    });
-    const writable = existing(this.folders.writable);
+    const workspace = ownFolder(this.folders.workspace);
+    const home = ownFolder(this.folders.home);
+    const writable = existingFolders(this.folders.writable);
     this.prepared = {
-      workspace: realpathSync(this.folders.workspace),
-      home: realpathSync(this.folders.home),
-      temp,
+      workspace,
+      home,
+      temp: makeHostTemp("turn"),
       writable,
       // A folder that the agent may write needs no read-only copy.
-      readable: existing(this.folders.readable ?? []).filter((folder) => !writable.includes(folder)),
+      readable: existingFolders(this.folders.readable ?? []).filter((folder) => !writable.includes(folder)),
       network: this.folders.network,
       hostCommands: this.folders.hostCommands === true,
       hostLimited: this.folders.hostCommands === true && this.folders.hostLimited === true,
@@ -228,7 +223,7 @@ export async function prepareProxy(mac: boolean, lan: readonly string[]) {
     }
     return { macPort: proxy.port, url: `http://127.0.0.1:${proxy.port}`, close: proxy.close };
   }
-  const dir = mkdtempSync("/tmp/skishes-proxy-");
+  const dir = makeHostTemp("proxy");
   try {
     const socket = join(dir, "proxy.sock");
     const runtime = realpathSync(process.execPath);

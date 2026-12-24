@@ -451,16 +451,22 @@ goes to the model provider.
 
 - Every hidden file and folder in the service account's home folder, such as `~/.ssh` and `~/.config`.
   Installed tools, such as `~/.bun`, `~/.nvm`, and `~/.local/bin`, are readable but not writable.
+  Commands also cannot make new hidden files there, such as a missing `~/.zshenv`. On Linux, they cannot
+  make anything directly in the home folder, but they can work in the folders that it holds.
 - On macOS, also `~/Library`, the Keychain, the SSH agent, and opening or controlling other apps.
 - On Linux, also the sockets of systemd user services, the desktop, containers, and SSH agents.
+- The sockets that tmux and similar programs keep in the temporary folder, because they reach your open
+  terminals.
 
 When an agent needs one, a card in chat shows the exact place and the agent's reason. You can approve
 it for that answer, always for that agent, or always for all of your agents that ask. **Settings →
 Access** lists the saved ones, each with **Remove**. An agent of another person in the household
 cannot ask, because the files belong to the host owner.
 
+An approval is for the place itself. If a link replaces it later, the approval opens nothing.
+
 **Skishes' own data** (`~/.skishes`) stays blocked at both host levels, apart from the agent's own
-folders. For an agent that can use everything, you can turn off **Block Skishes' own data**.
+folders. So do the temporary folders of other answers and scripts. For an agent that can use everything, you can turn off **Block Skishes' own data**.
 
 Limits to know about:
 
@@ -470,6 +476,9 @@ Limits to know about:
   file that you run later, such as a script in a project.
 - An agent that can use everything can start a program outside the sandbox through launchd or systemd.
   The block on Skishes' data stops accidents there, not a program that sets out to get around it.
+- On macOS, a command can read the environment variables of the account's other programs. No sandbox rule
+  stops it, and it holds for sandboxed commands too. Do not start Skishes, or other programs on the
+  same account, with secrets in environment variables.
 - An agent that had host access before these levels existed keeps everything, including Skishes'
   data, until you change it.
 

@@ -1,5 +1,5 @@
 import type { ShellPaths } from "./agent-shell.ts";
-import type { HostLimits } from "./host-places.ts";
+import { isFolder, type HostLimits } from "./host-places.ts";
 import type { ConfinedPaths } from "./script-runner.ts";
 
 /** Seatbelt rules that mark a run's processes (see run-scope.ts), added at the end of a profile. */
@@ -32,6 +32,14 @@ const PROFILE = `
 (allow network-outbound (remote unix-socket (path-literal (param "SOCKET"))))
 `;
 
+/**
+ * Stops a command from moving or deleting a folder that Skishes gave it, or a folder above one.
+ * Otherwise it could put a link there, and the next command's rules would follow the link.
+ */
+function keepInPlace(params: readonly string[]): string {
+  return `(deny file-write-unlink ${params.map((param) => `(path-ancestors ${param}) (literal ${param})`).join(" ")})\n`;
+}
+
 /** Where a script on macOS finds commands, after the run folder's `skishes`. */
 export const MAC_SCRIPT_PATH = [
   "/Applications/Xcode.app/Contents/Developer/usr/bin",
@@ -62,7 +70,7 @@ export function macSandboxCommand(paths: ConfinedPaths, script: string, marks?: 
       `(allow file-read* file-map-executable (subpath ${readable.join(" ")}))\n`
     : "";
   const bindings = Object.entries(params).flatMap(([key, value]) => ["-D", `${key}=${value}`]);
-  return ["/usr/bin/sandbox-exec", ...bindings, ...(marks?.params ?? []), "-p", PROFILE + reads + (marks?.rules ?? ""), "/bin/sh", "-c", script];
+  return ["/usr/bin/sandbox-exec", ...bindings, ...(marks?.params ?? []), "-p", PROFILE + reads + keepInPlace(['(param "WORKSPACE")', '(param "TEMP")', ...readable]) + (marks?.rules ?? ""), "/bin/sh", "-c", script];
 }
 
 /**
@@ -102,11 +110,12 @@ export function macShellCommand(paths: ShellPaths, command: string, proxyPort?: 
   const policyWithReads = readable.length
     ? policy + `(allow file-read* file-map-executable (subpath ${readable.map((name) => `(param "${name}")`).join(" ")}))\n`
     : policy;
+  const kept = keepInPlace([...names, ...readable].map((name) => `(param "${name}")`));
   const bindings = [
     ...folders.flatMap((folder, index) => ["-D", `${names[index]}=${folder}`]),
     ...paths.readable.flatMap((folder, index) => ["-D", `${readable[index]}=${folder}`]),
   ];
-  return ["/usr/bin/sandbox-exec", ...bindings, ...(marks?.params ?? []), "-p", policyWithReads + (marks?.rules ?? ""), "/bin/sh", "-c", command];
+  return ["/usr/bin/sandbox-exec", ...bindings, ...(marks?.params ?? []), "-p", policyWithReads + kept + (marks?.rules ?? ""), "/bin/sh", "-c", command];
 }
 
 /**
@@ -153,6 +162,11 @@ export function macHostCommand(command: string, options: { network: boolean; lim
     if (limits.apps) policy += NO_APPS_RULES;
     if (limits.keychain) policy += NO_KEYCHAIN_RULES;
     for (const path of limits.readOnly) policy += `(deny file-write* (subpath ${bind(path)}))\n`;
+    if (limits.home) {
+      // Seatbelt's expressions do not know the \x codes that RegExp.escape writes.
+      const home = limits.home.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+      policy += `(deny file-write* (regex ${JSON.stringify(`^${home}/\\.`)}))\n`;
+    }
     // The last matching rule wins, so each open folder comes after the blocked one around it.
     const rules = [
       ...limits.blocked.map((path) => ({ path, open: null })),
@@ -164,7 +178,9 @@ export function macHostCommand(command: string, options: { network: boolean; lim
         policy +=
           `(allow file-read-metadata (path-ancestors ${param}))\n` +
           `(allow file-read* file-map-executable (subpath ${param}))\n` +
-          (open.write ? `(allow file-write* (subpath ${param}))\n(allow network-outbound (remote unix-socket (subpath ${param})))\n` : "");
+          (open.write ? `(allow file-write* (subpath ${param}))\n(allow network-outbound (remote unix-socket (subpath ${param})))\n` : "") +
+          // Programs save a file by replacing it, so only a folder stays in place.
+          (open.write && isFolder(path) ? keepInPlace([param]) : "");
       } else {
         // Renaming a folder above a blocked one would move it out from under its rule.
         policy +=

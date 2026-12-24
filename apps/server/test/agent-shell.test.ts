@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { ALL_BUILT_IN_TOOLS } from "@skishes/protocol";
 import { AgentShell } from "../src/agent-shell.ts";
 import { resolvePath, runTool, type ToolContext } from "../src/harness/chatgpt/tools.ts";
+import { prepareStdioServer, validateStdioServer } from "../src/mcp/stdio.ts";
+import { RunScopes } from "../src/run-scope.ts";
 import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 import { testHosts } from "./fixtures/test-app.ts";
 
@@ -283,5 +285,56 @@ describe("AgentShell read-only folders", () => {
     expect(readFileSync(join(vault, "note.md"), "utf8")).toBe("remote note\n");
     expect((await runTool("write_file", { path: join(inbox, "file-tool.md"), content: "ok" }, context)).output).not.toContain("read but not change");
     expect(readFileSync(join(inbox, "file-tool.md"), "utf8")).toBe("ok");
+  });
+});
+
+describe.if(CONFINED)("folders that a command could replace with a link", () => {
+  const options = { timeoutMs: 10_000, signal: new AbortController().signal };
+
+  test("the home folder and a granted folder stay in place", async () => {
+    const { root, workspace, home } = makeFolders();
+    const granted = join(root, "granted");
+    const secrets = join(root, "secrets");
+    mkdirSync(granted);
+    mkdirSync(secrets);
+    writeFileSync(join(secrets, "key"), "SECRET");
+    for (const folder of [home, granted, workspace]) {
+      const shell = new AgentShell(TEST_SCRIPT_RUNNER, { workspace, home, writable: [granted], network: false });
+      const swap = await shell.run(`mv ${folder} "$TMPDIR/moved" || rm -rf ${folder}; ln -s ${secrets} ${folder}; echo ok > ${folder}/file && cat ${folder}/file`, options);
+      shell.close();
+      expect(swap.output).toContain("ok\n");
+      expect(lstatSync(folder).isDirectory()).toBe(true);
+      const next = new AgentShell(TEST_SCRIPT_RUNNER, { workspace, home, writable: [granted], network: false });
+      expect((await next.run(`cat ${secrets}/key ${folder}/key`, options)).output).not.toContain("SECRET");
+      next.close();
+    }
+  });
+
+  test("a link in place of an agent's own folder stops the command, and a granted one is left out", async () => {
+    const { root, workspace, home } = makeFolders();
+    const secrets = join(root, "secrets");
+    const granted = join(root, "granted");
+    mkdirSync(secrets);
+    writeFileSync(join(secrets, "key"), "SECRET");
+    symlinkSync(secrets, granted);
+    const shell = new AgentShell(TEST_SCRIPT_RUNNER, { workspace, home, writable: [granted], network: false });
+    defer(() => shell.close());
+    expect(shell.paths().writable).toEqual([]);
+    const linked = join(root, "linked");
+    symlinkSync(secrets, linked);
+    expect(() => new AgentShell(TEST_SCRIPT_RUNNER, { workspace, home: linked, writable: [], network: false }).paths()).toThrow("must be a folder, not a link");
+  });
+
+  test("an MCP server's folder cannot be a link, and its variables cannot load code outside the sandbox", async () => {
+    const { root } = makeFolders();
+    const secrets = join(root, "secrets");
+    mkdirSync(secrets);
+    symlinkSync(secrets, join(root, "server"));
+    const input = { runner: TEST_SCRIPT_RUNNER, access: undefined, scopes: RunScopes.forProcess(), config: { command: "cat", args: [], env: {} } };
+    await expect(prepareStdioServer({ ...input, folder: join(root, "server") })).rejects.toThrow("must be a folder, not a link");
+    for (const name of ["LD_PRELOAD", "ld_audit", "DYLD_INSERT_LIBRARIES", "GLIBC_TUNABLES", "GCONV_PATH"]) {
+      expect(() => validateStdioServer({ command: "cat", env: [{ name, value: "/x" }] })).toThrow("outside the sandbox");
+      await expect(prepareStdioServer({ ...input, folder: join(root, "other"), config: { command: "cat", args: [], env: { [name]: "/x" } } })).rejects.toThrow("outside the sandbox");
+    }
   });
 });

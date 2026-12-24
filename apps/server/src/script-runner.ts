@@ -1,9 +1,11 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { LEGACY, withLegacyScriptEnv } from "./legacy.ts";
 import { join } from "node:path";
 import { bubblewrapCommand, LINUX_SCRIPT_PATH, probeBubblewrap, type BubblewrapProbe } from "./linux-script-runner.ts";
 import { MAC_SCRIPT_PATH, macSandboxCommand, type SeatbeltMarks } from "./mac-script-runner.ts";
+import { makeHostTemp } from "./host-temp.ts";
 import type { McpServer } from "./mcp/server.ts";
+import { existingFolders } from "./real-folders.ts";
 
 /**
  * How the host runs a scheduled task's script. macOS confines it with Apple's sandbox, and
@@ -113,7 +115,7 @@ export async function startConfinedScript(
 
   // macOS has a short Unix socket path limit. Keep the broker and its shim outside
   // the writable workspace, with a fresh socket and token for each running job.
-  const runDir = mkdtempSync(runner.kind === "mac-sandbox" ? "/private/tmp/skishes-job-" : "/tmp/skishes-job-");
+  const runDir = makeHostTemp("job");
   let server: ReturnType<typeof Bun.serve> | undefined;
   const close = async () => {
     try {
@@ -173,19 +175,4 @@ export async function startConfinedScript(
     await close();
     throw error;
   }
-}
-
-/**
- * The read-only folders that still exist, as real paths. The agent does not load while a granted
- * folder is missing, but a disk can go away after that. The script then runs without that
- * folder, so it fails to read it as it would any missing path.
- */
-function existingFolders(folders: readonly string[]): string[] {
-  return folders.flatMap((folder) => {
-    try {
-      return statSync(folder).isDirectory() ? [realpathSync(folder)] : [];
-    } catch {
-      return [];
-    }
-  });
 }

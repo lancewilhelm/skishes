@@ -1,8 +1,9 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentComputer, ComputerLab } from "@skishes/protocol";
 import type { Agent, Agents } from "../agents.ts";
 import { startCommandProxy } from "../command-proxy.ts";
+import { makeHostTemp } from "../host-temp.ts";
 import { bubblewrapComputerCommand } from "../linux-script-runner.ts";
 import type { RunContext } from "../mcp/tokens.ts";
 import { bundle } from "../script-runner.ts";
@@ -195,7 +196,7 @@ export class ComputerService {
 }
 
 async function startDesktop(agent: Agent, programs: ComputerPrograms, signal: AbortSignal): Promise<DesktopProcess> {
-  const directory = mkdtempSync("/tmp/skishes-computer-");
+  const directory = makeHostTemp("computer");
   const profile = join(realpathSync(agent.dir), "computer");
   let proxy: Awaited<ReturnType<typeof startCommandProxy>> | undefined;
   let proc: Bun.Subprocess | undefined;
