@@ -23,6 +23,7 @@ function isSearchShortcut(event: globalThis.KeyboardEvent): boolean {
  */
 export function SearchDialog() {
   const open = useSearchOpen();
+  const { inside } = useShownAgents();
 
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
@@ -38,7 +39,8 @@ export function SearchDialog() {
     return () => document.removeEventListener("keydown", onKey, true);
   }, [open]);
 
-  return open ? <SearchWindow /> : null;
+  // The key empties the search when the private space locks itself behind the window.
+  return open ? <SearchWindow key={inside ? "private" : "public"} /> : null;
 }
 
 interface Item {

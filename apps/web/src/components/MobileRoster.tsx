@@ -61,7 +61,13 @@ export function MobileApp({ notices, page }: { notices: ReactNode; page: ReactNo
   const path = useStore(() => location.pathname);
   const [home, setHome] = useState<HomeSurface>(ROSTER);
   const threads = useStore((s) => s.threads);
-  const { agents, shown } = useShownAgents();
+  const { agents, shown, inside } = useShownAgents();
+  // Going into the private space or out of it, also when it locks itself, drops a search and its words.
+  const [wasInside, setWasInside] = useState(inside);
+  if (wasInside !== inside) {
+    setWasInside(inside);
+    setHome(ROSTER);
+  }
   const currentAgentId = useStore((s) => s.view.agentId);
   const pinnedAgents = useStore((s) => s.preferences.pinnedAgents);
   const model = sidebarModel(withoutHidden(threads, agents, shown), shown, currentAgentId, pinnedAgents);

@@ -3619,6 +3619,11 @@ a.message-link:focus-visible {
   min-width: 0;
 }
 
+/* A private Skish has no attach button, so the text itself keeps clear of the rounded edge. */
+.composer-input-row:not(:has(> .composer-attach)) > .composer-editor-mount {
+  padding-inline-start: 4px;
+}
+
 .composer-editor {
   position: relative;
   outline: none;
@@ -10392,6 +10397,10 @@ button.delegation-agent-chip:focus-visible {
   .app.phone .composer-attach {
     width: 38px;
     height: 38px;
+  }
+
+  .app.phone .composer-input-row:not(:has(> .composer-attach)) > .composer-editor-mount {
+    padding-inline-start: 12px;
   }
 
   .app.phone .composer textarea {
