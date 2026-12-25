@@ -46,7 +46,7 @@ async function plainSkishWithHistory(host: Awaited<ReturnType<typeof start>>, wo
   return { diary, thread };
 }
 
-describe("locking a Skish that already has history", () => {
+describe("moving a Skish into the private space and out of it", () => {
   test("moves its history into the vault, and leaves none of its words in skishes.db, the backups, or the files", async () => {
     const words = canary();
     const host = await start();
@@ -61,12 +61,13 @@ describe("locking a Skish that already has history", () => {
     expect(check).toMatchObject({ blockers: [], attachments: 1, backups: 1, sharedThreads: [] });
     expect(check.sharedMemories.map((entry) => entry.text)).toEqual(["Likes tea"]);
 
-    await expect(client.addLock(diary.id, "12345")).rejects.toMatchObject({ status: 400 });
+    // Without an open private space, nothing moves.
+    await expect(client.moveIntoPrivateSpace(diary.id)).rejects.toMatchObject({ status: 423 });
     expect((await client.getThread(thread.id)).messages[0]?.text).toBe(`Remember ${words}`);
 
-    const result = await client.addLock(diary.id, PASSPHRASE);
+    await client.createPrivateSpace(PASSPHRASE);
+    const result = await client.moveIntoPrivateSpace(diary.id);
     expect(result).toMatchObject({ agent: { locked: true, unlocked: true }, backupsCleaned: 1, backupsFailed: [] });
-    expect(result.recoveryKey).toMatch(/^([0-9A-Z]{4}-){5}[0-9A-Z]{4}$/);
     // This session has it open, with its history, notes, tasks, and instructions.
     expect((await client.getThread(thread.id)).messages[0]?.text).toBe(`Remember ${words}`);
     expect((await client.getAgentMemory(diary.id)).active.map((entry) => entry.text)).toContain(`Note ${words}`);
@@ -76,12 +77,12 @@ describe("locking a Skish that already has history", () => {
     // About you stays the person's.
     expect((await client.getProfileMemory()).active.map((entry) => entry.text)).toContain("Likes tea");
 
-    await client.lockAgent(diary.id);
+    await client.lockPrivateSpace();
     await app.stop();
     expect(filesContaining(home, words)).toEqual([]);
   });
 
-  test("lists its groups and chats with other Skishes, and leaves its groups when it is locked", async () => {
+  test("lists its groups and chats with other Skishes, and leaves its groups when it moves", async () => {
     const host = await start();
     const { app, client } = host;
     const { diary } = await plainSkishWithHistory(host, canary());
@@ -92,7 +93,8 @@ describe("locking a Skish that already has history", () => {
     const { sharedThreads } = await client.getLockCheck(diary.id);
     expect(sharedThreads.map((thread) => [thread.id, thread.kind]).sort()).toEqual([[group.id, "group"], [pair.id, "agent"]].sort());
 
-    await client.addLock(diary.id, PASSPHRASE);
+    await client.createPrivateSpace(PASSPHRASE);
+    await client.moveIntoPrivateSpace(diary.id);
     expect(app.store.getThread(group.id)?.memberIds).toEqual(["default", fern.id]);
     // The chat with Fern stays where Fern reads it.
     expect(app.store.getThread(pair.id)).not.toBeNull();
@@ -102,14 +104,15 @@ describe("locking a Skish that already has history", () => {
     const { app, client } = await start();
     const model = { harness: "fake", model: null, effort: null, fast: false, instructions: "" };
     const google = { gmail_read: true, calendar_read: true };
-    const created = await client.createLockedAgent({ ...model, name: "Journal", tools: google }, PASSPHRASE);
-    expect(created.agent.tools).toMatchObject({ gmail_read: false, calendar_read: false });
+    await client.createPrivateSpace(PASSPHRASE);
+    const created = await client.createPrivateAgent({ ...model, name: "Journal", tools: google });
+    expect(created.tools).toMatchObject({ gmail_read: false, calendar_read: false });
 
     const diary = await client.createAgent({ ...model, name: "Diary", tools: { ...google, threads: false } });
     app.store.db.run("INSERT INTO mcp_connections (id, person_id, name, endpoint, authenticated, tools) VALUES ('notes', 'default', 'Notes', 'https://notes.example', 0, '[]')");
     app.store.db.run("INSERT INTO mcp_grants (person_id, agent_id, connection_id, tool_name, fingerprint) VALUES ('default', ?, 'notes', 'save', 'f'), ('default', 'default', 'notes', 'save', 'f')", [diary.id]);
     expect((await client.getLockCheck(diary.id)).connections).toEqual(["Gmail", "Google Calendar", "Notes"]);
-    const { agent } = await client.addLock(diary.id, PASSPHRASE);
+    const { agent } = await client.moveIntoPrivateSpace(diary.id);
     expect(agent.tools).toMatchObject({ gmail_read: false, calendar_read: false, threads: false });
     expect(app.store.db.query("SELECT agent_id FROM mcp_grants").all()).toEqual([{ agent_id: "default" }]);
     // The person can turn one on again.
@@ -127,21 +130,25 @@ describe("locking a Skish that already has history", () => {
     expect(blockers).toHaveLength(2);
     expect(blockers[0]).toMatch(/workspace has files/);
     expect(blockers[1]).toMatch(/1 script task/);
-    await expect(client.addLock(diary.id, PASSPHRASE)).rejects.toMatchObject({ status: 400 });
+    await client.createPrivateSpace(PASSPHRASE);
+    await expect(client.moveIntoPrivateSpace(diary.id)).rejects.toMatchObject({ status: 400 });
     expect(app.agents.get(diary.id)?.locked).toBe(false);
   });
 
-  test("removing a lock brings its history back as plain text, and it stays after a restart", async () => {
+  test("moving out brings its history back as plain text, and it stays after a restart", async () => {
     const words = canary();
     const host = await start();
     const { app, client, home, deviceKeys } = host;
     const { diary, thread } = await plainSkishWithHistory(host, words);
-    await client.addLock(diary.id, PASSPHRASE);
+    await client.createPrivateSpace(PASSPHRASE);
+    await client.moveIntoPrivateSpace(diary.id);
     await client.sendMessage(thread.id, "Written while locked");
     await app.chat.idle();
 
-    await expect(client.removeLock(diary.id, "wrong passphrase here")).rejects.toMatchObject({ status: 400 });
-    const plain = await client.removeLock(diary.id, PASSPHRASE);
+    // Making it private turned its notifications off, and making it plain again turns them on.
+    expect((await client.listAgents()).find((agent) => agent.id === diary.id)!.notifications).toBe(false);
+    const plain = await client.moveOutOfPrivateSpace(diary.id);
+    expect(plain.notifications).toBe(true);
     expect(plain.locked).toBeUndefined();
     expect(existsSync(app.vaults.vaultPath("default", diary.id))).toBe(false);
     expect(readFileSync(join(app.agents.personAgentsRoot("default"), diary.id, "AGENTS.md"), "utf8")).toBe(`Rules ${words}`);
@@ -155,11 +162,12 @@ describe("locking a Skish that already has history", () => {
     expect(again.app.agents.get(diary.id)).toMatchObject({ locked: false, instructions: `Rules ${words}` });
   });
 
-  test("the next start deletes plain rows that a lock left behind when it stopped halfway", async () => {
+  test("the next start deletes plain rows that a move left behind when it stopped halfway", async () => {
     const host = await start();
     const { app, client, home, deviceKeys, paths } = host;
     const { diary } = await plainSkishWithHistory(host, canary());
-    await client.addLock(diary.id, PASSPHRASE);
+    await client.createPrivateSpace(PASSPHRASE);
+    await client.moveIntoPrivateSpace(diary.id);
     await app.stop();
     // A stop between saving the vault and deleting the plain rows leaves rows like these.
     const left = canary();
@@ -176,5 +184,26 @@ describe("locking a Skish that already has history", () => {
     expect(again.app.agents.get(diary.id)?.locked).toBe(true);
     await again.app.stop();
     expect(filesContaining(home, left)).toEqual([]);
+  });
+
+  test("removing the space needs its passcode, moves every Skish out, and leaves room for a new space", async () => {
+    const words = canary();
+    const host = await start();
+    const { app, client } = host;
+    const { diary, thread } = await plainSkishWithHistory(host, words);
+    await client.createPrivateSpace(PASSPHRASE);
+    await client.moveIntoPrivateSpace(diary.id);
+    const ledger = await client.createPrivateAgent({ name: "Ledger", harness: "fake", model: null, effort: null, fast: false, instructions: "Count" });
+    await client.lockPrivateSpace();
+
+    await expect(client.removePrivateSpace("wrong passphrase here")).rejects.toMatchObject({ status: 400 });
+    expect(app.agents.get(diary.id)?.locked).toBe(true);
+    await client.removePrivateSpace(PASSPHRASE);
+    expect(await client.getPrivateSpace()).toBeNull();
+    expect(app.agents.get(diary.id)).toMatchObject({ locked: false, instructions: `Rules ${words}` });
+    expect(app.agents.get(ledger.id)).toMatchObject({ locked: false, instructions: "Count" });
+    expect((await client.getThread(thread.id)).messages[0]?.text).toBe(`Remember ${words}`);
+    await client.createPrivateSpace("another long passphrase");
+    expect(await client.getPrivateSpace()).toMatchObject({ open: true });
   });
 });

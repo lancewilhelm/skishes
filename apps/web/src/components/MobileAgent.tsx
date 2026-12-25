@@ -8,6 +8,7 @@ import {
   modelName,
   openAgent,
   closeTaskEditor,
+  inPrivateSpace,
   inTemporaryChat,
   openAgentSettings,
   useStore,
@@ -19,7 +20,7 @@ import { ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
 import { HeaderCallSlot } from "./HeaderCallSlot.ts";
 import { AppPanelButtons } from "./AppView.tsx";
-import { LockButton } from "./LockButton.tsx";
+import { LeaveButton, usePrivateSpaceOpen } from "./PrivateSpace.tsx";
 
 /** The way back from an app that All pages or Search opened. */
 export interface AppReturn {
@@ -95,6 +96,17 @@ export function MobileAgentSurface({
   );
 }
 
+/** The right end of a phone's header: the page's own buttons, after the lock in the open private space. */
+function MobileHeadEnd({ children }: { children?: ReactNode }) {
+  const spaceOpen = usePrivateSpaceOpen();
+  return (
+    <div className="mobile-head-end">
+      {spaceOpen && <LeaveButton phone />}
+      {children || (!spaceOpen && <span className="mobile-head-spacer" />)}
+    </div>
+  );
+}
+
 function MobileAgentHeader({
   view,
   agent,
@@ -125,6 +137,21 @@ function MobileAgentHeader({
     return s.apps[agentId]?.find((app) => app.slug === slug)?.name ?? null;
   });
   const attentionId = useId();
+  const inside = useStore(inPrivateSpace);
+  const spaceOpen = usePrivateSpaceOpen();
+
+  // The lock screen and the empty space belong to no Skish, so their header names none.
+  if (inside && (!spaceOpen || !agent?.locked)) {
+    return (
+      <header className="mobile-head">
+        <button type="button" className="icon-button mobile-icon-button" aria-label="Back to Skishes" onClick={onRoster}>
+          <Icon name="back" size={22} />
+        </button>
+        <div className="mobile-title"><h1>Private space</h1></div>
+        <MobileHeadEnd />
+      </header>
+    );
+  }
 
   if (page.kind === "feed" || page.kind === "threads" || page.kind === "apps") {
     const title = page.kind === "feed" ? name : `${name} · ${page.kind === "threads" ? "Threads" : "Pages"}`;
@@ -152,18 +179,19 @@ function MobileAgentHeader({
             <Icon name="down" size={14} />
           </span>
         </button>
-        {agent && <LockButton agent={agent} phone />}
-        {callSlot ? <div className="mobile-head-spacer" ref={callSlot} /> : (
-          <button
-            type="button"
-            className="icon-button mobile-icon-button"
-            aria-label="Skish menu"
-            aria-haspopup="dialog"
-            onClick={onSheet}
-          >
-            <Icon name="more" size={20} />
-          </button>
-        )}
+        <MobileHeadEnd>
+          {callSlot ? <div className="mobile-head-spacer" ref={callSlot} /> : (
+            <button
+              type="button"
+              className="icon-button mobile-icon-button"
+              aria-label="Skish menu"
+              aria-haspopup="dialog"
+              onClick={onSheet}
+            >
+              <Icon name="more" size={20} />
+            </button>
+          )}
+        </MobileHeadEnd>
       </header>
     );
   }
@@ -191,12 +219,14 @@ function MobileAgentHeader({
           <h1>{page.kind === "new-thread" ? (temporary ? "Temporary chat" : "New thread") : (threadTitle ?? "Thread")}</h1>
           {thread?.settledAt != null && <span className="settled-tag">Settled</span>}
         </div>
-        {thread ? (
-          <div className="thread-header-actions">
-            {callSlot && <div ref={callSlot} />}
-            <ThreadMenu thread={thread} />
-          </div>
-        ) : <span className="mobile-head-spacer" />}
+        <MobileHeadEnd>
+          {thread && (
+            <div className="thread-header-actions">
+              {callSlot && <div ref={callSlot} />}
+              <ThreadMenu thread={thread} />
+            </div>
+          )}
+        </MobileHeadEnd>
       </header>
     );
   }
@@ -217,7 +247,7 @@ function MobileAgentHeader({
           {agent && <AgentAvatar agent={agent} size={26} />}
           <h1>{agentSettingsTitle(page, "Settings")}</h1>
         </div>
-        <span className="mobile-head-spacer" />
+        <MobileHeadEnd />
       </header>
     );
   }
@@ -235,9 +265,11 @@ function MobileAgentHeader({
       <div className="mobile-title">
         <h1>{appName ?? "Page"}</h1>
       </div>
-      <div className="mobile-actions">
-        <AppPanelButtons iconSize={18} />
-      </div>
+      <MobileHeadEnd>
+        <div className="mobile-actions">
+          <AppPanelButtons iconSize={18} />
+        </div>
+      </MobileHeadEnd>
     </header>
   );
 }

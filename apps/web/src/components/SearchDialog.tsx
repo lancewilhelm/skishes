@@ -4,11 +4,12 @@ import { closeSearch, openSearch, useMessageSearch, useSearchOpen } from "../mes
 import { appTileHue } from "../mobile.ts";
 import { hostMessageResults, localSearchResults, matchParts, messageResultLine, threadResultLine } from "../search.ts";
 import { GroupMark } from "./ThreadMark.tsx";
-import { formatThreadAge, membersOf, sidebarModel } from "../sidebar.ts";
+import { formatThreadAge, membersOf, sidebarModel, withoutHidden } from "../sidebar.ts";
 import { loadAllApps, openAgent, openMessage, openThread, useStore } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Icon } from "./Icon.tsx";
 import { Highlight } from "./Highlight.tsx";
+import { useShownAgents } from "./PrivateSpace.tsx";
 import { EmptyState, Loading } from "./EmptyState.tsx";
 
 /** Whether a key press is ⌘K on a Mac or Ctrl+K elsewhere. */
@@ -57,8 +58,8 @@ function SearchWindow() {
   const activeRow = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const threads = useStore((s) => s.threads);
-  const agents = useStore((s) => s.agents);
+  const { agents, shown } = useShownAgents();
+  const threads = withoutHidden(useStore((s) => s.threads), agents, shown);
   const messages = useStore((s) => s.messages);
   const apps = useStore((s) => s.apps);
   const currentAgentId = useStore((s) => s.view.agentId);
@@ -76,11 +77,11 @@ function SearchWindow() {
     activeRow.current?.scrollIntoView({ block: "nearest" });
   }, [active]);
 
-  const rows = sidebarModel(threads, agents, currentAgentId, pinnedAgents).agents;
+  const rows = sidebarModel(threads, shown, currentAgentId, pinnedAgents).agents;
   const agentsById = new Map(agents.map((agent) => [agent.id, agent]));
   // The host has searched every message, so the loaded ones matter only until it answers.
   const local = localSearchResults({ query, rows, threads, messages: host.hits ? {} : messages, apps });
-  const messageResults = host.hits ? hostMessageResults(host.hits) : local.messages;
+  const messageResults = host.hits ? hostMessageResults(withoutHidden(host.hits, agents, shown)) : local.messages;
 
   const items: Item[] = [
     ...local.agents.map(

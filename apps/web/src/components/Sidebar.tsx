@@ -1,7 +1,7 @@
 import type { ThreadSummary } from "@skishes/protocol";
 import { type CSSProperties, Fragment, type HTMLAttributes, type KeyboardEvent, type PointerEvent, type ReactNode, useRef, useState } from "react";
 import { useFoldedAgents } from "../folded-agents.ts";
-import { useLongPress, useNow } from "../hooks.ts";
+import { useDismiss, useLongPress, useNow } from "../hooks.ts";
 import { personInitial } from "../person.ts";
 import {
   activeTimeLabel,
@@ -13,6 +13,7 @@ import {
   sidebarModel,
   threadDot,
   threadTimeLabel,
+  withoutHidden,
 } from "../sidebar.ts";
 import {
   SIDEBAR_COLLAPSED_WIDTH,
@@ -25,7 +26,7 @@ import {
   saveSidebarLayout,
   stepSidebar,
 } from "../sidebar-width.ts";
-import { LockedAvatar, lockWord } from "./LockedAvatar.tsx";
+import { AgentAvatar } from "./AgentAvatar.tsx";
 import {
   checkForUpdates,
   installAvailableUpdate,
@@ -46,13 +47,15 @@ import { FoldThreads } from "./FoldThreads.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
 import { AgentActions } from "./AgentActions.tsx";
 import { NewChatMenu } from "./NewChatMenu.tsx";
+import { LeaveButton, PrivateSpaceButton, usePrivateSpaceOpen, useShownAgents } from "./PrivateSpace.tsx";
+import { SpaceLockSettings } from "./SpaceLockSettings.tsx";
 
 export function Sidebar() {
   const [layout, setLayout] = useState(readSidebarLayout);
   const [resizing, setResizing] = useState(false);
   const { collapsed } = layout;
   const threads = useStore((s) => s.threads);
-  const agents = useStore((s) => s.agents);
+  const { agents, shown, inside } = useShownAgents();
   const view = useStore((s) => s.view);
   // Off by default: the Threads tab in the header lists an agent's threads.
   const showThreads = useStore((s) => s.preferences.sidebarThreads);
@@ -61,7 +64,7 @@ export function Sidebar() {
   const [folded, toggleFolded] = useFoldedAgents();
 
   const reorder = usePinnedReorder();
-  const model = sidebarModel(threads, agents, view.agentId, reorder.preview ?? pinnedAgents);
+  const model = sidebarModel(withoutHidden(threads, agents, shown), shown, view.agentId, reorder.preview ?? pinnedAgents);
   const pinnedIds = model.agents.filter((row) => row.pinned).map((row) => row.agent.id);
   const pinnedCount = pinnedIds.length;
   const openThreadId = view.page.kind === "thread" ? view.page.threadId : null;
@@ -113,7 +116,7 @@ export function Sidebar() {
         )}
       </div>
 
-      <nav className="sidebar-chats" aria-label="Skishes">
+      <nav className="sidebar-chats" aria-label={inside ? "Private Skishes" : "Skishes"}>
         {model.agents.map((row, index) => {
           // A conversation that has its own row is open there, not under an agent.
           const isCurrent = !groupOpen && row.agent.id === view.agentId;
@@ -121,8 +124,7 @@ export function Sidebar() {
           const listsOpen = isCurrent && showThreads;
           const hasThreads = listsOpen || row.pinnedThreads.length > 0;
           const isFolded = folded.has(row.agent.id);
-          // A private Skish lists no thread titles under its row. All threads opens them.
-          const listed = row.agent.locked ? [] : listsOpen ? [...row.pinnedThreads, ...model.openThreads] : row.pinnedThreads;
+          const listed = listsOpen ? [...row.pinnedThreads, ...model.openThreads] : row.pinnedThreads;
           return (
             <Fragment key={row.agent.id}>
               {index === pinnedCount && pinnedCount > 0 && <div className="sidebar-divider" role="separator" />}
@@ -186,11 +188,13 @@ export function Sidebar() {
         ))}
       </nav>
 
-      {!collapsed && (
+      {!collapsed ? (
         <div className="sidebar-foot">
           <AccountMenu />
           <SidebarUpdateButton />
         </div>
+      ) : inside && (
+        <div className="sidebar-foot"><LeaveButton /></div>
       )}
       <SidebarResizer layout={layout} onResizing={setResizing} onPreview={setLayout} onChange={changeLayout} />
     </aside>
@@ -379,9 +383,7 @@ function ChatRowItem({
 }) {
   const { latest } = row;
   const name = rowName(row);
-  // The lock on the avatar says what a private Skish's preview would, so its name stands alone.
-  const lock = isAgentRow(row) ? lockWord(row.agent) : null;
-  const label = collapsed ? (lock ? `${name}, ${lock}` : name) : undefined;
+  const label = collapsed ? name : undefined;
   const [menuOpen, setMenuOpen] = useState(false);
   const className = `agent-row${current ? " current" : ""}${active ? " active" : ""}${menuOpen ? " menu-open" : ""}${dragging ? " dragging" : ""}${fold ? " has-threads" : ""}`;
   return (
@@ -395,7 +397,7 @@ function ChatRowItem({
         onClick={onOpen}
       >
         {isAgentRow(row) ? (
-          <LockedAvatar agent={row.agent} size={37} />
+          <AgentAvatar agent={row.agent} size={37} className="agent-avatar" />
         ) : (
           <GroupMark members={row.members} size={37} />
         )}
@@ -408,7 +410,7 @@ function ChatRowItem({
                 <RowTime thread={latest} working={latest.status === "running"}>{activeTimeLabel(latest, now)}</RowTime>
               )}
             </span>
-            {!lock && <span className="agent-row-preview">{row.preview}</span>}
+            <span className="agent-row-preview">{row.preview}</span>
           </span>
         )}
       </button>
@@ -472,9 +474,59 @@ function AccountMenu() {
         <span className="person-avatar small" aria-hidden="true">{personInitial(name)}</span>
         <span className="sidebar-person-name">{name}</span>
       </button>
-      <button type="button" className="icon-button account-settings" aria-label="Settings" title="Settings" onClick={() => openSettings()}>
+      <PrivateSpaceButton />
+      <SettingsButton />
+    </div>
+  );
+}
+
+/** The gear. In the open private space it opens a menu, which also has the space's lock settings. */
+function SettingsButton() {
+  const spaceOpen = usePrivateSpaceOpen();
+  const [open, setOpen] = useState(false);
+  const [lockSettings, setLockSettings] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const menuOpen = open && spaceOpen;
+  useDismiss(menuOpen, root, () => setOpen(false));
+
+  const choose = (action: () => void) => () => {
+    setOpen(false);
+    action();
+  };
+
+  return (
+    <div
+      className="account-settings"
+      ref={root}
+      onKeyDown={(event) => {
+        if (menuOpen && event.key === "Escape") button.current?.focus();
+      }}
+    >
+      <button
+        type="button"
+        ref={button}
+        className="icon-button"
+        aria-label="Settings"
+        title="Settings"
+        {...(spaceOpen ? { "aria-haspopup": "menu" as const, "aria-expanded": menuOpen } : {})}
+        onClick={() => (spaceOpen ? setOpen(!menuOpen) : openSettings())}
+      >
         <Icon name="settings" size={18} />
       </button>
+      {menuOpen && (
+        <div className="menu up account-settings-menu" role="menu" aria-label="Settings">
+          <button type="button" role="menuitem" className="menu-item" autoFocus onClick={choose(() => setLockSettings(true))}>
+            <Icon name="lock" size={16} />
+            <span className="menu-label">Lock settings</span>
+          </button>
+          <button type="button" role="menuitem" className="menu-item" onClick={choose(() => openSettings())}>
+            <Icon name="settings" size={16} />
+            <span className="menu-label">Settings</span>
+          </button>
+        </div>
+      )}
+      {lockSettings && <SpaceLockSettings onClose={() => setLockSettings(false)} />}
     </div>
   );
 }

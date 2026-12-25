@@ -13,9 +13,9 @@ import {
   type AgentMemorySnapshot,
   type PersonProfileSnapshot,
   type AgentSummary,
-  type LockStatus,
   type LockCheck,
-  type LockResult,
+  type MoveInResult,
+  type PrivateSpaceStatus,
   type AppSummary,
   type AppSource,
   type AppVersion,
@@ -176,8 +176,10 @@ interface State {
   agents: AgentSummary[];
   /** Whether the agent list has loaded once, so an empty list means the person has no agents. */
   agentsLoaded: boolean;
-  /** Each private Skish's passcode strength, recovery key date, and passkeys, once a page asks. */
-  lockStatus: Record<string, LockStatus>;
+  /** Whether the person went into their private space on this page. See `inPrivateSpace`. */
+  privateSide: boolean;
+  /** The person's private space and whether this session has it open. Null when they have none. */
+  privateSpace: PrivateSpaceStatus | null;
   /**
    * The first-run walkthrough's last step, after its agent is made. The walkthrough also
    * shows whenever the person has no agents.
@@ -375,7 +377,8 @@ function emptySession() {
     harnesses: null,
     agents: [],
     agentsLoaded: false,
-    lockStatus: {},
+    privateSide: false,
+    privateSpace: null,
     models: {},
     usage: {},
     tasks: {},
@@ -647,7 +650,11 @@ function showView(view: View, options: NavigateOptions = {}): void {
   } else if (!options.keepPath) {
     leaveSettingsEntries();
   }
-  if (view.agentId !== state.view.agentId) rememberAgent(view.agentId);
+  const next = state.agents.find((agent) => agent.id === view.agentId);
+  // The You page belongs to no Skish, and it opens from inside the private space too.
+  const leavesSpace = inPrivateSpace(state) && next !== undefined && !next.locked && view.page.kind !== "you";
+  // A private Skish must not be what the root address opens later.
+  if (view.agentId !== state.view.agentId && !next?.locked) rememberAgent(view.agentId);
   set({
     view,
     ...(view.agentId !== state.view.agentId ? { draft: lastChoice(view.agentId) } : {}),
@@ -658,8 +665,10 @@ function showView(view: View, options: NavigateOptions = {}): void {
     appSource: false,
     error: null,
     messageTarget: null,
+    ...(leavesSpace ? { privateSide: false } : next?.locked ? { privateSide: true } : {}),
   });
   syncPushPresence();
+  if (leavesSpace) void lockPrivateSpace();
 }
 
 function loadView(view: View): void {
@@ -953,6 +962,7 @@ export async function loadThread(id: string): Promise<void> {
       // A conversation that several agents share stays under whichever of them is open.
       showView({ agentId, page: view.page }, { replace: true });
     }
+    lockSpaceOnArrival();
   });
 }
 
@@ -1589,9 +1599,10 @@ export function pinAgent(agentId: string, pinned: boolean): Promise<void> {
   return updatePreferences({ pinnedAgents: pinned ? [...kept, agentId] : kept });
 }
 
-/** Saves a new order for the pinned agents. */
+/** Saves a new order for the pinned agents that show. The pinned Skishes on the other side of the private space stay pinned, after them. */
 export function reorderPinnedAgents(pinnedIds: string[]): Promise<void> {
-  return updatePreferences({ pinnedAgents: pinnedIds });
+  const hidden = state.preferences.pinnedAgents.filter((id) => !pinnedIds.includes(id) && state.agents.some((agent) => agent.id === id));
+  return updatePreferences({ pinnedAgents: [...pinnedIds, ...hidden] });
 }
 
 /** Marks whether the person is typing to an agent, so its avatar can listen. */
@@ -1644,7 +1655,10 @@ export function saveAgent(id: null, input: AgentInput): Promise<AgentSummary | n
 export function saveAgent(id: string, input: Partial<AgentInput>): Promise<AgentSummary | null>;
 export function saveAgent(id: string | null, input: Partial<AgentInput>): Promise<AgentSummary | null> {
   return attemptOrNull(async () => {
-    const agent = id ? await api.updateAgent(id, input) : await api.createAgent(input as AgentInput);
+    const inside = inPrivateSpace(state) && state.privateSpace?.open === true;
+    const agent = id
+      ? await api.updateAgent(id, input)
+      : await (inside ? api.createPrivateAgent(input as AgentInput) : api.createAgent(input as AgentInput));
     // New defaults apply to the next new chat, ahead of the last choice in the pill.
     rememberChoice(agent.id, null);
     if (agent.id === state.view.agentId) set({ draft: {} });
@@ -1713,104 +1727,93 @@ export function forgetClosed(current: State, agents: readonly AgentSummary[]): P
   };
 }
 
-/** Reads a private Skish's passcode strength, recovery key date, and passkeys. The lock screen reads it while locked. */
-export async function loadLockStatus(agentId: string): Promise<LockStatus> {
-  const status = await api.getLockStatus(agentId);
-  set({ lockStatus: { ...state.lockStatus, [agentId]: status } });
-  return status;
+/** Why the private space did not open, and when the next try may start. */
+export interface UnlockFailure {
+  error: string;
+  retryAt: number | null;
 }
 
-function keepLockStatus(agentId: string, status: LockStatus): void {
-  set({ lockStatus: { ...state.lockStatus, [agentId]: status } });
-}
-
-/**
- * Makes a private Skish with its own passcode, which this page then has open. Returns the Skish and
- * its recovery key, which the page shows once, or an error message.
- */
-export async function createLockedAgent(input: AgentInput, passcode: string): Promise<{ agent: AgentSummary; recoveryKey: string } | string> {
+/** Makes the person's private space. Returns its recovery key, which the page shows once, or an error message. */
+export async function createPrivateSpace(passcode: string): Promise<{ recoveryKey: string } | { error: string }> {
   try {
-    const created = await api.createLockedAgent(input, passcode);
-    rememberChoice(created.agent.id, null);
-    await loadAgents();
-    return created;
+    const { recoveryKey, space } = await api.createPrivateSpace(passcode);
+    set({ privateSpace: space });
+    return { recoveryKey };
   } catch (error) {
-    return errorMessage(error);
+    return { error: errorMessage(error) };
   }
 }
 
-/** Opens a private Skish in this session. Returns an error message and when the next try may start, or null. */
-export async function unlockAgent(agentId: string, passcode: string): Promise<{ error: string; retryAt: number | null } | null> {
+/** Opens the private space in this session with its passcode, or without one, with a passkey such as Touch ID. */
+export async function unlockPrivateSpace(passcode?: string): Promise<UnlockFailure | null> {
   try {
-    await api.unlockAgent(agentId, passcode);
+    const proof = passcode === undefined ? { passkey: await readPasskey(state.privateSpace?.passkeys ?? []) } : { passcode };
+    await api.unlockPrivateSpace(proof);
     await loadAgents();
+    openPrivateAgent();
     return null;
   } catch (error) {
-    const status = await loadLockStatus(agentId).catch(() => null);
-    return { error: errorMessage(error), retryAt: status?.retryAt ?? null };
+    const space = await api.getPrivateSpace().catch(() => null);
+    return {
+      error: passcode !== undefined || error instanceof SkishesApiError ? errorMessage(error) : passkeyError(error),
+      retryAt: space?.retryAt ?? null,
+    };
   }
 }
 
 /**
- * Opens a private Skish in this session with one of its passkeys, such as Face ID or Touch ID.
- * Returns an error message and when the next try may start, or null.
+ * Makes a passkey on this device for the private space and adds it, after the host checks the passcode.
+ * Returns an error message, or null.
  */
-export async function unlockAgentWithPasskey(agentId: string): Promise<{ error: string; retryAt: number | null } | null> {
+export async function addPasskey(passcode: string, label: string): Promise<string | null> {
   try {
-    const passkeys = state.lockStatus[agentId]?.passkeys ?? [];
-    const proof = await readPasskey(passkeys);
-    await api.unlockAgentWithPasskey(agentId, proof);
-    await loadAgents();
-    return null;
-  } catch (error) {
-    const status = await loadLockStatus(agentId).catch(() => null);
-    return { error: error instanceof SkishesApiError ? errorMessage(error) : passkeyError(error), retryAt: status?.retryAt ?? null };
-  }
-}
-
-/**
- * Makes a passkey on this device for one private Skish and adds it, after the host checks the Skish's
- * passcode. Returns an error message, or null.
- */
-export async function addPasskey(agentId: string, passcode: string, label: string): Promise<string | null> {
-  try {
-    const agent = state.agents.find((entry) => entry.id === agentId);
-    const made = await createPasskey(agent ? `${agent.name} (Skishes)` : "Skishes");
-    keepLockStatus(agentId, await api.addPasskey(agentId, { ...made, passcode, label }));
+    const made = await createPasskey("Private space (Skishes)");
+    set({ privateSpace: await api.addPasskey({ ...made, passcode, label }) });
     return null;
   } catch (error) {
     return error instanceof SkishesApiError ? errorMessage(error) : passkeyError(error);
   }
 }
 
-export function removePasskey(agentId: string, credentialId: string): Promise<boolean> {
-  return attempt(async () => {
-    keepLockStatus(agentId, await api.removePasskey(agentId, credentialId));
-  });
+export function removePasskey(credentialId: string): Promise<boolean> {
+  return attempt(async () => set({ privateSpace: await api.removePasskey(credentialId) }));
 }
 
-/** Changes a private Skish's passcode with the current one or its recovery key. Returns an error message, or null. */
-export async function changeLockPasscode(
-  agentId: string,
+/** Changes the private space's passcode with the current one or its recovery key. Returns an error message, or null. */
+export async function changeSpacePasscode(
   proof: { currentPasscode: string } | { recoveryKey: string },
   passcode: string,
 ): Promise<string | null> {
   try {
-    keepLockStatus(agentId, await api.changeLockPasscode(agentId, proof, passcode));
+    set({ privateSpace: await api.changeSpacePasscode(proof, passcode) });
     return null;
   } catch (error) {
     return errorMessage(error);
   }
 }
 
-/** Makes a new recovery key for a private Skish. Returns the key to show once, or an error message. */
-export async function newRecoveryKey(agentId: string, passcode: string): Promise<{ recoveryKey: string } | { error: string }> {
+/** Makes a new recovery key for the private space. Returns the key to show once, or an error message. */
+export async function newRecoveryKey(passcode: string): Promise<{ recoveryKey: string } | { error: string }> {
   try {
-    const { recoveryKey, status } = await api.newRecoveryKey(agentId, passcode);
-    keepLockStatus(agentId, status);
+    const { recoveryKey, space } = await api.newRecoveryKey(passcode);
+    set({ privateSpace: space });
     return { recoveryKey };
   } catch (error) {
     return { error: errorMessage(error) };
+  }
+}
+
+/** Moves every Skish out of the private space and removes it. Returns an error message, or null. */
+export async function removePrivateSpace(passcode: string): Promise<string | null> {
+  try {
+    await api.removePrivateSpace(passcode);
+    set({ privateSide: false });
+    return null;
+  } catch (error) {
+    return errorMessage(error);
+  } finally {
+    await loadAgents().catch(report);
+    void loadThreads().catch(() => {});
   }
 }
 
@@ -1822,18 +1825,18 @@ export function setRunWhileLocked(agentId: string, on: boolean): Promise<boolean
   });
 }
 
-/** What stops a Skish that already has history from being locked, and what of it is already shared. */
+/** What stops a Skish from moving into the private space, and what of it is already shared. */
 export function checkLock(agentId: string): Promise<LockCheck> {
   return api.getLockCheck(agentId);
 }
 
 /**
- * Locks a Skish that already has history. Its threads reload from its vault, which this page then
- * has open. Returns an error message, or the result.
+ * Moves a Skish into the private space, which this session has open. Its threads reload from its
+ * vault. Returns an error message, or the result.
  */
-export async function addLock(agentId: string, passcode: string): Promise<LockResult | string> {
+export async function moveIntoPrivateSpace(agentId: string): Promise<MoveInResult | string> {
   try {
-    const result = await api.addLock(agentId, passcode);
+    const result = await api.moveIntoPrivateSpace(agentId);
     await loadAgents();
     await loadThreads();
     return result;
@@ -1842,20 +1845,19 @@ export async function addLock(agentId: string, passcode: string): Promise<LockRe
   }
 }
 
-/** Removes a Skish's lock. Returns an error message, or null. */
-export async function removeLock(agentId: string, passcode: string): Promise<string | null> {
-  try {
-    await api.removeLock(agentId, passcode);
+/** Moves a Skish out of the private space, and opens its settings among the other Skishes, which locks the space. */
+export function moveOutOfPrivateSpace(agentId: string): Promise<boolean> {
+  return attempt(async () => {
+    await api.moveOutOfPrivateSpace(agentId);
     await loadAgents();
     await loadThreads();
-    return null;
-  } catch (error) {
-    void loadLockStatus(agentId).catch(() => {});
-    return errorMessage(error);
-  }
+    openAgentSettings(agentId);
+    // Leaving locks the space, but a page that came in by address may not have counted as inside.
+    await lockPrivateSpace();
+  });
 }
 
-/** Deletes a thread that a Skish shares with other Skishes, before it is locked. Returns whether it worked. */
+/** Deletes a thread that a Skish shares with other Skishes, before it moves into the private space. Returns whether it worked. */
 export async function deleteSharedThread(id: string): Promise<boolean> {
   return attempt(async () => {
     await api.deleteThread(id);
@@ -1863,15 +1865,75 @@ export async function deleteSharedThread(id: string): Promise<boolean> {
   });
 }
 
-/** Deletes an About you entry by its ID, before a Skish that saved it is locked. */
+/** Deletes an About you entry by its ID, before a Skish that saved it moves into the private space. */
 export function deleteProfileEntry(id: string): Promise<boolean> {
   return attempt(() => api.deleteMemory(id));
 }
 
-/** Locks a private Skish in every session. */
-export function lockAgent(agentId: string): Promise<boolean> {
+/** Whether the page shows the private space: the person went into it, or the open page is a private Skish's. */
+export function inPrivateSpace(current: Pick<State, "privateSide" | "agents" | "view">): boolean {
+  return current.privateSide || current.agents.some((agent) => agent.locked && agent.id === current.view.agentId);
+}
+
+/** Goes into the private space, which shows its lock screen until this session unlocks it. */
+export function enterPrivateSpace(): void {
+  set({ privateSide: true, agentPanel: null });
+  openPrivateAgent();
+}
+
+/** On a computer, opens a Skish of the private space once it is open. A phone shows the space's list instead. */
+function openPrivateAgent(): void {
+  if (!state.privateSide || !state.privateSpace?.open || isPhoneViewport()) return;
+  const inside = state.agents.filter((agent) => agent.locked);
+  if (inside.some((agent) => agent.id === state.view.agentId)) return;
+  const first = state.preferences.pinnedAgents.find((id) => inside.some((agent) => agent.id === id)) ?? inside[0]?.id;
+  if (first) openAgent(first);
+}
+
+/** Goes back to the other Skishes, and locks the private space. */
+export function leavePrivateSpace(): void {
+  // Leaving a private Skish's page for another Skish locks the space too. See showView.
+  if (openPublicAgent()) return;
+  set({ privateSide: false });
+  void lockPrivateSpace();
+}
+
+/**
+ * When a private Skish's page is open, opens the last other Skish at the root address, where a phone
+ * shows the roster. Returns false when there was nothing to leave, or no other Skish to open.
+ */
+function openPublicAgent(): boolean {
+  const isPublic = (id: string) => state.agents.some((agent) => agent.id === id && !agent.locked);
+  if (isPublic(state.view.agentId)) return false;
+  const saved = readSavedAgent();
+  const agentId = isPublic(saved) ? saved : state.agents.find((agent) => !agent.locked)?.id;
+  if (!agentId) return false;
+  const { settings } = state;
+  if (!settings) history.replaceState(null, "", "/");
+  navigate(feedView(agentId), { keepPath: true });
+  set({ settings });
+  return true;
+}
+
+/**
+ * Locks the space once when the page loads outside it, such as after a reload at the root address.
+ * Otherwise the other Skishes would show while the lock beside them opened the space without a passcode.
+ * A thread's address does not name its Skish, so there it waits for the thread. Later loads, such as
+ * after a reconnect, lock nothing.
+ */
+let arrived = false;
+function lockSpaceOnArrival(): void {
+  const { page } = state.view;
+  if (arrived || !state.agentsLoaded || (page.kind === "thread" && !(page.threadId in state.messages))) return;
+  arrived = true;
+  if (!inPrivateSpace(state)) void lockPrivateSpace();
+}
+
+/** Locks the private space in every session. */
+export function lockPrivateSpace(): Promise<boolean> {
+  if (!state.privateSpace?.open) return Promise.resolve(true);
   return attempt(async () => {
-    await api.lockAgent(agentId);
+    await api.lockPrivateSpace();
     await loadAgents();
   });
 }
@@ -1881,7 +1943,9 @@ export function removeAgent(id: string): Promise<boolean> {
     await api.deleteAgent(id);
     if (state.view.agentId === id) {
       // Open the next agent. With none left, the walkthrough shows once the list reloads.
-      const next = state.agents.find((agent) => agent.id !== id);
+      const left = state.agents.filter((agent) => agent.id !== id);
+      const gone = state.agents.find((agent) => agent.id === id);
+      const next = left.find((agent) => agent.locked === gone?.locked) ?? left[0];
       if (next) navigate(feedView(next.id), { replace: true });
       else showView(feedView(""), { replace: true });
     }
@@ -2119,6 +2183,13 @@ export function saveAgentVoice(agentId: string, voice: LocalSpeechVoice): Promis
   });
 }
 
+export function saveAgentNotifications(agentId: string, notifications: boolean): Promise<boolean> {
+  return attempt(async () => {
+    await api.updateAgent(agentId, { notifications });
+    await loadAgents();
+  });
+}
+
 export function loadAgentArtifacts(agentId: string): Promise<void> {
   return loadNewest(
     `artifacts:${agentId}`,
@@ -2230,10 +2301,11 @@ export function signIn(harness: string): Promise<LoginStart | null> {
  */
 async function loadAgents(options: { openView?: boolean } = {}): Promise<void> {
   const newest = startLoad("agents");
-  const agents = await api.listAgents();
+  const [agents, privateSpace] = await Promise.all([api.listAgents(), api.getPrivateSpace()]);
   if (!newest()) return;
   const wasClosed = new Set(state.agents.filter(isClosed).map((agent) => agent.id));
   const opened = agents.filter((agent) => agent.locked && agent.unlocked && wasClosed.has(agent.id)).map((agent) => agent.id);
+  const justLocked = state.privateSpace?.open === true && !privateSpace?.open;
   set((current) => {
     const liveIds = new Set(agents.map((agent) => agent.id));
     const apps: Record<string, AppSummary[]> = {};
@@ -2242,6 +2314,7 @@ async function loadAgents(options: { openView?: boolean } = {}): Promise<void> {
     }
     return {
       agents,
+      privateSpace,
       agentsLoaded: true,
       apps,
       ...forgetClosed({ ...current, apps }, agents),
@@ -2254,6 +2327,12 @@ async function loadAgents(options: { openView?: boolean } = {}): Promise<void> {
   if (opened.length > 0) {
     void loadThreads().catch(() => {});
     if (opened.includes(state.view.agentId) && !options.openView) loadView(state.view);
+  }
+  // When the space locks, by hand or when idle, the page goes back to the other Skishes.
+  if (justLocked && inPrivateSpace(state)) leavePrivateSpace();
+  // Nor does the root address open a private Skish that this browser remembers from before it moved in.
+  if (options.openView && location.pathname === "/" && isClosed(agents.find((agent) => agent.id === state.view.agentId))) {
+    openPublicAgent();
   }
   const made = state.onboarding;
   if (made && !agents.some((agent) => agent.id === made.agentId)) setOnboarding(null);
@@ -2279,6 +2358,7 @@ async function loadAgents(options: { openView?: boolean } = {}): Promise<void> {
     for (const agent of agents) {
       if (agent.id in state.apps && agent.id !== loadedAppsFor) void loadApps(agent.id);
     }
+    lockSpaceOnArrival();
   }
 }
 
@@ -3065,10 +3145,10 @@ export function sendTestPush(): Promise<TestPushResponse | null> {
 function loadEverything(): void {
   void loadThreads().catch(report);
   void loadHarnesses().catch(() => {});
+  void loadPreferences().catch(() => {});
   void loadAgents({ openView: true }).catch(report);
   void loadSkills();
   void loadEmoji();
-  void loadPreferences().catch(() => {});
   void loadIntegrations().catch(() => {});
   void loadHostState();
   void resumePushDevice().catch(() => {});
@@ -3142,21 +3222,20 @@ subscribeToPhoneLayout(syncPushPresence);
 document.addEventListener("visibilitychange", syncPushPresence);
 
 /**
- * Tells the host whether this page is visible and which unlocked Skish the person is using, so
+ * Tells the host whether this page is visible and whether the person is using the private space, so
  * that an unlock ends after five idle minutes or a minute with every page hidden. Typing,
- * pointing, and scrolling in an unlocked Skish count as activity, at most once every 30 seconds.
+ * pointing, and scrolling in the space count as activity, at most once every 30 seconds.
  */
 let lastUnlockReport = 0;
 function reportUnlockPresence(activity: boolean): void {
   // A page reports even before it unlocks anything, so that the host knows it shows.
-  if (!state.agents.some((agent) => agent.locked)) return;
+  if (!state.privateSpace) return;
   const visible = document.visibilityState === "visible";
-  const open = state.agents.find((agent) => agent.id === state.view.agentId);
-  const agentId = visible && open?.locked && open.unlocked ? open.id : null;
+  const using = visible && state.privateSpace.open && inPrivateSpace(state);
   const now = Date.now();
-  if (activity && (agentId === null || now - lastUnlockReport < 30_000)) return;
+  if (activity && (!using || now - lastUnlockReport < 30_000)) return;
   lastUnlockReport = now;
-  void api.reportUnlockPresence(TAB_CLIENT_ID, visible, agentId).catch(() => {});
+  void api.reportUnlockPresence(TAB_CLIENT_ID, visible, using).catch(() => {});
 }
 document.addEventListener("visibilitychange", () => reportUnlockPresence(false));
 for (const type of ["pointerdown", "keydown", "wheel", "touchstart"] as const) {

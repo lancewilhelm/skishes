@@ -14,7 +14,7 @@ import {
 } from "../mobile.ts";
 import { useMessageSearch } from "../message-search.ts";
 import { hostMessageResults, localSearchResults, matchParts, messageResultLine, threadResultLine } from "../search.ts";
-import { activeTimeLabel, formatThreadAge, isAgentRow, membersOf, rowId, rowName, sidebarModel, threadDot, threadTimeLabel } from "../sidebar.ts";
+import { activeTimeLabel, formatThreadAge, isAgentRow, membersOf, rowId, rowName, sidebarModel, threadDot, threadTimeLabel, withoutHidden } from "../sidebar.ts";
 import {
   loadAllApps,
   logoutAccount,
@@ -32,12 +32,14 @@ import { personInitial } from "../person.ts";
 import { YouHeaderActions } from "./YouHeaderActions.tsx";
 import { AgentActions } from "./AgentActions.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
-import { LockedAvatar } from "./LockedAvatar.tsx";
 import { Icon, RowTime, StatusDotMark, useActivityScope } from "./Icon.tsx";
 import { SearchField } from "./SearchField.tsx";
 import { type AppReturn, MobileAgentSurface } from "./MobileAgent.tsx";
 import { PageThumbnail } from "./PageThumbnail.tsx";
 import { NewChatMenu } from "./NewChatMenu.tsx";
+import { LockScreen } from "./LockScreen.tsx";
+import { EmptyPrivateSpace, PrivateSpaceButton, usePrivateSpaceOpen, useShownAgents } from "./PrivateSpace.tsx";
+import { SpaceLockSettings } from "./SpaceLockSettings.tsx";
 import { FoldThreads } from "./FoldThreads.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
 import { GroupMark, ThreadMark } from "./ThreadMark.tsx";
@@ -59,10 +61,10 @@ export function MobileApp({ notices, page }: { notices: ReactNode; page: ReactNo
   const path = useStore(() => location.pathname);
   const [home, setHome] = useState<HomeSurface>(ROSTER);
   const threads = useStore((s) => s.threads);
-  const agents = useStore((s) => s.agents);
+  const { agents, shown } = useShownAgents();
   const currentAgentId = useStore((s) => s.view.agentId);
   const pinnedAgents = useStore((s) => s.preferences.pinnedAgents);
-  const model = sidebarModel(threads, agents, currentAgentId, pinnedAgents);
+  const model = sidebarModel(withoutHidden(threads, agents, shown), shown, currentAgentId, pinnedAgents);
   const rows = rosterRows([...model.agents, ...model.groups], threads);
   const historyState = readMobileHistoryState(history.state);
 
@@ -163,13 +165,14 @@ function MobileHome({
         ) : surface.kind === "apps" ? (
           <AllApps onOpenApp={onOpenApp} />
         ) : (
-          <SearchResults query={surface.query} rows={rows} onOpenApp={onOpenApp} />
+          <SearchResults query={surface.query} onOpenApp={onOpenApp} />
         )}
       </div>
       <div className="mobile-fade top" aria-hidden="true" />
       <div className="mobile-fade bottom" aria-hidden="true" />
       <div className="mobile-top">
         <AccountMenu />
+        <PrivateSpaceButton phone />
         <NewChatMenu className="icon-button mobile-icon-button" iconSize={20} />
       </div>
       <div className="mobile-bottom">
@@ -215,8 +218,12 @@ function Roster({ rows }: { rows: RosterRow[] }) {
   const pinnedIds = agentRows.filter((row) => row.pinned).map((row) => row.agent.id);
   // One line follows the pinned agents, and one comes before the conversations that agents share.
   const startsGroup = (index: number) => index > 0 && (index === pinnedIds.length || index === agentRows.length);
+  const { inside } = useShownAgents();
+  const spaceOpen = usePrivateSpaceOpen();
+  if (inside && !spaceOpen) return <LockScreen />;
   return (
-    <nav className="roster" aria-label="Skishes">
+    <nav className="roster" aria-label={inside ? "Private Skishes" : "Skishes"}>
+      {inside && rows.length === 0 && <EmptyPrivateSpace />}
       {rows.map((row, index) => (
         <Fragment key={rowId(row)}>
           {startsGroup(index) && <div className="roster-divider" role="separator" />}
@@ -259,8 +266,6 @@ function RosterItem({
   const longPress = useLongPress(() => setMenuOpen(true));
   const fromRoot = { historyState: { skishesFromRoot: true } };
   const pinnedCount = isAgentRow(row) ? row.pinnedThreads.length : 0;
-  // The lock on the avatar says what a private Skish's preview would, so its name stands alone.
-  const nameOnly = isAgentRow(row) && Boolean(row.agent.locked) && !running;
   return (
     <div className={`roster-item${menuOpen ? " menu-open" : ""}${pinnedCount > 0 ? " has-threads" : ""}`}>
       <button
@@ -270,32 +275,29 @@ function RosterItem({
         {...longPress}
       >
         <span className="roster-avatar">
-          {isAgentRow(row) ? <LockedAvatar agent={row.agent} size={46} /> : <GroupMark members={row.members} size={46} />}
+          {isAgentRow(row) ? <AgentAvatar agent={row.agent} size={46} className="agent-avatar" /> : <GroupMark members={row.members} size={46} />}
           {dot === "waiting" && <span className="roster-badge" aria-hidden="true" />}
         </span>
         <span className="roster-body">
           <span className="roster-line">
             <span className="roster-name">{rowName(row)}</span>
-            {nameOnly && <StatusDotMark dot={dot} />}
             {timed && (
               <RowTime className="roster-time" thread={timed} working={running !== null}>{activeTimeLabel(timed, now)}</RowTime>
             )}
           </span>
-          {!nameOnly && (
-            <span className="roster-line">
-              {running ? (
-                <span className={`roster-live${live.className ? ` ${live.className}` : ""}`} style={live.style}>
-                  <span className="mobile-spinner" aria-hidden="true">
-                    <Icon name="spinner" size={13} />
-                  </span>
-                  <span className="roster-text">{runningLabel(running, isAgentRow(row) ? [] : row.members)}</span>
+          <span className="roster-line">
+            {running ? (
+              <span className={`roster-live${live.className ? ` ${live.className}` : ""}`} style={live.style}>
+                <span className="mobile-spinner" aria-hidden="true">
+                  <Icon name="spinner" size={13} />
                 </span>
-              ) : (
-                <span className="roster-text roster-preview">{row.preview}</span>
-              )}
-              <StatusDotMark dot={dot} />
-            </span>
-          )}
+                <span className="roster-text">{runningLabel(running, isAgentRow(row) ? [] : row.members)}</span>
+              </span>
+            ) : (
+              <span className="roster-text roster-preview">{row.preview}</span>
+            )}
+            <StatusDotMark dot={dot} />
+          </span>
         </span>
       </button>
       {pinnedCount > 0 && <FoldThreads name={rowName(row)} count={pinnedCount} folded={folded} onToggle={onToggleFolded} />}
@@ -331,7 +333,7 @@ function RosterThread({ thread, now }: { thread: ThreadSummary; now: number }) {
 }
 
 function AllApps({ onOpenApp }: { onOpenApp: OpenApp }) {
-  const agents = useStore((s) => s.agents);
+  const { shown: agents } = useShownAgents();
   const appsByAgent = useStore((s) => s.apps);
   const now = useNow(30_000);
   const entries = allAppsList(appsByAgent, agents);
@@ -372,9 +374,12 @@ function AllApps({ onOpenApp }: { onOpenApp: OpenApp }) {
   );
 }
 
-function SearchResults({ query, rows: allRows, onOpenApp }: { query: string; rows: RosterRow[]; onOpenApp: OpenApp }) {
-  const rows = allRows.filter(isAgentRow);
-  const threads = useStore((s) => s.threads);
+function SearchResults({ query, onOpenApp }: { query: string; onOpenApp: OpenApp }) {
+  const { agents, shown } = useShownAgents();
+  const currentAgentId = useStore((s) => s.view.agentId);
+  const pinnedAgents = useStore((s) => s.preferences.pinnedAgents);
+  const threads = withoutHidden(useStore((s) => s.threads), agents, shown);
+  const rows = sidebarModel(threads, shown, currentAgentId, pinnedAgents).agents;
   const messages = useStore((s) => s.messages);
   const apps = useStore((s) => s.apps);
   const now = useNow(30_000);
@@ -387,7 +392,7 @@ function SearchResults({ query, rows: allRows, onOpenApp }: { query: string; row
 
   // The host has searched every message, so the loaded ones matter only until it answers.
   const results = localSearchResults({ query, rows, threads, messages: host.hits ? {} : messages, apps });
-  const messageResults = host.hits ? hostMessageResults(host.hits) : results.messages;
+  const messageResults = host.hits ? hostMessageResults(withoutHidden(host.hits, agents, shown)) : results.messages;
   const agentsById = new Map<string, AgentSummary>(rows.map((row) => [row.agent.id, row.agent]));
   const empty = results.agents.length + results.threads.length + messageResults.length + results.apps.length === 0;
   if (empty) return host.settled ? <EmptyState size="inline">Nothing matches “{needle}”.</EmptyState> : <Loading>Searching…</Loading>;
@@ -402,7 +407,9 @@ function SearchResults({ query, rows: allRows, onOpenApp }: { query: string; row
             lead={<AgentAvatar agent={row.agent} size={32} />}
             title={<Highlight parts={matchParts(row.agent.name, needle)} />}
             meta={<Highlight parts={matchParts(row.preview, needle)} />}
-            onClick={() => openAgent(row.agent.id, { kind: "feed" }, fromRoot)}
+            onClick={() => {
+              openAgent(row.agent.id, { kind: "feed" }, fromRoot);
+            }}
           />
         ))}
       </ResultSection>
@@ -490,7 +497,9 @@ function AccountMenu() {
   const updateStatus = useStore((s) => s.updateStatus);
   const updateInstall = useStore((s) => s.updateInstall);
   const updateReady = updateStatus && !updateStatus.progress && !updateInstall ? updateStatus.available : null;
+  const spaceOpen = usePrivateSpaceOpen();
   const [open, setOpen] = useState(false);
+  const [lockSettings, setLockSettings] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   useDismiss(open, root, () => setOpen(false));
   const name = auth?.person?.name ?? "Skishes";
@@ -534,6 +543,12 @@ function AccountMenu() {
               <span className="mobile-account-version">{updateReady.version}</span>
             </button>
           )}
+          {spaceOpen && (
+            <button type="button" role="menuitem" className="menu-item" onClick={choose(() => setLockSettings(true))}>
+              <Icon name="lock" size={16} />
+              <span className="menu-label">Lock settings</span>
+            </button>
+          )}
           <button type="button" role="menuitem" className="menu-item" onClick={choose(() => openSettings())}>
             <Icon name="settings" size={16} />
             <span className="menu-label">Settings</span>
@@ -546,6 +561,7 @@ function AccountMenu() {
           )}
         </div>
       )}
+      {lockSettings && <SpaceLockSettings onClose={() => setLockSettings(false)} />}
     </div>
   );
 }

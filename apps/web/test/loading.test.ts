@@ -15,7 +15,7 @@ interface Outcome {
 }
 
 /** Runs the store in its own process against a scripted host. See fixtures/store-in-browser.ts. */
-async function run(scenario: "startup" | "stale" | "arrived" | "streaming" | "mcp-signout" | "private" | "private-relock"): Promise<Outcome> {
+async function run(scenario: "startup" | "stale" | "arrived" | "streaming" | "mcp-signout" | "private" | "private-relock" | "arrive-root" | "arrive-thread" | "arrive-private"): Promise<Outcome> {
   const proc = Bun.spawn([process.execPath, join(import.meta.dir, "fixtures", "store-in-browser.ts"), scenario], {
     cwd: join(import.meta.dir, ".."),
     stdout: "pipe",
@@ -79,6 +79,17 @@ describe("loading the web app's state", () => {
     const outcome = await run("private-relock");
     expect(outcome.appsBefore).toEqual(["default", "relocked"]);
     expect(outcome).toMatchObject({ apps: ["default"], error: null });
+  });
+
+  test("a page that loads outside the open private space locks it once", async () => {
+    expect((await run("arrive-root")).requests["POST /api/private-space/lock"]).toBe(1);
+    expect((await run("arrive-thread")).requests["POST /api/private-space/lock"]).toBe(1);
+  });
+
+  test("a page that loads on a private Skish's thread keeps the space open", async () => {
+    const outcome = await run("arrive-private");
+    expect(outcome.requests["POST /api/private-space/lock"]).toBeUndefined();
+    expect(outcome.messages).toEqual(["newer text"]);
   });
 
   test("an account change discards MCP settings and grants from the old session", async () => {

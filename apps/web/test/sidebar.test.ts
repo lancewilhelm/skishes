@@ -16,11 +16,32 @@ import {
   threadGroupsCount,
   threadOriginLabel,
   threadTimeLabel,
+  shownAgents,
+  withoutHidden,
 } from "../src/sidebar.ts";
 import { makeAgent, makeThread } from "./fixtures/records.ts";
 
 const AGENTS = [makeAgent("skishes", "Skishes"), makeAgent("travel", "Travel"), makeAgent("homework", "Homework")];
 const ids = (threads: ThreadSummary[]) => threads.map((thread) => thread.id);
+
+describe("the private space", () => {
+  const diary = { ...makeAgent("diary", "Diary"), locked: true as const, unlocked: false };
+  const ledger = { ...makeAgent("ledger", "Ledger"), locked: true as const, unlocked: true };
+  const agents = [makeAgent("skishes", "Skishes"), diary, ledger];
+  const ids = (list: { id: string }[]) => list.map((agent) => agent.id);
+
+  test("its Skishes show only inside it, and none show while it is locked", () => {
+    expect(ids(shownAgents(agents, false))).toEqual(["skishes"]);
+    expect(ids(shownAgents(agents, true))).toEqual(["ledger"]);
+    expect(ids(shownAgents([agents[0]!, diary], true))).toEqual([]);
+  });
+
+  test("leaves out the threads of a hidden Skish, and keeps those of no known one", () => {
+    const threads = [makeThread({ id: "a" }), makeThread({ id: "b", agentId: "ledger" }), makeThread({ id: "c", agentId: "gone" })];
+    expect(ids(withoutHidden(threads, agents, shownAgents(agents, false)))).toEqual(["a", "c"]);
+    expect(withoutHidden(threads, agents, agents)).toBe(threads);
+  });
+});
 
 describe("sidebar model", () => {
   test("puts pinned agents first in the order they were pinned, and skips agents that are gone", () => {
@@ -30,19 +51,6 @@ describe("sidebar model", () => {
       ["travel", true],
       ["skishes", false],
     ]);
-  });
-
-  test("shows a private Skish with no line from its chats and no thread titles, even while it is open", () => {
-    const journal = { ...makeAgent("journal", "Journal"), locked: true as const, unlocked: true };
-    const threads = [
-      makeThread({ id: "feed", agentId: "journal", source: "feed", lastMessage: { role: "user", text: "my secret" } as ThreadSummary["lastMessage"] }),
-      makeThread({ id: "pinned", agentId: "journal", title: "Secret plans", pinnedAt: 5 }),
-    ];
-    const row = sidebarModel(threads, [...AGENTS, journal], "skishes").agents.find((item) => item.agent.id === "journal")!;
-    expect(row.preview).toBe("Unlocked");
-    expect(row.pinnedThreads).toEqual([]);
-    const closed = sidebarModel([], [...AGENTS, { ...journal, unlocked: false }], "skishes").agents.find((item) => item.agent.id === "journal")!;
-    expect(closed.preview).toBe("Locked");
   });
 
   test("movePinned moves one pinned agent and leaves the others in order", () => {

@@ -156,18 +156,18 @@ function readChoice(args: string[], i: number, choice: CliChoice): number {
 }
 
 /**
- * Opens a private Skish for this CLI session, asking for its passcode in the terminal.
+ * Opens the private space for this CLI session, when the Skish is in it, asking for its passcode in the terminal.
  * Does nothing for any other Skish. A Skish locks again after 5 idle minutes, as in the web app.
  */
 async function unlockIfLocked(api: SkishesClient, agentId: string | undefined, prompts: Prompts): Promise<void> {
   if (!agentId) return;
   const agent = (await api.listAgents()).find((item) => item.id === agentId);
   if (!agent?.locked || agent.unlocked) return;
-  if (!process.stdin.isTTY) throw new CliError(`${agent.name} is locked. Run this in a terminal to type its passcode.`);
+  if (!process.stdin.isTTY) throw new CliError(`${agent.name} is in your private space, which is locked. Run this in a terminal to type its passcode.`);
   for (;;) {
-    const passcode = await prompts.hidden(`Passcode for ${agent.name}: `);
+    const passcode = await prompts.hidden("Passcode for your private space: ");
     try {
-      await api.unlockAgent(agent.id, passcode);
+      await api.unlockPrivateSpace({ passcode });
       return;
     } catch (error) {
       if (!(error instanceof SkishesApiError) || error.status !== 400) throw error;
@@ -179,7 +179,7 @@ async function unlockIfLocked(api: SkishesClient, agentId: string | undefined, p
 /** A thread that this session cannot find may belong to a private Skish, which `--agent` unlocks. */
 async function lockedThreadHint(api: SkishesClient, error: unknown): Promise<never> {
   if (error instanceof SkishesApiError && error.status === 404 && (await api.listAgents()).some((agent) => agent.locked && !agent.unlocked)) {
-    throw new CliError("That conversation does not exist, or it belongs to a private Skish. Pass --agent <id> to unlock that Skish first.");
+    throw new CliError("That conversation does not exist, or it belongs to a private Skish. Pass --agent <id> to unlock your private space first.");
   }
   throw error;
 }

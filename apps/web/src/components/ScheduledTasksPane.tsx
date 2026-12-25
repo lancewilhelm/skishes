@@ -104,7 +104,7 @@ export function ScheduledTasksPane({ agent, taskId }: { agent: AgentSummary; tas
         >
           <strong>Run scheduled tasks while locked</strong>
           <span className="field-note">
-            {agent.name} stays open on this host from your first unlock until the host restarts, so that its tasks run on
+            {agent.name} stays open on this host after you unlock your private space, until the host restarts, so that its tasks run on
             time. Each browser still needs your passcode, and a copy of the data folder still holds only encrypted text.
             When this is off, its tasks wait until you unlock it.
           </span>

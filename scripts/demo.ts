@@ -18,6 +18,8 @@ const home = join(tmpdir(), "skishes-demo");
 const port = Number(process.env.SKISHES_DEMO_PORT ?? 4290);
 const base = `http://127.0.0.1:${port}`;
 const DEMO_PASSWORD = "skishes-demo-password";
+const DEMO_PASSCODE = "demo private passcode words";
+let cookie = "";
 const minute = 60_000;
 const hour = 60 * minute;
 const day = 24 * hour;
@@ -42,7 +44,7 @@ try {
   stop();
   throw error;
 }
-console.log(`\nSkishes demo: ${base}  (data in ${home})\nSign in as demo with the password ${DEMO_PASSWORD}.\n`);
+console.log(`\nSkishes demo: ${base}  (data in ${home})\nSign in as demo with the password ${DEMO_PASSWORD}.\nThe private space opens with the passcode: ${DEMO_PASSCODE}\n`);
 await host.exited;
 
 async function waitForHost(): Promise<void> {
@@ -59,9 +61,10 @@ async function waitForHost(): Promise<void> {
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(base + path, {
     method,
-    headers: { "content-type": "application/json", "x-skishes-client": "web" },
+    headers: { "content-type": "application/json", "x-skishes-client": "web", cookie },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  cookie = res.headers.get("set-cookie")?.split(";")[0] ?? cookie;
   if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${await res.text()}`);
   return (res.status === 204 ? null : await res.json()) as T;
 }
@@ -131,6 +134,16 @@ async function seed(): Promise<void> {
 
   // Sign-in turns on with a password, which is how a household runs Skishes. It also shows Sign out.
   await call("PATCH", "/api/auth/me", { name: "Sam", username: "demo", newPassword: DEMO_PASSWORD });
+
+  // The private space needs sign-in, so it comes last.
+  await call("POST", "/api/private-space", { passcode: DEMO_PASSCODE });
+  for (const [name, text] of [["Journal", "Today was long, but the garden looks great"], ["Ledger", "What did we spend on the surprise party?"]] as const) {
+    const agent = await call<{ id: string }>("POST", "/api/agents", { name, instructions: "Keep this between us.", harness: "fake", private: true });
+    const thread = await call<{ id: string }>("POST", "/api/threads", { agentId: agent.id });
+    await call("POST", `/api/threads/${thread.id}/messages`, { text });
+    await waitForIdle(thread.id);
+  }
+  await call("POST", "/api/private-space/lock");
 }
 
 async function waitForIdle(threadId: string): Promise<void> {

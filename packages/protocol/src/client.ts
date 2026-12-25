@@ -12,9 +12,8 @@ import type {
   PersonProfileSnapshot,
   AgentSummary,
   LockCheck,
-  LockResult,
-  LockStatus,
-  CreatedLockedAgent,
+  MoveInResult,
+  PrivateSpaceStatus,
   HostAccessChange,
   HostAccessEntry,
   ApiErrorBody,
@@ -429,68 +428,76 @@ export class SkishesClient {
     return this.request("POST", "/api/agents", input);
   }
 
-  /** Creates a private Skish with its own passcode, and returns its recovery key. This session has it open. */
-  createLockedAgent(input: AgentInput, passcode: string): Promise<CreatedLockedAgent> {
-    return this.request("POST", "/api/agents", { ...input, passcode });
+  /** The person's private space, or null when they have none. It answers while the space is locked. */
+  getPrivateSpace(): Promise<PrivateSpaceStatus | null> {
+    return this.request("GET", "/api/private-space");
   }
 
-  /** Opens a private Skish in this session. A wrong passcode fails, and after five the host makes the person wait. */
-  unlockAgent(id: string, passcode: string): Promise<void> {
-    return this.request("POST", `/api/agents/${encodeURIComponent(id)}/unlock`, { passcode });
+  /** Makes the person's private space, and returns its recovery key, which Skishes shows once. This session has it open. */
+  createPrivateSpace(passcode: string): Promise<{ recoveryKey: string; space: PrivateSpaceStatus }> {
+    return this.request("POST", "/api/private-space", { passcode });
   }
 
-  /** What stops a Skish that already has history from being locked, and what of it is already shared. */
+  /** Moves every Skish out of the private space and removes it, after checking its passcode. */
+  removePrivateSpace(passcode: string): Promise<void> {
+    return this.request("DELETE", "/api/private-space", { passcode });
+  }
+
+  /**
+   * Opens the private space in this session, with its passcode or a passkey's PRF output, such as after
+   * Touch ID. A wrong passcode fails, and after five the host makes the person wait.
+   */
+  unlockPrivateSpace(proof: { passcode: string } | { passkey: { credentialId: string; secret: string } }): Promise<PrivateSpaceStatus> {
+    return this.request("POST", "/api/private-space/unlock", proof);
+  }
+
+  /** Locks the private space in every session. */
+  lockPrivateSpace(): Promise<void> {
+    return this.request("POST", "/api/private-space/lock");
+  }
+
+  /** Changes the private space's passcode, with the current one or its recovery key. */
+  changeSpacePasscode(proof: { currentPasscode: string } | { recoveryKey: string }, passcode: string): Promise<PrivateSpaceStatus> {
+    return this.request("PUT", "/api/private-space/passcode", { ...proof, passcode });
+  }
+
+  /** Makes a new recovery key for the private space, after checking its passcode. The old one stops working. */
+  newRecoveryKey(passcode: string): Promise<{ recoveryKey: string; space: PrivateSpaceStatus }> {
+    return this.request("POST", "/api/private-space/recovery-key", { passcode });
+  }
+
+  /** Adds a passkey that opens the private space, after checking its passcode. */
+  addPasskey(input: { passcode: string; credentialId: string; salt: string; secret: string; label: string }): Promise<PrivateSpaceStatus> {
+    return this.request("POST", "/api/private-space/passkeys", input);
+  }
+
+  removePasskey(credentialId: string): Promise<PrivateSpaceStatus> {
+    return this.request("DELETE", `/api/private-space/passkeys/${encodeURIComponent(credentialId)}`);
+  }
+
+  /** Creates a Skish in the private space, which this session has to have open. */
+  createPrivateAgent(input: AgentInput): Promise<AgentSummary> {
+    return this.request("POST", "/api/agents", { ...input, private: true });
+  }
+
+  /** What stops a Skish from moving into the private space, and what of it is already shared. */
   getLockCheck(id: string): Promise<LockCheck> {
     return this.request("GET", `/api/agents/${encodeURIComponent(id)}/lock-check`);
   }
 
-  /** Locks a Skish that already has history, with a new passcode for it. This session has it open. */
-  addLock(id: string, passcode: string): Promise<LockResult> {
-    return this.request("POST", `/api/agents/${encodeURIComponent(id)}/add-lock`, { passcode });
+  /** Moves a Skish into the private space, which this session has to have open. */
+  moveIntoPrivateSpace(id: string): Promise<MoveInResult> {
+    return this.request("POST", `/api/agents/${encodeURIComponent(id)}/move-in`);
   }
 
-  /** Removes a Skish's lock, after checking its passcode. Its data goes back into skishes.db as plain text. */
-  removeLock(id: string, passcode: string): Promise<AgentSummary> {
-    return this.request("POST", `/api/agents/${encodeURIComponent(id)}/remove-lock`, { passcode });
+  /** Moves a Skish out of the private space. Its data goes back into skishes.db as plain text. */
+  moveOutOfPrivateSpace(id: string): Promise<AgentSummary> {
+    return this.request("POST", `/api/agents/${encodeURIComponent(id)}/move-out`);
   }
 
-  /** Opens a private Skish in this session with a passkey's PRF output, such as after Face ID or Touch ID. */
-  unlockAgentWithPasskey(id: string, passkey: { credentialId: string; secret: string }): Promise<void> {
-    return this.request("POST", `/api/agents/${encodeURIComponent(id)}/unlock`, { passkey });
-  }
-
-  /** A private Skish's passcode strength, recovery key date, and passkeys. It answers while the Skish is locked. */
-  getLockStatus(id: string): Promise<LockStatus> {
-    return this.request("GET", `/api/agents/${encodeURIComponent(id)}/lock`);
-  }
-
-  /** Changes a private Skish's passcode, with the current one or its recovery key. */
-  changeLockPasscode(id: string, proof: { currentPasscode: string } | { recoveryKey: string }, passcode: string): Promise<LockStatus> {
-    return this.request("PUT", `/api/agents/${encodeURIComponent(id)}/lock/passcode`, { ...proof, passcode });
-  }
-
-  /** Makes a new recovery key for a private Skish, after checking its passcode. The old one stops working. */
-  newRecoveryKey(id: string, passcode: string): Promise<{ recoveryKey: string; status: LockStatus }> {
-    return this.request("POST", `/api/agents/${encodeURIComponent(id)}/lock/recovery-key`, { passcode });
-  }
-
-  /** Adds a passkey that opens one private Skish, after checking its passcode. */
-  addPasskey(id: string, input: { passcode: string; credentialId: string; salt: string; secret: string; label: string }): Promise<LockStatus> {
-    return this.request("POST", `/api/agents/${encodeURIComponent(id)}/lock/passkeys`, input);
-  }
-
-  removePasskey(id: string, credentialId: string): Promise<LockStatus> {
-    return this.request("DELETE", `/api/agents/${encodeURIComponent(id)}/lock/passkeys/${encodeURIComponent(credentialId)}`);
-  }
-
-  /** Locks a private Skish in every session. */
-  lockAgent(id: string): Promise<void> {
-    return this.request("POST", `/api/agents/${encodeURIComponent(id)}/lock`);
-  }
-
-  /** Says whether this page is visible, and which unlocked Skish the person is using, so that unlocks end when idle. */
-  reportUnlockPresence(pageId: string, visible: boolean, agentId: string | null): Promise<void> {
-    return this.request("POST", "/api/unlocks/presence", { pageId, visible, agentId });
+  /** Says whether this page is visible, and whether the person is using the private space, so that unlocks end when idle. */
+  reportUnlockPresence(pageId: string, visible: boolean, inPrivateSpace: boolean): Promise<void> {
+    return this.request("POST", "/api/private-space/presence", { pageId, visible, inPrivateSpace });
   }
 
   updateAgent(id: string, input: Partial<AgentInput>): Promise<AgentSummary> {

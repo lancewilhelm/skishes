@@ -16,9 +16,10 @@ import {
   pinThread,
   useAuth,
   useStore,
+  inPrivateSpace,
 } from "../store.ts";
-import { LockButton } from "./LockButton.tsx";
-import { LockScreen } from "./LockScreen.tsx";
+import { BrokenVault, LockScreen } from "./LockScreen.tsx";
+import { EmptyPrivateSpace, usePrivateSpaceOpen } from "./PrivateSpace.tsx";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { AppPanelButtons, AppView } from "./AppView.tsx";
 import { PagesView } from "./PagesView.tsx";
@@ -55,7 +56,10 @@ export function App() {
   const agentId = useStore((s) => s.view.agentId);
   const settings = useStore((s) => s.settings);
   const agentPanel = useStore((s) => s.agentPanel);
-  // A private Skish that this session has not opened shows its lock screen on every page but You.
+  const inside = useStore(inPrivateSpace);
+  const spaceOpen = useStore((s) => s.privateSpace?.open === true);
+  const agentInside = useStore((s) => s.agents.some((item) => item.locked && item.id === s.view.agentId));
+  // A vault that the host could not open, while the rest of the space is open.
   const closedAgent = useStore((s) => {
     const agent = s.agents.find((item) => item.id === s.view.agentId);
     return isClosed(agent) ? agent! : null;
@@ -102,8 +106,12 @@ export function App() {
   }
 
   const pageView =
-    closedAgent && page.kind !== "you" ? (
-      <LockScreen key={closedAgent.id} agent={closedAgent} />
+    inside && !spaceOpen && page.kind !== "you" ? (
+      <LockScreen />
+    ) : closedAgent && page.kind !== "you" ? (
+      <BrokenVault agent={closedAgent} />
+    ) : inside && !agentInside && page.kind !== "you" ? (
+      <EmptyPrivateSpace />
     ) : page.kind === "threads" ? (
       <ThreadsView key={agentId} />
     ) : page.kind === "apps" ? (
@@ -254,6 +262,18 @@ function ViewHeader({ callSlot }: { callSlot: (element: HTMLDivElement | null) =
   });
   const localVoice = useStore((s) => s.preferences.localVoice);
   const { page } = view;
+  const inside = useStore(inPrivateSpace);
+  const spaceOpen = usePrivateSpaceOpen();
+  // The lock screen and the empty space belong to no Skish, so their header names none.
+  if (inside && (!spaceOpen || !agent?.locked) && page.kind !== "you") {
+    return (
+      <header className="view-head">
+        <div className="column view-head-agent">
+          <h1 className="view-head-title view-head-space">Private space</h1>
+        </div>
+      </header>
+    );
+  }
   const back = (
     <button
       type="button"
@@ -284,7 +304,6 @@ function ViewHeader({ callSlot }: { callSlot: (element: HTMLDivElement | null) =
               </button>
             ) : name}
           </h1>
-          {agent && <LockButton agent={agent} />}
           <ViewTabs label={name} agentId={view.agentId} selected={page.kind} />
           {localVoice && <div className="view-head-call" ref={page.kind === "feed" ? callSlot : undefined} />}
         </div>
@@ -302,7 +321,6 @@ function ViewHeader({ callSlot }: { callSlot: (element: HTMLDivElement | null) =
           {group ? <MemberStack members={membersOf(group, agents)} size={26} /> : back}
           {thread && !group && <ThreadMark thread={thread} size={14} avatarSize={24} />}
           <h1 className="view-head-title">{threadTitle ?? "Thread"}</h1>
-          {agent && !group && <LockButton agent={agent} />}
           {thread?.settledAt != null && <span className="settled-tag">Settled</span>}
           {temporary && <span className="temporary-head-detail">Deleted when you leave · nothing is saved</span>}
           {thread && canPinThread(thread) && <PinThreadButton thread={thread} />}
