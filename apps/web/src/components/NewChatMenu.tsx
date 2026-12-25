@@ -8,7 +8,7 @@ export function NewChatMenu({ className, iconSize }: { className: string; iconSi
   // A private Skish joins no groups, so the private space only makes Skishes.
   const inside = useStore(inPrivateSpace);
   const closed = useStore((s) => !s.privateSpace?.open);
-  const canGroup = useStore((s) => s.agents.length >= 2) && !inside;
+  const canGroup = useStore((s) => s.agents.filter((agent) => !agent.locked).length >= 2) && !inside;
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);

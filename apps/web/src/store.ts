@@ -1877,6 +1877,8 @@ export function inPrivateSpace(current: Pick<State, "privateSide" | "agents" | "
 
 /** Goes into the private space, which shows its lock screen until this session unlocks it. */
 export function enterPrivateSpace(): void {
+  // The You page would stay in front of the lock screen. This comes first, because opening another Skish leaves the space.
+  if (state.view.page.kind === "you") openAgent(state.view.agentId);
   set({ privateSide: true, agentPanel: null });
   openPrivateAgent();
 }

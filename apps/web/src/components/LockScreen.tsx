@@ -93,7 +93,8 @@ export function UnlockForm({ onForgot, onUnlocked, onCancel }: { onForgot?: () =
           autoComplete="off"
           autoFocus
           value={passcode}
-          disabled={busy || waiting}
+          // A disabled box would lose the focus, and the next try would start with a click.
+          readOnly={busy || waiting}
           placeholder="Passcode"
           onChange={(event) => setPasscode(event.target.value)}
         />

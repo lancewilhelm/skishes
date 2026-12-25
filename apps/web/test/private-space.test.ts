@@ -88,6 +88,15 @@ test("opening another Skish leaves the space and locks it", async () => {
   expect(inside()).toBe(false);
 });
 
+test("going in from the You page opens the space, not the You page", async () => {
+  store.openYou();
+  enterPrivateSpace();
+  expect(inside()).toBe(true);
+  expect(getState().view.page.kind).toBe("feed");
+  leavePrivateSpace();
+  await settle();
+});
+
 test("a space that locks leaves the screen", async () => {
   enterPrivateSpace();
   await unlockPrivateSpace("right");
