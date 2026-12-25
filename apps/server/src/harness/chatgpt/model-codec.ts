@@ -39,6 +39,10 @@ export interface ModelRound {
   usage: TokenUsage | undefined;
   calls: FunctionCall[];
   truncated?: "text" | "tool_call";
+  /** Why the provider says that the model stopped, such as "stop". It explains an answer with nothing in it. */
+  stopReason?: string;
+  /** Whether the model sent any thinking, also in a field that Skishes does not keep. */
+  reasoned?: boolean;
 }
 
 export interface ModelCallbacks {

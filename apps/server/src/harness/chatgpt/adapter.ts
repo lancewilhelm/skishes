@@ -595,7 +595,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
               }
               continue;
             }
-            throw new Error(`${this.label} returned an empty reply.`);
+            throw new Error(emptyReplyError(this.label, response, emptyReplies + 1));
           }
           roundItemsStart = effectiveTurnStart;
           break;
@@ -994,7 +994,12 @@ async function streamResponse(
       }
       case "response.completed": {
         const response = event.response as { model?: string; usage?: ResponseUsage };
-        return { resolvedModel: response.model ?? null, usage: response.usage ? toUsage(response.usage) : undefined, calls };
+        return {
+          resolvedModel: response.model ?? null,
+          usage: response.usage ? toUsage(response.usage) : undefined,
+          calls,
+          ...(turn.slice(roundStart).some((item) => item.type === "reasoning") ? { reasoned: true } : {}),
+        };
       }
       case "response.incomplete": {
         const response = event.response as {
@@ -1029,6 +1034,24 @@ async function streamResponse(
     }
   }
   throw new Error(`${label} ended the answer early.`);
+}
+
+/** Says what an answer with no text and no tool calls held instead, so that the person can tell why it failed. */
+function emptyReplyError(label: string, { stopReason, reasoned, usage }: ModelRound, tries: number): string {
+  const outputTokens = usage?.outputTokens;
+  const what = reasoned
+    ? "returned only thinking and no answer"
+    : stopReason === "tool_calls"
+      ? "said that it called a tool, but sent no tool call"
+      : outputTokens
+        ? "returned an empty reply, although the model wrote something"
+        : "returned an empty reply";
+  const details = [
+    `${tries} tries`,
+    ...(stopReason ? [`finish reason "${stopReason}"`] : []),
+    ...(outputTokens !== undefined ? [`${outputTokens} output ${outputTokens === 1 ? "token" : "tokens"}`] : []),
+  ];
+  return `${label} ${what} (${details.join(", ")}).`;
 }
 
 function roundLimitWarning(round: number, maxRounds: number): string | null {

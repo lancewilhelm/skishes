@@ -143,6 +143,7 @@ async function read(response: Response, callbacks: Parameters<ModelCodec["read"]
   let usage: TokenUsage | undefined;
   let done = false;
   let finishReason: string | undefined;
+  let reasoned = false;
   for await (const chunk of response.body) {
     for (const data of parser.push(chunk)) {
       if (data === "[DONE]") { done = true; break; }
@@ -176,6 +177,8 @@ async function read(response: Response, callbacks: Parameters<ModelCodec["read"]
           text += delta.content;
           callbacks.text(delta.content);
         }
+        // llama.cpp and other local servers send thinking as plain text in one of these fields.
+        if ([delta.reasoning_content, delta.reasoning].some((part) => typeof part === "string" && part)) reasoned = true;
         if (Array.isArray(delta.reasoning_details)) mergeReasoning(reasoning, delta.reasoning_details);
         if (!Array.isArray(delta.tool_calls)) continue;
         for (const rawCall of delta.tool_calls) {
@@ -226,7 +229,13 @@ async function read(response: Response, callbacks: Parameters<ModelCodec["read"]
   });
   emitAssistantItem();
   for (const call of calls) callbacks.item(call);
-  return { resolvedModel, usage, calls };
+  return {
+    resolvedModel,
+    usage,
+    calls,
+    ...(finishReason ? { stopReason: finishReason } : {}),
+    ...(reasoned || reasoning.size ? { reasoned: true } : {}),
+  };
 }
 
 export function createChatCodec(options?: { anthropicCache?: boolean }): ModelCodec {

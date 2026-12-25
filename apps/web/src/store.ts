@@ -2519,6 +2519,11 @@ async function changeThread(
   }
 }
 
+/** Asks the agent to go on after its newest answer failed. The new answer arrives as an event. */
+export async function retryAnswer(threadId: string, messageId: string): Promise<void> {
+  await attempt(() => api.retryAnswer(threadId, messageId));
+}
+
 /** Stops the answer in a thread: the open conversation unless another one is named. */
 export async function stopAnswer(threadId = openConversation(state)): Promise<void> {
   if (!threadId) return;

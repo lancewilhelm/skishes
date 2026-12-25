@@ -73,7 +73,7 @@ describe("Chat Completions codec", () => {
       { choices: [], usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120, prompt_tokens_details: { cached_tokens: 70 }, completion_tokens_details: { reasoning_tokens: 5 } } },
     ], { crlf: true }), collected.callbacks);
     expect(collected.actions).toEqual(["text:Café ", "tool:lookup:call_b", "text:check", "tool:lookup:call_a"]);
-    expect(round).toEqual({ resolvedModel: "resolved/model", usage: { inputTokens: 100, outputTokens: 20, totalTokens: 120, cachedInputTokens: 70, reasoningTokens: 5 }, calls: [
+    expect(round).toEqual({ resolvedModel: "resolved/model", stopReason: "tool_calls", reasoned: true, usage: { inputTokens: 100, outputTokens: 20, totalTokens: 120, cachedInputTokens: 70, reasoningTokens: 5 }, calls: [
       { type: "function_call", call_id: "call_a", name: "lookup", arguments: '{"q":"a"}' },
       { type: "function_call", call_id: "call_b", name: "lookup", arguments: '{"q":"b"}' },
     ] });
