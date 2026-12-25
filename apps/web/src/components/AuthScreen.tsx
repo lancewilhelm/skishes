@@ -40,11 +40,13 @@ export function AuthCard({
   );
 }
 
-export function ErrorNotice({ error }: { error: string }) {
+/** An error, with an optional button beside it. */
+export function ErrorNotice({ error, children }: { error: string; children?: ReactNode }) {
   return (
     <div className="notice error">
       <Icon name="alert" size={16} />
       <span>{error}</span>
+      {children}
     </div>
   );
 }

@@ -438,6 +438,12 @@ through the host's proxy, with the person's local-network grants.
     only in memory, like the turn that they wait for, so a host restart drops them. Deleting
     the thread drops them too. Clients that send no `followUp`, such as the CLI and the bots,
     still get 409 while an answer runs.
+- **Retry.** When the newest answer in a feed, a thread, or a bot's conversation failed, its error has a **Retry** button (`POST
+  /api/threads/:id/messages/:messageId/retry`). It starts a new answer below the failed one and adds no
+  message from the person. The session already holds the person's message and the steps that
+  ran, so the agent gets only a note from Skishes that asks it to go on and not repeat steps that send,
+  change, or delete something. Groups, scheduled runs, and conversations between agents have no Retry,
+  because their own rules decide who goes next. Voice calls have none either.
 - **Feeds and threads:** each agent opens to its feed, and every other conversation is a
   thread under the agent, as described in [Agent feeds and
   threads](#agent-feeds-and-threads). Scheduled task runs carry a small schedule icon
@@ -1482,7 +1488,8 @@ Skishes runs every agent through its own loop. See [decisions.md](decisions.md).
      cleanly. When a provider stops at its output limit, the loop drops any incomplete tool
      calls and asks the model to continue, up to three times in a row. Transient HTTP
      errors, network drops before output starts, and empty replies retry with bounded
-     backoff. So does a ChatGPT 429 for a burst of requests ("Rate limit exceeded" with no
+     backoff. When every reply was empty, the error says whether the model sent only thinking, and
+     gives the number of tries, the finish reason, and the output tokens when the provider reports them. So does a ChatGPT 429 for a burst of requests ("Rate limit exceeded" with no
      code), while a 429 for the plan's usage limit fails the turn at once. Rejected image or reasoning items in history are stripped and healed in
      SQLite once the retried request succeeds. When a feed reaches 80% of its compaction
      budget (or 75% of its context window, whichever is lower) or a thread reaches 75% of

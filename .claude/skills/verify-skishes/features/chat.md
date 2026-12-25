@@ -11,6 +11,7 @@ The [feed recipe](./feeds.md) covers them.
 - `chat-web-new` opens the new thread page from the Threads tab and creates the thread on the first send.
 - `chat-web-steps` shows the agent's steps (a "Searched" step on the fake harness) above the answer.
 - `chat-web-followup` continues the same thread from the composer.
+- `chat-web-retry` retries an answer that failed, from the button in its error.
 - `chat-cli-ask` asks one question with `skishes ask`, which starts a new thread, and prints the
   answer and the thread ID.
 - `chat-cli-continue` continues a thread with `skishes ask --thread <id>`.
@@ -53,6 +54,11 @@ Preconditions:
 - **Follow up.** Run `$V browser fill --role textbox --name Message --value "verify ping three"`,
   then `$V browser press Enter`, then `$V browser wait --text "You said: verify ping three"`.
   The group still has one thread, titled `verify ping one`.
+- **Retry a failed answer.** Run `$V restart SKISHES_FAKE_FAIL="The model is unavailable."`, open the thread,
+  and send `verify retry`. The error has `button: Retry`. Click it: a second error appears, and only that
+  one has the button. Run `$V restart` without the setting, open the thread again, and click `Retry`. The new
+  answer appears below both errors, with no new message from you and no `Retry`. The fake
+  echoes Skishes' note to the agent, which starts with `[Skishes: your last answer stopped`.
 - **Ask from the CLI.** Run `$V cli ask "cli ping two"`. The exit code is `0`. Stdout has
   `You said: **cli ping two**`. Stderr has a `· Searched: cli ping two` line and
   `Continue with: skishes chat <thread-id>`. Read the ID from stderr, or from the transcript's

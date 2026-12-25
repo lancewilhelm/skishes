@@ -1645,6 +1645,9 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/threads/:id/compact": {
       POST: api(async (req, _server, ctx) => json(await chat.compact(req.params.id!, ctx.person.id))),
     },
+    "/api/threads/:id/messages/:messageId/retry": {
+      POST: api((req, _server, ctx) => json(chat.retryAnswer(req.params.id!, req.params.messageId!, ctx.person.id), 201)),
+    },
     "/api/threads/:id/interrupt": {
       POST: noContentApi((req, ctx) => chat.interrupt(req.params.id!, ctx.person.id)),
     },
