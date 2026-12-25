@@ -113,7 +113,7 @@ export function Composer({ agentId, members, running, autoFocus, placeholder = "
   const library = useStore((state) => state.skills);
   const self = roster.find((agent) => agent.id === agentId);
   const choosingSkill = picker?.query.trigger === "/";
-  const agents: MentionAgent[] = !picker || choosingSkill ? [] : members ? mentionTargets(members) : roster.filter((agent) => agent.id !== agentId);
+  const agents: MentionAgent[] = !picker || choosingSkill ? [] : members ? mentionTargets(members) : roster.filter((agent) => agent.id !== agentId && !agent.locked);
   // The / menu offers the skills that are on for this agent and that a person may invoke.
   const skills = choosingSkill && self?.tools.skills
     ? library.filter((skill) => !skill.problem && skill.userInvocable && self.skills.includes(skill.name))

@@ -964,19 +964,21 @@ export interface HostAccessEntry {
   access: EffectiveAccess;
 }
 
-/** A private Skish's passcode, recovery key, and passkeys, without any secret. */
-export interface LockStatus {
+/** A person's private space: the lock that all of their private Skishes share, without any secret. */
+export interface PrivateSpaceStatus {
+  /** Whether this browser session has the space open. */
+  open: boolean;
   /** How strong the passcode is, by the same rule as the page's meter. */
   strength: PasscodeStrength;
   passcodeChangedAt: number;
   recoveryKeyMadeAt: number;
   /** After too many wrong tries, when the host takes the next one. */
   retryAt: number | null;
-  /** Passkeys, such as Face ID or Touch ID, that also open this Skish. */
+  /** Passkeys, such as Face ID or Touch ID, that also open the space. */
   passkeys: PasskeySummary[];
 }
 
-/** A passkey that opens one private Skish through the PRF extension. */
+/** A passkey that opens a private space through the PRF extension. */
 export interface PasskeySummary {
   /** The credential's ID, base64url. */
   credentialId: string;
@@ -986,44 +988,36 @@ export interface PasskeySummary {
   createdAt: number;
 }
 
-/** A private Skish that was just made, with its recovery key, which Skishes shows only once. */
-export interface CreatedLockedAgent {
-  agent: AgentSummary;
-  recoveryKey: string;
-}
-
-/** What stops a Skish that already has history from being locked, and what of it is already shared. */
+/** What stops a Skish from moving into the private space, and what of it is already shared. */
 export interface LockCheck {
-  /** Why the Skish cannot be locked yet. Empty when it can. */
+  /** Why the Skish cannot move yet. Empty when it can. */
   blockers: string[];
-  /** Attachments that locking deletes, because a private Skish keeps no files. */
+  /** Attachments that the move deletes, because a private Skish keeps no files. */
   attachments: number;
   /** Conversations with other Skishes and groups, which stay where those Skishes read them. */
   sharedThreads: Array<{ id: string; title: string; kind: "agent" | "group" }>;
   /** About you entries that the Skish saved, which every Skish of the person reads. */
   sharedMemories: Array<{ id: string; text: string }>;
-  /** Connected accounts and MCP servers that the Skish can use, by name. Locking turns them off. */
+  /** Connected accounts and MCP servers that the Skish can use, by name. The move turns them off. */
   connections: string[];
-  /** Update backups under the data folder that hold a plain copy, which locking cleans. */
+  /** Update backups under the data folder that hold a plain copy, which the move cleans. */
   backups: number;
 }
 
-/** The result of locking a Skish that already has history. */
-export interface LockResult {
+/** The result of moving a Skish into the private space. */
+export interface MoveInResult {
   agent: AgentSummary;
   /** Update backups that no longer hold the Skish's rows. */
   backupsCleaned: number;
   /** Update backups that Skishes could not clean, by folder name. */
   backupsFailed: string[];
-  /** The Skish's recovery key, which Skishes shows only once. */
-  recoveryKey: string;
 }
 
 export interface AgentSummary {
   id: string;
   name: string;
   /**
-   * Set for a private Skish, whose chats and memory open only with its own passcode.
+   * Set for a private Skish, whose chats and memory open only with the person's private space.
    * `unlocked` says whether this browser session has opened it.
    */
   locked?: true;
@@ -1073,6 +1067,8 @@ export interface AgentSummary {
   access: EffectiveAccess;
   /** The voice that reads this agent's replies in a local voice call. */
   voice: LocalSpeechVoice;
+  /** Whether the agent may send notifications to the person's devices. */
+  notifications: boolean;
   /** The names of the person's skills that are turned on for this agent. */
   skills: string[];
 }
@@ -1106,6 +1102,8 @@ export interface AgentFields {
   webPermission?: WebPermission | null;
   /** The voice for local voice calls. A new agent without one uses Alba. */
   voice?: LocalSpeechVoice;
+  /** Whether it may send notifications. Until the person chooses, a private Skish sends none and any other Skish does. */
+  notifications?: boolean;
   /** The names of the person's skills to turn on for this agent. */
   skills?: string[];
 }

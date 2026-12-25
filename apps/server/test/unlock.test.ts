@@ -27,7 +27,8 @@ async function twoSessions() {
   };
   const a = await signIn();
   const b = await signIn();
-  const { agent } = await a.client.createLockedAgent(NEW_AGENT, PASSPHRASE);
+  await a.client.createPrivateSpace(PASSPHRASE);
+  const agent = await a.client.createPrivateAgent(NEW_AGENT);
   const canary = `canary${crypto.randomUUID().replace(/-/g, "")}`;
   const thread = await a.client.createThread({ agentId: agent.id });
   await a.client.sendMessage(thread.id, `Remember ${canary} for me`);
@@ -48,11 +49,11 @@ describe("unlocking a private Skish", () => {
     await expect(b.createThread({ agentId: agent.id })).rejects.toMatchObject({ status: 423 });
     expect((await b.searchMessages(canary)).hits).toEqual([]);
 
-    await expect(b.unlockAgent(agent.id, "not the passphrase at all")).rejects.toMatchObject({ status: 400 });
-    await b.unlockAgent(agent.id, PASSPHRASE);
+    await expect(b.unlockPrivateSpace({ passcode: "not the passphrase at all" })).rejects.toMatchObject({ status: 400 });
+    await b.unlockPrivateSpace({ passcode: PASSPHRASE });
     expect((await b.getThread(thread.id)).messages[0]!.text).toContain(canary);
 
-    await a.lockAgent(agent.id);
+    await a.lockPrivateSpace();
     expect(app.vaults.isOpen("default", agent.id)).toBe(false);
     await expect(a.getThread(thread.id)).rejects.toMatchObject({ status: 404 });
     await expect(b.getThread(thread.id)).rejects.toMatchObject({ status: 404 });
@@ -66,10 +67,10 @@ describe("unlocking a private Skish", () => {
     const feed = (await a.getFeed(agent.id)).thread;
     expect(feed.model).toBe("fake-small");
 
-    await a.lockAgent(agent.id);
+    await a.lockPrivateSpace();
     const next = { harness: "fake", model: "fake-large", effort: "high", fast: false };
     await a.updatePreferences({ newAgentModel: next });
-    await a.unlockAgent(agent.id, PASSPHRASE);
+    await a.unlockPrivateSpace({ passcode: PASSPHRASE });
     await a.sendMessage(feed.id, "Which model is this?");
     await app.chat.idle();
     expect((await a.getThread(feed.id)).thread).toMatchObject(next);
@@ -77,17 +78,18 @@ describe("unlocking a private Skish", () => {
 
   test("needs sign-in, so that no other program on this computer reads an open one", async () => {
     const { app, client, url } = startHost({ harnessOverride: "fake", harnesses: [new FakeHarness()], deviceKeys: new FileDeviceKeys(join(tempHome(), "key")) });
-    await expect(client.createLockedAgent(NEW_AGENT, PASSPHRASE)).rejects.toMatchObject({ status: 403 });
-    await expect(client.addLock("default", PASSPHRASE)).rejects.toMatchObject({ status: 403 });
+    await expect(client.createPrivateSpace(PASSPHRASE)).rejects.toMatchObject({ status: 403 });
+    await expect(client.moveIntoPrivateSpace("default")).rejects.toMatchObject({ status: 403 });
     expect((await client.listAgents()).map((agent) => agent.id)).toEqual(["default"]);
 
-    // One that an older build made without sign-in stays closed until the owner sets a password.
-    const { agent } = await app.vaults.createAgent("default", NEW_AGENT, PASSPHRASE);
-    await expect(client.unlockAgent(agent.id, PASSPHRASE)).rejects.toMatchObject({ status: 403 });
+    // One from a time when the host had sign-in stays closed until the owner sets a password again.
+    await app.vaults.createSpace("default", PASSPHRASE);
+    const agent = app.vaults.createAgent("default", NEW_AGENT);
+    await expect(client.unlockPrivateSpace({ passcode: PASSPHRASE })).rejects.toMatchObject({ status: 403 });
     expect(await (await fetch(`${url}/api/agents/${agent.id}`)).text()).not.toContain(INSTRUCTIONS);
     await client.updateAccount({ newPassword: PASSWORD });
     client.setToken((await client.login({ username: "owner", password: PASSWORD, mode: "cli" })).token!);
-    await client.unlockAgent(agent.id, PASSPHRASE);
+    await client.unlockPrivateSpace({ passcode: PASSPHRASE });
     expect((await client.listAgents()).find((entry) => entry.id === agent.id)?.instructions).toBe(INSTRUCTIONS);
     // Another program on this computer has no session.
     expect((await fetch(`${url}/api/agents/${agent.id}`)).status).toBe(401);
@@ -98,8 +100,8 @@ describe("unlocking a private Skish", () => {
     await local.updateAccount({ newPassword: "a long account password" });
     const client = new SkishesClient(url);
     client.setToken((await client.login({ username: "owner", password: "a long account password", mode: "cli" })).token!);
-    await expect(client.createLockedAgent(NEW_AGENT, "a long account password")).rejects.toMatchObject({ status: 400 });
-    expect((await client.listAgents()).map((agent) => agent.name)).not.toContain("Journal");
+    await expect(client.createPrivateSpace("a long account password")).rejects.toMatchObject({ status: 400 });
+    expect(await client.getPrivateSpace()).toBeNull();
   });
 
   test("sends a session no live event from a private Skish that it has not unlocked", async () => {
@@ -129,7 +131,7 @@ describe("unlocking a private Skish", () => {
     expect(seen).toContain(open.id);
 
     events.length = 0;
-    await b.unlockAgent(agent.id, PASSPHRASE);
+    await b.unlockPrivateSpace({ passcode: PASSPHRASE });
     await a.sendMessage(thread.id, `Once more ${canary}`);
     await Bun.sleep(80);
     stop.abort();
@@ -151,16 +153,17 @@ describe("unlocking a private Skish", () => {
     });
     let busy = false;
     vaults.isBusy = () => busy;
-    const { agent } = await vaults.createAgent("default", NEW_AGENT, PASSPHRASE, "s1");
-    expect(vaults.isUnlocked("s1", "default", agent.id)).toBe(true);
-    expect(vaults.isUnlocked("s2", "default", agent.id)).toBe(false);
+    await vaults.createSpace("default", PASSPHRASE, "s1");
+    const agent = vaults.createAgent("default", NEW_AGENT);
+    expect(vaults.isUnlocked("s1", "default")).toBe(true);
+    expect(vaults.isUnlocked("s2", "default")).toBe(false);
 
     now += 4 * 60_000;
-    vaults.touch("s1", "default", agent.id);
+    vaults.touch("s1", "default");
     now += 4 * 60_000;
-    expect(vaults.isUnlocked("s1", "default", agent.id)).toBe(true);
+    expect(vaults.isUnlocked("s1", "default")).toBe(true);
     now += 60_000;
-    expect(vaults.isUnlocked("s1", "default", agent.id)).toBe(false);
+    expect(vaults.isUnlocked("s1", "default")).toBe(false);
     busy = true;
     vaults.sweep();
     expect(vaults.isOpen("default", agent.id)).toBe(true);
@@ -168,30 +171,30 @@ describe("unlocking a private Skish", () => {
     vaults.sweep();
     expect(vaults.isOpen("default", agent.id)).toBe(false);
 
-    await vaults.unlock("s1", "default", agent.id, PASSPHRASE);
+    await vaults.unlock("s1", "default", PASSPHRASE);
     vaults.setPageVisible("s1", "tab-1", true);
     vaults.setPageVisible("s1", "tab-2", true);
     vaults.setPageVisible("s1", "tab-1", false);
     now += 5 * 60_000 - 1;
-    vaults.touch("s1", "default", agent.id);
-    expect(vaults.isUnlocked("s1", "default", agent.id)).toBe(true);
+    vaults.touch("s1", "default");
+    expect(vaults.isUnlocked("s1", "default")).toBe(true);
     vaults.setPageVisible("s1", "tab-2", false);
     now += 59_000;
-    expect(vaults.isUnlocked("s1", "default", agent.id)).toBe(true);
+    expect(vaults.isUnlocked("s1", "default")).toBe(true);
     now += 1_000;
-    expect(vaults.isUnlocked("s1", "default", agent.id)).toBe(false);
+    expect(vaults.isUnlocked("s1", "default")).toBe(false);
     vaults.setPageVisible("s1", "tab-2", true);
-    expect(vaults.isUnlocked("s1", "default", agent.id)).toBe(true);
+    expect(vaults.isUnlocked("s1", "default")).toBe(true);
 
     // A reload hides the old page, and the new one has not reported yet. Unlocking again from it works.
     vaults.setPageVisible("s1", "tab-2", false);
     now += 2 * 60_000;
-    expect(vaults.isUnlocked("s1", "default", agent.id)).toBe(false);
-    await vaults.unlock("s1", "default", agent.id, PASSPHRASE);
-    expect(vaults.isUnlocked("s1", "default", agent.id)).toBe(true);
+    expect(vaults.isUnlocked("s1", "default")).toBe(false);
+    await vaults.unlock("s1", "default", PASSPHRASE);
+    expect(vaults.isUnlocked("s1", "default")).toBe(true);
 
     vaults.endSession("s1");
-    expect(vaults.isUnlocked("s1", "default", agent.id)).toBe(false);
+    expect(vaults.isUnlocked("s1", "default")).toBe(false);
     expect(vaults.isOpen("default", agent.id)).toBe(false);
     vaults.closeAll();
   });
@@ -218,7 +221,7 @@ const NOT_CALLED: Record<string, string> = {
   "/api/plugins/gmail/connect": "it starts a Google sign-in",
   "/api/host/activate": "it switches the host to a restored copy",
   "/api/*": "the catch-all for unknown routes",
-  "/api/agents/:id/lock": "any session may lock a Skish, and that would close the vault that the census reads",
+  "/api/private-space/lock": "any session may lock the space, and that would close the vault that the census reads",
 };
 
 /** Each API route in http.ts with its methods, read from the source so that a new route joins the census. */

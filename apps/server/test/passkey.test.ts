@@ -22,59 +22,56 @@ async function lockedHost(home?: string, deviceKeys = new FileDeviceKeys(join(te
 }
 
 describe("unlocking with a passkey", () => {
-  test("a passkey added with the passcode opens a private Skish, even after the passcode changes and the host restarts", async () => {
+  test("a passkey added with the passcode opens the private space, even after the passcode changes and the host restarts", async () => {
     const first = await lockedHost();
     const { app, client } = first;
-    const { agent: journal } = await client.createLockedAgent(NEW_AGENT, PASSPHRASE);
+    await client.createPrivateSpace(PASSPHRASE);
+    const journal = await client.createPrivateAgent(NEW_AGENT);
     const thread = await client.createThread({ agentId: journal.id });
     await client.sendMessage(thread.id, "dear diary");
     await app.chat.idle();
     const passkey = fakePasskey();
 
-    await expect(client.addPasskey(journal.id, { ...passkey, passcode: "wrong passphrase here", label: "Touch ID" })).rejects.toMatchObject({ status: 400 });
-    await expect(client.addPasskey(journal.id, { ...passkey, secret: "", passcode: PASSPHRASE, label: "Touch ID" })).rejects.toMatchObject({ status: 400 });
-    const status = await client.addPasskey(journal.id, { ...passkey, passcode: PASSPHRASE, label: "Touch ID" });
+    await expect(client.addPasskey({ ...passkey, passcode: "wrong passphrase here", label: "Touch ID" })).rejects.toMatchObject({ status: 400 });
+    await expect(client.addPasskey({ ...passkey, secret: "", passcode: PASSPHRASE, label: "Touch ID" })).rejects.toMatchObject({ status: 400 });
+    const status = await client.addPasskey({ ...passkey, passcode: PASSPHRASE, label: "Touch ID" });
     expect(status.passkeys).toMatchObject([{ credentialId: passkey.credentialId, salt: passkey.salt, label: "Touch ID" }]);
     expect(JSON.stringify(status)).not.toContain(passkey.secret);
 
-    await client.lockAgent(journal.id);
-    await client.unlockAgentWithPasskey(journal.id, passkey);
+    await client.lockPrivateSpace();
+    await client.unlockPrivateSpace({ passkey });
     expect((await client.getThread(thread.id)).messages[0]?.text).toBe("dear diary");
 
-    await client.changeLockPasscode(journal.id, { currentPasscode: PASSPHRASE }, "another long passphrase");
-    await client.lockAgent(journal.id);
+    await client.changeSpacePasscode({ currentPasscode: PASSPHRASE }, "another long passphrase");
+    await client.lockPrivateSpace();
 
-    // A passkey opens only the Skish that it was added to.
-    const { agent: diary } = await client.createLockedAgent({ ...NEW_AGENT, name: "Diary" }, "a passcode for the diary");
-    await client.lockAgent(diary.id);
-    await expect(client.unlockAgentWithPasskey(diary.id, passkey)).rejects.toMatchObject({ status: 400 });
     await app.stop();
 
     const again = await lockedHost(first.home, first.deviceKeys);
-    await again.client.unlockAgentWithPasskey(journal.id, passkey);
+    await again.client.unlockPrivateSpace({ passkey });
     expect((await again.client.getThread(thread.id)).messages[0]?.text).toBe("dear diary");
   });
 
   test("a wrong secret counts as a wrong try, and a removed passkey opens nothing", async () => {
     const { app, client } = await lockedHost();
-    const { agent: journal } = await client.createLockedAgent(NEW_AGENT, PASSPHRASE);
+    await client.createPrivateSpace(PASSPHRASE);
     const passkey = fakePasskey();
-    await client.addPasskey(journal.id, { ...passkey, passcode: PASSPHRASE, label: "Face ID" });
-    await client.lockAgent(journal.id);
+    await client.addPasskey({ ...passkey, passcode: PASSPHRASE, label: "Face ID" });
+    await client.lockPrivateSpace();
 
     for (let i = 0; i < 5; i++) {
-      await expect(client.unlockAgentWithPasskey(journal.id, { ...passkey, secret: b64url(randomBytes(32)) })).rejects.toMatchObject({ status: i < 4 ? 400 : 429 });
+      await expect(client.unlockPrivateSpace({ passkey: { ...passkey, secret: b64url(randomBytes(32)) } })).rejects.toMatchObject({ status: i < 4 ? 400 : 429 });
     }
-    expect((await client.getLockStatus(journal.id)).retryAt).not.toBeNull();
+    expect((await client.getPrivateSpace())!.retryAt).not.toBeNull();
     // The wait applies to the right passkey too.
-    await expect(client.unlockAgentWithPasskey(journal.id, passkey)).rejects.toMatchObject({ status: 429 });
+    await expect(client.unlockPrivateSpace({ passkey })).rejects.toMatchObject({ status: 429 });
 
-    // A session that has not unlocked the Skish cannot remove its passkeys.
-    await expect(client.removePasskey(journal.id, passkey.credentialId)).rejects.toMatchObject({ status: 423 });
+    // A session that has not unlocked the space cannot remove its passkeys.
+    await expect(client.removePasskey(passkey.credentialId)).rejects.toMatchObject({ status: 423 });
     // The wait ends.
-    app.store.recordVaultTry("default", journal.id, true, null);
-    await client.unlockAgent(journal.id, PASSPHRASE);
-    expect((await client.removePasskey(journal.id, passkey.credentialId)).passkeys).toEqual([]);
-    await expect(client.removePasskey(journal.id, passkey.credentialId)).rejects.toMatchObject({ status: 404 });
+    app.store.recordPrivateSpaceTry("default", true, null);
+    await client.unlockPrivateSpace({ passcode: PASSPHRASE });
+    expect((await client.removePasskey(passkey.credentialId)).passkeys).toEqual([]);
+    await expect(client.removePasskey(passkey.credentialId)).rejects.toMatchObject({ status: 404 });
   });
 });

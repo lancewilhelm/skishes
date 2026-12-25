@@ -137,6 +137,7 @@ defaults shown.
 | `readOnlyFolders` | `[]` | Extra folders that the agent may read but not change, written the same way. Only the host owner sets them, in this file. |
 | `hostAccess` | none | The host owner's permission for the agent to run commands directly on the host. **Settings → Access** writes it, with a `level` (`"ask"` or `"full"`), `protectSkishes`, and the `allowed` private places. By hand, `true` means full access, including Skishes' own data. The agent's tools cannot change it, and a new agent never starts with it. |
 | `taskPreauthorization` | none | The changes to its own scheduled tasks that the agent may make outside a chat without asking: `{ "pauseResume": true, "changeTime": true, "oneTime": true }`, each optional. The agent's **Tools → Scheduled tasks** writes it, and only a signed-in person can change it. See [When an agent changes its own tasks](automations.md#when-an-agent-changes-its-own-tasks). |
+| `notifications` | none | Whether the agent sends notifications to your devices. Without it, a private Skish sends none and any other agent does. The **Notifications** switch in the agent's settings writes it, and its own tools cannot change it. |
 | `skillPermission` | none | How much the agent may do with skills without asking: `"use"`, `"ask"`, `"own"`, or `"library"` (see [Skills](#skills)). Without it, the agent follows your choice in **Settings → Skills**. The agent's **Tools → Skills** writes it, and so does **Always allow** on an approval card. |
 | `webPermission` | none | What the agent does before it opens a web address that it wrote itself, once the conversation has read outside content: `"ask"` shows a card, and `"allow"` opens it at once, also in scheduled runs. Without it, the agent follows your choice in **Settings → Defaults**. **Built-in tools** in the agent's **Tools** writes it, and so does **Always allow** on the card. |
 | `locked` | none | `true` for a private Skish, whose conversations, memory, and instructions live in its encrypted `vault.bin` beside this file. Only Skishes sets it, when the person creates a private Skish, and no profile edit or tool can change it. A private Skish has no commands, file tools, or tools that reach other Skishes. See [Private Skishes](spec.md#private-skishes). |
@@ -580,62 +581,70 @@ Skishes creates the `workspace/` folder the first time the agent runs. Changes t
 
 ### Private Skishes
 
-A private Skish keeps its chats, notes, and instructions in an encrypted file, and they open only
-with its own passcode. Private Skishes need sign-in, so first set a password on your You page. Without
-it, any program on the computer could read one while it is open. A private Skish starts with no
-connections, such as Gmail or MCP servers, and you turn on the ones that you want under **Tools** in its settings.
-To make one, turn on **Make this Skish private** in **New Skish** and press **Create
-private Skish**. If the Skish uses Claude Subscription, Skishes first warns you that it writes each
-conversation to temporary files on this host, outside the vault, while it answers. A short dialog
-then takes three steps:
+Your private space holds Skishes that nobody else should read. It keeps their chats, notes, and instructions
+encrypted, and one passcode opens all of them. To set it up, press the lock beside the Settings gear, or beside
+**+** on a phone. The lock shows for everyone, so it does not give away that you have a space.
+
+The space needs sign-in, so first set a password on your You page. Without it, any program on the
+computer could read the space while it is open. The setup takes three steps:
 
 1. **Passcode:** 6 characters or more, typed twice. The meter shows how strong it is. A passcode
    of 12 characters or four words is much stronger than a short one, and Skishes warns you when
    yours is weak.
 2. **Recovery key:** save it somewhere safe, such as a password manager. Skishes shows it only
-   once. It can set a new passcode for that Skish, and nothing else can.
-3. **Face ID, Touch ID, or Windows Hello,** named for your device: turn it on to open the Skish
+   once. It can set a new passcode, and nothing else can. If you lose both, nothing in the space can be recovered.
+3. **Face ID, Touch ID, or Windows Hello,** named for your device: turn it on to open the space
    without typing, or skip it. It needs HTTPS, or `localhost` on the host's own computer, and
    the step says so when the page cannot use it.
 
-Later, open the Skish's settings and press **Manage** under **Private Skish** to change its
-passcode (with the current one or the recovery key), make a new recovery key, which replaces the
-old one, add this device's unlock, or remove a passkey. When the Skish has a passkey, its lock
-screen asks for the passkey first, and **Use the passcode instead** shows the passcode box.
+**In the space,** the sidebar shows only the Skishes there, and the lock turns to the app's accent color and says
+**Lock**. On a phone, it is at the top of the list and of each Skish's pages. **+** makes a
+new private Skish. Press **Lock** to go back. That locks the space everywhere, and so does opening another Skish, or
+loading Skishes at any other page, such as in a new tab. It also locks after 5 minutes without use, after a minute
+with the page hidden, at sign-out, and when the host restarts. Each browser session unlocks it on its own.
 
-Each browser session unlocks it on its own. It locks again after 5 minutes without use, after a
-minute with the page hidden, at sign-out, when the host restarts, or when you press the lock in its
-header or choose **Lock** in its ⋯ menu in the sidebar, which locks it everywhere. While it is
-locked, that menu has **Unlock**, which opens its passcode screen. The sidebar shows only its name,
-with a closed lock on its avatar while it is locked and an open one while you have it unlocked.
-While it is locked, its pages show the passcode screen. For now, a private Skish cannot use files,
-commands, attachments, skills, or other Skishes, and it cannot have a Discord or Slack bot.
+While the space is locked, the sidebar, Search, and the lock screen name none of its Skishes. Settings and
+your You page still list them.
 
-To make a Skish that you already have private, open its settings and press **Make private** under
-**Private Skish**. This turns off its connections, and the page names them. Skishes first lists what stops it (files in its workspace, pages, a
+**To change the lock,** open the space, press the Settings gear, and choose **Lock settings**. There
+you can change the passcode (with the current one or the recovery key), make a new recovery key, which replaces the
+old one, add this device's unlock, or remove a passkey.
+**Remove the private space** moves every Skish out as plain text and deletes the passcode. If you forget the passcode, press
+**Forgot the passcode?** on the lock screen and use the recovery key.
+
+For now, a private Skish cannot use files, commands, attachments, skills, or other Skishes, and it cannot have a
+Discord or Slack bot. It starts with no connections, such as Gmail or MCP servers, and you turn on the ones that you
+want under **Tools** in its settings. If it uses Claude Subscription, Skishes warns you that it writes each
+conversation to temporary files on this host, outside the vault, while it answers.
+
+**To move in a Skish that you already have,** open its settings and press **Move in** under **Private space**. This
+turns off its connections, and the page names them. Skishes first lists what stops it (files in its workspace, pages, a
 Discord or Slack bot, or script tasks) and what other Skishes already read (its chats with them,
-its groups, and the About you entries that it saved), with a **Delete** button for each. This
-moves its chats, notes, tasks, and instructions into the vault, deletes its attachments, takes it
+its groups, and the About you entries that it saved), with a **Delete** button for each. Moving in
+encrypts its chats, notes, tasks, and instructions, deletes its attachments, takes it
 out of its groups, and removes its plain copy from `skishes.db` and from the update backups.
-Copies that Skishes did not make, such as Time Machine, still hold plain text. **Make <name>
-private** then opens the same three steps. **Make not private**, under **Manage** in the same place,
-removes the passcode for good. It asks for the passcode and moves everything back as plain text.
+Copies that Skishes did not make, such as Time Machine, still hold plain text. **Move out**, in the same place,
+moves everything back as plain text.
+
+A private Skish from before the private space, with a passcode of its own, is deleted when this version of Skishes
+first starts. Its encrypted folder goes to the trash, but its key is gone.
 
 Skishes never sends a private Skish's messages to the title model, so its threads keep the start of
 their first message as their title.
 
 Other Skishes cannot see a private Skish at all, even while you have it open: they cannot list it,
-message it, or search it. Notifications from it say only "A private Skish sent a message". In the
+message it, or search it. It sends no notifications until you turn them on in its settings, and then
+they say only "You have a new message". In the
 CLI, `skishes ask --agent <id>` and `skishes chat --agent <id>` ask for the passcode.
 
 A private Skish's scheduled tasks wait while it is locked. Turn on **Run scheduled tasks while
-locked** in its **Scheduled tasks** settings to keep it open on the host from your first unlock
+locked** in its **Scheduled tasks** settings to keep it open on the host from the space's first unlock
 until the host restarts, so that a nightly journal prompt runs on time. Each browser still needs
 the passcode. A private Skish cannot have a script task. See [Private Skishes](spec.md#private-skishes) for what the lock
 protects against.
 
 **Deleting an agent** deletes its conversations and scheduled tasks, including their saved model context, and moves its folder, with its workspace, to `~/.skishes/trash/agents/`.
-Any agent can be deleted. A private Skish must be unlocked first, and its vault goes to the trash
+Any agent can be deleted. A private Skish needs the open space first, and its vault goes to the trash
 still encrypted. Deleting a person's last agent opens the first-run walkthrough
 again.
 

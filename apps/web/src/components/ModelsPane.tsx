@@ -2,7 +2,6 @@ import type { AgentModelInput, AgentSummary } from "@skishes/protocol";
 import { useRef, useState } from "react";
 import { saveAgentModels, setDefaultModel, useDefaultModel, useHarnesses, useStore } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
-import { LockedAvatar } from "./LockedAvatar.tsx";
 import { LockedProviderTip } from "./LockedProviderNote.tsx";
 import { AgentModelPicker, ModelPickerField } from "./ModelPicker.tsx";
 
@@ -111,8 +110,8 @@ function SkishModel({ agent, defaultHarness, onChanged }: { agent: AgentSummary;
 
   return (
     <li className="models-row">
-      <LockedAvatar agent={agent} size={30} state="idle" />
-      <span className="models-name">{agent.name}</span>
+      <AgentAvatar agent={agent} size={30} className="agent-avatar" state="idle" />
+      <span className="models-name">{agent.name}{agent.locked && <span className="settled-tag">Private</span>}</span>
       <LockedProviderTip agent={agent} harness={value.followsDefaultModel ? defaultHarness : value.harness} />
       <AgentModelPicker
         value={value}

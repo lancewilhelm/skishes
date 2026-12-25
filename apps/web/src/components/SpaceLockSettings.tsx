@@ -1,11 +1,9 @@
-import type { AgentSummary, LockStatus, PasscodeStrength } from "@skishes/protocol";
+import type { PasscodeStrength, PrivateSpaceStatus } from "@skishes/protocol";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { accentScope } from "../accent.ts";
 import { useDialogEscape } from "../dialog-escape.ts";
 import { deviceUnlock, passkeySupport } from "../passkey.ts";
-import { addPasskey, changeLockPasscode, loadLockStatus, newRecoveryKey, removeLock, removePasskey, useStore } from "../store.ts";
-import { AgentAvatar } from "./AgentAvatar.tsx";
+import { addPasskey, changeSpacePasscode, newRecoveryKey, removePasskey, removePrivateSpace, useStore } from "../store.ts";
 import { Field } from "./Field.tsx";
 import { Icon } from "./Icon.tsx";
 import { newPasscodeProblem, PasscodeInput } from "./PasscodeInput.tsx";
@@ -20,19 +18,18 @@ export function shortDate(time: number): string {
   return new Date(time).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
-/** The pill that says how strong a private Skish's passcode is. */
+/** The pill that says how strong the passcode is. */
 export function StrengthPill({ strength, suffix = "" }: { strength: PasscodeStrength; suffix?: string }) {
   return <span className="lock-strength" data-strength={strength}>{STRENGTH_LABEL[strength]}{suffix}</span>;
 }
 
 /**
- * Manages a private Skish's lock from its settings: a new passcode, a new recovery key, its
- * passkeys, and removing the lock. Each change asks for the passcode, as unlocking does. Calls
- * `onClose` with a sentence for the card after the lock is removed, and null otherwise.
+ * The private space's lock settings: a new passcode, a new recovery key, its passkeys, and removing the
+ * space. Each change asks for the passcode, as unlocking does.
  */
-export function ManageLock({ agent, onClose }: { agent: AgentSummary; onClose: (done: string | null) => void }) {
+export function SpaceLockSettings({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const status = useStore((s) => s.lockStatus[agent.id] ?? null);
+  const status = useStore((s) => s.privateSpace);
   const [view, setView] = useState<View>("list");
   const [support, setSupport] = useState<Support | null>(null);
   const [shownKey, setShownKey] = useState<string | null>(null);
@@ -42,18 +39,16 @@ export function ManageLock({ agent, onClose }: { agent: AgentSummary; onClose: (
   const onBusy = (busy: boolean) => { working.current = busy; };
   const pressedOutside = useRef(false);
   const unlock = deviceUnlock();
-  const name = agent.name;
 
   useEffect(() => {
     dialog.current?.showModal();
-    void loadLockStatus(agent.id).catch(() => {});
     void passkeySupport().then(setSupport, () => setSupport("browser"));
-  }, [agent.id]);
+  }, []);
 
   // Escape goes back to the list, and from there closes. A new recovery key stays until it is saved.
   useDialogEscape(() => {
     if (shownKey || working.current) return;
-    if (view === "list") onClose(null);
+    if (view === "list") onClose();
     else setView("list");
   });
 
@@ -62,42 +57,44 @@ export function ManageLock({ agent, onClose }: { agent: AgentSummary; onClose: (
     setView("list");
   };
 
-  const title = view === "change" ? `Change ${name}'s passcode` : view === "remove" ? `Make ${name} not private` : `${name}'s lock`;
+  const title = view === "change" ? "Change the passcode" : view === "remove" ? "Remove the private space" : "Private space lock";
 
   return createPortal(
-    <dialog ref={dialog} className="lock-dialog" aria-labelledby="manage-lock-title" onCancel={(event) => event.preventDefault()} {...accentScope(agent.avatar)}
+    <dialog ref={dialog} className="lock-dialog" aria-labelledby="manage-lock-title" onCancel={(event) => event.preventDefault()}
       // Only a press that starts and ends outside closes it, not a text selection that is dragged out of a field.
       onPointerDown={(event) => { pressedOutside.current = event.target === event.currentTarget; }}
       onClick={(event) => {
-        if (event.target === event.currentTarget && pressedOutside.current && !shownKey && !working.current) onClose(null);
+        if (event.target === event.currentTarget && pressedOutside.current && !shownKey && !working.current) onClose();
       }}
     >
       <div className="lock-dialog-head">
-        <AgentAvatar agent={agent} size={28} className="agent-avatar" />
+        <span className="private-space-icon"><Icon name="lock" size={16} /></span>
         <h2 id="manage-lock-title">{title}</h2>
+        {view === "list" && !shownKey && (
+          <button type="button" className="icon-button lock-dialog-close" aria-label="Close" onClick={onClose}><Icon name="close" size={16} /></button>
+        )}
       </div>
       {shownKey ? (
-        <NewRecoveryKey name={name} value={shownKey} onSaved={() => { setShownKey(null); back("The new recovery key replaced the old one."); }} />
+        <NewRecoveryKey value={shownKey} onSaved={() => { setShownKey(null); back("The new recovery key replaced the old one."); }} />
       ) : view === "list" ? (
         <div className="lock-dialog-body">
           {note && <p className="field-note" role="status">{note}</p>}
           {status ? (
-            <LockRows agent={agent} status={status} support={support} unlock={unlock} onView={(next) => { setNote(null); setView(next); }} />
+            <LockRows status={status} support={support} unlock={unlock} onView={(next) => { setNote(null); setView(next); }} />
           ) : (
             <p className="field-note">Loading…</p>
           )}
         </div>
       ) : view === "change" ? (
-        <ChangePasscode agentId={agent.id} onBusy={onBusy} onDone={(changed) => back(changed ? `${name}'s passcode changed. Its recovery key and passkeys still work.` : null)} />
+        <ChangePasscode onBusy={onBusy} onDone={(changed) => back(changed === null ? null : "The passcode changed. The recovery key and passkeys still work.")} />
       ) : view === "recovery" ? (
         <AskPasscode
-          name={name}
           onBusy={onBusy}
           text={`A new recovery key replaces the one from ${status ? shortDate(status.recoveryKeyMadeAt) : "before"}, which then stops working.`}
           action="Make a new key"
           busyAction="Making…"
           run={async (passcode) => {
-            const result = await newRecoveryKey(agent.id, passcode);
+            const result = await newRecoveryKey(passcode);
             if ("error" in result) return result.error;
             setShownKey(result.recoveryKey);
             return null;
@@ -106,30 +103,28 @@ export function ManageLock({ agent, onClose }: { agent: AgentSummary; onClose: (
         />
       ) : view === "passkey" ? (
         <AskPasscode
-          name={name}
           onBusy={onBusy}
           text={`After the passcode, ${unlock.device === "this device" ? "your device" : unlock.device} asks for ${support === "device" ? "a phone or security key" : unlock.name}.`}
           action={support === "device" ? "Use a phone or security key" : unlock.button}
           busyAction="Waiting for the passkey…"
           run={async (passcode) => {
-            const failure = await addPasskey(agent.id, passcode, unlock.label);
+            const failure = await addPasskey(passcode, unlock.label);
             if (failure && /PRF/.test(failure)) setSupport("browser");
-            if (!failure) back(`${name} opens with ${support === "device" ? "the passkey" : unlock.name} now.`);
+            if (!failure) back(`The private space opens with ${support === "device" ? "the passkey" : unlock.name} now.`);
             return failure;
           }}
           onBack={() => back()}
         />
       ) : (
         <AskPasscode
-          name={name}
           onBusy={onBusy}
-          text={`This removes the passcode for good. ${name}'s chats, notes, scheduled tasks, and instructions move back into skishes.db as plain text, and its vault file is deleted. Other Skishes can then see it again.`}
-          action="Make not private"
+          text="Every Skish in it moves out, to your other Skishes. Their chats, notes, scheduled tasks, and instructions go back into skishes.db as plain text, and the passcode is gone for good."
+          action="Remove the private space"
           busyAction="Decrypting…"
           danger
           run={async (passcode) => {
-            const failure = await removeLock(agent.id, passcode);
-            if (!failure) onClose(`${name} is no longer private.`);
+            const failure = await removePrivateSpace(passcode);
+            if (!failure) onClose();
             return failure;
           }}
           onBack={() => back()}
@@ -140,9 +135,8 @@ export function ManageLock({ agent, onClose }: { agent: AgentSummary; onClose: (
   );
 }
 
-function LockRows({ agent, status, support, unlock, onView }: {
-  agent: AgentSummary;
-  status: LockStatus;
+function LockRows({ status, support, unlock, onView }: {
+  status: PrivateSpaceStatus;
   support: Support | null;
   unlock: ReturnType<typeof deviceUnlock>;
   onView: (view: View) => void;
@@ -151,7 +145,7 @@ function LockRows({ agent, status, support, unlock, onView }: {
   return (
     <div className="lock-rows">
       <div className="lock-row">
-        <div>Passcode <StrengthPill strength={status.strength} /><div className="field-note">Changed {shortDate(status.passcodeChangedAt)}</div></div>
+        <div>Passcode <StrengthPill strength={status.strength} /><div className="field-note">Opens every Skish in the space. Changed {shortDate(status.passcodeChangedAt)}</div></div>
         <button type="button" className="button" onClick={() => onView("change")}>Change</button>
       </div>
       <div className="lock-row">
@@ -161,7 +155,7 @@ function LockRows({ agent, status, support, unlock, onView }: {
       {status.passkeys.map((passkey) => (
         <div className="lock-row" key={passkey.credentialId}>
           <div>{passkey.label}<div className="field-note">Passkey · added {shortDate(passkey.createdAt)}</div></div>
-          <button type="button" className="button" aria-label={`Remove ${passkey.label}`} onClick={() => void removePasskey(agent.id, passkey.credentialId)}>
+          <button type="button" className="button" aria-label={`Remove ${passkey.label}`} onClick={() => void removePasskey(passkey.credentialId)}>
             Remove
           </button>
         </div>
@@ -171,7 +165,7 @@ function LockRows({ agent, status, support, unlock, onView }: {
           <>
             <div>
               {support === "device" ? "A phone or security key" : unlock.name === "your fingerprint or screen lock" ? "Fingerprint or screen lock" : unlock.name}
-              <div className="field-note">Open {agent.name} with it on {support === "device" ? "this device" : unlock.device} instead of typing the passcode.</div>
+              <div className="field-note">Open the space with it on {support === "device" ? "this device" : unlock.device} instead of typing the passcode.</div>
             </div>
             <button type="button" className="button" onClick={() => onView("passkey")}>{support === "device" ? "Add" : unlock.button}</button>
           </>
@@ -180,22 +174,21 @@ function LockRows({ agent, status, support, unlock, onView }: {
             {support === "address"
               ? `Face ID and Touch ID need Skishes' HTTPS address. This page is open at ${location.host}.`
               : support === "browser"
-                ? "This browser cannot open a private Skish with a passkey. Safari, Chrome, Edge, and Firefox 135 or later can."
+                ? "This browser cannot open the private space with a passkey. Safari, Chrome, Edge, and Firefox 135 or later can."
                 : "Checking what this device can use…"}
           </div>
         )}
       </div>
       <div className="lock-row">
-        <div>Make not private<div className="field-note">Removes the passcode for good, and moves {agent.name}'s chats back into skishes.db as plain text.</div></div>
-        <button type="button" className="button danger" onClick={() => onView("remove")}>Make not private</button>
+        <div>Remove the private space<div className="field-note">Moves every Skish out, back to plain text.</div></div>
+        <button type="button" className="button danger" onClick={() => onView("remove")}>Remove</button>
       </div>
     </div>
   );
 }
 
-/** Asks for the Skish's passcode before one change, and shows the host's answer. */
+/** Asks for the passcode before one change, and shows the host's answer. */
 function AskPasscode(props: {
-  name: string;
   text: string;
   action: string;
   busyAction: string;
@@ -220,7 +213,7 @@ function AskPasscode(props: {
   return (
     <form className="lock-dialog-body" onSubmit={(event) => void submit(event)}>
       <p className="field-note">{props.text}</p>
-      <Field label={`${props.name}'s passcode`} type="password" autoComplete="current-password" value={passcode} disabled={busy} required autoFocus
+      <Field label="Private space passcode" type="password" autoComplete="current-password" value={passcode} disabled={busy} required autoFocus
         onChange={(event) => setPasscode(event.target.value)} />
       {error && <p className="field-note error" role="alert">{error}</p>}
       <div className="proposal-actions">
@@ -233,8 +226,13 @@ function AskPasscode(props: {
   );
 }
 
-function ChangePasscode({ agentId, onBusy, onDone }: { agentId: string; onBusy: (busy: boolean) => void; onDone: (changed: boolean) => void }) {
-  const [proofKind, setProofKind] = useState<"passcode" | "recovery">("passcode");
+/** Sets a new passcode, from the current one or from the recovery key. Calls `onDone` with it, or with null on Back. */
+export function ChangePasscode({ start = "passcode", onBusy, onDone }: {
+  start?: "passcode" | "recovery";
+  onBusy?: (busy: boolean) => void;
+  onDone: (changed: string | null) => void;
+}) {
+  const [proofKind, setProofKind] = useState<"passcode" | "recovery">(start);
   const [proof, setProof] = useState("");
   const [passcode, setPasscode] = useState("");
   const [again, setAgain] = useState("");
@@ -245,23 +243,25 @@ function ChangePasscode({ agentId, onBusy, onDone }: { agentId: string; onBusy: 
     const problem = newPasscodeProblem(passcode, again);
     if (problem) return setError(problem);
     setBusy(true);
-    onBusy(true);
+    onBusy?.(true);
     setError(null);
-    const failure = await changeLockPasscode(agentId, proofKind === "passcode" ? { currentPasscode: proof } : { recoveryKey: proof }, passcode);
-    onBusy(false);
+    const failure = await changeSpacePasscode(proofKind === "passcode" ? { currentPasscode: proof } : { recoveryKey: proof }, passcode);
+    onBusy?.(false);
     setBusy(false);
     if (failure) return setError(failure);
-    onDone(true);
+    onDone(passcode);
   };
   return (
     <form className="lock-dialog-body" onSubmit={(event) => void submit(event)}>
-      <Segments
-        label="Prove that it is you with"
-        options={[{ id: "passcode", label: "Current passcode" }, { id: "recovery", label: "Recovery key" }] as const}
-        value={proofKind}
-        onChange={(next) => { setProofKind(next); setProof(""); }}
-        disabled={busy}
-      />
+      {start === "passcode" && (
+        <Segments
+          label="Prove that it is you with"
+          options={[{ id: "passcode", label: "Current passcode" }, { id: "recovery", label: "Recovery key" }] as const}
+          value={proofKind}
+          onChange={(next) => { setProofKind(next); setProof(""); }}
+          disabled={busy}
+        />
+      )}
       <Field
         label={proofKind === "passcode" ? "Current passcode" : "Recovery key"}
         type={proofKind === "passcode" ? "password" : "text"}
@@ -279,19 +279,19 @@ function ChangePasscode({ agentId, onBusy, onDone }: { agentId: string; onBusy: 
       {error && <p className="field-note error" role="alert">{error}</p>}
       <div className="proposal-actions">
         <button type="submit" className="button primary" disabled={busy || !proof || !passcode || !again}>{busy ? "Changing…" : "Change passcode"}</button>
-        <button type="button" className="button" disabled={busy} onClick={() => onDone(false)}>Back</button>
+        <button type="button" className="button" disabled={busy} onClick={() => onDone(null)}>Back</button>
       </div>
     </form>
   );
 }
 
-function NewRecoveryKey({ name, value, onSaved }: { name: string; value: string; onSaved: () => void }) {
+function NewRecoveryKey({ value, onSaved }: { value: string; onSaved: () => void }) {
   const [saved, setSaved] = useState(false);
   const [copied, setCopied] = useState(false);
   return (
     <div className="lock-dialog-body">
       <p className="field-note">
-        Save {name}'s new recovery key somewhere safe, such as a password manager. Skishes shows it only now, and the old one
+        Save the new recovery key somewhere safe, such as a password manager. Skishes shows it only now, and the old one
         no longer works.
       </p>
       <code className="recovery-key" aria-label="Recovery key">{value}</code>

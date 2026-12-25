@@ -21,6 +21,7 @@ import {
   openYou,
   removeAgent,
   saveAgent,
+  saveAgentNotifications,
   useAgentArtifacts,
   useAgentMemory,
   useAgentTasks,
@@ -35,15 +36,16 @@ import { ConnectionsPane } from "./ConnectionsPane.tsx";
 import { MemoryPane } from "./MemoryPane.tsx";
 import { AgentModelPicker } from "./ModelPicker.tsx";
 import { LockedProviderNote } from "./LockedProviderNote.tsx";
-import { PrivateLockCard } from "./PrivateLockCard.tsx";
+import { PrivateSpaceCard } from "./PrivateSpaceCard.tsx";
 import { ScheduledTasksPane } from "./ScheduledTasksPane.tsx";
 import { ToolsPane } from "./ToolsPane.tsx";
+import { Switch } from "./Switch.tsx";
 import { errorMessage } from "../errors.ts";
 import { EmptyState, Loading } from "./EmptyState.tsx";
 
 /**
  * An agent's settings page. Setup is on the left: model, instructions, tools, connections,
- * voice, and access. What the agent keeps is on the right: memory, scheduled tasks, and
+ * voice, notifications, and access. What the agent keeps is on the right: memory, scheduled tasks, and
  * artifacts, each summed up with a link to its own page. Changes save as the person makes them.
  */
 export function AgentSettingsPage({
@@ -262,6 +264,26 @@ function AgentProfile({ agent }: { agent: AgentSummary }) {
             </section>
           )}
 
+          <section className="profile-card" aria-labelledby="agent-notifications-heading">
+            <div className="profile-card-head"><h3 id="agent-notifications-heading">Notifications</h3></div>
+            <div className="profile-card-body">
+              <Switch
+                label={`Notifications from ${agent.name}`}
+                on={agent.notifications}
+                onChange={(on) => void saveAgentNotifications(agent.id, on)}
+              >
+                <strong>Notifications from {agent.name}</strong>
+                <span className="field-note">
+                  {agent.locked
+                    ? "For its answers, questions, and scheduled tasks. They never show its name or what it says."
+                    : "For its answers, approvals, questions, and scheduled tasks."}{" "}
+                  Choose the kinds and the devices on{" "}
+                  <button type="button" className="link" onClick={() => openYou()}>your profile</button>.
+                </span>
+              </Switch>
+            </div>
+          </section>
+
           <section className="profile-card" aria-labelledby="access-heading">
             <div className="profile-card-head"><h3 id="access-heading">Access</h3></div>
             <div className="profile-row">
@@ -300,7 +322,7 @@ function AgentProfile({ agent }: { agent: AgentSummary }) {
           <MemorySummary agent={agent} />
           <TasksSummary agent={agent} />
           <ArtifactsSummary agent={agent} />
-          <PrivateLockCard agent={agent} />
+          <PrivateSpaceCard agent={agent} />
           <DangerZone agent={agent} threadCount={threadCount} />
         </div>
       </div>

@@ -569,7 +569,7 @@ interface MessagePatch {
 /** Raised when a call needs a private Skish's vault, and its vault is closed. */
 export class VaultLockedError extends Error {
   constructor(readonly personId: string, readonly agentId: string) {
-    super("This Skish is locked. Unlock it with its passcode first.");
+    super("This Skish is in your private space, which is locked. Unlock it first.");
   }
 }
 
@@ -912,6 +912,41 @@ export class Store {
     if (version < 53) this.migrateToV53();
     if (version < 54) this.migrateToV54();
     if (version < 55) this.migrateToV55();
+    if (version < 56) this.migrateToV56();
+  }
+
+  /**
+   * Gives each person one private space with one lock, in place of a lock for each private Skish.
+   * Skishes from before are not carried over: `Vaults.outdated` finds them, and the host deletes them.
+   */
+  private migrateToV56(): void {
+    this.db.transaction(() => {
+      this.db.run(`
+        CREATE TABLE IF NOT EXISTS private_spaces (
+          person_id TEXT PRIMARY KEY,
+          strength TEXT NOT NULL,
+          kdf TEXT NOT NULL,
+          device INTEGER NOT NULL,
+          passcode_wrap TEXT NOT NULL,
+          recovery_wrap TEXT NOT NULL,
+          failed_tries INTEGER NOT NULL,
+          retry_at INTEGER,
+          passcode_changed_at INTEGER NOT NULL,
+          recovery_made_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS private_space_passkeys (
+          person_id TEXT NOT NULL,
+          credential_id TEXT NOT NULL,
+          label TEXT NOT NULL,
+          salt TEXT NOT NULL,
+          wrap TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          PRIMARY KEY (person_id, credential_id)
+        );
+      `);
+      for (const table of ["vault_locks", "vault_passkeys", "private_keys", "passkey_wraps"]) this.db.run(`DROP TABLE IF EXISTS ${table}`);
+      this.db.run("PRAGMA user_version = 56");
+    })();
   }
 
   /** Ties each device's notifications to the sign-in that turned them on. */
@@ -4392,63 +4427,61 @@ export class Store {
     return this.getPendingRequest(id);
   }
 
-  // The lock of each private Skish: its passcode and recovery key, which each wrap the vault's key
+  // The lock of each person's private space: its passcode and recovery key, which each wrap the space's key
 
-  getVaultLock(personId: string, agentId: string): StoredVaultLock | null {
-    return this.one("SELECT * FROM vault_locks WHERE person_id = $personId AND agent_id = $agentId", { personId, agentId }, toVaultLock);
+  getPrivateSpace(personId: string): StoredPrivateSpace | null {
+    return this.one("SELECT * FROM private_spaces WHERE person_id = $personId", { personId }, toPrivateSpace);
   }
 
-  /** Saves a Skish's lock, wrapped as it is now, and forgets its wrong tries. */
-  saveVaultLock(lock: Omit<StoredVaultLock, "failedTries" | "retryAt">): void {
+  /** Saves a private space's lock, wrapped as it is now, and forgets its wrong tries. */
+  savePrivateSpace(space: Omit<StoredPrivateSpace, "failedTries" | "retryAt">): void {
     this.db
       .query(
-        `INSERT INTO vault_locks (person_id, agent_id, strength, kdf, device, passcode_wrap, recovery_wrap, failed_tries, retry_at,
+        `INSERT INTO private_spaces (person_id, strength, kdf, device, passcode_wrap, recovery_wrap, failed_tries, retry_at,
            passcode_changed_at, recovery_made_at)
-         VALUES ($personId, $agentId, $strength, $kdf, $device, $passcodeWrap, $recoveryWrap, 0, NULL, $passcodeChangedAt, $recoveryMadeAt)
-         ON CONFLICT (person_id, agent_id) DO UPDATE SET strength = $strength, kdf = $kdf, device = $device,
+         VALUES ($personId, $strength, $kdf, $device, $passcodeWrap, $recoveryWrap, 0, NULL, $passcodeChangedAt, $recoveryMadeAt)
+         ON CONFLICT (person_id) DO UPDATE SET strength = $strength, kdf = $kdf, device = $device,
            passcode_wrap = $passcodeWrap, recovery_wrap = $recoveryWrap, failed_tries = 0, retry_at = NULL,
            passcode_changed_at = $passcodeChangedAt, recovery_made_at = $recoveryMadeAt`,
       )
       .run({
-        personId: lock.personId,
-        agentId: lock.agentId,
-        strength: lock.strength,
-        kdf: JSON.stringify(lock.kdf),
-        device: lock.device ? 1 : 0,
-        passcodeWrap: lock.passcodeWrap,
-        recoveryWrap: lock.recoveryWrap,
-        passcodeChangedAt: lock.passcodeChangedAt,
-        recoveryMadeAt: lock.recoveryMadeAt,
+        personId: space.personId,
+        strength: space.strength,
+        kdf: JSON.stringify(space.kdf),
+        device: space.device ? 1 : 0,
+        passcodeWrap: space.passcodeWrap,
+        recoveryWrap: space.recoveryWrap,
+        passcodeChangedAt: space.passcodeChangedAt,
+        recoveryMadeAt: space.recoveryMadeAt,
       });
   }
 
-  /** Records a try at a Skish's lock. A wrong one counts, and a right one clears the count. */
-  recordVaultTry(personId: string, agentId: string, right: boolean, retryAt: number | null): void {
+  /** Records a try at a private space's lock. A wrong one counts, and a right one clears the count. */
+  recordPrivateSpaceTry(personId: string, right: boolean, retryAt: number | null): void {
     this.db
       .query(
         right
-          ? "UPDATE vault_locks SET failed_tries = 0, retry_at = NULL WHERE person_id = $personId AND agent_id = $agentId"
-          : "UPDATE vault_locks SET failed_tries = failed_tries + 1, retry_at = $retryAt WHERE person_id = $personId AND agent_id = $agentId",
+          ? "UPDATE private_spaces SET failed_tries = 0, retry_at = NULL WHERE person_id = $personId"
+          : "UPDATE private_spaces SET failed_tries = failed_tries + 1, retry_at = $retryAt WHERE person_id = $personId",
       )
-      .run(right ? { personId, agentId } : { personId, agentId, retryAt });
+      .run(right ? { personId } : { personId, retryAt });
   }
 
-  /** Deletes a Skish's lock and its passkeys, when the Skish is deleted or its lock removed. */
-  deleteVaultLock(personId: string, agentId: string): void {
+  /** Deletes a private space's lock and its passkeys. */
+  deletePrivateSpace(personId: string): void {
     this.db.transaction(() => {
-      this.db.query("DELETE FROM vault_locks WHERE person_id = $personId AND agent_id = $agentId").run({ personId, agentId });
-      this.db.query("DELETE FROM vault_passkeys WHERE person_id = $personId AND agent_id = $agentId").run({ personId, agentId });
+      this.db.query("DELETE FROM private_spaces WHERE person_id = $personId").run({ personId });
+      this.db.query("DELETE FROM private_space_passkeys WHERE person_id = $personId").run({ personId });
     })();
   }
 
-  /** The passkeys that open a private Skish, oldest first. */
-  listVaultPasskeys(personId: string, agentId: string): StoredVaultPasskey[] {
+  /** The passkeys that open a private space, oldest first. */
+  listSpacePasskeys(personId: string): StoredSpacePasskey[] {
     return this.all(
-      "SELECT * FROM vault_passkeys WHERE person_id = $personId AND agent_id = $agentId ORDER BY created_at, credential_id",
-      { personId, agentId },
-      (row: { person_id: string; agent_id: string; credential_id: string; label: string; salt: string; wrap: string; created_at: number }) => ({
+      "SELECT * FROM private_space_passkeys WHERE person_id = $personId ORDER BY created_at, credential_id",
+      { personId },
+      (row: { person_id: string; credential_id: string; label: string; salt: string; wrap: string; created_at: number }) => ({
         personId: row.person_id,
-        agentId: row.agent_id,
         credentialId: row.credential_id,
         label: row.label,
         salt: row.salt,
@@ -4458,20 +4491,20 @@ export class Store {
     );
   }
 
-  saveVaultPasskey(passkey: StoredVaultPasskey): void {
+  saveSpacePasskey(passkey: StoredSpacePasskey): void {
     this.db
       .query(
-        `INSERT INTO vault_passkeys (person_id, agent_id, credential_id, label, salt, wrap, created_at)
-         VALUES ($personId, $agentId, $credentialId, $label, $salt, $wrap, $createdAt)
-         ON CONFLICT (person_id, agent_id, credential_id) DO UPDATE SET label = $label, salt = $salt, wrap = $wrap`,
+        `INSERT INTO private_space_passkeys (person_id, credential_id, label, salt, wrap, created_at)
+         VALUES ($personId, $credentialId, $label, $salt, $wrap, $createdAt)
+         ON CONFLICT (person_id, credential_id) DO UPDATE SET label = $label, salt = $salt, wrap = $wrap`,
       )
       .run({ ...passkey });
   }
 
-  deleteVaultPasskey(personId: string, agentId: string, credentialId: string): boolean {
+  deleteSpacePasskey(personId: string, credentialId: string): boolean {
     return this.db
-      .query("DELETE FROM vault_passkeys WHERE person_id = $personId AND agent_id = $agentId AND credential_id = $credentialId")
-      .run({ personId, agentId, credentialId }).changes > 0;
+      .query("DELETE FROM private_space_passkeys WHERE person_id = $personId AND credential_id = $credentialId")
+      .run({ personId, credentialId }).changes > 0;
   }
 
   // People, sessions, and invites
@@ -4558,13 +4591,8 @@ export class Store {
       this.db.query("DELETE FROM push_preferences WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM auth_sessions WHERE person_id = $id").run({ id });
       this.db.query("DELETE FROM person_invites WHERE person_id = $id").run({ id });
-      this.db.query("DELETE FROM vault_locks WHERE person_id = $id").run({ id });
-      this.db.query("DELETE FROM vault_passkeys WHERE person_id = $id").run({ id });
-      // Schema 52's private keys stay only where someone set one before schema 54.
-      if (this.db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'private_keys'").get()) {
-        this.db.query("DELETE FROM private_keys WHERE person_id = $id").run({ id });
-        this.db.query("DELETE FROM passkey_wraps WHERE person_id = $id").run({ id });
-      }
+      this.db.query("DELETE FROM private_spaces WHERE person_id = $id").run({ id });
+      this.db.query("DELETE FROM private_space_passkeys WHERE person_id = $id").run({ id });
       deleted = this.db.query("DELETE FROM people WHERE id = $id").run({ id }).changes > 0;
     })();
     return deleted;
@@ -5551,17 +5579,16 @@ export function publicAttachment(attachment: StoredAttachment): Attachment {
   return pub;
 }
 
-/** A private Skish's vault key, wrapped twice: with a key from its passcode and with one from its recovery key. */
-export interface StoredVaultLock {
+/** A private space's key, wrapped twice: with a key from its passcode and with one from its recovery key. */
+export interface StoredPrivateSpace {
   personId: string;
-  agentId: string;
   strength: PasscodeStrength;
   kdf: ScryptParams;
   /** Whether the host's device key is mixed into the passcode's key, as for a weak or fair passcode. */
   device: boolean;
-  /** The vault's key, sealed with the key from the passcode, base64. */
+  /** The space's key, sealed with the key from the passcode, base64. */
   passcodeWrap: string;
-  /** The vault's key, sealed with the key from the recovery key, base64. */
+  /** The space's key, sealed with the key from the recovery key, base64. */
   recoveryWrap: string;
   failedTries: number;
   retryAt: number | null;
@@ -5569,25 +5596,23 @@ export interface StoredVaultLock {
   recoveryMadeAt: number;
 }
 
-/** A private Skish's vault key, sealed with a key from one passkey's PRF output. */
-export interface StoredVaultPasskey {
+/** A private space's key, sealed with a key from one passkey's PRF output. */
+export interface StoredSpacePasskey {
   personId: string;
-  agentId: string;
   /** The credential's ID, base64url, as the browser gives it. */
   credentialId: string;
   label: string;
   /** The PRF input that the browser sends with this credential, base64url. */
   salt: string;
-  /** The vault's key, sealed with the key from the PRF output, base64. */
+  /** The space's key, sealed with the key from the PRF output, base64. */
   wrap: string;
   createdAt: number;
 }
 
 const STRENGTHS: readonly PasscodeStrength[] = ["weak", "fair", "strong", "very strong"];
 
-function toVaultLock(row: {
+function toPrivateSpace(row: {
   person_id: string;
-  agent_id: string;
   strength: string;
   kdf: string;
   device: number;
@@ -5597,10 +5622,9 @@ function toVaultLock(row: {
   retry_at: number | null;
   passcode_changed_at: number;
   recovery_made_at: number;
-}): StoredVaultLock {
+}): StoredPrivateSpace {
   return {
     personId: row.person_id,
-    agentId: row.agent_id,
     strength: STRENGTHS.find((strength) => strength === row.strength) ?? "weak",
     kdf: JSON.parse(row.kdf) as ScryptParams,
     device: row.device === 1,

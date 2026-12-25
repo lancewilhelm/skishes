@@ -84,25 +84,21 @@ describe("vault crypto", () => {
   });
 });
 
-describe("schema 54", () => {
-  test("drops the shared passcode's tables when nobody set one, and keeps them when someone did", () => {
+describe("schema 56", () => {
+  test("adds the private space's tables, and drops the locks from before it", () => {
     const path = join(tempHome(), "skishes.db");
     const tableNames = (db: Database) =>
       (db.query("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map((row) => row.name);
     new Store(path).close();
     const db = new Database(path);
-    expect(tableNames(db)).toEqual(expect.arrayContaining(["vault_locks", "vault_passkeys"]));
-    expect(tableNames(db)).not.toContain("private_keys");
-    // A host where someone set a shared passcode before schema 54.
-    db.run("CREATE TABLE private_keys (person_id TEXT PRIMARY KEY, kind TEXT NOT NULL)");
-    db.run("CREATE TABLE passkey_wraps (person_id TEXT NOT NULL, credential_id TEXT NOT NULL)");
-    db.run("INSERT INTO private_keys VALUES ('default', 'code')");
-    db.run("PRAGMA user_version = 53");
+    for (const table of ["vault_locks", "vault_passkeys", "private_keys", "passkey_wraps"]) db.run(`CREATE TABLE ${table} (person_id TEXT)`);
+    for (const table of ["private_spaces", "private_space_passkeys"]) db.run(`DROP TABLE ${table}`);
+    db.run("PRAGMA user_version = 55");
     db.close();
     const store = new Store(path);
-    expect(tableNames(store.db)).toEqual(expect.arrayContaining(["private_keys", "passkey_wraps", "vault_locks"]));
-    store.deletePersonData("default");
-    expect(store.db.query("SELECT COUNT(*) AS n FROM private_keys").get()).toEqual({ n: 0 });
+    const names = tableNames(store.db);
+    expect(names).toEqual(expect.arrayContaining(["private_spaces", "private_space_passkeys"]));
+    for (const table of ["vault_locks", "vault_passkeys", "private_keys", "passkey_wraps"]) expect(names).not.toContain(table);
     store.close();
   });
 });
@@ -188,7 +184,8 @@ describe("store routing for private Skishes", () => {
 describe("vaults", () => {
   test("saves a private Skish's chat only in its encrypted vault", async () => {
     const { app, client, home } = await start();
-    const { agent, recoveryKey } = await client.createLockedAgent(NEW_AGENT, PASSPHRASE);
+    const { recoveryKey } = await client.createPrivateSpace(PASSPHRASE);
+    const agent = await client.createPrivateAgent(NEW_AGENT);
     expect(recoveryKey).toMatch(/^([0-9A-Z]{4}-){5}[0-9A-Z]{4}$/);
     expect(agent).toMatchObject({ locked: true, unlocked: true, instructions: "Keep my journal private." });
     expect(existsSync(join(app.agents.get(agent.id)!.dir, "AGENTS.md"))).toBe(false);
@@ -201,7 +198,7 @@ describe("vaults", () => {
     expect(messages.map((message) => message.role)).toEqual(["user", "assistant"]);
     expect(messages[1]!.text).toContain(canary);
 
-    app.vaults.closeVault("default", agent.id);
+    app.vaults.lock("default");
     await app.stop();
     expect(statSync(app.vaults.vaultPath("default", agent.id)).mode & 0o777).toBe(0o600);
     expect(filesContaining(home, canary)).toEqual([]);
@@ -217,7 +214,8 @@ describe("vaults", () => {
       deviceKeys: new FileDeviceKeys(join(tempHome(), "device-key")),
     });
     await client.updateTitleSettings({ harness: "fake" });
-    const { agent } = await client.createLockedAgent(NEW_AGENT, PASSPHRASE);
+    await client.createPrivateSpace(PASSPHRASE);
+    const agent = await client.createPrivateAgent(NEW_AGENT);
     const thread = await client.createThread({ agentId: agent.id });
     await client.sendMessage(thread.id, "Something only for you");
     await app.chat.waitForThread(thread.id);
@@ -229,7 +227,8 @@ describe("vaults", () => {
 
   test("opens a vault again with the passcode, after a restart", async () => {
     const first = await start();
-    const { agent } = await first.client.createLockedAgent(NEW_AGENT, PASSPHRASE);
+    await first.client.createPrivateSpace(PASSPHRASE);
+    const agent = await first.client.createPrivateAgent(NEW_AGENT);
     const thread = await first.client.createThread({ agentId: agent.id });
     await first.client.sendMessage(thread.id, "the plan");
     await first.app.chat.idle();
@@ -238,8 +237,8 @@ describe("vaults", () => {
     const again = await startSignedIn({ harnessOverride: "fake", harnesses: [new FakeHarness()], deviceKeys: first.deviceKeys }, first.home);
     expect(again.app.agents.get(agent.id)).toMatchObject({ locked: true, instructions: "" });
     await expect(again.client.getThread(thread.id)).rejects.toMatchObject({ status: 404 });
-    await expect(again.client.unlockAgent(agent.id, "wrong passphrase here")).rejects.toMatchObject({ status: 400 });
-    await again.client.unlockAgent(agent.id, PASSPHRASE);
+    await expect(again.client.unlockPrivateSpace({ passcode: "wrong passphrase here" })).rejects.toMatchObject({ status: 400 });
+    await again.client.unlockPrivateSpace({ passcode: PASSPHRASE });
     expect((await again.client.getThread(thread.id)).messages.map((message) => message.text)[0]).toBe("the plan");
     expect((await again.client.listAgents()).find((entry) => entry.id === agent.id)?.instructions).toBe("Keep my journal private.");
   });
@@ -251,68 +250,55 @@ describe("vaults", () => {
     const { Agents } = await import("../src/agents.ts");
     const home = tempHome();
     const vaults = new Vaults({ store, agents: new Agents(join(home, "people"), home), deviceKeys: new FileDeviceKeys(join(home, "key")), now: () => now });
-    const { agent } = await vaults.createAgent("default", NEW_AGENT, PASSPHRASE);
-    vaults.closeVault("default", agent.id);
+    await vaults.createSpace("default", PASSPHRASE);
+    vaults.createAgent("default", NEW_AGENT);
+    vaults.lock("default");
     for (let i = 0; i < 4; i++) {
-      await expect(vaults.openVault("default", agent.id, "wrong passphrase here")).rejects.toThrow("That passcode is wrong.");
+      await expect(vaults.unlock(null, "default", "wrong passphrase here")).rejects.toThrow("That passcode is wrong.");
     }
-    await expect(vaults.openVault("default", agent.id, "wrong passphrase here")).rejects.toThrow("Try again in 30 seconds.");
+    await expect(vaults.unlock(null, "default", "wrong passphrase here")).rejects.toThrow("Try again in 30 seconds.");
     // Even the right passcode waits.
-    await expect(vaults.openVault("default", agent.id, PASSPHRASE)).rejects.toThrow(/Too many wrong tries/);
-    expect(store.getVaultLock("default", agent.id)).toMatchObject({ failedTries: 5, retryAt: now + 30_000 });
+    await expect(vaults.unlock(null, "default", PASSPHRASE)).rejects.toThrow(/Too many wrong tries/);
+    expect(store.getPrivateSpace("default")).toMatchObject({ failedTries: 5, retryAt: now + 30_000 });
     now += 30_000;
-    await expect(vaults.openVault("default", agent.id, "wrong passphrase here")).rejects.toThrow("Try again in 60 seconds.");
+    await expect(vaults.unlock(null, "default", "wrong passphrase here")).rejects.toThrow("Try again in 60 seconds.");
     now += 60_000;
-    await vaults.openVault("default", agent.id, PASSPHRASE);
-    expect(store.getVaultLock("default", agent.id)).toMatchObject({ failedTries: 0, retryAt: null });
+    await vaults.unlock(null, "default", PASSPHRASE);
+    expect(store.getPrivateSpace("default")).toMatchObject({ failedTries: 0, retryAt: null });
   });
 
   test("counts wrong passcodes one by one when many arrive at once", async () => {
     const { app } = await start();
-    const { agent } = await app.vaults.createAgent("default", NEW_AGENT, PASSPHRASE);
-    app.vaults.closeVault("default", agent.id);
-    const tries = await Promise.allSettled(Array.from({ length: 12 }, () => app.vaults.openVault("default", agent.id, "wrong passphrase here")));
+    await app.vaults.createSpace("default", PASSPHRASE);
+    app.vaults.createAgent("default", NEW_AGENT);
+    app.vaults.lock("default");
+    const tries = await Promise.allSettled(Array.from({ length: 12 }, () => app.vaults.unlock(null, "default", "wrong passphrase here")));
     const reasons = tries.map((entry) => entry.status === "rejected" ? String(entry.reason) : "opened");
     expect(reasons.filter((reason) => reason.includes("That passcode is wrong"))).toHaveLength(5);
     expect(reasons.filter((reason) => reason.includes("Too many wrong tries"))).toHaveLength(7);
-    expect(app.store.getVaultLock("default", agent.id)).toMatchObject({ failedTries: 5 });
+    expect(app.store.getPrivateSpace("default")).toMatchObject({ failedTries: 5 });
   });
 
-  test("a problem after the vault opened never saves it under another key", async () => {
-    const home = tempHome();
-    const store = tempStore();
-    const { Vaults } = await import("../src/vault.ts");
-    const { Agents } = await import("../src/agents.ts");
-    const vaults = new Vaults({ store, home, agents: new Agents(join(home, "people"), home), deviceKeys: new FileDeviceKeys(join(home, "key")) });
-    const { agent } = await vaults.createAgent("default", NEW_AGENT, PASSPHRASE);
-    vaults.closeVault("default", agent.id);
-    // The folder of update backups cannot be listed.
-    writeFileSync(join(home, "backups"), "not a folder");
-    await vaults.openVault("default", agent.id, PASSPHRASE);
-    store.asHost(() => newThread(store, agent.id));
-    vaults.closeVault("default", agent.id);
-    await vaults.openVault("default", agent.id, PASSPHRASE);
-    expect(store.asHost(() => store.listThreadsForAgent(agent.id, "default"))).toHaveLength(1);
-  });
-
-  test("a new passcode locks the Skish in every other session", async () => {
+  test("a new passcode locks the space in every other session", async () => {
     const { app } = await start();
-    const { agent } = await app.vaults.createAgent("default", NEW_AGENT, PASSPHRASE, "phone");
-    await app.vaults.unlock("laptop", "default", agent.id, PASSPHRASE);
-    await app.vaults.changePasscode("default", agent.id, { passcode: PASSPHRASE }, "another long passphrase", "laptop");
+    await app.vaults.createSpace("default", PASSPHRASE, "phone");
+    app.vaults.createAgent("default", NEW_AGENT);
+    await app.vaults.unlock("laptop", "default", PASSPHRASE);
+    await app.vaults.changePasscode("default", { passcode: PASSPHRASE }, "another long passphrase", "laptop");
     expect(app.vaults.unlockedBy("laptop").size).toBe(1);
     expect(app.vaults.unlockedBy("phone").size).toBe(0);
   });
 
   test("a private Skish joins no shared conversation, and only an unlocked session changes what it can reach", async () => {
     const { app, client } = await start();
-    const { agent } = await client.createLockedAgent(NEW_AGENT, PASSPHRASE);
+    await client.createPrivateSpace(PASSPHRASE);
+    const agent = await client.createPrivateAgent(NEW_AGENT);
     const other = await client.createAgent({ ...NEW_AGENT, name: "Helper" });
     await expect(client.createGroup({ memberIds: [other.id, agent.id] })).rejects.toMatchObject({ status: 400 });
     // A conversation between the two that is older than the lock.
     const { thread } = app.store.createAgentPair({ title: "Old", agentId: other.id, harness: "fake", model: null, effort: null, fast: false, peerAgentId: agent.id });
     await expect(client.sendMessage(thread.id, "@Journal list your notes")).rejects.toMatchObject({ status: 400 });
-    await client.lockAgent(agent.id);
+    await client.lockPrivateSpace();
     await expect(client.updateAgent(agent.id, { tools: { gmail_read: true } })).rejects.toMatchObject({ status: 423 });
     await expect(client.updateAgent(agent.id, { network: true })).rejects.toMatchObject({ status: 423 });
     expect((await client.updateAgent(agent.id, { name: "Diary" })).name).toBe("Diary");
@@ -320,54 +306,105 @@ describe("vaults", () => {
 
   test("changes the passcode with the recovery key, and a weak passcode needs the device key", async () => {
     const { app, deviceKeys } = await start();
-    const { agent, recoveryKey } = await app.vaults.createAgent("default", NEW_AGENT, PASSPHRASE);
-    app.vaults.closeVault("default", agent.id);
-    expect(app.store.getVaultLock("default", agent.id)).toMatchObject({ strength: "strong", device: false });
-    await expect(app.vaults.changePasscode("default", agent.id, { recoveryKey: newRecoveryKey() }, "123456"))
+    const recoveryKey = await app.vaults.createSpace("default", PASSPHRASE);
+    const agent = app.vaults.createAgent("default", NEW_AGENT);
+    app.vaults.lock("default");
+    expect(app.store.getPrivateSpace("default")).toMatchObject({ strength: "strong", device: false });
+    await expect(app.vaults.changePasscode("default", { recoveryKey: newRecoveryKey() }, "123456"))
       .rejects.toThrow("That recovery key is wrong.");
-    await app.vaults.changePasscode("default", agent.id, { recoveryKey: recoveryKey.toLowerCase() }, "123456");
-    expect(app.store.getVaultLock("default", agent.id)).toMatchObject({ strength: "weak", device: true });
-    await expect(app.vaults.openVault("default", agent.id, PASSPHRASE)).rejects.toThrow("That passcode is wrong.");
-    await app.vaults.openVault("default", agent.id, "123456");
+    await app.vaults.changePasscode("default", { recoveryKey: recoveryKey.toLowerCase() }, "123456");
+    expect(app.store.getPrivateSpace("default")).toMatchObject({ strength: "weak", device: true });
+    await expect(app.vaults.unlock(null, "default", PASSPHRASE)).rejects.toThrow("That passcode is wrong.");
+    await app.vaults.unlock(null, "default", "123456");
     expect(app.vaults.isOpen("default", agent.id)).toBe(true);
-    app.vaults.closeVault("default", agent.id);
+    app.vaults.lock("default");
     // Without the device key, the weak passcode alone opens nothing, and the recovery key still works.
     rmSync(deviceKeys.path);
-    await expect(app.vaults.openVault("default", agent.id, "123456")).rejects.toThrow(/device key/);
-    await app.vaults.changePasscode("default", agent.id, { recoveryKey }, PASSPHRASE);
-    await app.vaults.openVault("default", agent.id, PASSPHRASE);
+    await expect(app.vaults.unlock(null, "default", "123456")).rejects.toThrow(/device key/);
+    await app.vaults.changePasscode("default", { recoveryKey }, PASSPHRASE);
+    await app.vaults.unlock(null, "default", PASSPHRASE);
   });
 
-  test("gives each private Skish its own passcode, recovery key, and wrong tries", async () => {
-    const { app } = await start();
-    const journal = await app.vaults.createAgent("default", NEW_AGENT, PASSPHRASE);
-    const diary = await app.vaults.createAgent("default", { ...NEW_AGENT, name: "Diary" }, "another long passcode");
-    expect(journal.recoveryKey).not.toBe(diary.recoveryKey);
-    app.vaults.closeVault("default", journal.agent.id);
-    app.vaults.closeVault("default", diary.agent.id);
-    await expect(app.vaults.openVault("default", diary.agent.id, PASSPHRASE)).rejects.toThrow("That passcode is wrong.");
-    await expect(app.vaults.changePasscode("default", diary.agent.id, { recoveryKey: journal.recoveryKey }, "a third passcode"))
-      .rejects.toThrow("That recovery key is wrong.");
-    expect(app.store.getVaultLock("default", diary.agent.id)?.failedTries).toBe(1);
-    expect(app.store.getVaultLock("default", journal.agent.id)?.failedTries).toBe(0);
-    await app.vaults.openVault("default", journal.agent.id, PASSPHRASE);
-    await app.vaults.openVault("default", diary.agent.id, "another long passcode");
+  test("one passcode opens every private Skish, and each vault still has a key of its own", async () => {
+    const { app, client } = await start();
+    const { recoveryKey } = await client.createPrivateSpace(PASSPHRASE);
+    await expect(client.createPrivateSpace("another long passphrase")).rejects.toMatchObject({ status: 400 });
+    const journal = await client.createPrivateAgent(NEW_AGENT);
+    const diary = await client.createPrivateAgent({ ...NEW_AGENT, name: "Diary" });
+    await client.lockPrivateSpace();
+    expect(app.vaults.isOpen("default", journal.id)).toBe(false);
+    await expect(client.createPrivateAgent({ ...NEW_AGENT, name: "Late" })).rejects.toMatchObject({ status: 423 });
+    await client.unlockPrivateSpace({ passcode: PASSPHRASE });
+    expect((await client.listAgents()).filter((agent) => agent.locked).map((agent) => agent.unlocked)).toEqual([true, true]);
+
+    // A vault file that takes another Skish's place does not open, and does not keep the others closed.
+    await client.lockPrivateSpace();
+    writeFileSync(app.vaults.vaultPath("default", diary.id), readFileSync(app.vaults.vaultPath("default", journal.id)));
+    await client.unlockPrivateSpace({ passcode: PASSPHRASE });
+    expect(app.vaults.isOpen("default", journal.id)).toBe(true);
+    expect(app.vaults.isOpen("default", diary.id)).toBe(false);
+
     // A new recovery key replaces the old one.
-    const fresh = await app.vaults.newRecoveryKey("default", journal.agent.id, PASSPHRASE);
-    await expect(app.vaults.changePasscode("default", journal.agent.id, { recoveryKey: journal.recoveryKey }, "a third passcode"))
-      .rejects.toThrow("That recovery key is wrong.");
-    await app.vaults.changePasscode("default", journal.agent.id, { recoveryKey: fresh }, "a third passcode");
-    // Deleting a private Skish deletes its lock.
-    app.vaults.forget("default", diary.agent.id);
-    expect(app.store.getVaultLock("default", diary.agent.id)).toBeNull();
+    const fresh = await client.newRecoveryKey(PASSPHRASE);
+    await expect(client.changeSpacePasscode({ recoveryKey }, "a third passcode")).rejects.toMatchObject({ status: 400 });
+    await client.changeSpacePasscode({ recoveryKey: fresh.recoveryKey }, "a third passcode");
+  });
+
+  test("keeps one person's private space apart from another's", async () => {
+    const { app } = await start();
+    app.store.createPerson({ id: "maya", name: "Maya", username: "maya", role: "member" });
+    await app.vaults.createSpace("default", PASSPHRASE, "phone");
+    const mine = app.vaults.createAgent("default", NEW_AGENT);
+    await expect(app.vaults.unlock("maya-phone", "maya", PASSPHRASE)).rejects.toThrow("You have no private space yet.");
+    await app.vaults.createSpace("maya", "another long passphrase", "maya-phone");
+    const hers = app.vaults.createAgent("maya", NEW_AGENT);
+    expect([...app.vaults.unlockedBy("phone")]).toEqual([`default/${mine.id}`]);
+    expect([...app.vaults.unlockedBy("maya-phone")]).toEqual([`maya/${hers.id}`]);
+    app.vaults.lock("default");
+    expect(app.vaults.isOpen("maya", hers.id)).toBe(true);
+  });
+
+  test("a Skish that runs its tasks while locked stays open on the host, but not in the browser", async () => {
+    const { app, client } = await start();
+    await client.createPrivateSpace(PASSPHRASE);
+    const journal = await client.createPrivateAgent(NEW_AGENT);
+    const diary = await client.createPrivateAgent({ ...NEW_AGENT, name: "Diary" });
+    await client.updateAgent(journal.id, { runWhileLocked: true });
+    await client.lockPrivateSpace();
+    expect(app.vaults.isOpen("default", journal.id)).toBe(true);
+    expect(app.vaults.isOpen("default", diary.id)).toBe(false);
+    expect((await client.listAgents()).filter((agent) => agent.unlocked)).toEqual([]);
+    await client.unlockPrivateSpace({ passcode: PASSPHRASE });
+    expect(app.vaults.isOpen("default", diary.id)).toBe(true);
+  });
+
+  test("the next start deletes private Skishes from before the private space, and no others", async () => {
+    const first = await start();
+    await first.client.createPrivateSpace(PASSPHRASE);
+    const kept = await first.client.createPrivateAgent(NEW_AGENT);
+    const old = await first.client.createPrivateAgent({ ...NEW_AGENT, name: "Old" });
+    const damaged = await first.client.createPrivateAgent({ ...NEW_AGENT, name: "Damaged" });
+    await first.app.stop();
+    // A vault of version 2 had its own passcode.
+    const file = readFileSync(first.app.vaults.vaultPath("default", old.id));
+    writeFileSync(first.app.vaults.vaultPath("default", old.id), Buffer.from(file.toString("latin1").replace('"version":3', '"version":2'), "latin1"));
+    writeFileSync(first.app.vaults.vaultPath("default", damaged.id), "not a vault");
+
+    const again = await startSignedIn({ harnessOverride: "fake", harnesses: [new FakeHarness()], deviceKeys: first.deviceKeys }, first.home);
+    for (let i = 0; i < 100 && again.app.agents.get(old.id); i++) await Bun.sleep(10);
+    expect(again.app.agents.get(old.id)).toBeNull();
+    expect(again.app.agents.get(kept.id)?.locked).toBe(true);
+    expect(again.app.agents.get(damaged.id)?.locked).toBe(true);
+    expect(readdirSync(join(first.home, "trash", "agents")).some((name) => name.startsWith(`default-${old.id}`))).toBe(true);
   });
 
   test("refuses a private Skish's instructions while its vault is closed", async () => {
     const { app } = await start();
-    const { agent } = await app.vaults.createAgent("default", NEW_AGENT, PASSPHRASE);
+    await app.vaults.createSpace("default", PASSPHRASE);
+    const agent = app.vaults.createAgent("default", NEW_AGENT);
     app.agents.update(agent.id, { instructions: "New words" });
     expect(app.agents.get(agent.id)?.instructions).toBe("New words");
-    app.vaults.closeVault("default", agent.id);
+    app.vaults.lock("default");
     expect(() => app.agents.update(agent.id, { instructions: "While locked" })).toThrow(/locked/);
   });
 
@@ -375,7 +412,8 @@ describe("vaults", () => {
     const harness = new GateHarness("fake", "Fake", false);
     const deviceKeys = new FileDeviceKeys(join(tempHome(), "device-key"));
     const { app, client } = await startSignedIn({ harnessOverride: "fake", harnesses: [harness], deviceKeys });
-    const { agent } = await client.createLockedAgent(NEW_AGENT, PASSPHRASE);
+    await client.createPrivateSpace(PASSPHRASE);
+    const agent = await client.createPrivateAgent(NEW_AGENT);
     expect(agent.tools).toMatchObject({ agent_messaging: false, manage_agents: false, attach_file: false, image_generation: false, app_records: false, skills: false });
 
     const thread = await client.createThread({ agentId: agent.id });

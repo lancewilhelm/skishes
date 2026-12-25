@@ -3,6 +3,26 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-24. One private space with one lock replaces a lock on each Skish
+
+**A person's private Skishes now live in one private space. One passcode, recovery key, and set of passkeys
+opens all of them, and none of them shows until then.**
+
+- **One lock is less work and hides more.** With a lock on each Skish, the sidebar named each one, and each had its own
+  passcode and recovery key to keep. The cost is that one leaked passcode opens every private Skish of that person.
+- **The way in shows for everyone.** The lock button is there before a person has a space, so it does not
+  give away that somebody has one. The lock screen names no Skish.
+- **One control says where you are, and it is the way out.** The lock button turns to the app's accent color and says **Lock**.
+  We tried a tint over the whole app, and then a card on top of the list with a mark on each page. Both were too busy.
+  The cost is a quieter sign on a desktop, low in the corner, and one more press to open Settings while the space is open.
+  We compared a separate window, a separate page, and this swap of the sidebar, and the swap is the least to learn.
+- **Leaving locks it.** Nobody has to remember a second step. Loading the app outside the space counts as leaving, because the
+  lock would otherwise open the space again without a passcode. The cost is that a new tab locks the space in the first one.
+- **Older private Skishes are deleted, not moved over.** Skishes had two users and no private Skish that they wanted to keep, so an
+  import would have been code that nobody ran twice.
+- **Notifications are a switch on each Skish,** on by default and off for a private one. From a private Skish, one says
+  only "You have a new message", so that a locked phone does not say that a private Skish exists.
+
 ## 2026-12-24. The person can let an agent open any web address without asking
 
 **The card for a web address that an agent wrote itself now offers Always allow, for that agent, and Allow

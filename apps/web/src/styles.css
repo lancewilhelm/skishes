@@ -74,6 +74,12 @@
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 24px rgba(0, 0, 0, 0.35);
 }
 
+/* The private space's locks and buttons take the palette's accent. theme.ts sets --private, because --accent can follow
+   the open agent's avatar instead. */
+:root {
+  --private-soft: color-mix(in srgb, var(--private) 12%, transparent);
+}
+
 /* The accent of each palette, picked in Settings -> Appearance. The palette also colors the
    app icon (brand.ts) and an avatar glow. Light accents hold white text, and dark accents
    hold the page color, at a contrast of at least 4.5:1. The root element has a palette, and
@@ -352,6 +358,8 @@ textarea:focus-visible {
   gap: 4px;
   padding-top: 4px;
   scrollbar-width: thin;
+  /* A lock's mask is wider than its avatar, and must not make the list scroll sideways. */
+  overflow-x: hidden;
 }
 
 /* A line separates the pinned agents at the top from the others. */
@@ -10263,6 +10271,12 @@ button.delegation-agent-chip:focus-visible {
     flex: none;
   }
 
+  .mobile-head-end {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
   .mobile-head-spacer {
     width: 44px;
   }
@@ -11647,7 +11661,80 @@ button.delegation-agent-chip:focus-visible {
 }
 
 .account-settings {
+  position: relative;
   flex-shrink: 0;
+}
+
+.menu.account-settings-menu {
+  right: 0;
+  left: auto;
+  width: 190px;
+}
+
+/* The private space (PrivateSpace.tsx) */
+.private-space-button {
+  flex-shrink: 0;
+}
+
+.mobile-top .private-space-button {
+  margin-left: auto;
+  margin-right: 4px;
+}
+
+/* In the space, the lock is a soft patch of the accent. It shows where the person is, and locks. */
+.private-space-leave {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--private-soft);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.private-space-leave svg {
+  color: var(--private);
+}
+
+.private-space-leave:hover {
+  background: color-mix(in srgb, var(--private) 20%, transparent);
+}
+
+.private-space-leave.phone {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  font-size: 15px;
+}
+
+.private-space-leave.named {
+  width: auto;
+  padding: 0 11px 0 9px;
+}
+
+.sidebar.collapsed .sidebar-foot {
+  justify-content: center;
+}
+
+.view-head-space {
+  line-height: 44px;
+}
+
+.private-space-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: var(--private-soft);
+  color: var(--private);
 }
 
 .mobile-account-you .menu-label {
@@ -12194,9 +12281,42 @@ button.profile-row-warn:hover {
   text-align: center;
 }
 
-.lock-card-avatar {
-  position: relative;
+.lock-card-mark {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
   margin-bottom: 6px;
+  border-radius: 20px;
+  background: var(--private-soft);
+  color: var(--private);
+}
+
+.lock-card-form {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.lock-card-form .button.primary {
+  background: var(--private);
+  color: var(--accent-text);
+}
+
+.lock-dialog > .lock-card-form {
+  padding: 0 18px 18px;
+}
+
+.private-space-row > .button {
+  flex: none;
+  white-space: nowrap;
+}
+
+.lock-card-reset {
+  width: 100%;
+  text-align: left;
 }
 
 .lock-card-title {
@@ -12237,51 +12357,8 @@ button.profile-row-warn:hover {
   color: var(--error-text);
 }
 
-.lock-card .button {
+.lock-card-form .button {
   width: 100%;
-}
-
-/* The lock on an avatar in the sidebar, the roster, and the lock screen (LockedAvatar.tsx). The mask cuts the avatar
-   along the lock's outline plus a gap of 1.5, in the lock's own units, where the avatar is 37 wide.
-   The art's box is twice the avatar's size, so the mask keeps what a bot draws outside its box. */
-.lock-avatar {
-  position: relative;
-  display: block;
-  flex: none;
-}
-
-.lock-avatar-art {
-  position: absolute;
-  inset: -50%;
-  display: grid;
-  place-items: center;
-  pointer-events: none;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-30 -46.5 74 74'%3E%3Cpath d='M-30 -46.5H44V27.5H14.25V7.75A3.25 3.25 0 0 0 12.25 4.75V4A5.25 5.25 0 0 0 1.75 4V4.75A3.25 3.25 0 0 0 -.25 7.75V27.5H-30Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
-}
-
-.lock-avatar.unlocked .lock-avatar-art {
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-30 -46.5 74 74'%3E%3Cpath d='M-30 -46.5H44V27.5H13.25V8A3.5 3.5 0 0 0 12.34645 5.65299A2.25 2.25 0 0 0 15.25 3.5A4.75 4.75 0 0 0 5.75 3.5V4.5H2.75A3.5 3.5 0 0 0 -.75 8V27.5H-30Z'/%3E%3C/svg%3E");
-}
-
-.lock-avatar-mark {
-  position: absolute;
-  left: calc(100% * 11.5 / 37);
-  top: calc(100% * 28 / 37);
-  width: calc(100% * 14 / 37);
-  height: calc(100% * 14 / 37);
-  overflow: visible;
-  color: var(--text);
-}
-
-/* The lock follows the name or title, which gives up its spare width so that the lock stays beside it. */
-.view-head-title:has(+ .view-head-lock) {
-  flex: 0 1 auto;
-}
-
-.view-head-lock {
-  flex: none;
-  margin-right: auto;
-  color: var(--muted);
 }
 
 .recovery-key {
@@ -12298,7 +12375,7 @@ button.profile-row-warn:hover {
   overflow-wrap: anywhere;
 }
 
-.new-agent-lock {
+.new-agent-private {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -12394,6 +12471,10 @@ button.profile-row-warn:hover {
   align-items: center;
   gap: 10px;
   padding: 16px 18px 10px;
+}
+
+.lock-dialog-close {
+  margin-left: auto;
 }
 
 .lock-dialog-head h2 {

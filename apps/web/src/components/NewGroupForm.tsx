@@ -8,7 +8,8 @@ import { AgentAvatar } from "./AgentAvatar.tsx";
  * which has no lead and takes their names, so choosing two opens that one.
  */
 export function NewGroupForm() {
-  const agents = useStore((s) => s.agents);
+  // A private Skish cannot take part in a conversation with other Skishes.
+  const agents = useStore((s) => s.agents).filter((agent) => !agent.locked);
   /** The chosen agents, in the order that the person chose them. */
   const [chosen, setChosen] = useState<string[]>([]);
   const [leadId, setLeadId] = useState<string | null>(null);

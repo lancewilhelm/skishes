@@ -1,18 +1,62 @@
 import type { AgentSummary } from "@skishes/protocol";
 import { useEffect, useState, type FormEvent } from "react";
-import { accentScope } from "../accent.ts";
 import { deviceUnlock, passkeysAvailable } from "../passkey.ts";
-import { loadLockStatus, unlockAgent, unlockAgentWithPasskey, useAuth, useStore } from "../store.ts";
+import { leavePrivateSpace, unlockPrivateSpace, useAuth, useStore } from "../store.ts";
+import { Icon } from "./Icon.tsx";
 import { PrivateNeedsSignIn } from "./PrivateNeedsSignIn.tsx";
-import { LockedAvatar } from "./LockedAvatar.tsx";
+import { ChangePasscode } from "./SpaceLockSettings.tsx";
 
 /**
- * Shows in place of a private Skish's pages until this session unlocks it. The app asks for none
- * of the Skish's content until the host accepts the passcode.
+ * Shows in place of the private space until this session unlocks it. It names no Skish, and the app asks
+ * for none of their content until the host accepts the passcode.
  */
-export function LockScreen({ agent }: { agent: AgentSummary }) {
-  const canUsePasskey = useStore((s) => (s.lockStatus[agent.id]?.passkeys.length ?? 0) > 0) && passkeysAvailable();
+export function LockScreen() {
   const signInOff = useAuth()?.authRequired === false;
+  // Someone whose Skishes are all in the space has nowhere to go back to.
+  const canLeave = useStore((s) => s.agents.some((agent) => !agent.locked));
+  const [forgot, setForgot] = useState(false);
+  return (
+    <div className="lock-screen">
+      <div className="lock-card">
+        <span className="lock-card-mark"><Icon name="lock" size={28} /></span>
+        <h2 className="lock-card-title">{forgot ? "Set a new passcode" : "Your private space is locked"}</h2>
+        {signInOff ? (
+          <PrivateNeedsSignIn />
+        ) : forgot ? (
+          <div className="lock-card-reset">
+            <ChangePasscode
+              start="recovery"
+              onDone={(passcode) => {
+                setForgot(false);
+                if (passcode !== null) void unlockPrivateSpace(passcode);
+              }}
+            />
+          </div>
+        ) : (
+          <UnlockForm onForgot={() => setForgot(true)} />
+        )}
+        {canLeave && !forgot && <button type="button" className="link lock-card-switch" onClick={leavePrivateSpace}>Go back</button>}
+      </div>
+    </div>
+  );
+}
+
+/** Shows for a private Skish whose vault the host could not open, while the rest of the space is open. */
+export function BrokenVault({ agent }: { agent: AgentSummary }) {
+  return (
+    <div className="lock-screen">
+      <div className="lock-card">
+        <span className="lock-card-mark"><Icon name="alert" size={28} /></span>
+        <h2 className="lock-card-title">Skishes cannot open {agent.name}</h2>
+        <p className="lock-card-text">Its vault file is missing or damaged. The host log says why. A backup of the data folder may still hold a good copy.</p>
+      </div>
+    </div>
+  );
+}
+
+/** Asks for the passcode, or for a passkey when the space has one, and calls `onUnlocked` once the space is open. */
+export function UnlockForm({ onForgot, onUnlocked, onCancel }: { onForgot?: () => void; onUnlocked?: () => void; onCancel?: () => void }) {
+  const canUsePasskey = useStore((s) => (s.privateSpace?.passkeys.length ?? 0) > 0) && passkeysAvailable();
   // With a passkey, the passkey is the first way in, and the passcode waits behind a link.
   const [typing, setTyping] = useState(false);
   const askPasskey = canUsePasskey && !typing;
@@ -23,88 +67,53 @@ export function LockScreen({ agent }: { agent: AgentSummary }) {
   const now = useNow(retryAt !== null);
   const waiting = retryAt !== null && retryAt > now;
 
-  useEffect(() => {
-    void loadLockStatus(agent.id).catch(() => {});
-  }, [agent.id]);
-
   const unlock = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy || waiting || !passcode) return;
+    if (busy || waiting || (!askPasskey && !passcode)) return;
     setBusy(true);
-    const failed = await unlockAgent(agent.id, passcode);
+    const failed = await unlockPrivateSpace(askPasskey ? undefined : passcode);
     setBusy(false);
     setPasscode("");
     setError(failed?.error ?? null);
     setRetryAt(failed?.retryAt ?? null);
+    if (!failed) onUnlocked?.();
   };
-
-  const usePasskey = async () => {
-    if (busy || waiting) return;
-    setBusy(true);
-    const failed = await unlockAgentWithPasskey(agent.id);
-    setBusy(false);
-    setError(failed?.error ?? null);
-    setRetryAt(failed?.retryAt ?? null);
-  };
-
-  if (signInOff) {
-    return (
-      <div className="lock-screen" {...accentScope(agent.avatar)}>
-        <div className="lock-card">
-          <span className="lock-card-avatar"><LockedAvatar agent={agent} size={60} /></span>
-          <h2 className="lock-card-title">{agent.name} is locked</h2>
-          <PrivateNeedsSignIn />
-        </div>
-      </div>
-    );
-  }
 
   return (
-    <div className="lock-screen" {...accentScope(agent.avatar)}>
-      <form className="lock-card" onSubmit={(event) => void unlock(event)}>
-        {/* From 64 px, a bot is drawn smaller in its box, and the lock would miss a short one. */}
-        <span className="lock-card-avatar"><LockedAvatar agent={agent} size={60} /></span>
-        <h2 className="lock-card-title">{agent.name} is locked</h2>
-        <p className="lock-card-text">
-          {askPasskey
-            ? `Open ${agent.name} in this browser with ${deviceUnlock().name}, or with its passcode.`
-            : `Enter ${agent.name}'s passcode to open it in this browser.`}
-          {" "}It locks again after 5 minutes without use.
+    <form className="lock-card-form" onSubmit={(event) => void unlock(event)}>
+      <p className="lock-card-text">
+        {askPasskey ? `Open it in this browser with ${deviceUnlock().name}, or with its passcode.` : "Enter its passcode to open it in this browser."}
+        {" "}It locks when you leave, or after 5 minutes without use.
+      </p>
+      {!askPasskey && (
+        <input
+          className="lock-card-input"
+          type="password"
+          aria-label="Private space passcode"
+          autoComplete="off"
+          autoFocus
+          value={passcode}
+          disabled={busy || waiting}
+          placeholder="Passcode"
+          onChange={(event) => setPasscode(event.target.value)}
+        />
+      )}
+      {error && (
+        <p className="lock-card-error" role="alert">
+          {waiting ? `Too many wrong tries. Try again in ${waitText(retryAt - now)}.` : error}
         </p>
-        {!askPasskey && (
-          <input
-            className="lock-card-input"
-            type="password"
-            aria-label={`${agent.name}'s passcode`}
-            autoComplete="off"
-            autoFocus
-            value={passcode}
-            disabled={busy || waiting}
-            placeholder="Passcode"
-            onChange={(event) => setPasscode(event.target.value)}
-          />
-        )}
-        {error && (
-          <p className="lock-card-error" role="alert">
-            {waiting ? `Too many wrong tries. Try again in ${waitText(retryAt - now)}.` : error}
-          </p>
-        )}
-        {askPasskey ? (
-          <>
-            <button type="button" className="button primary" autoFocus disabled={busy || waiting} onClick={() => void usePasskey()}>
-              {busy ? "Unlocking…" : deviceUnlock().unlock}
-            </button>
-            <button type="button" className="link lock-card-switch" onClick={() => { setError(null); setTyping(true); }}>
-              Use the passcode instead
-            </button>
-          </>
-        ) : (
-          <button type="submit" className="button primary" disabled={busy || waiting || !passcode}>
-            {busy ? "Unlocking…" : "Unlock"}
-          </button>
-        )}
-      </form>
-    </div>
+      )}
+      <button type="submit" className="button primary" autoFocus={askPasskey} disabled={busy || waiting || (!askPasskey && !passcode)}>
+        {busy ? "Unlocking…" : askPasskey ? deviceUnlock().unlock : "Unlock"}
+      </button>
+      {onCancel && <button type="button" className="button" disabled={busy} onClick={onCancel}>Cancel</button>}
+      {askPasskey && (
+        <button type="button" className="link lock-card-switch" onClick={() => { setError(null); setTyping(true); }}>
+          Use the passcode instead
+        </button>
+      )}
+      {onForgot && !askPasskey && <button type="button" className="link lock-card-switch" onClick={onForgot}>Forgot the passcode?</button>}
+    </form>
   );
 }
 

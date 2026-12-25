@@ -496,12 +496,34 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     options.temporarySweepMs ?? TEMPORARY_SWEEP_MS,
   );
   temporarySweep.unref?.();
+  /** Deletes a Skish and everything of it. Its folder goes to Skishes' trash. */
+  const deleteAgent = async (personId: string, id: string): Promise<void> => {
+    connections.removeForAgent(id, personId);
+    await chat.deleteThreadsOf(id, personId);
+    if (store.isLocked(personId, id)) vaults.forget(personId, id);
+    scheduler.deleteTasksForAgent(id, personId);
+    memory.deleteForAgent(id, personId);
+    apps.deleteForAgent(id, personId);
+    computers.stopAgent({ id, personId });
+    mcpConnections.removeAgent(personId, id);
+    agents.remove(id, personId);
+    bus.publish({ type: "agents.changed" }, personId);
+  };
+  // Private Skishes from before the private space had a passcode each, which nothing opens now.
+  const deleteOutdatedPrivateSkishes = async (): Promise<void> => {
+    for (const { id: personId } of store.listPeople()) {
+      for (const id of vaults.outdated(personId)) await deleteAgent(personId, id);
+    }
+  };
   // Push and bots start before the scheduler, so that they deliver the notices of missed runs.
   const startBackgroundWork = () => {
     // Threads from before each pair of agents shared one conversation are deleted once. A
     // restored copy waits, because their sessions may still belong to the original host.
     void chat.deleteOldAgentThreads().then((deleted) => {
       if (deleted > 0) log.record("info", "host", `Skishes deleted ${deleted} old ${deleted === 1 ? "thread" : "threads"} from other agents.`);
+    });
+    void deleteOutdatedPrivateSkishes().catch((error: unknown) => {
+      log.record("error", "host", `Skishes could not delete an old private Skish: ${error instanceof Error ? error.message : String(error)}`);
     });
     push.start();
     connections.start();
@@ -541,6 +563,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     publicUrl,
     store,
     vaults,
+    deleteAgent,
     auth,
     chat,
     scheduler,

@@ -367,3 +367,13 @@ because a tap opens Bark instead of Skishes, and the pushes go through Bark's re
 
 **What would settle it.** Revisit this when enough of the native features above matter to
 the owner to justify $99 a year. Avatars on notifications alone don't justify it.
+
+## A private space with a lost passcode and recovery key
+
+**The concern.** Someone who loses both can never open their private space again. They also cannot remove it, because
+that asks for the passcode, so they cannot start a new one or delete the Skishes in it.
+
+**What we know.** Nothing can recover the data, and that is on purpose. A reset would have to delete the space and its
+Skishes. Anyone at a signed-in browser could press it, so it needs a check, such as the account password.
+
+**What would settle it.** Decide who may reset a space and what they have to prove.

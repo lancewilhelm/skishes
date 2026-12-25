@@ -92,6 +92,11 @@ interface AgentSettings {
   avatar?: AgentAvatar;
   /** The voice for local voice calls. Alba when it is missing. */
   voice?: LocalSpeechVoice;
+  /**
+   * Whether the agent may send notifications. Until the person chooses, a private Skish sends none and
+   * any other Skish does.
+   */
+  notifications?: boolean;
   /** The names of the person's skills that are turned on for this agent. */
   skills: string[];
   /**
@@ -184,6 +189,8 @@ export interface Agent {
   instructions: string;
   /** The voice that reads this agent's replies in a local voice call. */
   voice: LocalSpeechVoice;
+  /** Whether the agent may send notifications to the person's devices. */
+  notifications: boolean;
   /** The names of the person's skills that are turned on for this agent. Some may no longer exist. */
   skills: string[];
   /** Whether the agent is a private Skish. See "Private Skishes" in docs/spec.md. */
@@ -256,6 +263,8 @@ export interface AgentEdit {
   /** A bot or letters. Pictures are set with `setAvatarImage`. */
   avatar?: AgentAvatar;
   voice?: LocalSpeechVoice;
+  /** Only a signed-in person sets it. Agent tools never do. */
+  notifications?: boolean;
   /** The names of the person's skills to turn on. Skishes does not check that they exist. */
   skills?: string[];
 }
@@ -533,6 +542,7 @@ export class Agents {
       workspace,
       instructions,
       voice: settings.voice ?? DEFAULT_SPEECH_VOICE,
+      notifications: settings.notifications ?? settings.locked !== true,
       skills: settings.skills,
       locked: settings.locked === true,
       runWhileLocked: settings.locked === true && settings.runWhileLocked === true,
@@ -605,13 +615,14 @@ export class Agents {
    * (see vault.ts). Locking deletes AGENTS.md, because the vault keeps the instructions, and turns off
    * the tools that reach connected accounts, so that the person chooses them again. Removing a
    * lock writes `instructions` back to AGENTS.md before the settings change, and turns off Run
-   * scheduled tasks while locked.
+   * scheduled tasks while locked. Either way, notifications go back to the default for its new kind.
    */
   setLocked(id: string, personId: string, locked: boolean, instructions = ""): void {
     const current = this.read(id, personId);
     if (!current) throw new AgentNotFoundError(id);
     const { settingsPath, raw } = readSettings(current.dir);
     const instructionsPath = join(current.dir, "AGENTS.md");
+    delete raw.notifications;
     if (locked) {
       raw.locked = true;
       const tools = raw.tools as Record<string, unknown> | undefined;
@@ -852,6 +863,7 @@ function applyEditToRaw(
   if (edit.computer !== undefined) raw.computer = edit.computer;
   if (edit.network !== undefined) raw.network = edit.network;
   if (edit.voice !== undefined) raw.voice = edit.voice;
+  if (edit.notifications !== undefined) raw.notifications = edit.notifications;
   if (edit.skills !== undefined) {
     const names = [...new Set(edit.skills.map((name) => name.trim()))];
     if (!names.every((name) => SKILL_NAME_RE.test(name))) throw new AgentInputError("Skill names use lowercase letters, digits, and hyphens.");
@@ -980,6 +992,7 @@ function parseSettings(id: string, raw: unknown): AgentSettings {
     ...(parseAvatar(value.avatar) ? { avatar: parseAvatar(value.avatar)! } : {}),
     // So does an unknown voice, such as one that a later Skishes removed. The agent uses Alba.
     ...(isLocalSpeechVoice(value.voice) ? { voice: value.voice } : {}),
+    ...(typeof value.notifications === "boolean" ? { notifications: value.notifications } : {}),
     ...(field("locked" as keyof AgentSettings, isBoolean, "true or false") === true ? { locked: true as const } : {}),
     ...(field("runWhileLocked" as keyof AgentSettings, isBoolean, "true or false") === true ? { runWhileLocked: true as const } : {}),
   };

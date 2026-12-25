@@ -4,25 +4,22 @@ import { accentScope } from "../accent.ts";
 import {
   type AgentPanelView,
   closeAgentPanel,
-  createLockedAgent,
   openAgent,
   saveAgent,
-  useAuth,
   useDefaultModel,
   useStore,
 } from "../store.ts";
-import { LockDialog, type LockOutcome } from "./LockDialog.tsx";
-import { Switch } from "./Switch.tsx";
 import { LockedProviderNote } from "./LockedProviderNote.tsx";
 import { AvatarEditor } from "./AvatarEditor.tsx";
 import { Icon } from "./Icon.tsx";
-import { PrivateNeedsSignIn } from "./PrivateNeedsSignIn.tsx";
+import { usePrivateSpaceOpen } from "./PrivateSpace.tsx";
 import { NewGroupForm } from "./NewGroupForm.tsx";
 import { AgentModelPicker } from "./ModelPicker.tsx";
 
 /** The New Skish window or the New group window. */
 export function AgentPanel({ view }: { view: AgentPanelView }) {
-  const title = view.mode === "group" ? "New group" : "New Skish";
+  const inside = usePrivateSpaceOpen();
+  const title = view.mode === "group" ? "New group" : inside ? "New private Skish" : "New Skish";
   const dialog = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -69,10 +66,8 @@ function NewAgentForm() {
   const [choice, setChoice] = useState<AgentModelInput>({ followsDefaultModel: true });
   const [instructions, setInstructions] = useState("");
   const [busy, setBusy] = useState(false);
-  const [locked, setLocked] = useState(false);
-  const signInOff = useAuth()?.authRequired === false;
-  // A private Skish is made by the lock dialog, which asks for its passcode and shows its recovery key.
-  const [locking, setLocking] = useState(false);
+  // A Skish that is made in the private space is private.
+  const inside = usePrivateSpaceOpen();
   const input = {
     name,
     ...choice,
@@ -81,16 +76,10 @@ function NewAgentForm() {
   };
 
   const create = async () => {
-    if (locked) return setLocking(true);
     setBusy(true);
     const result = await saveAgent(null, input);
     setBusy(false);
     if (result) openAgent(result.id);
-  };
-
-  const lock = async (passcode: string): Promise<LockOutcome> => {
-    const result = await createLockedAgent(input, passcode);
-    return typeof result === "string" ? result : { agentId: result.agent.id, recoveryKey: result.recoveryKey };
   };
 
   return (
@@ -136,33 +125,21 @@ function NewAgentForm() {
             placeholder="Who is this Skish, and how should it answer?"
           />
         </label>
-        <div className="new-agent-lock">
-          <Switch label="Make this Skish private" on={locked} disabled={signInOff} onChange={setLocked}>
-            <strong>Make this Skish private</strong>
-            <span className="field-note">
-              Its chats, notes, and instructions are encrypted on this host, and they open only with its own passcode.
-              It cannot use files, commands, or other Skishes yet. It starts with no connections, such as Gmail, and you
-              choose them in its settings.
-            </span>
-          </Switch>
-          {signInOff && <PrivateNeedsSignIn />}
-          {locked && <LockedProviderNote harness={choice.followsDefaultModel ? defaultModel.harness : choice.harness} />}
-        </div>
-        {locking && (
-          <LockDialog
-            agent={{ id: "new", name: name.trim(), avatar }}
-            lock={lock}
-            onClose={(agentId) => {
-              setLocking(false);
-              if (agentId) openAgent(agentId);
-            }}
-          />
+        {inside && (
+          <div className="new-agent-private">
+            <p className="field-note">
+              It lives in your private space: its chats, notes, and instructions are encrypted on this host. It cannot use
+              files, commands, or other Skishes yet. It starts with no connections, such as Gmail, and you choose them in
+              its settings.
+            </p>
+            <LockedProviderNote harness={choice.followsDefaultModel ? defaultModel.harness : choice.harness} />
+          </div>
         )}
       </div>
       <footer className="drawer-foot">
         <span className="spacer" />
-        <button type="submit" className="button primary" disabled={busy || locking || !name.trim()}>
-          {locked ? "Create private Skish" : "Create Skish"}
+        <button type="submit" className="button primary" disabled={busy || !name.trim()}>
+          {inside ? "Create private Skish" : "Create Skish"}
         </button>
       </footer>
     </form>
