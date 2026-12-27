@@ -2680,6 +2680,17 @@ export class Store {
     return toMessage(row, this.listAttachmentsForMessage(id).map(publicAttachment));
   }
 
+  /** The newest message that is not a card, or the person's newest one with `role`. */
+  latestMessage(threadId: string, role?: "user"): Message | null {
+    const row = this.db
+      .query(
+        `SELECT id FROM messages WHERE thread_id = $threadId AND ${role ? "role = 'user'" : "role != 'card'"}
+         ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+      )
+      .get({ threadId }) as { id: string } | null;
+    return row && this.getMessage(row.id);
+  }
+
   listMessages(threadId: string): Message[] {
     const rows = this.db
       .query("SELECT * FROM messages WHERE thread_id = $threadId ORDER BY created_at, rowid")

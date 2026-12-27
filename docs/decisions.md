@@ -3,6 +3,22 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-25. A failed answer says why it was empty, and the person can retry it
+
+**An error under the newest answer now has a Retry button. An empty reply names what the model sent instead.**
+A local model server returned three empty replies in a row. The error said only that, and the way on was to
+type "Try again."
+
+- **Retry goes on, and does not start over.** The session keeps the person's message and every step that ran.
+  The agent gets a note that asks it to go on and not repeat a step that sends, changes, or deletes something.
+  This relies on the model, as a typed "Try again." did.
+- **The failed answer stays above the new one,** because its steps may have changed something.
+- **It is only for the newest answer in a feed, a thread, or a bot's conversation.** Groups, scheduled runs, and
+  conversations between agents have their own rules for who goes next.
+- **The error names thinking without an answer, the finish reason, and the output tokens.** Local servers send
+  thinking in `reasoning_content` or `reasoning`, which Skishes only notices and does not keep. We did not add a parser for tool calls that
+  a server leaks as text, because the right fix is in that server's template.
+
 ## 2026-12-24. One private space with one lock replaces a lock on each Skish
 
 **A person's private Skishes now live in one private space. One passcode, recovery key, and set of passkeys

@@ -1311,7 +1311,7 @@ describe("Skishes' agent loop tools", () => {
     );
     expect(await staysEmpty.adapter.runTurn(turn().request)).toMatchObject({
       status: "failed",
-      error: "ChatGPT returned an empty reply.",
+      error: "ChatGPT returned an empty reply (3 tries, 0 output tokens).",
     });
     expect(staysEmpty.calls).toHaveLength(3);
 
@@ -1691,7 +1691,7 @@ describe("Skishes' agent loop tools", () => {
         call: async () => ({ kind: "error", message: "Reactions are not supported here." }),
       },
     }).request);
-    expect(outcome).toMatchObject({ status: "failed", error: "ChatGPT returned an empty reply." });
+    expect(outcome).toMatchObject({ status: "failed", error: "ChatGPT returned an empty reply (3 tries)." });
     expect(failedReact.calls).toHaveLength(4);
 
     const compactOnly = setup(

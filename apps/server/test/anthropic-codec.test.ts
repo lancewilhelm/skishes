@@ -111,7 +111,7 @@ describe("Anthropic Messages codec", () => {
       { type: "function_call", call_id: "toolu_1", name: "read", arguments: '{"path":"one"}' },
       { type: "function_call", call_id: "toolu_2", name: "read", arguments: '{"path":"two"}' },
     ]);
-    expect(round).toEqual({ resolvedModel: "claude-test", calls: [
+    expect(round).toEqual({ resolvedModel: "claude-test", stopReason: "tool_use", calls: [
       { type: "function_call", call_id: "toolu_1", name: "read", arguments: '{"path":"one"}' },
       { type: "function_call", call_id: "toolu_2", name: "read", arguments: '{"path":"two"}' },
     ], usage: { inputTokens: 20, cachedInputTokens: 6, cacheCreationTokens: 4, outputTokens: 9, totalTokens: 29 } });

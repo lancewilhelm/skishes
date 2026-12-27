@@ -98,6 +98,7 @@ export const VAULT_ROUTES: VaultRoutes = {
   listMessages: { by: "row", table: "threads", id: (id) => id },
   listVoiceCallMessages: { by: "row", table: "threads", id: (id) => id },
   countMessages: { by: "row", table: "threads", id: (id) => id },
+  latestMessage: { by: "row", table: "threads", id: (id) => id },
   recentMessageTexts: { by: "row", table: "threads", id: (id) => id },
   lastWriter: { by: "row", table: "threads", id: (id) => id },
   lastContextWindow: { by: "row", table: "threads", id: (id) => id },

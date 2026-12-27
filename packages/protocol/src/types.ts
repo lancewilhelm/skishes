@@ -1318,6 +1318,19 @@ export interface SendMessageResponse {
 }
 
 /**
+ * Whether the person can retry an answer, given that it is the newest message apart from cards.
+ * Groups, scheduled runs, and conversations between agents decide for themselves who goes next,
+ * and a voice call has ended. A group's result in another chat is a copy, which has no turn of its own.
+ */
+export function canRetryAnswer(
+  thread: Pick<ThreadSummary, "source" | "memberIds">,
+  message: Pick<Message, "role" | "status" | "voiceCallId" | "work">,
+): boolean {
+  return message.role === "assistant" && message.status === "failed" && !message.voiceCallId && !message.work
+    && !thread.memberIds && thread.source !== "schedule" && thread.source !== "agent";
+}
+
+/**
  * What happens to a message that the person sends while the agent is still answering. "steer"
  * gives it to the running answer at the next step, and "queue" sends it after the answer ends.
  */

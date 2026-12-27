@@ -1036,6 +1036,11 @@ export class SkishesClient {
     return `/api/agents/${encodeURIComponent(agentId)}/avatar?v=${version}`;
   }
 
+  /** Asks the agent to go on after its latest answer failed, without a new message from the person. */
+  retryAnswer(threadId: string, messageId: string): Promise<SendMessageResponse> {
+    return this.request("POST", `/api/threads/${encodeURIComponent(threadId)}/messages/${encodeURIComponent(messageId)}/retry`);
+  }
+
   interrupt(threadId: string): Promise<void> {
     return this.request("POST", `/api/threads/${encodeURIComponent(threadId)}/interrupt`);
   }

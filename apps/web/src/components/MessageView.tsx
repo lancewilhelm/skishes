@@ -35,7 +35,7 @@ import { MentionMark } from "./MentionMark.tsx";
 import { MessageActions } from "./MessageActions.tsx";
 import { PageReplyCard } from "./PageReplyCard.tsx";
 import { PendingRequestCard } from "./PendingRequestCard.tsx";
-import { openThread, useSiteIcons, useStore } from "../store.ts";
+import { openThread, retryAnswer, useSiteIcons, useStore } from "../store.ts";
 import { formatTime } from "../dates.ts";
 
 const NO_AGENTS: AgentSummary[] = [];
@@ -46,6 +46,7 @@ export const MessageView = memo(function MessageView({
   scheduledTrigger,
   agentChat = false,
   reacted = false,
+  canRetry = false,
   proposals,
   requests,
 }: {
@@ -60,6 +61,8 @@ export const MessageView = memo(function MessageView({
   agentChat?: boolean;
   /** Whether the message that this one answers got a reaction, which is then the whole answer. */
   reacted?: boolean;
+  /** Whether this is the conversation's newest answer and the person can retry it. */
+  canRetry?: boolean;
   proposals?: MemoryEntry[];
   requests?: PendingRequest[];
 }) {
@@ -82,7 +85,7 @@ export const MessageView = memo(function MessageView({
     // In a shared conversation, an answer with nothing to say is an agent that chose to stay quiet.
     return agentChat && message.fromAgentId && !message.activities.length && !reacted ? <QuietAnswer agentId={message.fromAgentId} /> : null;
   }
-  return <AssistantMessage message={message} statusRow={statusRow} proposals={proposals} requests={requests} speaker={agentChat} />;
+  return <AssistantMessage message={message} statusRow={statusRow} proposals={proposals} requests={requests} speaker={agentChat} canRetry={canRetry} />;
 });
 
 /**
@@ -342,6 +345,7 @@ function AssistantMessage({
   proposals,
   requests,
   speaker = false,
+  canRetry = false,
 }: {
   message: Message;
   statusRow: boolean;
@@ -349,7 +353,9 @@ function AssistantMessage({
   requests?: PendingRequest[];
   /** Shows the agent's avatar and name above the answer. */
   speaker?: boolean;
+  canRetry?: boolean;
 }) {
+  const [retrying, setRetrying] = useState(false);
   const streaming = message.status === "streaming";
   // External images stay placeholders until the reader loads each one.
   const [loadedImages, setLoadedImages] = useState<ReadonlySet<string>>(() => new Set());
@@ -462,7 +468,23 @@ function AssistantMessage({
           <GroupSuggestionCard threadId={message.threadId} messageId={message.id} suggestion={message.groupSuggestion} />
         </div>
       )}
-      {message.status === "failed" && <ErrorNotice error={message.error ?? "Skishes could not answer."} />}
+      {message.status === "failed" && (
+        <ErrorNotice error={message.error ?? "Skishes could not answer."}>
+          {canRetry && (
+            <button
+              type="button"
+              className="button notice-action"
+              disabled={retrying}
+              onClick={() => {
+                setRetrying(true);
+                void retryAnswer(message.threadId, message.id).finally(() => setRetrying(false));
+              }}
+            >
+              Retry
+            </button>
+          )}
+        </ErrorNotice>
+      )}
       {message.status === "interrupted" && <div className="stopped">{message.error ?? "Stopped"}</div>}
       <MessageActions message={message} menuOpen={menuOpen} onMenuClose={() => setMenuOpen(false)} />
     </div>

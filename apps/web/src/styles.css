@@ -4332,6 +4332,26 @@ button.activity-head:hover {
   margin-top: 10px;
 }
 
+.notice > svg {
+  flex: none;
+}
+
+.notice > .notice-action {
+  flex: none;
+  margin-left: auto;
+  padding: 4px 12px;
+  border-color: currentColor;
+  color: inherit;
+  font-size: 13px;
+}
+
+/* A finger needs a taller target than a pointer. */
+@media (hover: none) {
+  .notice > .notice-action {
+    min-height: 44px;
+  }
+}
+
 .notice.warn {
   display: block;
   background: var(--warn-bg);

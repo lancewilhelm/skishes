@@ -1,4 +1,4 @@
-import { agentsAskedByAgent, GROUP_TURN_LIMIT, seededAvatar, type AgentSummary, type MemoryEntry, type Message, type PendingRequest, type QuestionPendingRequest } from "@skishes/protocol";
+import { agentsAskedByAgent, canRetryAnswer, GROUP_TURN_LIMIT, seededAvatar, type AgentSummary, type MemoryEntry, type Message, type PendingRequest, type QuestionPendingRequest } from "@skishes/protocol";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type ComposerPeer, type ComposerStatus, describeComposerStatus } from "../avatar/mood.ts";
 import { usePhoneLayout } from "../hooks.ts";
@@ -146,6 +146,8 @@ export function Conversation({
   const linkedProposals = useLinkedProposals(messages, thread?.source === "feed");
   const pendingRequests = useThreadPendingRequests(threadId);
   const latestAnswer = messages.findLast((message) => message.role === "assistant");
+  const newest = messages.findLast((message) => message.role !== "card");
+  const retryable = thread && thread.status !== "running" && newest && canRetryAnswer(thread, newest) ? newest : undefined;
   const shared = thread?.memberIds !== undefined;
   const group = thread?.source === "group";
   const sharedTitle = useThreadTitle(shared ? thread : null);
@@ -409,6 +411,7 @@ export function Conversation({
                   scheduledTrigger={thread?.source === "schedule" && index === 0 && !earlier}
                   agentChat={thread?.memberIds !== undefined || thread?.source === "agent"}
                   reacted={shared && !message.text && messages.findLast((sent, at) => at < index && sent.role === "user")?.reactions?.some((reaction) => reaction.agentId === (message.fromAgentId ?? thread?.agentId))}
+                  canRetry={message === retryable}
                   proposals={proposalsByMessage.get(message.id)}
                   requests={requestsByMessage.get(message.id)}
                 />
