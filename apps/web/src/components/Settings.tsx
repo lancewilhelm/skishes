@@ -53,6 +53,7 @@ import {
 import { Icon, type IconName } from "./Icon.tsx";
 import { SearchField } from "./SearchField.tsx";
 import { Switch } from "./Switch.tsx";
+import { readContextWindow } from "./ContextWindowField.tsx";
 import { ConversationsPane } from "./ConversationsPane.tsx";
 import { ModelsPane } from "./ModelsPane.tsx";
 import { ComputersLabSettings } from "./ComputersLabSettings.tsx";
@@ -652,14 +653,6 @@ function EndpointForm({ harness, onDone }: { harness?: HarnessInfo; onDone: () =
       </div>
     </form>
   );
-}
-
-/** Reads "32768" or "32,768". Empty is null, which goes back to the size that the server reports. */
-function readContextWindow(text: string): number | null {
-  const digits = text.replace(/[\s,]/g, "");
-  if (!digits) return null;
-  if (!/^\d+$/.test(digits)) throw new Error("Enter the context window as a number of tokens, such as 32768.");
-  return Number(digits);
 }
 
 /** Reads the extra request parameters. The host checks which fields they may set. */

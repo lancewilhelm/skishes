@@ -489,6 +489,27 @@ test("an endpoint adds its extra parameters to each request, and its context win
   expect(await window()).toBe(8_000);
 });
 
+test("an agent's own context window wins over the size that llama.cpp loaded", async () => {
+  const { store, settings, workspace } = tempStore();
+  const id = settings.addEndpoint({ name: "Workstation", baseUrl: "http://127.0.0.1:9/v1" });
+  const window = async (model: Record<string, unknown>, contextWindow?: number) => {
+    const provider = new ApiModelProvider(id, settings, (async (input) =>
+      String(input).endsWith("/models") ? Response.json({ data: [model] }) : events([
+        { model: "qwen", choices: [{ index: 0, delta: { content: "Ready." }, finish_reason: "stop" }] },
+        { choices: [], usage: { prompt_tokens: 120, completion_tokens: 6 } },
+        "[DONE]",
+      ])) as typeof fetch);
+    const loop = new ChatGptLoopAdapter({ provider, history: store });
+    return (await loop.runTurn({ ...turnRequest({ input: "Hi", cwd: workspace }), ...(contextWindow ? { contextWindow } : {}) })).report?.usage?.contextWindow;
+  };
+  // llama.cpp reports the size that it loaded beside the size that the model was trained for.
+  const llama = { id: "qwen", meta: { n_ctx: 16_384, n_ctx_train: 262_144 } };
+  expect(await window(llama)).toBe(16_384);
+  expect(await window(llama, 8_000)).toBe(8_000);
+  expect(await window(llama, 32_000)).toBe(32_000);
+  expect(await window({ id: "qwen", meta: null }, 8_000)).toBe(8_000);
+});
+
 test("an endpoint refuses parameters that Skishes sets itself, and settings of the wrong shape", () => {
   const { settings } = tempStore();
   const id = settings.addEndpoint({ name: "Workstation", baseUrl: "http://127.0.0.1:9/v1" });

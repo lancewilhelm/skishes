@@ -3,6 +3,21 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-27. A Skish can have its own context window, and small local models are summarized in time
+
+**A Skish that uses an endpoint has an optional context window in its settings, beside its model. Skishes also reads the size from
+llama.cpp, recognizes when llama.cpp or LM Studio runs out of context, and fits a feed's summary to the window.**
+A conversation that outgrew a llama.cpp server failed with its error, because Skishes did not know the wording.
+
+- **Empty means the default,** which is the endpoint's own setting, then the size that the server reports.
+- **The Skish's number wins,** because one endpoint can serve models of different sizes.
+- **It is only for endpoints.** The other providers' limits are not the person's to set. The field is hidden there, and a
+  number that was set earlier does nothing until the Skish goes back to an endpoint.
+- **It goes with the Skish's model.** A thread that was moved to another model uses that model's window.
+- **Only a person sets it.** The Skish's own tools cannot, because a wrong number makes it lose older messages early.
+- **Regular threads still wait for the overflow error.** A server that cuts the start of a conversation without
+  an error is not noticed there.
+
 ## 2026-12-25. A failed answer says why it was empty, and the person can retry it
 
 **An error under the newest answer now has a Retry button. An empty reply names what the model sent instead.**

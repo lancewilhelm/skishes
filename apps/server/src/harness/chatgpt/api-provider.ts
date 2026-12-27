@@ -176,11 +176,14 @@ export class ApiModelProvider {
 /**
  * The context window that a model list entry states. Providers name it differently: OpenRouter
  * says `context_length`, Anthropic `max_input_tokens`, vLLM `max_model_len`, and LM Studio
- * `max_context_length`.
+ * `max_context_length`. llama.cpp puts the size that it loaded in `meta.n_ctx`.
  */
 function contextWindowOf(entry: object): number | undefined {
-  for (const key of ["context_length", "max_input_tokens", "max_model_len", "max_context_length", "context_window"]) {
-    const value = (entry as Record<string, unknown>)[key];
+  const fields = entry as Record<string, unknown>;
+  const meta = fields.meta as Record<string, unknown> | null | undefined;
+  for (const value of [
+    fields.context_length, fields.max_input_tokens, fields.max_model_len, fields.max_context_length, fields.context_window, meta?.n_ctx,
+  ]) {
     if (typeof value === "number" && Number.isFinite(value) && value > 0) return Math.floor(value);
   }
   return undefined;

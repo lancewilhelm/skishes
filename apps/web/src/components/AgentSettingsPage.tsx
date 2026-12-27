@@ -1,6 +1,7 @@
 import {
   accessRows,
   formatScheduleSummary,
+  isEndpointId,
   type AgentAvatar as Avatar,
   type AgentInput,
   type AgentModelInput,
@@ -33,6 +34,7 @@ import { AgentVoicePane } from "./AgentVoicePane.tsx";
 import { ArtifactsPane } from "./ArtifactsPane.tsx";
 import { AvatarEditor } from "./AvatarEditor.tsx";
 import { ConnectionsPane } from "./ConnectionsPane.tsx";
+import { ContextWindowField } from "./ContextWindowField.tsx";
 import { MemoryPane } from "./MemoryPane.tsx";
 import { AgentModelPicker } from "./ModelPicker.tsx";
 import { LockedProviderNote } from "./LockedProviderNote.tsx";
@@ -185,6 +187,7 @@ function AgentProfile({ agent }: { agent: AgentSummary }) {
   const networkHintId = useId();
   const defaultModel = useDefaultModel();
   const modelChoice: AgentModelInput = draft.model ?? agent;
+  const modelHarness = modelChoice.followsDefaultModel ? defaultModel.harness : modelChoice.harness;
 
   const details = [
     agent.harnessLabel,
@@ -231,10 +234,10 @@ function AgentProfile({ agent }: { agent: AgentSummary }) {
                 <AgentModelPicker
                   value={modelChoice}
                   onChange={(choice) => change({ model: choice })}
-                  note="The feed answers with this model. New threads start with it, and each thread can change its own."
                 />
-                {agent.locked && <LockedProviderNote harness={modelChoice.followsDefaultModel ? defaultModel.harness : modelChoice.harness} />}
+                {agent.locked && <LockedProviderNote harness={modelHarness} />}
               </div>
+              {isEndpointId(modelHarness) && <ContextWindowField agent={agent} />}
               <label className="field">
                 <span>Instructions</span>
                 <textarea

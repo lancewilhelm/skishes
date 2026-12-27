@@ -131,6 +131,7 @@ defaults shown.
 | `effort` | `null` | The default reasoning level, such as `"low"` or `"high"`, or `null` for the model's default. A level that the model does not offer is ignored. |
 | `fast` | `false` | Whether to use the provider's fast mode. It costs more; see below. |
 | `followsDefaultModel` | `false` | Whether the agent uses your default model from **Settings → Models** instead of the four fields above. Skishes writes `true` for a new agent, unless you pick its own model. |
+| `contextWindow` | `null` | How many tokens the agent's model can hold, from 1,000 to 10,000,000, when the agent uses an OpenAI-compatible endpoint, such as a local model. Skishes uses it to decide when to summarize. Use `null` for the size from the endpoint's settings or its server. Other providers ignore it. It does not apply to a thread that was moved to another model. The agent's settings write it, and its own tools cannot change it. |
 | `network` | `true` | Whether commands that the agent runs can reach the network. Web search works either way. |
 | `builtInTools` | `{}` | The loop's own tools that are turned off for this agent: `{ "web": false, "shell": false, "files": false }`, each optional. `web` covers `web_search` and `web_fetch`, `shell` covers `terminal`, and `files` covers `read_file`, `write_file`, `patch`, and `search_files`. A missing key leaves that tool on. **Built-in tools** in the agent's **Tools** writes it, and only a signed-in person can change it. The agent's own tools cannot, so a model with weaker safeguards cannot turn its shell back on. An unknown key or a value other than `true` or `false` stops the agent with an error. |
 | `writableFolders` | `[]` | Extra folders that the agent may write to, as absolute paths or paths starting with `~/`. |
@@ -232,7 +233,8 @@ An endpoint also has two optional settings under **Advanced**, which apply to ev
 - **Context window in tokens** tells Skishes how much the models can hold, so that it summarizes a
   long conversation in time. Set it when the server loads a model with less context than the model
   allows, or when the server does not report a size, as with Ollama. Leave it empty to use the size
-  that the server reports.
+  that the server reports. When the endpoint serves models of different sizes, set **Context window in
+  tokens** in a Skish's own settings instead, which wins over this one.
 - **Extra request parameters** is a JSON object that Skishes adds to every request, such as
   `{"temperature": 0.6, "top_p": 0.95}`. Servers accept different parameters. For example,
   `{"chat_template_kwargs": {"enable_thinking": false}}` turns off thinking in llama.cpp for models
