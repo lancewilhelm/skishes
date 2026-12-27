@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { crc32, deflateSync } from "node:zlib";
 import { ALL_BUILT_IN_TOOLS, type ModelProviderId } from "@skishes/protocol";
 import { ChatGptLoopAdapter, chatGptUsage, stripReasoningItems } from "../src/harness/chatgpt/adapter.ts";
 import { ApiModelProvider } from "../src/harness/chatgpt/api-provider.ts";
@@ -208,6 +209,106 @@ test("Claude Subscription shows the reason that Claude Code gives for a rejected
     status: "failed",
     error: "Claude Code rejected the request: API Error: 400 messages: text content blocks must be non-empty",
   });
+});
+
+/** A 16-bit PNG of noise, which takes about 6 bytes a pixel, as a phone's screenshot can. */
+function noisePng(width: number, height: number): Buffer {
+  const row = width * 6 + 1;
+  const raw = Buffer.alloc(row * height);
+  for (let at = 0; at < raw.length; at += 65_536) crypto.getRandomValues(raw.subarray(at, at + 65_536));
+  for (let y = 0; y < height; y++) raw[y * row] = 0;
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc32(body), body.length + 4);
+    return out;
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width);
+  header.writeUInt32BE(height, 4);
+  header.set([16, 2], 8);
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", header), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+/** A conversation on Claude Subscription, where each turn can run another version of the fake Claude Code. */
+function claudeConversation(files: Record<string, Buffer>) {
+  const { root, store, workspace: cwd } = tempStore();
+  for (const [id, bytes] of Object.entries(files)) writeFileSync(join(root, id), bytes);
+  let sessionId: string | null = null;
+  return {
+    items: () => store.loopItems(sessionId!),
+    addHistory: (items: unknown[]) => store.appendLoopItems(sessionId!, items),
+    async send(mode: string[], input: string, ids: string[] = []) {
+      let text = "";
+      const loop = new ChatGptLoopAdapter({ history: store, subscription: new ClaudeSubscription([...claudeFixture, ...mode]) });
+      const outcome = await loop.runTurn(turnRequest({
+        input, cwd, sessionId,
+        images: { ids, file: (id) => files[id] ? { path: join(root, id), mimeType: "image/png" } : null },
+        emit: (event) => {
+          if (event.type === "session") sessionId = event.sessionId;
+          if (event.type === "text") text += event.text;
+        },
+      }));
+      const seen = text ? JSON.parse(text) as { images: Array<{ type: string; data: string }>; omitted: number } : null;
+      return { outcome, seen };
+    },
+  };
+}
+
+test("Claude Subscription answers a chat again after a large image made earlier answers fail", async () => {
+  const large = noisePng(1000, 850);
+  const small = noisePng(20, 20);
+  expect(large.byteLength).toBeGreaterThan(5_000_000);
+  const chat = claudeConversation({ large, small });
+  // Claude Code's own reason shows when it stops without an answer.
+  const failed = { status: "failed", error: expect.stringContaining("Claude Code stopped before completing the request: Error: Settings file exceeds the 2MiB limit") };
+  expect((await chat.send(["crash"], "Look at this.", ["large"])).outcome).toMatchObject(failed);
+  expect((await chat.send(["crash"], "Hello?")).outcome).toMatchObject(failed);
+
+  const { outcome, seen } = await chat.send(["describe"], "Try again.", ["small"]);
+  expect(outcome).toMatchObject({ status: "completed" });
+  expect(seen!.omitted).toBe(0);
+  expect(seen!.images.map(({ type }) => type)).toEqual(["image/webp", "image/png"]);
+  expect(Buffer.from(seen!.images[0]!.data, "base64").byteLength).toBeLessThanOrEqual(350_000);
+  // An image that is small enough goes out as it is.
+  expect(seen!.images[1]!.data).toBe(small.toString("base64"));
+});
+
+test("Claude Subscription leaves out the oldest images when a request is too large", async () => {
+  const files = Object.fromEntries(Array.from({ length: 8 }, (_, index) => [`image${index}`, noisePng(230, 230)]));
+  const { outcome, seen } = await claudeConversation(files).send(["describe"], "Compare these.", Object.keys(files));
+  expect(outcome).toMatchObject({ status: "completed" });
+  expect(seen!.omitted).toBeGreaterThan(0);
+  expect(seen!.images.length + seen!.omitted).toBe(8);
+  expect(seen!.images.map(({ data }) => data)).toEqual(
+    Object.values(files).slice(seen!.omitted).map((bytes) => bytes.toString("base64")),
+  );
+});
+
+test("Claude Subscription summarizes a conversation whose text is too large for Claude Code", async () => {
+  const chat = claudeConversation({ small: noisePng(20, 20) });
+  await chat.send(["describe"], "Hi");
+  chat.addHistory(Array.from({ length: 24 }, (_, index) => ({
+    type: "message", role: index % 2 ? "assistant" : "user",
+    content: [{ type: index % 2 ? "output_text" : "input_text", text: "word ".repeat(20_000) }],
+  })));
+  const { outcome, seen } = await chat.send(["describe"], "And this?", ["small"]);
+  expect(outcome).toMatchObject({ status: "completed" });
+  expect(seen!.images).toHaveLength(1);
+  expect(JSON.stringify(chat.items()).length).toBeLessThan(2_000_000);
+});
+
+test("Claude Subscription goes on without an image that Claude Code cannot read", async () => {
+  const chat = claudeConversation({ damaged: Buffer.from("not an image") });
+  const { outcome, seen } = await chat.send(["describe", "damaged"], "Look at this.", ["damaged"]);
+  expect(outcome).toMatchObject({ status: "completed" });
+  expect(seen!.images).toEqual([]);
+  expect(JSON.stringify(chat.items())).toContain("an attached image was removed");
 });
 
 test("Claude Subscription requires a Claude account sign-in", async () => {
