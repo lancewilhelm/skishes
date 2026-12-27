@@ -118,7 +118,7 @@ export function EmojiForm({
             <input value={name} autoComplete="off" spellCheck={false} placeholder="thumbs-up-kid" onChange={(event) => setName(event.target.value)} />
           </label>
           <label className="field">
-            <span>What it means</span>
+            <span>What it means, for Skishes that cannot see it</span>
             <textarea
               value={description}
               maxLength={EMOJI_DESCRIPTION_MAX}
@@ -127,7 +127,6 @@ export function EmojiForm({
               onChange={(event) => setDescription(event.target.value)}
             />
           </label>
-          <p className="field-note">Your Skishes cannot see the picture. They read the name and this.</p>
         </>
       )}
       {message && <p className="field-note error" role="alert">{message}</p>}

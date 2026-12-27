@@ -158,7 +158,7 @@ Preconditions:
   `$V cli memory limits --agent <id> --nudge 0` for all three.
 - **Start one.** Click `button: New Skish or group`, then `menuitem: New group`. The dialog
   reads `Choose at least two Skishes.` Choose two, and its button becomes
-  `Open conversation`. Choose the third, and it becomes `Start group`, with `Lead` and a name
+  `Open conversation`. Choose the third, and it becomes `Start group`, with `Lead, who answers when you do not @ anyone` and a name
   field. Name it `Portland trip` with `Atlas` as the lead. Its row comes after a separator,
   below every agent.
 - **Who answers.** Send `plain question`: only Atlas answers. Send `@everyone hello` (press

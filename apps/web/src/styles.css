@@ -4559,7 +4559,7 @@ button.link {
   overflow-y: auto;
 }
 
-/* Every section starts with its name and one sentence, with its main action on the right. */
+/* Every section starts with its name, with its main action on the right. */
 .settings-head {
   display: flex;
   align-items: flex-start;
@@ -4569,13 +4569,9 @@ button.link {
 }
 
 .settings-head h3 {
-  margin: 0 0 4px;
+  margin: 0 0 14px;
   font-size: 16px;
   font-weight: 600;
-}
-
-.settings-head .field-note {
-  margin: 0 0 14px;
 }
 
 .settings-head-actions {
@@ -4754,9 +4750,7 @@ button.link {
 
 .tasks-head {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+  justify-content: flex-end;
 }
 
 .tasks-intro {
@@ -5730,7 +5724,8 @@ dl.access-rows dd {
   margin-top: 22px;
 }
 
-.palette-note ~ .connection-switch + .connection-switch {
+.palette-options + .connection-switch,
+.appearance-pane > .connection-switch + .connection-switch {
   margin-top: 14px;
 }
 
@@ -6257,10 +6252,6 @@ dl.access-rows dd {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.palette-note {
-  margin: 0 0 16px;
 }
 
 .skish-icon {
@@ -12025,10 +12016,6 @@ button.profile-row-warn:hover {
 
 .profile-danger h3 {
   color: var(--error-text);
-}
-
-.profile-footnote {
-  margin: 0 2px;
 }
 
 /* The agent panes keep their own layout inside a card or a page of their own. */

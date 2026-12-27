@@ -111,7 +111,6 @@ function NewAgentForm() {
               <AgentModelPicker
                 value={choice}
                 onChange={setChoice}
-                note="The feed answers with this model. New threads start with it, and each thread can change its own."
               />
             </div>
           </div>
@@ -128,9 +127,7 @@ function NewAgentForm() {
         {inside && (
           <div className="new-agent-private">
             <p className="field-note">
-              It lives in your private space: its chats, notes, and instructions are encrypted on this host. It cannot use
-              files, commands, or other Skishes yet. It starts with no connections, such as Gmail, and you choose them in
-              its settings.
+              Its chats, notes, and instructions are encrypted. It cannot use files, commands, or other Skishes.
             </p>
             <LockedProviderNote harness={choice.followsDefaultModel ? defaultModel.harness : choice.harness} />
           </div>

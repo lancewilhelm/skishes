@@ -24,7 +24,6 @@ import {
   useIntegrations,
   useMcpGrants,
   useMcpSettings,
-  useStore,
 } from "../store.ts";
 
 import { ComputerPermission } from "./AgentComputer.tsx";
@@ -75,7 +74,7 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
     const enabled = agent.tools[tool.id] ?? tool.defaultEnabled;
     const isDefault = enabled === tool.defaultEnabled;
     const missingService =
-      tool.integration && google && !google.services.includes(tool.integration)
+      tool.integration && google?.connected && !google.services.includes(tool.integration)
         ? GOOGLE_SERVICES.find((service) => service.id === tool.integration)?.name
         : null;
     return (
@@ -135,13 +134,7 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
     <div className="drawer-scroll tools-pane">
       <section className="tools-section">
         <div className="tools-head">
-          <div>
-            <h3 className="tools-section-title">Skishes tools</h3>
-            <p className="tasks-intro">
-              Tool permissions for {agent.name} on models that support tool calls. Everyday tools start on; opt-in
-              tools such as Manage other Skishes start off until you turn them on.
-            </p>
-          </div>
+          <h3 className="tools-section-title">Skishes tools</h3>
           {hasCustom && (
             <button
               type="button"
@@ -162,24 +155,10 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
 
       <section className="tools-section">
         <div className="tools-head">
-          <div>
-            <h3 className="tools-section-title">Integrations</h3>
-            <p className="tasks-intro">
-              Opt-in access to your connected personal integrations. Integrations are connected once in{" "}
-              <button
-                type="button"
-                className="link artifact-thread-link"
-                onClick={() => openSettings({ section: "google" })}
-              >
-                Settings → Google
-              </button>{" "}
-              and granted here per Skish.
-            </p>
-          </div>
-          {google && (
-            <span className={`status ${google.connected ? "ok" : "warn"}`}>
-              {google.connected ? `Google: ${google.email ?? "Connected"}` : "Google not connected"}
-            </span>
+          <h3 className="tools-section-title">Integrations</h3>
+          {google?.connected && <span className="status ok">Google: {google.email ?? "Connected"}</span>}
+          {google && !google.connected && (
+            <p className="field-note"><button type="button" className="link" onClick={() => openSettings({ section: "google" })}>Connect Google</button></p>
           )}
         </div>
 
@@ -189,15 +168,7 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
       <McpToolAccess agentId={agent.id} />
 
       <section className="tools-section">
-        <div className="tools-head">
-          <div>
-            <h3 className="tools-section-title">Built-in tools</h3>
-            <p className="tasks-intro">
-              Available when the model supports tool calls. Turn off any that {agent.name} should not have, such as on
-              a model that you trust less. {agent.name} cannot turn them back on.
-            </p>
-          </div>
-        </div>
+        <h3 className="tools-section-title">Built-in tools</h3>
 
         <div className="tool-list">
           {builtIn.map((cap) => {
@@ -252,10 +223,6 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
             to turn these on or off here.
           </p>
         )}
-        <p className="field-note">
-          Command networking is under Profile → Access. Extra writable folders (<code>writableFolders</code>) and
-          read-only folders (<code>readOnlyFolders</code>) are set in the Skish&apos;s <code>agent.json</code>.
-        </p>
       </section>
     </div>
   );
@@ -270,8 +237,7 @@ function TaskPreauthorizationChoices({ agent }: { agent: AgentSummary }) {
   return (
     <fieldset className="task-preauthorization">
       <legend className="tool-card-desc">
-        Outside a chat with you, {agent.name} asks before it changes its scheduled tasks. Let it make these changes
-        without asking:
+        Without asking, even outside a chat with you, {agent.name} may:
       </legend>
       {TASK_PREAUTHORIZATIONS.map((choice) => (
         <label key={choice.id} className="integration-check mcp-tool-check">
@@ -287,7 +253,6 @@ function TaskPreauthorizationChoices({ agent }: { agent: AgentSummary }) {
           />
           <span>
             <span className="integration-service-name">{choice.label}</span>
-            <span className="tool-card-desc mcp-tool-description">{choice.description}</span>
           </span>
         </label>
       ))}
@@ -307,7 +272,6 @@ function TaskPreauthorizationChoices({ agent }: { agent: AgentSummary }) {
 function McpToolAccess({ agentId }: { agentId: string }) {
   const settings = useMcpSettings();
   const grants = useMcpGrants(agentId);
-  const agentName = useStore((s) => s.agents.find((agent) => agent.id === agentId)?.name ?? "This Skish");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -332,20 +296,9 @@ function McpToolAccess({ agentId }: { agentId: string }) {
     <section className="tools-section">
       <div>
         <h3 className="tools-section-title">MCP tools</h3>
-        {canUseMcp ? (
-          <p className="tasks-intro">
-            {settings.connections.length > 0 ? "Skishes asks before each call in chat, unless you allow a tool to run without asking." : (
-              <>
-                Connect a server in{" "}
-                <button type="button" className="link" onClick={() => openSettings({ section: "mcp" })}>
-                  Settings → MCP servers
-                </button>
-                .
-              </>
-            )}
-          </p>
-        ) : (
-          <p className="tasks-intro">MCP access is paused. Your grants are saved.</p>
+        {!canUseMcp && <p className="tasks-intro">MCP access is paused. Your grants are saved.</p>}
+        {canUseMcp && settings.connections.length === 0 && (
+          <p className="field-note"><button type="button" className="link" onClick={() => openSettings({ section: "mcp" })}>Connect an MCP server</button></p>
         )}
       </div>
 
@@ -366,8 +319,8 @@ function McpToolAccess({ agentId }: { agentId: string }) {
                 {selected.length > 0 && (
                   <p className="tool-card-desc">
                     {always.length > 0
-                      ? `${agentName} runs ${always.length === selected.length ? "every granted tool here" : `${always.length} of ${selected.length} granted tools here`} in your chats without asking, with any arguments that it chooses, including tools that change things. Skishes asks again for a tool that ${connection.name} changes.`
-                      : `${agentName} asks before each call. Run without asking lets a tool run in your chats with any arguments that ${agentName} chooses, including tools that change things.`}{" "}
+                      ? `Runs ${always.length === selected.length ? "every granted tool" : `${always.length} of ${selected.length} granted tools`} without asking, including any that change things.`
+                      : "Asks before each call."}{" "}
                     {always.length < selected.length && (
                       <button type="button" className="link" disabled={disabled} onClick={() => void changeGrant(connection.id, selected, selected)}>
                         Run {selected.length === 2 ? "both" : `all ${selected.length}`} without asking

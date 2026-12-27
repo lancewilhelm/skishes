@@ -59,7 +59,7 @@ Preconditions:
   `Shared by all of your Skishes. 1 entry, …`, and `button: Open in Settings`, and its Skish notes.
   Click `Open in Settings`: `dialog: Settings` opens on `About you`, with the entry and
   `Saved by Skish`. Add `Has a dog named Juno.` there with `Add`; it shows `Added by you`. Set
-  `About you limit (chars)` to 5000 and click `Save limit`; `$V cli memory limits --agent coach`
+  `About you limit (characters)` to 5000 and click `Save limit`; `$V cli memory limits --agent coach`
   prints `About you limit: 5000 chars (shared by all of your agents)`. With Settings open, a profile
   save from Coach appears there without a reload.
 

@@ -77,7 +77,7 @@ You can let an agent make three kinds of change without asking. Open the agent's
 and under **Scheduled tasks**, turn on any of these. Each one starts off.
 
 - **Pause or resume its tasks.** The change may only pause or resume, and nothing else.
-- **Move a task to another time.** The change may only move the time, and the task must not
+- **Move a task to another time, but not run it more often.** The change may only move the time, and the task must not
   run more often:
   - **Daily / Weekly**: the task keeps the same days or fewer of them, and its next run is not
     on the same day as its last run. So moving a check later on a day that it already ran
@@ -86,7 +86,7 @@ and under **Scheduled tasks**, turn on any of these. Each one starts off.
   - **One time**: the task still runs once. A one-time task that already ran always asks,
     because moving or resuming it would run it again.
   - A change from one kind of schedule to another always asks.
-- **Add a one-time task up to 7 days ahead.** The task has no script, and it uses the agent's
+- **Add a one-time task up to 7 days ahead, without a script.** The task has no script, and it uses the agent's
   own provider, model, and reasoning level. It uses fast mode only if the agent does.
 
 Everything else still asks outside a chat: a recurring task, a task that runs more often, a

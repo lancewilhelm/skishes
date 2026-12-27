@@ -40,15 +40,15 @@ export function ComputersLabSettings() {
         <>
           <Switch on={lab.enabled} disabled={busy} label="Skish computers" onChange={(enabled) => void change(() => api.setComputerLab(enabled))}>
             <strong>Skish computers</strong>
-            <span className="field-note">Give selected Skishes a Linux browser that you can watch live. Each Skish needs its own permission in Tools.</span>
+            <span className="field-note">A browser for each Skish, which you can watch live.</span>
           </Switch>
           {setup?.state === "unsupported" && <p className="field-note">{setup.reason}</p>}
           {lab.enabled && setup?.state === "ready" && (
-            <p role="status" className="field-note">Packages are installed. Enable Computer in a Skish’s Tools settings.</p>
+            <p role="status" className="field-note">Installed. Turn on Computer under Tools in a Skish’s settings.</p>
           )}
           {lab.enabled && setup && "packages" in setup && (
             <div className="lab-settings">
-              <p className="field-note">Skishes installs these packages on the host. {setup.packages.join(", ")}.</p>
+              <p className="field-note">Packages: {setup.packages.join(", ")}</p>
               {setup.state === "failed" && <p className="field-note" role="alert">{setup.reason}</p>}
               <div className="computer-actions">
                 <button className="button" type="button" disabled={busy || installing} onClick={() => void change(() => api.installComputer())}>
@@ -56,8 +56,8 @@ export function ComputersLabSettings() {
                 </button>
                 {!installing && <button className="button" type="button" disabled={busy} onClick={() => void change(() => api.computerLab())}>Check packages</button>}
               </div>
-              {setup.state !== "installing" && (
-                <p className="field-note">If the host needs administrator approval, run <code>skishes computer install</code> in a terminal on that host.</p>
+              {setup.state === "failed" && (
+                <p className="field-note">Without administrator rights, run <code>skishes computer install</code> in a terminal on the host.</p>
               )}
             </div>
           )}

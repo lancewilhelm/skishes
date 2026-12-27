@@ -320,7 +320,7 @@ port, or other service settings, rerun `skishes service install` with those sett
 
 #### Optional packages for agent computers
 
-On Debian and Arch Linux, open **Settings → Labs** and turn on **Skish computers**.
+On Debian and Arch Linux, open **Settings → Host features** and turn on **Skish computers**.
 Choose **Download and install packages** to install bubblewrap, Chromium, Xvfb,
 fonts, and certificate packages through the host's package manager. On Arch Linux,
 run the regular system update first if the package database is missing or stale.
@@ -359,8 +359,8 @@ host. Make sure that the Skishes service can find `uv` on its `PATH`.
    open **Voice**. Play a sample of any voice and select the one that you want.
    Each agent has its own voice.
 4. Under **During a call**, choose **Speak to interrupt** or **Tap to interrupt**.
-   Tap to interrupt suits a speakerphone in a noisy room. **Progress updates**
-   gives short spoken updates while the agent works quietly.
+   Tap to interrupt suits a speakerphone in a noisy room. **Spoken progress
+   updates** gives short spoken updates while the agent works quietly.
 5. Open the agent's feed or an existing thread and select the handset in the
    header. Allow microphone access. When the call screen says **Listening to
    you**, speak and pause to send a message. Select **Stop**, or speak when
@@ -926,7 +926,8 @@ Open **Notifications** on the **You** page on any device that is signed in over 
   Screen**), open Skishes from the Home Screen icon, and then enable notifications in
   **Notifications** on the **You** page.
 - Choose which events notify you: **Approvals and secret requests** (on by default),
-  **Scheduled runs** (on by default), and **Completed replies** (off by default).
+  **Scheduled task reports** (on by default), and **Answers that finish while you are away**
+  (off by default).
 - Skishes generates a local P-256 VAPID keypair once and stores it in `~/.skishes/secrets.json`
   (mode `0600`). Notifications are encrypted end-to-end with RFC 8291 (`aes128gcm`) and
   sent directly from your host to each browser's standard push endpoint without any

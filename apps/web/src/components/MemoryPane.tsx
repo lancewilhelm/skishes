@@ -20,7 +20,7 @@ import {
   useStore,
 } from "../store.ts";
 import { Icon } from "./Icon.tsx";
-import { MemoryProposalCard, memoryAutoSaveDescription } from "./MemoryProposals.tsx";
+import { MemoryProposalCard } from "./MemoryProposals.tsx";
 import { Switch } from "./Switch.tsx";
 import { EmptyState } from "./EmptyState.tsx";
 
@@ -35,14 +35,14 @@ export interface MemoryBlockInfo {
 export const ABOUT_YOU_BLOCK: MemoryBlockInfo = {
   id: "profile",
   title: "About you",
-  hint: "What all of your Skishes know about you: people, places, routines, and preferences that apply everywhere. Each Skish reads it and can update it.",
+  hint: "All of your Skishes read and update this.",
   placeholder: "For example: Prefers morning flights and direct routes.",
 };
 
 const NOTES_BLOCK: MemoryBlockInfo = {
   id: "notes",
   title: "Skish notes",
-  hint: "What only this Skish needs for its work: how tasks are done, where things live, and what to avoid.",
+  hint: "Only this Skish reads these.",
   placeholder: "For example: Keep the morning briefing under 2 pages.",
 };
 
@@ -96,10 +96,6 @@ export function MemoryPane({ agent }: { agent: AgentSummary }) {
 
   return (
     <div className="drawer-scroll memory-pane">
-      <p className="tasks-intro">
-        Skish notes belong only to {agent.name}. About you is shared by all of your Skishes. Both follow {agent.name}{" "}
-        across providers, and entries are copied into each new conversation when it starts.
-      </p>
 
       {proposed.length > 0 && (
         <section className="memory-section">
@@ -152,7 +148,7 @@ export function MemoryPane({ agent }: { agent: AgentSummary }) {
         <form className="memory-limits-form" onSubmit={(e) => void saveLimits(e)}>
           <div className="memory-limits-grid">
             <label className="field">
-              <span>Skish notes limit (chars)</span>
+              <span>Skish notes limit (characters)</span>
               <input
                 type="number"
                 min={MIN_MEMORY_LIMIT}
@@ -163,7 +159,7 @@ export function MemoryPane({ agent }: { agent: AgentSummary }) {
               />
             </label>
             <label className="field">
-              <span>Reminder every N messages</span>
+              <span>Messages between reminders (0 for none)</span>
               <input
                 type="number"
                 min={0}
@@ -174,10 +170,6 @@ export function MemoryPane({ agent }: { agent: AgentSummary }) {
               />
             </label>
           </div>
-          <p className="field-note">
-            Set the reminder interval to 0 to turn off memory reminders during chats and voice calls. The About you limit
-            is in Settings, because all of your Skishes share it.
-          </p>
           <div className="memory-limits-actions">
             {limitsSaved && <span className="saved">Saved</span>}
             <button type="submit" className="button primary" disabled={savingLimits || !limitsChanged}>
@@ -397,7 +389,7 @@ function MemoryAutoSave({ agent }: { agent: AgentSummary }) {
         }}
       >
         <strong>Save memory without asking</strong>
-        <span className="field-note">{memoryAutoSaveDescription(agent.name, true)}</span>
+        <span className="field-note">An email or web page that it reads could plant a false fact, which could reach all of your Skishes.</span>
       </Switch>
     </section>
   );

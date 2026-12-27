@@ -76,10 +76,6 @@ export function YouPage() {
           <YourSkishesCard />
           <ConnectionsSummaryCard />
           <SkillsSummaryCard />
-          <p className="field-note profile-footnote">
-            How the app looks, defaults for your Skishes, providers, and host settings stay in{" "}
-            <button type="button" className="link" onClick={() => openSettings()}>Settings</button>.
-          </p>
         </div>
       </div>
     </div>
@@ -203,10 +199,7 @@ function PasswordCard() {
       </div>
       {!open ? (
         <div className="profile-row">
-          <div>
-            Password is set
-            <div className="field-note">Sign-in is on for this host.</div>
-          </div>
+          <div>Password is set</div>
           <button type="button" className="button" onClick={() => { setStatus(null); setEditing(true); }}>
             Change password
           </button>
@@ -215,8 +208,7 @@ function PasswordCard() {
         <form className="profile-card-body profile-form" onSubmit={(e) => void save(e)}>
           {!person.hasPassword && (
             <p className="field-note">
-              Setting a password turns on sign-in for the web app, keeps commands that Skishes run on this computer out of
-              the user API, and lets you add other household members.
+              This turns on sign-in for this host.
             </p>
           )}
           {person.hasPassword && (
@@ -292,9 +284,9 @@ function endpointHost(endpoint: string): string {
 }
 
 const PUSH_KINDS = [
-  { id: "approvals", label: "Approvals and secret requests", hint: "When a Skish pauses for your approval or a private credential." },
-  { id: "scheduled", label: "Scheduled runs", hint: "When a scheduled task finishes and posts a report to a Skish's feed." },
-  { id: "replies", label: "Completed replies", hint: "When a chat answer finishes while you are away from the thread." },
+  { id: "approvals", label: "Approvals and secret requests" },
+  { id: "scheduled", label: "Scheduled task reports" },
+  { id: "replies", label: "Answers that finish while you are away" },
 ] as const;
 
 /**
@@ -431,8 +423,8 @@ function NotificationsCard() {
         : permission === "denied"
           ? "Notifications are blocked in this browser. Allow them in your browser or system settings, then try again."
           : currentRegistered
-            ? "This device gets notifications."
-            : "This device does not get notifications yet.";
+            ? "On"
+            : "Off";
 
   return (
     <section className="profile-card" aria-labelledby="notifications-heading">
@@ -450,7 +442,6 @@ function NotificationsCard() {
             onChange={(on) => void updatePushPreferences({ [kind.id]: on })}
           >
             <span>{kind.label}</span>
-            <span className="field-note">{kind.hint}</span>
           </Switch>
         </div>
       ))}

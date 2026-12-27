@@ -116,10 +116,6 @@ export function UsageViewSetting() {
       onChange={(on) => setUsageView(on ? "remaining" : "used")}
     >
       <strong>Show what's left of each plan</strong>
-      <span className="field-note">
-        Usage bars in the model picker and Settings → Providers fill with what remains instead of what is used.
-        This choice is kept on this device.
-      </span>
     </Switch>
   );
 }

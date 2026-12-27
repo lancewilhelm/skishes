@@ -36,9 +36,9 @@ export function ComputerPermission({ agent }: { agent: AgentSummary }) {
     <article className="tool-card">
       <Switch on={enabled} disabled={busy || (!enabled && !status?.available)} label="Computer" onChange={() => void toggle()}>
           <h4>Computer</h4>
-          <p className="tool-card-desc">Let this Skish browse public websites in its own browser. You can watch it from the conversation.</p>
-          {status && !status.available && <p className="field-note">The host owner needs to enable and set up Skish computers in Labs.</p>}
-          {status?.available && !agent.network && <p className="field-note">This Skish also needs network access in its profile.</p>}
+          <p className="tool-card-desc">Browses public websites in its own browser, which you can watch.</p>
+          {status && !status.available && <p className="field-note">The host owner needs to set up Skish computers in Settings → Host features.</p>}
+          {status?.available && !agent.network && <p className="field-note">Needs Internet for commands, under Access.</p>}
           {error && <p className="field-note" role="alert">{error}</p>}
       </Switch>
     </article>
