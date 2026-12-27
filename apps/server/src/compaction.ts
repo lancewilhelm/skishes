@@ -63,6 +63,14 @@ function formatActivities(activities: readonly Activity[] | undefined): string[]
 }
 
 /**
+ * The most characters that one request of a feed's summary reads: about half of the model's
+ * context window (four characters a token), so that a small local model can read it.
+ */
+export function summaryInputLength(contextWindow: number): number {
+  return Math.min(SUMMARY_INPUT_LENGTH, Math.max(MIN_SUMMARY_INPUT_LENGTH, Math.floor(contextWindow * 2)));
+}
+
+/**
  * The messages since the last summary as tagged turns, oldest first, split into parts that
  * each fit one summary request. Keeps the newest `MAX_SUMMARY_PARTS` parts.
  */
@@ -317,10 +325,13 @@ export function summaryPartsFromLoopItems(
   return groupParts(entries.map((entry) => (entry.length > limit ? truncateBlock(entry, limit - 20) : entry)), limit);
 }
 
-/** True when a provider error message indicates context-window or prompt-length overflow. */
+/**
+ * True when a provider error message indicates context-window or prompt-length overflow. llama.cpp
+ * says "exceeds the available context size", and LM Studio "is greater than the context length".
+ */
 export function isOverflowErrorMessage(text: string): boolean {
   if (/max_(?:output_)?tokens/i.test(text)) return false;
-  return /(?:context_length_exceeded|maximum context length|(?:prompt|input) is too long(?![^\n]{0,15}\bfor\b)|too many tokens|exceeds? (?:the )?(?:max(?:imum)? )?(?:context|token|input) (?:length|limit|window|size)|request too large|tokens? (?:exceed|above|over) (?:the )?(?:max|limit|window)|(?:exceed|exceeds|exceeded|limit|full|overflow|too large|too long)[^\n]{0,40}context window|context window[^\n]{0,40}(?:exceed|exceeds|exceeded|limit|full|overflow|too large|too long))/i.test(
+  return /(?:context_length_exceeded|exceed_context_size|available context size|max context size|greater than the context length|maximum context length|(?:prompt|input) is too long(?![^\n]{0,15}\bfor\b)|too many tokens|exceeds? (?:the )?(?:max(?:imum)? )?(?:context|token|input) (?:length|limit|window|size)|request too large|tokens? (?:exceed|above|over) (?:the )?(?:max|limit|window)|(?:exceed|exceeds|exceeded|limit|full|overflow|too large|too long)[^\n]{0,40}context window|context window[^\n]{0,40}(?:exceed|exceeds|exceeded|limit|full|overflow|too large|too long))/i.test(
     text,
   );
 }

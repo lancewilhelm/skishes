@@ -1041,6 +1041,8 @@ export interface AgentSummary {
    * four fields above then hold that default.
    */
   followsDefaultModel: boolean;
+  /** The context window in tokens that the person set for this agent's model on an endpoint, or null for what the endpoint says. */
+  contextWindow: number | null;
   /** The contents of AGENTS.md. */
   instructions: string;
   /** Memory block limits and reminder interval for this agent. */
@@ -1084,6 +1086,8 @@ export type AgentInput = AgentModelInput & AgentFields;
 export interface AgentFields {
   name: string;
   instructions: string;
+  /** The agent's own tools cannot change it. Null uses what the endpoint says. Other providers ignore it. */
+  contextWindow?: number | null;
   /** Requires a signed-in session. */
   network?: boolean;
   /** A bot or letters. A picture is set by uploading it. A new agent without one gets a random bot. */
@@ -1175,8 +1179,12 @@ export interface ModelProviderConfiguration {
  */
 export const RESERVED_ENDPOINT_PARAMETERS = ["model", "messages", "stream", "stream_options", "tools", "tool_choice"] as const;
 
-/** The context windows, in tokens, that an endpoint accepts. */
-export const ENDPOINT_CONTEXT_WINDOW_RANGE = { min: 1_000, max: 10_000_000 } as const;
+/** The context windows, in tokens, that a person can give for an endpoint or an agent. */
+export const CONTEXT_WINDOW_RANGE = { min: 1_000, max: 10_000_000 } as const;
+
+export function isContextWindow(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= CONTEXT_WINDOW_RANGE.min && value <= CONTEXT_WINDOW_RANGE.max;
+}
 
 export interface ConfigureModelProvider {
   apiKey?: string;

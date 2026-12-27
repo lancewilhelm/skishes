@@ -2178,6 +2178,14 @@ export function saveAgentWebPermission(agentId: string, webPermission: WebPermis
   });
 }
 
+/** The context window of the agent's model in tokens. Null uses what the endpoint says. */
+export function saveAgentContextWindow(agentId: string, contextWindow: number | null): Promise<boolean> {
+  return attempt(async () => {
+    await api.updateAgent(agentId, { contextWindow });
+    await loadAgents();
+  });
+}
+
 export function saveAgentVoice(agentId: string, voice: LocalSpeechVoice): Promise<boolean> {
   return attempt(async () => {
     await api.updateAgent(agentId, { voice });

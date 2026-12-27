@@ -5,9 +5,11 @@ import {
   ALL_BUILT_IN_TOOLS,
   AGENT_ID_PATTERN,
   AVATAR_IMAGE_MAX_BYTES,
+  CONTEXT_WINDOW_RANGE,
   DEFAULT_MEMORY_SETTINGS,
   PREVIOUS_MEMORY_DEFAULTS,
   DEFAULT_SPEECH_VOICE,
+  isContextWindow,
   isLocalSpeechVoice,
   isSkillPermission,
   isWebPermission,
@@ -56,6 +58,8 @@ interface AgentSettings {
   fast: boolean;
   /** Whether to use the person's default model instead of the four fields above. */
   followsDefaultModel: boolean;
+  /** The context window in tokens for the agent's model on an endpoint, or null for what the endpoint says. */
+  contextWindow: number | null;
   /** Whether commands that the agent runs may use the network. Web search works either way. */
   network: boolean;
   /** Extra folders that the agent may write to, besides its workspace. */
@@ -168,6 +172,8 @@ export interface Agent {
   fast: boolean;
   /** Whether the four fields above come from the person's default model. */
   followsDefaultModel: boolean;
+  /** The context window in tokens that the person set for the agent's model on an endpoint, or null. */
+  contextWindow: number | null;
   memory: AgentMemorySettings;
   /** Resolved map of which built-in Skishes MCP tools are enabled for this agent. */
   tools: Record<SkishesToolId, boolean>;
@@ -220,6 +226,7 @@ export const DEFAULT_SETTINGS: AgentSettings = {
   effort: null,
   fast: false,
   followsDefaultModel: false,
+  contextWindow: null,
   network: true,
   builtInTools: ALL_BUILT_IN_TOOLS,
   writableFolders: [],
@@ -245,6 +252,8 @@ export interface AgentEdit {
   fast?: boolean;
   /** True follows the person's default model. Setting any of the four fields above stops that. */
   followsDefaultModel?: boolean;
+  /** Only the person sets it, in the agent's settings. Null uses what the endpoint says. */
+  contextWindow?: number | null;
   instructions?: string;
   network?: boolean;
   computer?: boolean;
@@ -522,6 +531,7 @@ export class Agents {
       effort: choice.effort,
       fast: choice.fast,
       followsDefaultModel: settings.followsDefaultModel,
+      contextWindow: settings.contextWindow,
       memory: settings.memory,
       tools: settings.locked ? lockedTools(resolveEnabledTools(settings.tools)) : resolveEnabledTools(settings.tools),
       taskPreauthorization: settings.taskPreauthorization,
@@ -860,6 +870,7 @@ function applyEditToRaw(
   if (edit.model !== undefined) raw.model = edit.model;
   if (edit.effort !== undefined) raw.effort = edit.effort;
   if (edit.fast !== undefined) raw.fast = edit.fast;
+  if (edit.contextWindow !== undefined) raw.contextWindow = edit.contextWindow;
   if (edit.computer !== undefined) raw.computer = edit.computer;
   if (edit.network !== undefined) raw.network = edit.network;
   if (edit.voice !== undefined) raw.voice = edit.voice;
@@ -974,6 +985,11 @@ function parseSettings(id: string, raw: unknown): AgentSettings {
     effort: field("effort", isNullableString, "a reasoning level such as \"high\", or null"),
     fast: field("fast", isBoolean, "true or false"),
     followsDefaultModel: field("followsDefaultModel", isBoolean, "true or false"),
+    contextWindow: field(
+      "contextWindow",
+      (v): v is number | null => v === null || isContextWindow(v),
+      `null or a whole number of tokens from ${CONTEXT_WINDOW_RANGE.min} to ${CONTEXT_WINDOW_RANGE.max}`,
+    ),
     network: field("network", isBoolean, "true or false"),
     builtInTools: parseBuiltInTools(id, value.builtInTools),
     computer: field("computer", isBoolean, "true or false"),

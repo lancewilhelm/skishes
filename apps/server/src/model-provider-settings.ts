@@ -1,5 +1,5 @@
 import {
-  ENDPOINT_CONTEXT_WINDOW_RANGE, isEndpointId, MODEL_PROVIDER_IDS, RESERVED_ENDPOINT_PARAMETERS,
+  CONTEXT_WINDOW_RANGE, isContextWindow, isEndpointId, MODEL_PROVIDER_IDS, RESERVED_ENDPOINT_PARAMETERS,
   type ModelProviderConfiguration, type ModelProviderId,
 } from "@skishes/protocol";
 import { SecretStore } from "./secrets.ts";
@@ -130,8 +130,8 @@ function optionalString(value: unknown, label: string, limit: number): string | 
 
 function endpointContextWindow(value: unknown): number | undefined {
   if (value === null) return undefined;
-  const { min, max } = ENDPOINT_CONTEXT_WINDOW_RANGE;
-  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
+  if (!isContextWindow(value)) {
+    const { min, max } = CONTEXT_WINDOW_RANGE;
     throw new ModelProviderInputError(`The context window must be a whole number of tokens from ${min.toLocaleString("en-US")} to ${max.toLocaleString("en-US")}.`);
   }
   return value;

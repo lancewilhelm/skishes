@@ -2,6 +2,8 @@ import { ComputerError, type ComputerService } from "./computers/service.ts";
 import {
   COMPACTION_FALLBACK_RANGE,
   COMPACTION_PERCENT_RANGE,
+  CONTEXT_WINDOW_RANGE,
+  isContextWindow,
   type CompactionSettingsPatch,
   type TitleSettingsPatch,
   SYSTEM_PROMPT_SECTION_LENGTH,
@@ -1802,6 +1804,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       effort: agent.effort,
       fast: agent.fast,
       followsDefaultModel: agent.followsDefaultModel,
+      contextWindow: agent.contextWindow,
       instructions: agent.instructions,
       memory: agent.memory,
       tools: agent.tools,
@@ -1853,6 +1856,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     }
     Object.assign(edit, readModelSettings(body));
     readField(body, edit, "followsDefaultModel", isFlag, "followsDefaultModel must be true or false.");
+    readField(body, edit, "contextWindow", (value) => value === null || isContextWindow(value),
+      `The context window must be a whole number of tokens from ${CONTEXT_WINDOW_RANGE.min.toLocaleString("en-US")} to ${CONTEXT_WINDOW_RANGE.max.toLocaleString("en-US")}.`);
     if (body.network !== undefined) {
       if (ctx.sessionId === null) throw new AuthError(403, "Sign in to change command networking.");
       if (typeof body.network !== "boolean") throw new ChatError(400, "Network access must be true or false.");

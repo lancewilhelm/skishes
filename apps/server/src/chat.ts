@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { agentsAskedByAgent, askedMembers, canRetryAnswer, compactionBudget, customEmojiName, GROUP_SUGGESTION_PAUSE_MS, GROUP_TURN_LIMIT, invokedSkillNames, isMcpToolEnabled, MAX_GROUP_MEMBERS, MAX_REACTIONS, MAX_THREAD_TITLE_LENGTH, WORK_TURN_LIMIT, type CompactionSettings, type SkillDetail, type SkillSummary, type TokenUsage } from "@skishes/protocol";
+import { agentsAskedByAgent, askedMembers, canRetryAnswer, compactionBudget, customEmojiName, GROUP_SUGGESTION_PAUSE_MS, GROUP_TURN_LIMIT, invokedSkillNames, isEndpointId, isMcpToolEnabled, MAX_GROUP_MEMBERS, MAX_REACTIONS, MAX_THREAD_TITLE_LENGTH, WORK_TURN_LIMIT, type CompactionSettings, type SkillDetail, type SkillSummary, type TokenUsage } from "@skishes/protocol";
 import type {
   Activity,
   AgentReplyDelivery,
@@ -35,7 +35,7 @@ import {
   writeAttachmentFile,
 } from "./attachments.ts";
 import type { EventBus } from "./bus.ts";
-import { SHARED_SUMMARY_INSTRUCTIONS, SUMMARY_INSTRUCTIONS, SUMMARY_TIMEOUT_MS, summaryInput, summaryParts } from "./compaction.ts";
+import { SHARED_SUMMARY_INSTRUCTIONS, SUMMARY_INSTRUCTIONS, SUMMARY_TIMEOUT_MS, summaryInput, summaryInputLength, summaryParts } from "./compaction.ts";
 import { customEmojiInstructions, explainReaction } from "./emoji.ts";
 import { prepareProviderSwitchHistory } from "./harness/chatgpt/adapter.ts";
 import type { InstructionParts } from "./context-composition.ts";
@@ -942,8 +942,10 @@ export class ChatService {
     if (harness?.complete) {
       summary = this.store.latestSummary(threadId)?.text ?? "";
       try {
+        const window = this.contextWindow(thread, harnessId, model);
+        const length = window ? summaryInputLength(window) : undefined;
         const speaker = names ? (message: Pick<Message, "fromAgentId">) => speakerName(names, message.fromAgentId) : undefined;
-        for (const part of summaryParts(this.store.messagesSinceSummary(threadId), undefined, speaker)) {
+        for (const part of summaryParts(this.store.messagesSinceSummary(threadId), length, speaker)) {
           summary = await harness.complete({
             model,
             instructions: shared ? SHARED_SUMMARY_INSTRUCTIONS : SUMMARY_INSTRUCTIONS,
@@ -1386,6 +1388,24 @@ export class ChatService {
         this.logFor(thread, () => console.error(`Skishes could not delete session ${thread.sessionId}:`, error))
       );
     }
+  }
+
+  /**
+   * The context window that the person set for the agent, when the conversation uses the agent's
+   * model on an endpoint. Other providers know their models' windows, and a thread that was moved
+   * to another model has that model's own.
+   */
+  private ownContextWindow(agent: Agent, harness: string, model: string | null): number | undefined {
+    if (!isEndpointId(harness) || harness !== (this.harnessOverride ?? agent.harness) || model !== agent.model) return undefined;
+    return agent.contextWindow ?? undefined;
+  }
+
+  /** The smaller of the agent's own context window and the one that the newest answer reported, if any. */
+  private contextWindow(thread: StoredThread, harness: string, model: string | null): number | undefined {
+    const agent = this.loadAgent(thread.agentId, thread.personId);
+    const own = agent ? this.ownContextWindow(agent, harness, model) : undefined;
+    const last = this.store.lastContextWindow(thread.id);
+    return own && last ? Math.min(own, last) : own ?? last;
   }
 
   /** Whether a finished turn left the feed's context over the owner's compaction budget. */
@@ -2090,7 +2110,7 @@ export class ChatService {
     const summary = thread.source === "feed" ? this.store.latestSummary(threadId) : null;
     // After a compaction, the recent messages take at most about a quarter of the budget (four characters a token).
     const compacted = summary
-      ? { summary: summary.text, length: Math.min(HANDOFF_LENGTH, compactionBudget(this.store.getCompactionSettings(), this.store.lastContextWindow(threadId))) }
+      ? { summary: summary.text, length: Math.min(HANDOFF_LENGTH, compactionBudget(this.store.getCompactionSettings(), this.contextWindow(thread, choice.harness, choice.model))) }
       : undefined;
     const handoff = isFirst || shared ? promptText : handoffInput(history, promptText, compacted);
     const withHistory = handoff === promptText ? undefined : handoff;
@@ -2272,6 +2292,7 @@ export class ChatService {
       model: choice.model,
       effort: choice.effort,
       fast: choice.fast,
+      contextWindow: this.ownContextWindow(agent, choice.harness, choice.model),
       trigger,
       taskId: thread.taskId,
       outsideContent,
@@ -2429,6 +2450,7 @@ export class ChatService {
     model: string | null;
     effort: string | null;
     fast: boolean;
+    contextWindow: number | undefined;
     trigger: RunTrigger;
     taskId: string | null;
     /** The kinds of outside content in the texts that this turn got from other threads. */
@@ -2588,6 +2610,7 @@ export class ChatService {
             model: input.model,
             effort: input.effort,
             fast: input.fast,
+            ...(input.contextWindow ? { contextWindow: input.contextWindow } : {}),
             ...(skishesTools ? { skishesTools } : {}),
             images: {
               ids: input.imageIds,

@@ -177,6 +177,10 @@ describe("compaction helpers", () => {
   test("isOverflowErrorMessage matches context window errors and ignores max_tokens or field-length errors", () => {
     expect(isOverflowErrorMessage("Request exceeds the context window.")).toBe(true);
     expect(isOverflowErrorMessage("prompt is too long: 210000 tokens > 200000 maximum")).toBe(true);
+    // llama.cpp, then LM Studio.
+    expect(isOverflowErrorMessage("request (5000 tokens) exceeds the available context size (4096 tokens), try increasing it")).toBe(true);
+    expect(isOverflowErrorMessage("input (5000 tokens) is larger than the max context size (4096 tokens). skipping")).toBe(true);
+    expect(isOverflowErrorMessage("The number of tokens to keep from the initial prompt is greater than the context length. Try to load the model with a larger context length, or provide a shorter input")).toBe(true);
     expect(isOverflowErrorMessage("Input is too long for messages[0].name")).toBe(false);
     expect(isOverflowErrorMessage("max_tokens: 100000 > 64000 maximum")).toBe(false);
   });

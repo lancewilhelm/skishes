@@ -192,6 +192,9 @@ answers with that name. The owner can add, edit, and remove endpoints while Skis
 - **Context window.** The owner can give the size in tokens (1,000 to 10,000,000) for every model
   on the endpoint. It wins over the size that the server reports, because a server can load a
   model with less context than the model allows. With neither, compaction uses its fallback budget.
+  A person can also set a window on a Skish (`contextWindow` in `agent.json`), for conversations that
+  use the Skish's model. It wins over both. The field shows only for a Skish that uses an endpoint,
+  and other providers ignore the number.
 - **Extra request parameters.** The owner can give one JSON object, such as
   `{"temperature": 0.6}`, which Skishes adds to every model request to the endpoint, including the
   ones that write titles and summaries. It cannot set `model`, `messages`, `stream`,
@@ -1819,15 +1822,16 @@ Inbox and the two sidebar modes.
   - Skishes' own loop reports how full the context is after each turn: the last request's
     input and output tokens, and the model's context window when the provider says it
     (ChatGPT's catalog, or a model list's `context_length`, `max_input_tokens`,
-    `max_model_len`, or `max_context_length`).
+    `max_model_len`, `max_context_length`, or llama.cpp's `meta.n_ctx`). A window that the person set
+    on the Skish or the endpoint comes first (see **Context window** under the endpoints).
   - After a feed turn that resumed its session, Skishes compares that count with the budget:
     a share of the window (60% by default), or a token count (100,000 by default) when the
     window is unknown. A new session's first turn never compacts, because it already
     carries the summary and the recent messages.
   - Past the budget, Skishes writes a summary in the background with the feed's own model,
     without tools. The summary merges the previous summary with the messages since it. A
-    request reads at most 200,000 characters of messages, so Skishes summarizes a longer stretch
-    in parts, oldest first, and each request merges its part into the summary so far. Past
+    request reads up to half the context window, and at most 200,000 characters of messages, so
+    Skishes summarizes a longer stretch in parts, oldest first, and each request merges its part into the summary so far. Past
     eight parts, the oldest messages are left out. The instructions ask the model to keep
     lasting facts about the person, such as names, health limits, allergies, and standing
     preferences, even when they came up in passing. Skishes posts it as a summary card, which the feed shows as an **Earlier messages

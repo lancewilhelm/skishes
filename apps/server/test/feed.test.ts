@@ -32,10 +32,10 @@ class ModelHarness extends FakeHarness {
   }
 }
 
-function start() {
-  const model = new ModelHarness({ id: "fake" });
+function start(id = "fake") {
+  const model = new ModelHarness({ id });
   const other = new ModelHarness({ id: "other" });
-  return { model, other, ...hosts.start({ harnessOverride: "fake", harnesses: [model, other], scriptRunner: TEST_SCRIPT_RUNNER }) };
+  return { model, other, ...hosts.start({ harnessOverride: id, harnesses: [model, other], scriptRunner: TEST_SCRIPT_RUNNER }) };
 }
 
 const schedule = { type: "interval", everyMinutes: 15 } as const;
@@ -520,6 +520,39 @@ describe("compaction", () => {
     await client.sendMessage(feed.id, "Half full");
     await app.chat.idle();
     expect(model.completions).toHaveLength(1);
+  });
+
+  test("an agent's own context window goes with its model on an endpoint, and sizes the summary requests", async () => {
+    const { app, client, model } = start("local");
+    expect((await client.updateAgent("default", { contextWindow: 8_000 })).contextWindow).toBe(8_000);
+    const { thread: feed } = await client.getFeed("default");
+    for (let i = 0; i < 3; i++) {
+      await client.sendMessage(feed.id, `Note ${i}: ${"n".repeat(12_000)}`);
+      await app.chat.idle();
+    }
+    expect(model.requests.at(-1)!.contextWindow).toBe(8_000);
+    await client.compactThread(feed.id);
+    // Half of 8,000 tokens is 16,000 characters, so each note needs a request of its own.
+    expect(model.completions).toHaveLength(3);
+
+    // A thread that uses another model has that model's own window.
+    const thread = await client.createThread({ agentId: "default", model: "fake-large" });
+    await client.sendMessage(thread.id, "Hello");
+    await app.chat.idle();
+    expect(model.requests.at(-1)!.contextWindow).toBeUndefined();
+
+    // Other providers know their own windows, so a number that was set earlier does nothing.
+    const cloud = start();
+    await cloud.client.updateAgent("default", { contextWindow: 8_000 });
+    await cloud.client.sendMessage((await cloud.client.getFeed("default")).thread.id, "Hello");
+    await cloud.app.chat.idle();
+    expect(cloud.model.requests.at(-1)!.contextWindow).toBeUndefined();
+
+    await expect(client.updateAgent("default", { contextWindow: 999 })).rejects.toMatchObject({ status: 400 });
+    expect((await client.updateAgent("default", { contextWindow: null })).contextWindow).toBeNull();
+    await client.sendMessage(feed.id, "Hello");
+    await app.chat.idle();
+    expect(model.requests.at(-1)!.contextWindow).toBeUndefined();
   });
 
   test("a summary that fails still starts a fresh session from the recent messages", async () => {

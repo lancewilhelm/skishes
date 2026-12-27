@@ -336,7 +336,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         hostCommands: request.access.hostCommands,
         hostLimited: request.access.hostLimited,
       }, access, undefined, this.options.runScopes, (granted) => request.skishesTools?.hostLimits?.(granted) ?? null);
-      const target = await this.target(request.model, request.signal);
+      const target = await this.target(request.model, request.signal, request.contextWindow);
       const { modelInfo, apiModel } = target;
       const allowTools = apiModel?.tools ?? (this.options.provider?.endpoint ? target.configuration?.tools === true : true);
       const images = apiModel?.images === false || modelInfo?.input_modalities?.includes("image") === false ? undefined : request.images;
@@ -735,8 +735,11 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     return answer.text.trim();
   }
 
-  /** The model that a request uses, and what Skishes knows about it from the provider. */
-  private async target(requested: string | null, signal: AbortSignal): Promise<Target> {
+  /**
+   * The model that a request uses, and what Skishes knows about it from the provider. The agent's
+   * own context window wins, because a local server can load more or less than it says.
+   */
+  private async target(requested: string | null, signal: AbortSignal, ownWindow?: number): Promise<Target> {
     const api = this.options.provider;
     const subscription = this.options.subscription;
     const configuration = api?.configuration();
@@ -750,7 +753,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     if (!model) throw new Error(`${this.label} offered no models.`);
     const modelInfo = this.models?.catalog.find((entry) => entry.slug === model);
     const apiModel = apiModels?.find(({ info }) => info.id === model);
-    const contextWindow = modelInfo?.context_window ?? apiModel?.contextWindow;
+    const contextWindow = ownWindow ?? modelInfo?.context_window ?? apiModel?.contextWindow;
     return { model, modelInfo, apiModel, configuration, codec: await api?.codec(), ...(contextWindow ? { contextWindow } : {}) };
   }
 

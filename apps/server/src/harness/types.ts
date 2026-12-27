@@ -67,6 +67,8 @@ export interface TurnRequest {
    * that the model does not offer.
    */
   effort: string | null;
+  /** The context window in tokens that the person set for this agent's endpoint model, if any. */
+  contextWindow?: number;
   /** Whether to use fast mode. Adapters ignore it when the model has none. */
   fast: boolean;
   /** When the person sent this turn's message, as a line that goes with the message. */
