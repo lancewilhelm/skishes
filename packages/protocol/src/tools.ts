@@ -37,18 +37,10 @@ export interface TaskPreauthorization {
 export type TaskPreauthorizationId = keyof TaskPreauthorization;
 
 /** The opt-ins in the order that the agent's Scheduled tasks settings list them, with their labels. */
-export const TASK_PREAUTHORIZATIONS: readonly { id: TaskPreauthorizationId; label: string; description: string }[] = [
-  { id: "pauseResume", label: "Pause or resume its tasks", description: "Changes nothing else about the task." },
-  {
-    id: "changeTime",
-    label: "Move a task to another time",
-    description: "Only when the task does not run more often, and changes nothing else.",
-  },
-  {
-    id: "oneTime",
-    label: "Add a one-time task up to 7 days ahead",
-    description: "With no script, on this Skish's own provider, model, and fast mode.",
-  },
+export const TASK_PREAUTHORIZATIONS: readonly { id: TaskPreauthorizationId; label: string }[] = [
+  { id: "pauseResume", label: "Pause or resume its tasks" },
+  { id: "changeTime", label: "Move a task to another time, but not run it more often" },
+  { id: "oneTime", label: "Add a one-time task up to 7 days ahead, without a script" },
 ];
 
 export const NO_TASK_PREAUTHORIZATION: TaskPreauthorization = { pauseResume: false, changeTime: false, oneTime: false };
@@ -79,61 +71,56 @@ export const SKISHES_TOOL_CATALOG: readonly SkishesToolDefinition[] = [
   {
     id: "attach_file",
     name: "Attach files",
-    description: "Attach generated PDFs, images, or other files from the Skish's workspace directly to replies.",
+    description: "Adds files from its workspace to replies.",
     mcpTools: ["attach_file"],
     defaultEnabled: true,
   },
   {
     id: "reactions",
     name: "Reactions",
-    description:
-      "React to your message with an emoji, such as 👍 for an acknowledgement or one that you added, sometimes in place of a short reply. Reactions show only in the Skishes app.",
+    description: "Reacts to your messages with emoji.",
     mcpTools: ["react"],
     defaultEnabled: true,
   },
   {
     id: "image_generation",
     name: "Image generation",
-    description:
-      "Generate and edit images with ChatGPT's GPT Image 2 model using the host's signed-in ChatGPT subscription.",
+    description: "Makes and edits images with your host's ChatGPT plan.",
     mcpTools: ["image_generate"],
     defaultEnabled: true,
   },
   {
     id: "memory",
     name: "Memory",
-    description: "Read and update the person's About you block, which all of their Skishes share, and this Skish's own Skish notes.",
+    description: "Reads and updates its notes and About you.",
     mcpTools: ["memory"],
     defaultEnabled: true,
   },
   {
     id: "skills",
     name: "Skills",
-    description:
-      "Load the skills that you turned on for this Skish when a task matches them, and create, edit, and turn on skills in your library. Skills that the Skish makes are turned on for it.",
+    description: "Uses, creates, and edits skills.",
     mcpTools: ["skill_view", "skill_manage"],
     defaultEnabled: true,
   },
   {
     id: "conversation_search",
     name: "Conversation search",
-    description: "Search this Skish's past conversations with full-text search, and read a thread's messages, to recall earlier details.",
+    description: "Searches its past conversations.",
     mcpTools: ["conversation_search", "read_thread"],
     defaultEnabled: true,
   },
   {
     id: "threads",
     name: "Start threads",
-    description:
-      "Start a new thread with you when you ask for one, send the first message there, and link you to it.",
+    description: "Starts a thread when you ask for one.",
     mcpTools: ["start_thread"],
     defaultEnabled: true,
   },
   {
     id: "scheduled_tasks",
     name: "Scheduled tasks",
-    description:
-      "View, create, update, pause, or delete scheduled tasks that belong to this Skish. Changes apply at once in a chat with you, but new or changed instructions for a task wait for your approval after the chat has read outside content, such as an email. Elsewhere, such as in a scheduled run or a message from another Skish, they wait for your approval unless you allow them below.",
+    description: "Creates, changes, and deletes its own scheduled tasks.",
     mcpTools: [
       "list_scheduled_tasks",
       "save_scheduled_task",
@@ -144,55 +131,49 @@ export const SKISHES_TOOL_CATALOG: readonly SkishesToolDefinition[] = [
   {
     id: "app_records",
     name: "Page data",
-    description: "Read and change the records that this Skish's pages keep, such as the cards on a task board.",
+    description: "Reads and changes the records in its pages.",
     mcpTools: ["app_records_list", "app_records_put", "app_records_delete"],
     defaultEnabled: true,
   },
   {
     id: "request_secret",
     name: "Request secrets",
-    description:
-      "Show a private card to collect API keys or OAuth credentials straight into Skishes' local secret store without putting them in chat.",
+    description: "Asks for keys and passwords in a private card, outside the chat.",
     mcpTools: ["request_secret", "list_secrets"],
     defaultEnabled: true,
   },
   {
     id: "ask_questions",
     name: "Ask questions",
-    description:
-      "Ask you one to four short questions with choices above the message box, and wait for your answers before going on. Interactive chats only.",
+    description: "Asks you multiple-choice questions during a chat.",
     mcpTools: ["ask_questions"],
     defaultEnabled: true,
   },
   {
     id: "integration_setup",
     name: "Integration setup",
-    description:
-      "Help the person connect services such as Google Calendar and MCP servers, including MCP servers that the Skish writes. The person reviews each server and chooses which tools each Skish can use.",
+    description: "Helps you connect Google and MCP servers.",
     mcpTools: ["gmail_setup_status", "gmail_start_connect", "mcp_connect", "mcp_add_server", "mcp_grant_tools"],
     defaultEnabled: true,
   },
   {
     id: "self_profile",
     name: "Edit own profile",
-    description:
-      "Read and update this Skish's own name, avatar, instructions, default provider and model, memory limits, command networking, and tool permissions. Most changes apply immediately in chat. Turning on a tool or Internet for commands waits for your approval, and so do new instructions after the chat has read outside content, such as an email. In scheduled runs, every change waits.",
+    description: "Changes its own name, avatar, instructions, model, and permissions. New permissions wait for your approval.",
     mcpTools: ["get_my_profile", "update_my_profile"],
     defaultEnabled: true,
   },
   {
     id: "agent_messaging",
     name: "Message other Skishes",
-    description:
-      "List your other Skishes, message them to gather information or delegate bounded work, and start a group chat with several of them when you ask for one, or suggest one for you to start. Contacted Skishes keep their own permissions, can stay quiet when no reply is needed, propose memory changes for review, and surface approvals in this conversation.",
+    description: "Messages your other Skishes and starts groups with them.",
     mcpTools: ["list_coworkers", "message_agent", "start_group", "suggest_group"],
     defaultEnabled: true,
   },
   {
     id: "manage_agents",
     name: "Manage other Skishes",
-    description:
-      "List, inspect, create, and update your other Skishes and their scheduled tasks, and audit transcripts, routine token usage, and memory across your Skishes. Starts off for every Skish; enable it only for Skishes that should build or maintain your staff. Deleting Skishes is not allowed, and changes during scheduled runs wait for your approval.",
+    description: "Creates and changes your other Skishes, and reads their conversations and memory.",
     mcpTools: [
       "list_agents",
       "get_agent",
@@ -212,7 +193,7 @@ export const SKISHES_TOOL_CATALOG: readonly SkishesToolDefinition[] = [
   {
     id: "gmail_read",
     name: "Gmail (read)",
-    description: "Search and read messages, threads, and labels from your connected Gmail account (read-only).",
+    description: "Searches and reads your mail.",
     mcpTools: ["gmail_search", "gmail_get_message", "gmail_get_thread", "gmail_list_labels"],
     defaultEnabled: false,
     integration: "gmail",
@@ -220,8 +201,7 @@ export const SKISHES_TOOL_CATALOG: readonly SkishesToolDefinition[] = [
   {
     id: "gmail_write",
     name: "Gmail (draft, label, send)",
-    description:
-      "Create Gmail drafts, modify labels, and send emails from your connected Gmail account. Sending mail and changing labels require your approval.",
+    description: "Writes drafts. Sending and labeling wait for your approval.",
     mcpTools: ["gmail_create_draft", "gmail_send_message", "gmail_modify_labels"],
     defaultEnabled: false,
     integration: "gmail",
@@ -229,7 +209,7 @@ export const SKISHES_TOOL_CATALOG: readonly SkishesToolDefinition[] = [
   {
     id: "calendar_read",
     name: "Google Calendar (read)",
-    description: "List your calendars and read events from your connected Google Calendar (read-only).",
+    description: "Reads your calendars and events.",
     mcpTools: ["calendar_list_calendars", "calendar_list_events", "calendar_get_event"],
     defaultEnabled: false,
     integration: "calendar",
@@ -237,8 +217,7 @@ export const SKISHES_TOOL_CATALOG: readonly SkishesToolDefinition[] = [
   {
     id: "calendar_write",
     name: "Google Calendar (propose changes)",
-    description:
-      "Propose new events, changes, and deletions on your connected Google Calendar. Every change waits for your approval.",
+    description: "Every change waits for your approval.",
     mcpTools: ["calendar_create_event", "calendar_update_event", "calendar_delete_event"],
     defaultEnabled: false,
     integration: "calendar",
@@ -335,25 +314,23 @@ export function builtInToolsForAgent(agent: {
   const folderNote =
     extras.length > 0
       ? `Workspace, home folder, and ${extras.join(" and ")}.`
-      : "Confined to this agent's workspace and home folder.";
+      : "Workspace and home folder.";
   const shell = agent.hostCommands
     ? {
         description: agent.network
-          ? "Runs commands directly on the host, with the host user's files and network. The host owner allowed this."
-          : "Runs commands directly on the host, with the host user's files and no network. The host owner allowed this.",
+          ? "Runs commands directly on the host, with the host user's files and network."
+          : "Runs commands directly on the host, with the host user's files.",
         statusLabel: agent.network ? "On the host" : "On the host, offline",
       }
     : {
-        description: agent.network
-          ? "Runs commands in Skishes' sandbox with internet access. Packages that it installs stay in the agent's home folder."
-          : "Runs commands in Skishes' sandbox with no internet access. Packages that it installs stay in the agent's home folder.",
+        description: "Runs commands in Skishes' sandbox.",
         statusLabel: agent.network ? "Internet on" : "Offline only",
       };
   const capabilities: BuiltInToolCapability[] = [
     {
       id: "web",
       name: "Web search and page reading",
-      description: "Sends search queries and page URLs to Exa. Works when the command sandbox is offline.",
+      description: "Sends search queries and page addresses to Exa.",
       names: BUILT_IN_TOOL_NAMES.web,
       status: "enabled",
       statusLabel: "On",
@@ -369,7 +346,7 @@ export function builtInToolsForAgent(agent: {
     {
       id: "files",
       name: "Workspace files",
-      description: `Reads, writes, edits, and searches files. ${folderNote}`,
+      description: folderNote,
       names: BUILT_IN_TOOL_NAMES.files,
       status: "enabled",
       statusLabel: "On",

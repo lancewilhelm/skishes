@@ -276,13 +276,6 @@ function AgentProfile({ agent }: { agent: AgentSummary }) {
                 onChange={(on) => void saveAgentNotifications(agent.id, on)}
               >
                 <strong>Notifications from {agent.name}</strong>
-                <span className="field-note">
-                  {agent.locked
-                    ? "For its answers, questions, and scheduled tasks. They never show its name or what it says."
-                    : "For its answers, approvals, questions, and scheduled tasks."}{" "}
-                  Choose the kinds and the devices on{" "}
-                  <button type="button" className="link" onClick={() => openYou()}>your profile</button>.
-                </span>
               </Switch>
             </div>
           </section>
@@ -336,7 +329,6 @@ function AgentProfile({ agent }: { agent: AgentSummary }) {
 function AccessSummary({ agent, isOwner }: { agent: AgentSummary; isOwner: boolean }) {
   return (
     <>
-      <p className="field-note">What this Skish&apos;s commands can reach now:</p>
       <dl className="access-rows">
         {accessRows(agent.access).map((row) => (
           <div key={row.label}>
@@ -345,20 +337,9 @@ function AccessSummary({ agent, isOwner }: { agent: AgentSummary; isOwner: boole
           </div>
         ))}
       </dl>
-      <p className="field-note">
-        {isOwner ? (
-          <>
-            Choose which Skishes may run commands on the host in{" "}
-            <button type="button" className="link" onClick={() => openSettings({ section: "access" })}>
-              Settings → Access
-            </button>
-            .
-          </>
-        ) : (
-          "Only the host owner can let a Skish run commands on the host."
-        )}{" "}
-        Set extra folders in the Skish’s <code>agent.json</code> file.
-      </p>
+      {isOwner && (
+        <p className="field-note"><button type="button" className="link" onClick={() => openSettings({ section: "access" })}>Change host access</button></p>
+      )}
     </>
   );
 }
@@ -419,12 +400,6 @@ function MemorySummary({ agent }: { agent: AgentSummary }) {
           <span>Review</span>
         </button>
       )}
-      <div className="profile-row">
-        <span className="field-note">
-          What every Skish knows about you is in{" "}
-          <button type="button" className="link" onClick={() => openYou()}>About you</button>.
-        </span>
-      </div>
     </SummaryCard>
   );
 }
@@ -535,9 +510,6 @@ function DangerZone({ agent, threadCount }: { agent: AgentSummary; threadCount: 
     <section className="profile-card profile-danger" aria-labelledby="danger-heading">
       <div className="profile-card-head"><h3 id="danger-heading">Danger zone</h3></div>
       <div className="profile-card-body">
-        <p className="field-note">
-          Clearing the feed deletes its messages. Deleting {agent.name} moves its workspace to the trash.
-        </p>
         <div className="proposal-actions">
           <button type="button" className="button danger" disabled={busy} onClick={() => void clearFeed()}>Clear feed</button>
           <button type="button" className="button danger" disabled={busy} onClick={() => void remove()}>Delete {agent.name}</button>

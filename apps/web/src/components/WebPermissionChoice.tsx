@@ -7,8 +7,8 @@ const LABELS: Record<WebPermission, string> = { ask: "Ask me first", allow: "Alw
 const OPTIONS = WEB_PERMISSIONS.map((id) => ({ id, label: LABELS[id] }));
 
 const MEANINGS: Record<WebPermission, string> = {
-  ask: "After it reads outside content, it asks before it opens an address that you did not write and that it did not read. A scheduled run skips such an address.",
-  allow: "It opens any address without asking, also in scheduled runs. A web page or an email could trick it into sending something private in an address.",
+  ask: "It asks before it opens an address that it made up after it read outside content. Scheduled runs skip the address.",
+  allow: "A web page or an email could trick it into sending something private in an address.",
 };
 
 /** Settings → Defaults: whether the person's Skishes ask before they open addresses of their own making. */
@@ -25,7 +25,6 @@ export function WebPermissionDefault() {
         onChange={(value) => void updatePreferences({ webPermission: value })}
       />
       <p className="field-note" aria-live="polite">{MEANINGS[permission]}</p>
-      <p className="field-note">This covers all of your Skishes. Each one can have its own choice under Tools in its settings.</p>
     </section>
   );
 }
@@ -35,7 +34,7 @@ export function AgentWebPermission({ agent }: { agent: AgentSummary }) {
   const shared = useStore((s) => s.preferences.webPermission);
   return (
     <div className="task-preauthorization">
-      <p className="tool-card-desc">When {agent.name} writes a web address itself:</p>
+      <p className="tool-card-desc">When {agent.name} writes a web address itself</p>
       <Segments
         className="skill-permission-choices"
         label={`When ${agent.name} writes a web address itself`}

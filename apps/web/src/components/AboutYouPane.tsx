@@ -49,10 +49,6 @@ export function AboutYouPane() {
 
   return (
     <div className="memory-pane about-you-pane">
-      <p className="tasks-intro">
-        Every Skish reads this at the start of a conversation and can save to it, so you tell them something once.
-        Facts that only one Skish needs, such as how it does its job, go in that Skish's notes instead.
-      </p>
 
       {profile && profile.proposed.length > 0 && (
         <section className="memory-section">
@@ -81,7 +77,7 @@ export function AboutYouPane() {
       <form className="memory-limits-form" onSubmit={(e) => void saveLimit(e)}>
         <div className="memory-limits-grid">
           <label className="field">
-            <span>About you limit (chars)</span>
+            <span>About you limit (characters)</span>
             <input
               type="number"
               min={MIN_MEMORY_LIMIT}
@@ -92,9 +88,6 @@ export function AboutYouPane() {
             />
           </label>
         </div>
-        <p className="field-note">
-          Every Skish reads all of it in each conversation, so a smaller limit keeps them quicker and cheaper.
-        </p>
         <div className="memory-limits-actions">
           {saved && <span className="saved">Saved</span>}
           <button type="submit" className="button primary" disabled={saving || savedLimit === null || Number(limit) === savedLimit}>

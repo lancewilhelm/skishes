@@ -105,11 +105,6 @@ export function HostAccessPane() {
   const people = groupByPerson(entries ?? []);
   return (
     <div className="secrets-pane host-access-pane">
-      <p className="field-note">
-        A Skish cannot change what it may use. When one that asks needs a private place, a card in chat shows you
-        which one and why.
-      </p>
-      <p className="field-note">Internet for commands is a separate setting on each Skish.</p>
       {needsPassword && (
         <p className="field-note">
           Set a password on{" "}
@@ -183,7 +178,7 @@ export function HostAccessPane() {
                         onChange={(on) => void changeProtection(entry, on)}
                       >
                         <span>Block Skishes&apos; own data</span>
-                        <span className="field-note">While this is on, sudo and tools that start their own sandbox do not work.</span>
+                        <span className="field-note">Stops sudo and tools that start their own sandbox.</span>
                       </Switch>
                     )}
                   </div>

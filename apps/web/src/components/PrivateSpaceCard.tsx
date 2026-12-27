@@ -55,9 +55,7 @@ export function PrivateSpaceCard({ agent }: { agent: AgentSummary }) {
         <div className="profile-row private-space-row">
           <div>
             {agent.name} is in your private space
-            <div className="field-note" role={note ? "status" : undefined}>
-              {note?.text ?? "Its chats, notes, and instructions are encrypted, and only the space's lock opens them."}
-            </div>
+            {note && <div className="field-note" role="status">{note.text}</div>}
           </div>
           <button type="button" className="button" onClick={() => void moveOut()}>Move out</button>
         </div>
@@ -77,7 +75,7 @@ export function PrivateSpaceCard({ agent }: { agent: AgentSummary }) {
         <div className="profile-row private-space-row">
           <div>
             {agent.name} is with your other Skishes
-            <div className="field-note">Move it into your private space to encrypt its chats, notes, and instructions, and to keep it out of sight.</div>
+            <div className="field-note">Moving it in encrypts its chats, notes, and instructions.</div>
           </div>
           <button type="button" className="button" onClick={() => setOpen(true)}>Move in…</button>
         </div>
@@ -143,15 +141,13 @@ function MoveInForm({ agent, busy, onMove, onDone }: {
   return (
     <div className="profile-card-body profile-form">
       <p className="field-note">
-        Skishes moves {agent.name}'s chats, notes, scheduled tasks, and instructions into an encrypted vault, then rewrites skishes.db
-        and the update backups so that no plain copy stays in them.
+        Skishes encrypts {agent.name}'s chats, notes, scheduled tasks, and instructions.
         {check.attachments > 0 && ` Its ${check.attachments === 1 ? "attachment is" : `${check.attachments} attachments are`} deleted, because a private Skish keeps no files.`}
         {" "}In the private space, it cannot use files, commands, skills, or other Skishes.
       </p>
       {check.connections.length > 0 && (
         <p className="field-note">
-          A private Skish starts with no connections, so this turns off {listNames(check.connections)}. You can turn on the
-          ones that you want again under Tools in its settings. What it sends to them leaves the vault.
+          This turns off {listNames(check.connections)}. You can turn them on again under Tools, but what it sends to them is not encrypted here.
         </p>
       )}
       <LockedProviderNote harness={agent.harness} />
@@ -186,10 +182,7 @@ function MoveInForm({ agent, busy, onMove, onDone }: {
         </div>
       )}
       <p className="field-note">
-        {check.backups > 0
-          ? `Skishes also cleans ${check.backups === 1 ? "the update backup" : `the ${check.backups} update backups`} in its data folder. `
-          : ""}
-        Copies that Skishes did not make, such as Time Machine or a backup of the data folder, still hold plain text.
+        Backups that Skishes did not make, such as Time Machine, still hold plain text.
       </p>
       {error && <p className="field-note error" role="alert">{error}</p>}
       <div className="proposal-actions">

@@ -741,11 +741,15 @@ through the host's proxy, with the person's local-network grants.
   Each step adds an entry to the browser's history, so the back gesture returns to the list, and
   then to the page below Settings. A link to a section still opens that section directly.
 - **Every Settings section starts the same way** (`SettingsHead.tsx`): its name as it appears in the
-  navigation, and one sentence about the section under it. A section's main action, such as **Add
+  navigation, with no introduction under it. A section's main action, such as **Add
   secret**, **Add emoji**, or **Refresh** in Usage and Logs, sits on the right of the name. On a
-  phone, the page header already shows the name, so the section shows only the sentence. Longer
-  explanations are notes in the section itself. Inside a section there are two heading styles: a
+  phone, the page header already shows the name, so the section leaves it out. Inside a section there are two heading styles: a
   group heading, such as Theme or Thread titles, and the title of a card, such as a provider.
+- **Labels explain settings, not descriptions.** A title, label, option, or button says what it does, and most
+  controls have no text under them. A note is one short sentence, and it is there only for a risk or
+  a cost that the label cannot show (privacy, security, or lost data), for something that blocks the setting and how to
+  fix it, or for a value that a person could not guess. It never repeats the label, describes the section, or says
+  where else to look. Longer explanations belong in the guides.
 - **Settings → System prompt** (the owner only) lists the sections of Skishes' built-in
   guidance in prompt order, each with when Skishes adds it (always, or when a tool is on). The
   owner can change any section, empty it to leave it out, or press **Use default**. Changes
@@ -2630,7 +2634,7 @@ and, before a tool call or long work, one sentence that says what the agent is a
 to do. Skishes reads that sentence aloud as soon as it arrives, so the person hears that
 the agent is working.
 
-**Progress updates** is on by default. If the agent says nothing for 6 seconds after
+**Spoken progress updates** is on by default. If the agent says nothing for 6 seconds after
 the person's turn, Skishes says "One moment." After
 that, while the agent works quietly, Skishes gives a short update about every 20 seconds,
 such as "Still on it. I'm searching the web." The update names the agent's newest

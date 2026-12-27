@@ -293,10 +293,6 @@ function ProvidersPane() {
       ))}
       <div className="endpoints-heading">
         <h4 className="settings-group-heading">OpenAI-compatible endpoints</h4>
-        <p className="field-note">
-          Model servers such as llama-swap, vLLM, Ollama, or LM Studio, and services such as Groq or Together.
-          Each endpoint is its own provider in the model pickers.
-        </p>
       </div>
       {endpoints.map((harness) => <ProviderCard key={harness.id} harness={harness} />)}
       <AddEndpoint first={endpoints.length === 0} />
@@ -327,14 +323,12 @@ function ProviderCard({ harness }: { harness: HarnessInfo }) {
       <header>
         <div>
           <h3>{harness.label}</h3>
-          <p className="provider-sub">
-            {harness.endpoint ? harness.configuration?.baseUrl : `Runs through ${harness.program}`}
-          </p>
+          {harness.endpoint && <p className="provider-sub">{harness.configuration?.baseUrl}</p>}
         </div>
         <span className={`status ${status.tone}`}>{status.label}</span>
       </header>
       {harness.note && <p>{harness.note}</p>}
-      {!harness.ready && harness.detail && !login?.pasteCode && <p className="field-note error">{harness.detail}</p>}
+      {!harness.ready && harness.signedIn !== false && harness.detail && <p className="field-note error">{harness.detail}</p>}
       {harness.signIn === "api" ? (
         <ModelProviderFields harness={harness} />
       ) : harness.signIn === "skishes" ? (
@@ -618,30 +612,21 @@ function EndpointForm({ harness, onDone }: { harness?: HarnessInfo; onDone: () =
       </label>
       <Switch label="Supports tool calls" on={tools} onChange={setTools}>
         <strong>Supports tool calls</strong>
-        <span className="field-note">Turn this on when the server&apos;s models accept tools. Without it, Skishes only chats.</span>
       </Switch>
       <details className="access endpoint-advanced" open={advanced}>
         <summary>Advanced</summary>
         <div className="fields">
           <label className="field">
             <span>Context window in tokens (optional)</span>
-            <input inputMode="numeric" autoComplete="off" placeholder="32768" value={contextWindow} onChange={(e) => setContextWindow(e.target.value)} />
-            <span className="field-note">
-              How much the server&apos;s models can hold. Skishes uses it to decide when to summarize a long
-              conversation. Leave it empty to use the size that the server reports.
-            </span>
+            <input inputMode="numeric" autoComplete="off" placeholder="From the server" value={contextWindow} onChange={(e) => setContextWindow(e.target.value)} />
           </label>
           <label className="field">
-            <span>Extra request parameters (optional)</span>
+            <span>Extra request parameters, as JSON (optional)</span>
             <textarea
               rows={5} spellCheck={false} autoCapitalize="off" autoComplete="off"
               placeholder={'{\n  "temperature": 0.6,\n  "top_p": 0.95\n}'}
               value={parameters} onChange={(e) => setParameters(e.target.value)}
             />
-            <span className="field-note">
-              A JSON object that Skishes adds to every request to this endpoint. The server decides which
-              parameters it accepts.
-            </span>
           </label>
         </div>
       </details>
@@ -682,14 +667,13 @@ function listNames(names: string[]): string {
 function GoogleServiceUsers({ agents, service }: { agents: AgentSummary[]; service: string }) {
   return (
     <p className="field-note integration-users">
-      {agents.length === 0 ? `No Skish uses ${service} yet.` : <>Used by{" "}
+      {agents.length === 0 ? `No Skish uses ${service} yet. Turn it on under Tools in a Skish's settings.` : <>Used by{" "}
         {agents.map((agent, index) => (
           <span key={agent.id}>
             {index > 0 && ", "}
             <button type="button" className="link" onClick={() => openAgentSettings(agent.id)}>{agent.name}</button>
           </span>
         ))}.</>}
-      {" "}Turn it on or off under Tools in a Skish&apos;s settings.
     </p>
   );
 }
@@ -773,15 +757,10 @@ function GooglePane() {
         <header>
           <div>
             <h3>Google</h3>
-            <p className="provider-sub">Gmail and Google Calendar · Direct Google OAuth</p>
           </div>
           <span className={`status ${status.tone}`}>{status.label}</span>
         </header>
 
-        <p>
-          One Google connection for your account. Grant Gmail, Google Calendar, or both. Sending mail, changing labels,
-          and every calendar change ask for your approval in chat.
-        </p>
 
         {google?.connected && (
           <div className="integration-connected-row">
@@ -805,8 +784,8 @@ function GooglePane() {
         {google?.configured && !google.connected && (
           <p className="field-note">
             {google.usingSharedClient
-              ? "Using your household's Google OAuth app. Connect a service below to sign in with your own Google account."
-              : `OAuth credentials saved (${google.clientIdHint}). Connect a service below to sign in with Google in your browser.`}
+              ? "Uses your household's Google OAuth app"
+              : `OAuth client ${google.clientIdHint}`}
           </p>
         )}
 
@@ -948,7 +927,6 @@ function GooglePane() {
           )
         )}
       </section>
-      <p className="field-note">You can also ask a Skish in chat to guide you through Google setup.</p>
     </div>
   );
 }
@@ -1068,7 +1046,7 @@ function SecretsPane() {
 
       {secrets.length === 0 ? (
         <EmptyState size="inline">
-          No secrets saved yet. Skishes can request credentials privately in chat, or you can add them here.
+          No secrets yet.
         </EmptyState>
       ) : (
         <div className="secrets-list">
@@ -1101,10 +1079,6 @@ function SecretsPane() {
           ))}
         </div>
       )}
-      <p className="field-note">
-        Skishes keeps secrets in <code>~/.skishes/secrets.json</code>. An integration that you set up once can work with any
-        of your Skishes.
-      </p>
     </div>
   );
 }
@@ -1121,7 +1095,6 @@ function LabsPane() {
           onChange={(on) => void updatePreferences({ localVoice: on })}
         >
           <strong>Local voice calls</strong>
-          <span className="field-note">Start a hands-free call in a thread. Speech runs on this host.</span>
         </Switch>
         {localVoice && (
           <div className="provider-actions">
@@ -1137,9 +1110,6 @@ function LabsPane() {
         onChange={(on) => void updatePreferences({ contextStats: on })}
       >
         <strong>Chat context stats</strong>
-        <span className="field-note">
-          Show a Context button below the message box. Open it to see token use, cache hits, and the size of the request.
-        </span>
       </Switch>
       <ConfettiLab />
     </div>
@@ -1152,15 +1122,8 @@ function VoicePane({ isOwner }: { isOwner: boolean }) {
   const voiceProgress = useStore((s) => s.preferences.voiceProgress);
   return (
     <div className="appearance-pane labs-pane">
-      {isOwner ? (
-        <p className="field-note">
-          Calls use speech that runs on this host. Set it up in{" "}
-          <button type="button" className="link" onClick={() => openSettings({ section: "hostFeatures" })}>Host features</button>.
-        </p>
-      ) : (
-        <SpeechStatus />
-      )}
-      <p className="field-note">Each Skish has its own voice. Choose it under Voice in the Skish&apos;s settings.</p>
+      <SpeechStatus isOwner={isOwner} />
+
 
       <h4 className="settings-group-heading">During a call</h4>
       <div className="theme-options voice-interruptions" role="radiogroup" aria-label="Interrupting the Skish">
@@ -1174,38 +1137,23 @@ function VoicePane({ isOwner }: { isOwner: boolean }) {
             onClick={() => void updatePreferences({ voiceInterruption: option.id })}
           >
             <span className="theme-label">{option.label}</span>
-            <span className="theme-hint">{option.hint}</span>
           </button>
         ))}
       </div>
       <Switch
-        label="Progress updates"
+        label="Spoken progress updates"
         on={voiceProgress}
         onChange={(on) => void updatePreferences({ voiceProgress: on })}
       >
-        <strong>Progress updates</strong>
-        <span className="field-note">
-          While the Skish works without speaking, say that it is still working and what it is doing.
-        </span>
+        <strong>Spoken progress updates</strong>
       </Switch>
-      <p className="field-note">
-        Skishes always tells you out loud when the Skish needs your approval. These choices sync across your devices.
-      </p>
     </div>
   );
 }
 
-const INTERRUPTIONS: { id: VoiceInterruption; label: string; hint: string }[] = [
-  {
-    id: "speech",
-    label: "Speak to interrupt",
-    hint: "Talk over the Skish to stop it. Skishes checks that it heard you and not the Skish's voice from your speaker.",
-  },
-  {
-    id: "tap",
-    label: "Tap to interrupt",
-    hint: "Skishes stops listening while the Skish speaks. Use Stop to cut it off. Good on speakerphone or in a noisy room.",
-  },
+const INTERRUPTIONS: { id: VoiceInterruption; label: string }[] = [
+  { id: "speech", label: "Speak to interrupt" },
+  { id: "tap", label: "Tap to interrupt" },
 ];
 
 /** The speech setup of this host, kept current while an engine installs. */
@@ -1236,22 +1184,27 @@ function useSpeechSetup() {
   return { setup, setSetup, installing, error, setError };
 }
 
-/** What a member sees: whether calls can work on this host. */
-function SpeechStatus() {
+/** Says what is missing when calls cannot work on this host yet. */
+function SpeechStatus({ isOwner }: { isOwner: boolean }) {
   const { setup, error } = useSpeechSetup();
   if (!setup && !error) return <Loading>Checking speech setup…</Loading>;
   const ready = setup && !setup.unavailable && (setup.external || Object.values(setup.engines).some((engine) => engine.device));
+  if (ready) return null;
   return (
     <p className="field-note" role={error ? "alert" : "status"}>
-      {error || (ready ? "Local speech is ready." : "Ask the host owner to set up local speech in Settings → Host features.")}
+      {error || (isOwner ? (
+        <>
+          Local speech is not set up.{" "}
+          <button type="button" className="link" onClick={() => openSettings({ section: "hostFeatures" })}>Set it up in Host features</button>
+        </>
+      ) : "Ask the host owner to set up local speech in Settings → Host features.")}
     </p>
   );
 }
 
 const ENGINE_NOTES: Record<SpeechEngine, string> = {
-  pocket: "21 English voices. Runs on any host and downloads about 3 GB.",
-  caramel: "The most natural voices: one female and one male, each in five tones, in English. Downloads about 4 GB on a Mac, "
-    + "or 7 GB on Linux, and uses up to 5 GB of GPU memory during calls. Made by Cloudy (cloudy.so).",
+  pocket: "21 English voices · 3 GB download",
+  caramel: "10 more natural English voices, by Cloudy · 4 GB download on a Mac, 7 GB on Linux · up to 5 GB of GPU memory",
 };
 const DEVICE_NAMES: Record<SpeechDevice, string> = { cpu: "CPU", metal: "Apple GPU", cuda: "NVIDIA GPU (CUDA)" };
 
@@ -1277,7 +1230,7 @@ function LocalSpeechSetup() {
       {!setup && !error && <Loading>Checking speech setup…</Loading>}
       {setup?.unavailable && <p className="field-note" role="alert">{setup.unavailable}</p>}
       {setup?.external && !setup.unavailable && (
-        <p className="field-note" role="status">Local speech is ready. The host owner runs it outside Skishes.</p>
+        <p className="field-note" role="status">Ready. It runs outside Skishes.</p>
       )}
       {setup && !setup.external && (Object.keys(SPEECH_ENGINES) as SpeechEngine[]).map((engine) => (
         <SpeechEngineCard
@@ -1358,18 +1311,18 @@ function SpeechEngineCard({ engine, setup: { device, devices, onDisk, setup }, c
 
 // Appearance
 
-const THEMES: Array<{ id: ThemePreference; label: string; hint: string }> = [
-  { id: "system", label: "System", hint: "Follows this device's light or dark setting" },
-  { id: "light", label: "Light", hint: "Always light" },
-  { id: "dark", label: "Dark", hint: "Always dark" },
+const THEMES: Array<{ id: ThemePreference; label: string }> = [
+  { id: "system", label: "System" },
+  { id: "light", label: "Light" },
+  { id: "dark", label: "Dark" },
 ];
 
-const FONTS: Array<{ id: FontPreference; label: string; hint: string }> = [
-  { id: "sans", label: "System sans", hint: "Sans-serif · Neutral" },
-  { id: "allo", label: "Allo", hint: "Sans-serif · Rounded" },
-  { id: "katagami-text", label: "Katagami Text", hint: "Sans-serif · Low x-height" },
-  { id: "paper-mono", label: "Paper Mono", hint: "Monospace · Quiet" },
-  { id: "serif", label: "System serif", hint: "Serif · Classic" },
+const FONTS: Array<{ id: FontPreference; label: string }> = [
+  { id: "sans", label: "System sans" },
+  { id: "allo", label: "Allo" },
+  { id: "katagami-text", label: "Katagami Text" },
+  { id: "paper-mono", label: "Paper Mono" },
+  { id: "serif", label: "System serif" },
 ];
 
 // Host
@@ -1390,10 +1343,8 @@ function AccessPane() {
 function HostFeaturesPane() {
   return (
     <div className="appearance-pane labs-pane">
-      <h4 className="settings-group-heading">Skish computers</h4>
       <ComputersLabSettings />
       <h4 className="settings-group-heading">Local speech</h4>
-      <p className="field-note">Voice calls use it. Each person turns calls on in Settings → Labs.</p>
       <LocalSpeechSetup />
     </div>
   );
@@ -1434,7 +1385,6 @@ function AppearancePane() {
               )}
             </span>
             <span className="theme-label">{theme.label}</span>
-            <span className="theme-hint">{theme.hint}</span>
           </button>
         ))}
       </div>
@@ -1455,22 +1405,12 @@ function AppearancePane() {
           </button>
         ))}
       </div>
-      <p className="field-note palette-note">
-        {avatarAccent
-          ? "Colors the app icon. Buttons and other highlights match the open Skish, unless you turn that off below."
-          : "Colors the app icon, buttons, and other highlights."}{" "}
-        Avatars can use the same colors as glows.
-      </p>
       <Switch
         label="Match the Skish's avatar"
         on={avatarAccent}
         onChange={(on) => void updatePreferences({ avatarAccent: on })}
       >
         <strong>Match the Skish's avatar</strong>
-        <span className="field-note">
-          Buttons and other highlights take the color of the open Skish's avatar. The color above still colors the app
-          icon, and it colors highlights when no Skish is open or the avatar is a picture.
-        </span>
       </Switch>
       <Switch
         label="Color the cursor in the message box"
@@ -1478,9 +1418,6 @@ function AppearancePane() {
         onChange={(on) => void updatePreferences({ accentCursor: on })}
       >
         <strong>Color the cursor in the message box</strong>
-        <span className="field-note">
-          The cursor takes the same color as buttons and other highlights. When this is off, it has the color of the text.
-        </span>
       </Switch>
 
       <h4 className="settings-group-heading">Font</h4>
@@ -1498,7 +1435,6 @@ function AppearancePane() {
               {sample}
             </span>
             <span className="theme-label">{item.label}</span>
-            <span className="theme-hint">{item.hint}</span>
           </button>
         ))}
       </div>
@@ -1511,10 +1447,6 @@ function AppearancePane() {
         onChange={(on) => void updatePreferences({ avatarSleep: on })}
       >
         <strong>Sleep when unused</strong>
-        <span className="field-note">
-          A Skish's avatar closes its eyes and dims after a day without activity. It's only a look: the Skish works the
-          same either way.
-        </span>
       </Switch>
 
       <h4 className="settings-group-heading">Sidebar</h4>
@@ -1524,9 +1456,6 @@ function AppearancePane() {
         onChange={(on) => void updatePreferences({ sidebarThreads: on })}
       >
         <strong>Show open threads in the sidebar</strong>
-        <span className="field-note">
-          Lists the current Skish's open threads under it. The Threads tab at the top of each Skish always lists them.
-        </span>
       </Switch>
 
       <h4 className="settings-group-heading">Links</h4>
@@ -1537,15 +1466,10 @@ function AppearancePane() {
       >
         <strong>Show website icons on links</strong>
         <span className="field-note">
-          Puts each website's icon in front of links to it. Your Skishes host asks the website for its icon and keeps a
-          copy, so the website can see the host's network address, but not when you read a message.
-          Links in a private Skish's chat show no icons.
+          Your Skishes host asks each website for its icon.
         </span>
       </Switch>
 
-      <p className="field-note">
-        Theme, color, font, avatar, sidebar, and link choices are saved on your Skishes host and sync across your browsers and devices.
-      </p>
 
       <h4 className="settings-group-heading">Plan usage</h4>
       <UsageViewSetting />
@@ -1570,11 +1494,9 @@ function AppTopPadding() {
   return (
     <div className="connection-switch top-padding-setting">
       <div className="connection-switch-text">
-        <strong>Extra top padding</strong>
+        <strong>Extra top padding on this device</strong>
         <span className="field-note">
-          Moves the top bar down when Skishes runs from the Home Screen. Recent iOS versions blur a band
-          below the status bar, so raise this until the top bar is sharp. It is saved on this device
-          only and has no effect in a browser tab.
+          Raise this if iOS blurs the top bar.
         </span>
       </div>
       <div className="top-padding-control">
@@ -1673,8 +1595,7 @@ function PersonPasswordForm({
         />
       </div>
       <p className="field-note">
-        Saving signs {personName} out on every device and cancels any invite or reset link that has not been used.
-        Tell them the new password yourself.
+        This signs {personName} out on every device and cancels their unused links.
       </p>
       {error && <p className="field-note error" role="alert">{error}</p>}
       <div className="proposal-actions">
@@ -1788,7 +1709,7 @@ function PeoplePane() {
         <div className="notice warn people-notice">
           <Icon name="alert" size={16} />
           <span>
-            Set your own password before adding another household member so your account stays protected.{" "}
+            Set your own password before you add people.{" "}
             <button type="button" className="link" onClick={() => openYou()}>
               Open your profile
             </button>
@@ -1819,7 +1740,7 @@ function PeoplePane() {
             </button>
           </div>
           <p className="field-note">
-            Share this link with {latestInvite.name}. It expires in 7 days and can only be used once.
+            Expires in 7 days
           </p>
         </div>
       )}
@@ -1944,10 +1865,6 @@ function PeoplePane() {
           </div>
         ))}
       </div>
-      <p className="field-note">
-        Each person gets their own Skishes, conversations, scheduled tasks, memory, secrets, and Gmail connection
-        while sharing the host&apos;s AI providers. Only the host owner&apos;s Skishes may allow harness apps.
-      </p>
     </div>
   );
 }

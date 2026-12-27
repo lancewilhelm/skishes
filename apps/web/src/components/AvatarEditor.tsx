@@ -230,11 +230,7 @@ export function AvatarEditor({
               <Icon name="upload" size={15} />
               {uploading ? "Uploading…" : value.kind === "image" ? "Choose another picture" : "Choose a picture"}
             </button>
-            <p className="field-note">
-              {agent
-                ? "Skishes crops it to a square and keeps it on this host. A picture stays still; bots and Little Skishes move with what the Skish is doing."
-                : "Make the Skish first, then add a picture."}
-            </p>
+            {!agent && <p className="field-note">Make the Skish first, then add a picture.</p>}
             {uploadError && <p className="field-note error">{uploadError}</p>}
           </div>
         )}

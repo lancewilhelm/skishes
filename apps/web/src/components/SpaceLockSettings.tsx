@@ -145,11 +145,11 @@ function LockRows({ status, support, unlock, onView }: {
   return (
     <div className="lock-rows">
       <div className="lock-row">
-        <div>Passcode <StrengthPill strength={status.strength} /><div className="field-note">Opens every Skish in the space. Changed {shortDate(status.passcodeChangedAt)}</div></div>
+        <div>Passcode <StrengthPill strength={status.strength} /><div className="field-note">Changed {shortDate(status.passcodeChangedAt)}</div></div>
         <button type="button" className="button" onClick={() => onView("change")}>Change</button>
       </div>
       <div className="lock-row">
-        <div>Recovery key<div className="field-note">Made {shortDate(status.recoveryKeyMadeAt)}. A new one replaces it.</div></div>
+        <div>Recovery key<div className="field-note">Made {shortDate(status.recoveryKeyMadeAt)}</div></div>
         <button type="button" className="button" onClick={() => onView("recovery")}>Make a new one</button>
       </div>
       {status.passkeys.map((passkey) => (
@@ -165,7 +165,6 @@ function LockRows({ status, support, unlock, onView }: {
           <>
             <div>
               {support === "device" ? "A phone or security key" : unlock.name === "your fingerprint or screen lock" ? "Fingerprint or screen lock" : unlock.name}
-              <div className="field-note">Open the space with it on {support === "device" ? "this device" : unlock.device} instead of typing the passcode.</div>
             </div>
             <button type="button" className="button" onClick={() => onView("passkey")}>{support === "device" ? "Add" : unlock.button}</button>
           </>
@@ -180,7 +179,7 @@ function LockRows({ status, support, unlock, onView }: {
         )}
       </div>
       <div className="lock-row">
-        <div>Remove the private space<div className="field-note">Moves every Skish out, back to plain text.</div></div>
+        <div>Remove the private space<div className="field-note">Every Skish moves out, back to plain text.</div></div>
         <button type="button" className="button danger" onClick={() => onView("remove")}>Remove</button>
       </div>
     </div>

@@ -8,7 +8,7 @@ import {
   type UsageTotals,
 } from "@skishes/protocol";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { api, openAgent, openAgentSettings, openSettings } from "../store.ts";
+import { api, openAgent, openAgentSettings } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { errorMessage } from "../errors.ts";
 import { Segments } from "./Segments.tsx";
@@ -109,11 +109,10 @@ export function UsagePane() {
   );
 }
 
-function Section({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) {
+function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="usage-section">
       <h4 className="settings-group-heading">{title}</h4>
-      {note && <p className="field-note">{note}</p>}
       {children}
     </section>
   );
@@ -146,8 +145,6 @@ function ModelUse({ report }: { report: UsageReport }) {
             key: row.taskId,
             name: <>{row.name ?? "A scheduled task"}<span className="muted"> · {row.agentName} · {row.personName}</span></>,
           }));
-  const hasPlan = report.byModel.some((row) => row.billing === "plan");
-  const hasTokens = report.byModel.some((row) => row.billing === "tokens");
   const showCost = grouping !== "model" && totals.reportedCostUsd !== null;
 
   return (
@@ -195,19 +192,6 @@ function ModelUse({ report }: { report: UsageReport }) {
           </table>
         </div>
       )}
-      <p className="field-note">
-        Input includes cached input. Requests count only what each provider reported.
-        {hasPlan && (
-          <>
-            {" "}Plans use their allowance, not money. See how much is left in{" "}
-            <button type="button" className="link" onClick={() => openSettings({ section: "providers" })}>
-              Providers
-            </button>
-            .
-          </>
-        )}
-        {hasTokens && " Skishes has no price list, so it shows API use in tokens. A cost appears only when the provider reported one."}
-      </p>
     </Section>
   );
 }
@@ -224,10 +208,7 @@ function TopConversations({ report }: { report: UsageReport }) {
   const top = report.topConversations;
   const most = Math.max(1, ...top.map((row) => row.inputTokens + row.outputTokens));
   return (
-    <Section
-      title="Top conversations"
-      note="Other people's conversations show the person and the Skish, but not titles or content."
-    >
+    <Section title="Top conversations">
       {top.length === 0 ? (
         <p className="field-note">No conversations in this period.</p>
       ) : (
@@ -281,10 +262,7 @@ function TopConversations({ report }: { report: UsageReport }) {
 function Schedules({ report }: { report: UsageReport }) {
   const rows = report.schedules;
   return (
-    <Section
-      title="Scheduled tasks"
-      note="Runs in this period from each task's history. Errors of other people's tasks stay with them. Failed answers also appear in Logs."
-    >
+    <Section title="Scheduled tasks">
       {rows.length === 0 ? (
         <p className="field-note">No scheduled runs in this period.</p>
       ) : (
@@ -378,8 +356,7 @@ function Storage({ storage, error, measuring, onMeasure }: {
             </>
           )}
           <p className="field-note">
-            {count(storage.threads.total)} conversations, {count(storage.threads.scheduled)} of them scheduled runs. The
-            trash stays until you delete it by hand. Settings → Updates sets how many backups from before updates to keep.
+            {count(storage.threads.total)} conversations, {count(storage.threads.scheduled)} of them scheduled runs
           </p>
         </>
       )}

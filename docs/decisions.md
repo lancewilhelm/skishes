@@ -18,6 +18,21 @@ A conversation that outgrew a llama.cpp server failed with its error, because Sk
 - **Regular threads still wait for the overflow error.** A server that cuts the start of a conversation without
   an error is not noticed there.
 
+## 2026-12-27. Settings explain themselves with labels, not descriptions
+
+**Most descriptions in Settings, on the You page, and in a Skish's settings are gone.** This replaces the
+sentence under each section's name from 2026-12-20. Nearly every control had a sentence or a paragraph under it,
+which made simple pages long and hid the few notes that matter.
+
+- **A note has to earn its place.** It stays, as one short sentence, only for a risk or a cost that the label cannot
+  show, for something that blocks the setting and how to fix it, or for a value that a person could not guess.
+- **We changed labels that relied on their description.** For example, "Compact long feeds" is now "Summarize
+  older messages for the model", and "Completed replies" is now "Answers that finish while you are away".
+- **The safeguards stay.** Saving memory without asking, always allowing web addresses, MCP tools that run without
+  asking, commands on the host, thread titles, and website icons still name their risk. The popups beside
+  **Always allow** buttons in chat did not change.
+- **Setup of the private space keeps its text,** because a lost passcode or recovery key cannot be undone.
+
 ## 2026-12-25. A failed answer says why it was empty, and the person can retry it
 
 **An error under the newest answer now has a Retry button. An empty reply names what the model sent instead.**

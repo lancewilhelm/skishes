@@ -47,9 +47,7 @@ export function SystemPromptPane() {
   return (
     <div className="secrets-pane system-prompt-pane">
       <p className="field-note">
-        Skishes uses these sections in this order. Then it adds the Skish&apos;s own instructions, its skills, and the memory
-        saved for the conversation. Changes apply to every Skish in the household from its next message. Empty a section to
-        leave it out.
+        Changes apply to every Skish in the household. Empty a section to leave it out.
       </p>
 
       <SystemPromptPreview version={previewVersion} />
@@ -86,17 +84,16 @@ export function SystemPromptPane() {
                   )}
                 </div>
                 <p className="field-note">
-                  {section.when}.
+                  {section.when !== "Always" && `${section.when}.`}
                   {section.placeholders?.length ? (
                     <>
-                      {" "}Skishes replaces{" "}
+                      {" "}Filled in for each Skish:{" "}
                       {section.placeholders.map((word, index) => (
                         <span key={word}>
                           {index > 0 && ", "}
                           <code>{word}</code>
                         </span>
-                      ))}{" "}
-                      for each Skish.
+                      ))}
                     </>
                   ) : null}
                 </p>
@@ -177,8 +174,7 @@ function SystemPromptPreview({ version }: { version: number }) {
         </select>
       </label>
       <p className="field-note">
-        This is the saved version for this Skish&apos;s tools, without conversation memory. The provider also adds the Skish&apos;s
-        folders and network access, and Skishes adds short notes for scheduled reports, reactions, messages between Skishes, and page chats.
+        Shows saved text only. Memory, folders, and network access are added to each conversation.
       </p>
       {error ? (
         <p className="field-note error" role="alert">

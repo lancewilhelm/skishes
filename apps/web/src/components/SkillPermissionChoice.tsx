@@ -12,10 +12,10 @@ const LABELS: Record<SkillPermission, string> = {
 const OPTIONS = SKILL_PERMISSIONS.map((id) => ({ id, label: LABELS[id] }));
 
 const MEANINGS: Record<SkillPermission, string> = {
-  use: "It uses the skills that you turn on for it, and it cannot change any.",
-  ask: "It shows you a card before it turns on, creates, or changes a skill.",
-  own: "It turns on, creates, and changes skills without asking. It asks first when a change reaches another Skish.",
-  library: "It turns on, creates, and changes skills without asking, including ones that your other Skishes use.",
+  use: "It uses the skills that you turn on for it.",
+  ask: "It asks before it turns on, creates, or changes a skill.",
+  own: "It asks only when a change reaches another Skish.",
+  library: "It changes skills without asking, including ones that your other Skishes use.",
 };
 
 const ALWAYS_ASKS = "It always asks when the scan finds a dangerous pattern.";
@@ -38,10 +38,6 @@ export function SkillPermissionDefault() {
         onChange={(value) => void updatePreferences({ skillPermission: value })}
       />
       <p className="field-note" aria-live="polite">{meaning(permission)}</p>
-      <p className="field-note">
-        This covers changes that you ask for in a chat, for all of your Skishes. Each one can have its own choice under
-        Tools in its settings. To turn a skill on for another Skish, it also needs Manage other Skishes.
-      </p>
     </section>
   );
 }
@@ -51,7 +47,7 @@ export function AgentSkillPermission({ agent }: { agent: AgentSummary }) {
   const shared = useStore((s) => s.preferences.skillPermission);
   return (
     <div className="task-preauthorization">
-      <p className="tool-card-desc">What {agent.name} can do with skills when you ask in a chat:</p>
+      <p className="tool-card-desc">What {agent.name} can do with skills</p>
       <Segments
         className="skill-permission-choices"
         label={`What ${agent.name} can do with skills`}

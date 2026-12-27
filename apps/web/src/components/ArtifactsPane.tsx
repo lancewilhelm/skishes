@@ -80,10 +80,6 @@ export function ArtifactsPane({ agent }: { agent: AgentSummary }) {
 
       {tab === "delivered" ? (
         <>
-          <p className="tasks-intro">
-            Files that {agent.name} attached to its replies. Deleting a thread removes its delivered copy here while
-            keeping files inside the Skish&apos;s workspace.
-          </p>
           {filteredDelivered.length === 0 ? (
             <EmptyState size="inline">
               {delivered.length === 0 ? `No delivered artifacts from ${agent.name} yet.` : "No matching artifacts."}
@@ -97,12 +93,7 @@ export function ArtifactsPane({ agent }: { agent: AgentSummary }) {
           )}
         </>
       ) : (
-        <>
-          <p className="tasks-intro">
-            Files that {agent.name} keeps in its workspace across runs (outputs, state, notes, and scripts).
-          </p>
-          <WorkspaceBrowser agent={agent} query={query} reload={workspaceReload} onClearQuery={() => setQuery("")} />
-        </>
+        <WorkspaceBrowser agent={agent} query={query} reload={workspaceReload} onClearQuery={() => setQuery("")} />
       )}
     </div>
   );

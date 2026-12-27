@@ -11,7 +11,7 @@ character that a session sends or receives counts as one token, and the summary 
 ## Sub-features
 
 - `compaction-settings` shows Settings → Defaults to the host owner, with the
-  `Compact long feeds` switch, the share of the window, and the token budget, and saves them.
+  `Summarize older messages for the model` switch, the share of the window, and the token budget, and saves them.
 - `compaction-auto` compacts the feed after a turn that resumed its session and passed the
   budget. A new session's first turn never compacts.
 - `compaction-divider` shows `Earlier messages summarized`, which opens to the summary text.
@@ -38,8 +38,8 @@ Preconditions:
 
 - **Lower the budget.** Run `$V browser click --role button --name Settings`, then
   `$V browser click --role button --name Defaults`. The pane has `heading: Conversations`,
-  `switch: Compact long feeds`, and two spin buttons that read `60` and `100000`. Run
-  `$V browser fill --role spinbutton --name "Tokens to compact at when Skishes does not know the window" --value 1000`,
+  `switch: Summarize older messages for the model`, and two spin buttons that read `60` and `100000`. Run
+  `$V browser fill --role spinbutton --name "Summarize at this many tokens if the window is unknown" --value 1000`,
   then `$V browser click --role button --name Save`, then `$V browser wait --text "Saved."`.
   Press `Escape`. Second view: `sqlite3 "$SKISHES_VERIFY_RUN/home/skishes.db" "select value from host_settings"`
   prints `{"enabled":true,"percent":60,"fallbackTokens":1000}`.

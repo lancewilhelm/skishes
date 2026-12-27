@@ -143,10 +143,10 @@ export function MemoryProposalCard({
 }
 
 /** What letting an agent save memory without asking means, shown on the card and in its Memory settings. */
-export function memoryAutoSaveDescription(agentName: string, inSettings = false): string {
+function memoryAutoSaveDescription(agentName: string): string {
   return `${agentName} saves, changes, and removes memory at once instead of asking you first. ` +
     "That includes changes from scheduled runs, from conversations that another Skish started, and changes that repeat " +
     "an email, a web page, or other outside content, which could plant a false fact or an instruction. " +
-    "Changes to About you reach all of your Skishes. Skishes still refuses entries that look like injected instructions." +
-    (inSettings ? "" : ` You can read and delete every entry, and turn this off, in ${agentName}'s Memory settings.`);
+    "Changes to About you reach all of your Skishes. Skishes still refuses entries that look like injected instructions. " +
+    `You can read and delete every entry, and turn this off, in ${agentName}'s Memory settings.`;
 }

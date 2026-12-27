@@ -75,7 +75,7 @@ function PlatformCard({
             {connection.linkedUserId === null ? (
               <div className="connection-link">
                 <p>
-                  Send this code to the {platform.app} in a direct message. Until then, it answers nobody.
+                  Send this code to the {platform.app} in a direct message.
                 </p>
                 <code className="connection-code" aria-label={`${platform.name} link code`}>
                   {connection.linkCode}
@@ -83,8 +83,7 @@ function PlatformCard({
               </div>
             ) : (
               <p className="field-note">
-                Linked to {platform.name} user <code>{connection.linkedUserId}</code>. The {platform.app} ignores
-                everyone else.
+                Linked to {platform.name} user <code>{connection.linkedUserId}</code>
               </p>
             )}
 
@@ -95,7 +94,6 @@ function PlatformCard({
               onChange={(enabled) => void run(() => updateConnection(connection, { enabled }))}
             >
               <strong>On</strong>
-              <span className="field-note">Turn it off to stop the {platform.app} and keep its settings.</span>
             </Switch>
             <Switch
               label={`Send scheduled task results to ${platform.name}`}
@@ -104,9 +102,6 @@ function PlatformCard({
               onChange={(deliverScheduled) => void run(() => updateConnection(connection, { deliverScheduled }))}
             >
               <strong>Send scheduled task results here</strong>
-              <span className="field-note">
-                Each finished scheduled task also arrives as a direct message. Off by default.
-              </span>
             </Switch>
 
             {replacing ? (
@@ -223,9 +218,6 @@ function TokenForm({
       {slack && (
         <TokenField label="Slack app-level token" placeholder="xapp-…" value={appToken} busy={busy} onChange={setAppToken} />
       )}
-      <p className="field-note">
-        Skishes keeps the tokens in <code>~/.skishes/secrets.json</code> on this computer.
-      </p>
       <div className="proposal-actions">
         <button type="submit" className="button primary" disabled={busy || !ready}>
           {submitLabel}
