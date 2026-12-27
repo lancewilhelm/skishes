@@ -1534,7 +1534,9 @@ Skishes runs every agent through its own loop. See [decisions.md](decisions.md).
 4. **Web, images, and long threads.** Done. Web search and page reading use Exa's free hosted
    service. The host owner can save `exa.api_key` in Settings → Secrets to use their
    Exa plan. This works independently of the command sandbox's network setting.
-   Image uploads go to ChatGPT as image input. When the host is signed in to ChatGPT,
+   Image uploads go to the model as image input. The host makes a smaller WebP copy of an image
+   that is too large for the provider, for that request only: over 5 MiB, or over 350 KB on Claude
+   Subscription. When the host is signed in to ChatGPT,
    agents also get `image_generate` (controlled by the `image_generation` toggle in each
    agent's **Tools** tab), which generates and edits images through ChatGPT's native Codex
    `images/generations` and `images/edits` endpoints with `gpt-image-2`, saves each result
@@ -1578,6 +1580,9 @@ Skishes runs every agent through its own loop. See [decisions.md](decisions.md).
    **Settings → Providers**, and sends the conversation and tool
    definitions on each request. Skishes executes the calls and saves their results. Claude Code
    runs without its built-in tools or session persistence and with fast mode off.
+   Claude Code takes the conversation in a settings file of at most 2 MiB. When a request is larger,
+   Skishes leaves out the oldest images, and then summarizes earlier messages as for a full context
+   window. An image that Claude Code cannot read is removed from the history, as for other providers.
 7. **Retire the old runtimes.** Done. Skishes removed the Codex, Antigravity, and Claude
    Code agent adapters and their MCP bridge. The Claude Subscription model client still
    uses Claude Code. At startup, Codex and Antigravity assignments move to ChatGPT,

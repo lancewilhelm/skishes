@@ -23,6 +23,20 @@ opens all of them, and none of them shows until then.**
 - **Notifications are a switch on each Skish,** on by default and off for a private one. From a private Skish, one says
   only "You have a new message", so that a locked phone does not say that a private Skish exists.
 
+## 2026-12-26. The host shrinks large images before it sends them to a model
+
+**A 5 MB screenshot made every answer in a chat fail on Claude Subscription.** Claude Code refuses a settings
+file over 2 MiB, which is how Skishes passes it the conversation. The image stayed in the history, so later
+messages without an image failed too, and the error did not give Claude Code's reason.
+
+- **The host makes the smaller copy, not the person.** It uses the image support that is built into Bun, so
+  there is no new dependency. The chat keeps the original, and the copy exists only in memory during the turn.
+- **Copies are WebP at up to 2,576 pixels for Claude.** Anthropic scales larger images down to that size itself.
+  WebP keeps transparency, which JPEG loses. An image that is small enough goes out unchanged.
+- **The oldest images make way first, and then earlier messages are summarized.** One image or a long
+  chat can no longer block a conversation. The cost is that a request with many
+  detailed images can lose the oldest ones.
+
 ## 2026-12-24. The person can let an agent open any web address without asking
 
 **The card for a web address that an agent wrote itself now offers Always allow, for that agent, and Allow
