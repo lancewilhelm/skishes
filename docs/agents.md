@@ -254,7 +254,11 @@ API key as `exa.api_key` under **Settings → Secrets** in the host owner's acco
 
 Attach a PNG, JPEG, WebP, or non-animated GIF in the composer to ask **ChatGPT**
 about the image itself. Each model request includes up to eight images and 20 MiB of image
-data, with newer uploads first. The original files stay in the conversation.
+data, with newer uploads first. The original files stay in the conversation. Skishes sends a
+smaller copy of an image that is too large for the provider, so you never have to shrink one.
+**Claude Subscription** has less room, because Claude Code takes at most 2 MiB for the whole
+conversation. Skishes keeps each image under 350 KB there, which leaves room for at least four large
+images in most chats. When a request is still too large, Skishes leaves out the oldest images and tells the agent.
 
 When the host is signed in to **ChatGPT**, agents that have **Image generation** enabled
 in **Tools** can create and edit images with `image_generate` using `gpt-image-2` on your

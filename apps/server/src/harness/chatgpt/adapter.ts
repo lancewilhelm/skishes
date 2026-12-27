@@ -22,7 +22,15 @@ import type { ApiModelProvider, AvailableModel } from "./api-provider.ts";
 import { sendSignedIn, type ChatGptAuth } from "./auth.ts";
 import { claudeModelId, type ClaudeSubscription } from "./claude-subscription.ts";
 import { EXA_TOOLS, isExaTool, type ExaWeb } from "./exa.ts";
-import { imageReference, inputWithImages, stripImageReferences } from "./images.ts";
+import {
+  ANTHROPIC_IMAGE_LIMITS,
+  CLAUDE_SUBSCRIPTION_IMAGE_LIMITS,
+  DEFAULT_IMAGE_LIMITS,
+  imageReference,
+  inputWithImages,
+  stripImageReferences,
+  type PreparedImages,
+} from "./images.ts";
 import { readEvents, type FunctionCall, type LoopItem as Item, type ModelCallbacks, type ModelCodec, type ModelRequest, type ModelRound, type ModelSettings } from "./model-codec.ts";
 import { describeCall, parseArguments, runTool, TOOLS, type ToolContext, type ToolResult } from "./tools.ts";
 import { LOAD_TOOLS, routeTools, unwrapUseTool, USE_TOOL, type ToolRoute } from "./tool-router.ts";
@@ -332,6 +340,11 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       const { modelInfo, apiModel } = target;
       const allowTools = apiModel?.tools ?? (this.options.provider?.endpoint ? target.configuration?.tools === true : true);
       const images = apiModel?.images === false || modelInfo?.input_modalities?.includes("image") === false ? undefined : request.images;
+      const imageLimits = this.options.subscription
+        ? CLAUDE_SUBSCRIPTION_IMAGE_LIMITS
+        : this.options.provider?.id === "anthropic" ? ANTHROPIC_IMAGE_LIMITS : DEFAULT_IMAGE_LIMITS;
+      const preparedImages: PreparedImages = new Map();
+      const withImages = (items: readonly unknown[]) => inputWithImages(items, images, imageLimits, preparedImages);
       let contextTokens: number | undefined;
       let contextCueShown = false;
       const hasMemoryTool = (toolsList: ReadonlyArray<{ name: string }>) =>
@@ -416,7 +429,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
               "Use web_search and web_fetch for public sources, and cite the pages you used. Keep private data and local addresses out of queries and URLs.",
             ] : []),
           ].join("\n\n"),
-          input: await inputWithImages(inputItems, images),
+          input: await withImages(inputItems),
           tools: [
             ...loopTools,
             ...(web ? EXA_TOOLS : []),
@@ -483,7 +496,10 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
                     error instanceof Error &&
                     (errorCodeOf(error) === "context_length_exceeded" || isOverflowErrorMessage(error.message))
                   ? "compact_overflow"
-                  : "fail";
+                  // Claude Code reports a rejected image as text, without an HTTP status.
+                  : this.options.subscription && error instanceof Error && isImageRejection(error.message)
+                    ? "strip_images"
+                    : "fail";
             if (!emittedThisAttempt) {
               if ((action === "strip_images" || action === "strip_reasoning") && !strippedThisTurn.has(action)) {
                 const strip = action === "strip_images" ? stripImageReferences : stripReasoningItems;
@@ -495,7 +511,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
                   // Stripping images keeps every item in place, so the request keeps its position.
                   if (action === "strip_images") submittedInput = cleanedTurn.items[candidateTurn.indexOf(submittedInput)] ?? submittedInput;
                   inputItems = [...cleanedSaved.items, ...cleanedTurn.items];
-                  modelRequest.input = await inputWithImages(inputItems, images);
+                  modelRequest.input = await withImages(inputItems);
                   continue;
                 }
               } else if (action === "compact_overflow" && overflowCompactions < MAX_OVERFLOW_COMPACTIONS) {
@@ -539,7 +555,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
                         overflowCompactions++;
                         pendingCleanedHistory = { saved: [], turn: compactedTurn, compacted: true };
                         inputItems = compactedTurn;
-                        modelRequest.input = await inputWithImages(inputItems, images);
+                        modelRequest.input = await withImages(inputItems);
                         continue;
                       }
                     }
@@ -591,7 +607,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
               await this.sleep(this.retryDelayMs(attempt, null), request.signal);
               if (compactedInAttempt) {
                 inputItems = [...saved, ...turn];
-                modelRequest.input = await inputWithImages(inputItems, images);
+                modelRequest.input = await withImages(inputItems);
               }
               continue;
             }
@@ -1332,15 +1348,18 @@ function toModelInfo(model: CatalogModel, isDefault: boolean): ModelInfo {
   };
 }
 
+function isImageRejection(text: string): boolean {
+  return /(?:input_image|image_url|media_type|image[^\n]{0,40}(?:invalid|corrupt|unsupported|too large|could not|decode|format|dimension|pixel|data|reject)|(?:invalid|unsupported|corrupt|bad)[^\n]{0,40}(?:image|base64|vision|multimodal)|does not support[^\n]{0,40}(?:image|vision|multimodal))/i.test(
+    text,
+  );
+}
+
 export function classifyHttpFailure(
   error: ProviderHttpError,
   isApiProvider: boolean,
 ): "retry" | "strip_images" | "strip_reasoning" | "compact_overflow" | "fail" {
   if (
-    (error.status === 400 || error.status === 422) &&
-    /(?:input_image|image_url|media_type|image[^\n]{0,40}(?:invalid|corrupt|unsupported|too large|could not|decode|format|dimension|pixel|data|reject)|(?:invalid|unsupported|corrupt|bad)[^\n]{0,40}(?:image|base64|vision|multimodal)|does not support[^\n]{0,40}(?:image|vision|multimodal))/i.test(
-      error.body,
-    )
+    (error.status === 400 || error.status === 422) && isImageRejection(error.body)
   ) {
     return "strip_images";
   }

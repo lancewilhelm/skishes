@@ -55,6 +55,10 @@ if (!args.includes("--settings")) {
 }
 const file = args[args.indexOf("--settings") + 1]!;
 assert.equal(statSync(file).mode & 0o777, 0o600);
+if (args.includes("crash") || statSync(file).size > 2 * 1024 * 1024) {
+  console.error(`Error: Settings file exceeds the 2MiB limit: ${file}`);
+  process.exit(1);
+}
 const settings = JSON.parse(readFileSync(file, "utf8"));
 assert.equal(settings.fastMode, false);
 const extraBody = JSON.parse(settings.env.CLAUDE_CODE_EXTRA_BODY);
@@ -66,6 +70,25 @@ const newest = messages.at(-1).content.at(-1);
 assert.deepEqual(newest.cache_control, { type: "ephemeral" });
 delete newest.cache_control;
 assert.equal(JSON.stringify(extraBody).includes("cache_control"), false);
+if (args.includes("describe")) {
+  // Answers with what the request holds, so that tests can see which images arrived.
+  const blocks = messages.flatMap((message: { content: Array<Record<string, any>> }) => message.content);
+  const images = blocks.filter((block: { type: string }) => block.type === "image").map(({ source }: any) => ({ type: source.media_type, data: source.data }));
+  if (args.includes("damaged") && images.length) {
+    const text = "API Error: an image in the conversation could not be processed and was removed. Re-read the file with a different approach if you still need it.";
+    console.log(JSON.stringify({ type: "assistant", error: "invalid_request", message: { model: "<synthetic>", content: [{ type: "text", text }] } }));
+    process.exit(0);
+  }
+  const omitted = blocks.filter((block: { text?: string }) => block.text?.includes("attachment was omitted")).length;
+  for (const event of [
+    { type: "message_start", message: { model: "claude-fixture" } },
+    { type: "content_block_start", index: 0, content_block: { type: "text", text: JSON.stringify({ images, omitted }) } },
+    { type: "content_block_stop", index: 0 },
+    { type: "message_delta", delta: { stop_reason: "end_turn" } },
+    { type: "message_stop" },
+  ]) console.log(JSON.stringify({ type: "stream_event", event }));
+  process.exit(0);
+}
 assert(tools.some((tool: { name: string }) => tool.name === "read_file"));
 if (args.includes("api-error")) {
   // Claude Code reports an API rejection as a synthetic assistant message with an error code.
