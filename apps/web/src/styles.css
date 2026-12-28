@@ -5180,7 +5180,8 @@ button.link {
 }
 
 .mobile-scroll > .empty-note {
-  margin: 24px 20px 0;
+  margin: 8px 18px 0;
+  font-size: 15px;
 }
 
 /* The one search field (SearchField.tsx) looks like the text fields above. The selectors are a
@@ -9647,6 +9648,15 @@ button.delegation-agent-chip:focus-visible {
   }
 }
 
+@keyframes mobile-search-in {
+  from {
+    clip-path: inset(-4px 144px -4px 50%);
+  }
+  to {
+    clip-path: inset(-4px);
+  }
+}
+
 @media (max-width: 760px) {
   :root {
     --bg: #ffffff;
@@ -9716,7 +9726,7 @@ button.delegation-agent-chip:focus-visible {
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: calc(var(--safe-top) + 66px) 0 calc(max(var(--safe-bottom), 12px) + 88px);
+    padding: calc(var(--safe-top) + 66px) 0 calc(max(var(--safe-bottom), 12px) + 12px);
     scrollbar-width: none;
   }
 
@@ -9748,12 +9758,6 @@ button.delegation-agent-chip:focus-visible {
     background: linear-gradient(var(--bg) calc(100% - 20px), transparent);
   }
 
-  .mobile-fade.bottom {
-    bottom: 0;
-    height: calc(max(var(--safe-bottom), 12px) + 100px);
-    background: linear-gradient(transparent, var(--bg) 44px);
-  }
-
   .mobile-top {
     position: absolute;
     top: calc(var(--safe-top) + 8px);
@@ -9762,7 +9766,7 @@ button.delegation-agent-chip:focus-visible {
     z-index: 3;
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    gap: 4px;
     pointer-events: none;
   }
 
@@ -9776,35 +9780,20 @@ button.delegation-agent-chip:focus-visible {
     right: 0;
   }
 
-  .mobile-bottom {
-    position: absolute;
-    left: 12px;
-    right: 12px;
-    bottom: calc(max(var(--safe-bottom), 12px) + 8px);
-    z-index: 3;
-    display: flex;
-    gap: 8px;
-  }
-
-  .mobile-bottom .mobile-bar-button {
-    width: 48px;
-    height: 48px;
-  }
-
+  /* The open search field covers the top bar, and grows out of the search button. */
   .mobile-search {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 4px;
+    animation: mobile-search-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
   .mobile-search > .search-field {
     flex: 1;
+    /* As tall as the buttons, so that the bar does not move. */
+    --search-height: 44px;
   }
 
   .mobile-account {
     position: relative;
+    margin-right: auto;
   }
 
   .mobile-account-button {
@@ -10079,6 +10068,10 @@ button.delegation-agent-chip:focus-visible {
     text-transform: uppercase;
   }
 
+  .result-section:first-child h2 {
+    margin-top: 4px;
+  }
+
   .result-row {
     display: flex;
     align-items: flex-start;
@@ -10097,7 +10090,8 @@ button.delegation-agent-chip:focus-visible {
     display: grid;
     place-items: center;
     flex: none;
-    min-width: 24px;
+    /* As wide as an agent's avatar, so that the text of every section starts at one edge. */
+    min-width: 32px;
     margin-top: 1px;
     line-height: 0;
   }
@@ -10677,6 +10671,7 @@ button.delegation-agent-chip:focus-visible {
 
 @media (max-width: 760px) and (prefers-reduced-motion: reduce) {
   .mobile-spinner,
+  .mobile-search,
   .agent-sheet[open] {
     animation: none;
   }
@@ -11702,11 +11697,6 @@ button.delegation-agent-chip:focus-visible {
 /* The private space (PrivateSpace.tsx) */
 .private-space-button {
   flex-shrink: 0;
-}
-
-.mobile-top .private-space-button {
-  margin-left: auto;
-  margin-right: 4px;
 }
 
 /* In the space, the lock is a soft patch of the accent. It shows where the person is, and locks. */

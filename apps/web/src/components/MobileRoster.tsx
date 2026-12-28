@@ -1,5 +1,6 @@
 import type { AgentSummary, ThreadSummary } from "@skishes/protocol";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useFoldedAgents } from "../folded-agents.ts";
 import { useDismiss, useLongPress, useNow } from "../hooks.ts";
 import {
@@ -38,7 +39,7 @@ import { type AppReturn, MobileAgentSurface } from "./MobileAgent.tsx";
 import { PageThumbnail } from "./PageThumbnail.tsx";
 import { NewChatMenu } from "./NewChatMenu.tsx";
 import { LockScreen } from "./LockScreen.tsx";
-import { EmptyPrivateSpace, PrivateSpaceButton, usePrivateSpaceOpen, useShownAgents } from "./PrivateSpace.tsx";
+import { EmptyPrivateSpace, LeaveButton, PrivateSpaceButton, usePrivateSpaceOpen, useShownAgents } from "./PrivateSpace.tsx";
 import { SpaceLockSettings } from "./SpaceLockSettings.tsx";
 import { FoldThreads } from "./FoldThreads.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
@@ -150,16 +151,19 @@ function MobileHome({
   onOpenApp: OpenApp;
 }) {
   const agents = useStore((s) => s.agents);
+  const { inside } = useShownAgents();
   const input = useRef<HTMLInputElement>(null);
+  const searchButton = useRef<HTMLButtonElement>(null);
   const searching = surface.kind === "search";
 
   useEffect(() => {
     if (surface.kind !== "roster") void loadAllApps();
   }, [surface.kind, agents]);
 
-  const closeSearch = () => {
-    input.current?.blur();
-    onChange(ROSTER);
+  // The field has to exist and take the cursor inside the tap, or iOS does not open its keyboard.
+  const openSearch = () => {
+    flushSync(() => onChange({ kind: "search", query: "" }));
+    input.current?.focus();
   };
 
   return (
@@ -175,44 +179,46 @@ function MobileHome({
         )}
       </div>
       <div className="mobile-fade top" aria-hidden="true" />
-      <div className="mobile-fade bottom" aria-hidden="true" />
-      <div className="mobile-top">
-        <AccountMenu />
-        <PrivateSpaceButton phone />
-        <NewChatMenu className="icon-button mobile-icon-button" iconSize={20} />
-      </div>
-      <div className="mobile-bottom">
-        <button
-          type="button"
-          className="icon-button mobile-icon-button mobile-bar-button"
-          aria-label="All pages"
-          aria-pressed={surface.kind === "apps"}
-          onClick={() => onChange(surface.kind === "apps" ? ROSTER : APPS)}
-        >
-          <Icon name="app" size={21} />
-        </button>
-        <div className="mobile-search">
+      {searching ? (
+        <div className="mobile-top mobile-search" role="search">
           <SearchField
             ref={input}
             aria-label="Search"
             placeholder="Search"
             enterKeyHint="search"
-            value={searching ? surface.query : ""}
-            onFocus={() => {
-              if (!searching) onChange({ kind: "search", query: "" });
-            }}
+            value={surface.query}
             onChange={(query) => onChange({ kind: "search", query })}
             onKeyDown={(event) => {
-              if (event.key === "Escape") closeSearch();
+              if (event.key !== "Escape") return;
+              flushSync(() => onChange(ROSTER));
+              searchButton.current?.focus();
             }}
           />
-          {searching && (
-            <button type="button" className="icon-button mobile-icon-button" aria-label="Close search" onClick={closeSearch}>
-              <Icon name="close" size={16} />
-            </button>
-          )}
+          {/* The lock is the way out of the private space, so it stays while the field covers the bar. */}
+          {inside && <LeaveButton phone />}
+          <button type="button" className="icon-button mobile-icon-button" aria-label="Close search" onClick={() => onChange(ROSTER)}>
+            <Icon name="close" size={18} />
+          </button>
         </div>
-      </div>
+      ) : (
+        <div className="mobile-top">
+          <AccountMenu />
+          <button type="button" ref={searchButton} className="icon-button mobile-icon-button" aria-label="Search" onClick={openSearch}>
+            <Icon name="search" size={20} />
+          </button>
+          <button
+            type="button"
+            className="icon-button mobile-icon-button"
+            aria-label="All pages"
+            aria-pressed={surface.kind === "apps"}
+            onClick={() => onChange(surface.kind === "apps" ? ROSTER : APPS)}
+          >
+            <Icon name="app" size={20} />
+          </button>
+          <PrivateSpaceButton phone />
+          <NewChatMenu className="icon-button mobile-icon-button" iconSize={20} />
+        </div>
+      )}
     </div>
   );
 }
