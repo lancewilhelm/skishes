@@ -5707,6 +5707,14 @@ dl.access-rows dd {
   margin-top: 2px;
 }
 
+.provider .fields .provider-key-link {
+  margin: 6px 0 14px;
+}
+
+.provider-key-link a {
+  color: var(--link);
+}
+
 .endpoint-advanced .fields {
   display: flex;
   flex-direction: column;

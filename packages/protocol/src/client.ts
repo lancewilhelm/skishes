@@ -99,6 +99,7 @@ import type {
   UpdateStatus,
 } from "./updates.ts";
 import type { HostState } from "./host.ts";
+import type { ConfigureWebProvider, WebProviderId, WebSearchSettings } from "./web-search.ts";
 import type { CompactionSettings, CompactionSettingsPatch } from "./compaction.ts";
 import type { SystemPromptPatch, SystemPromptPreview, SystemPromptSettings } from "./system-prompt.ts";
 import type { TitleSettings, TitleSettingsPatch } from "./titles.ts";
@@ -152,6 +153,23 @@ export class SkishesClient {
 
   clearModelProvider(id: string): Promise<void> {
     return this.request("DELETE", `/api/harnesses/${encodeURIComponent(id)}/configuration`);
+  }
+
+  /** The host's web search providers. Only the host owner can read and change them. */
+  webSearch(): Promise<WebSearchSettings> {
+    return this.request("GET", "/api/web-search");
+  }
+
+  setWebSearchOrder(order: WebProviderId[]): Promise<WebSearchSettings> {
+    return this.request("PUT", "/api/web-search", { order });
+  }
+
+  configureWebProvider(id: WebProviderId, input: ConfigureWebProvider): Promise<WebSearchSettings> {
+    return this.request("PUT", `/api/web-search/${id}`, input);
+  }
+
+  clearWebProvider(id: WebProviderId): Promise<WebSearchSettings> {
+    return this.request("DELETE", `/api/web-search/${id}`);
   }
 
   /** Adds an OpenAI-compatible endpoint, which becomes its own provider. Returns its new ID. */

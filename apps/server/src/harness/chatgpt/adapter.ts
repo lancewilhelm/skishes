@@ -21,7 +21,7 @@ import type { StoredModelProvider } from "../../model-provider-settings.ts";
 import type { ApiModelProvider, AvailableModel } from "./api-provider.ts";
 import { sendSignedIn, type ChatGptAuth } from "./auth.ts";
 import { claudeModelId, type ClaudeSubscription } from "./claude-subscription.ts";
-import { EXA_TOOLS, isExaTool, type ExaWeb } from "./exa.ts";
+import { isWebTool, WEB_TOOLS, type WebSearch } from "../../web/web.ts";
 import {
   ANTHROPIC_IMAGE_LIMITS,
   CLAUDE_SUBSCRIPTION_IMAGE_LIMITS,
@@ -122,7 +122,7 @@ interface LoopHistory {
 
 type LoopOptions = {
   history: LoopHistory;
-  web?: ExaWeb;
+  web?: WebSearch;
   fetch?: typeof fetch;
   /** Called when a sign-in finishes, so the app can show the new status. */
   onStatusChange?: () => void;
@@ -432,7 +432,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           input: await withImages(inputItems),
           tools: [
             ...loopTools,
-            ...(web ? EXA_TOOLS : []),
+            ...(web ? WEB_TOOLS : []),
             ...route.offered.map(({ name, description, inputSchema }) => ({
               type: "function",
               name,
@@ -624,7 +624,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           const parallelReads = new Set([
             "read_file",
             "search_files",
-            ...(web ? EXA_TOOLS.map((tool) => tool.name) : []),
+            ...(web ? WEB_TOOLS.map((tool) => tool.name) : []),
             ...skishesTools.filter((tool) => tool.annotations?.readOnlyHint).map((tool) => tool.name),
             LOAD_TOOLS,
           ]);
@@ -904,7 +904,7 @@ async function runCalls(input: {
   parallelReads: ReadonlySet<string>;
   tools: ToolContext;
   request: TurnRequest;
-  web: ExaWeb | undefined;
+  web: WebSearch | undefined;
   route: ToolRoute;
 }): Promise<{ reacted: boolean }> {
   const { turn, parallelReads, tools, request, web, route } = input;
@@ -1128,7 +1128,7 @@ export function contextFullnessCue(input: {
 }
 
 /** Runs one tool call and shows it as a step, unless it is a reaction. Returns what the model reads. */
-async function runCall(call: FunctionCall, context: ToolContext, request: TurnRequest, web?: ExaWeb, route?: ToolRoute): Promise<{ output: string; failed: boolean }> {
+async function runCall(call: FunctionCall, context: ToolContext, request: TurnRequest, web?: WebSearch, route?: ToolRoute): Promise<{ output: string; failed: boolean }> {
   const args = parseArguments(call.arguments);
   const parsedArgs = typeof args === "string" ? {} : args;
   const shown = showsAsStep(call.name);
@@ -1174,7 +1174,7 @@ async function executeTool(
   args: Record<string, unknown>,
   context: ToolContext,
   skishesTools: TurnRequest["skishesTools"],
-  web: ExaWeb | undefined,
+  web: WebSearch | undefined,
   route?: ToolRoute,
 ): Promise<ToolResult & { activity?: Partial<Activity> }> {
   if (route && name === LOAD_TOOLS) return route.load(args);
@@ -1190,7 +1190,7 @@ async function executeTool(
       : `${name} is turned off for this Skish.`;
     return { output: `Error: ${detail}`, detail, failed: true };
   }
-  if (web && isExaTool(name)) {
+  if (web && isWebTool(name)) {
     try {
       if (name === "web_fetch" && Array.isArray(args.urls)) {
         const problem = await skishesTools?.webAddressProblem?.(args.urls.filter((url): url is string => typeof url === "string"));

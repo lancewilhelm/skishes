@@ -14,6 +14,7 @@ export const SETTINGS_SECTIONS = {
   mcp: "MCP servers",
   secrets: "Secrets",
   providers: "Providers",
+  webSearch: "Web search",
   people: "People",
   access: "Access",
   systemPrompt: "System prompt",

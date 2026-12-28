@@ -11,7 +11,8 @@ import {
   ProviderHttpError,
 } from "../src/harness/chatgpt/adapter.ts";
 import { ChatGptAuth } from "../src/harness/chatgpt/auth.ts";
-import { ExaWeb } from "../src/harness/chatgpt/exa.ts";
+import type { WebSearch } from "../src/web/web.ts";
+import { fakeWeb } from "./fixtures/web-search.ts";
 import { describeCall, runTool } from "../src/harness/chatgpt/tools.ts";
 import { describeSkishesTool, reasoningTitle } from "../src/harness/activities.ts";
 import type { HarnessEvent, TurnRequest } from "../src/harness/types.ts";
@@ -61,7 +62,7 @@ function setup(
     refresh_token: "refresh-1",
     id_token: jwt({ email: "sam@example.com" }),
   },
-  options: { sleep?: (ms: number, signal: AbortSignal) => Promise<void>; web?: ExaWeb } = {},
+  options: { sleep?: (ms: number, signal: AbortSignal) => Promise<void>; web?: WebSearch } = {},
 ) {
   const dir = tempHome();
   const file = join(dir, "auth", "chatgpt.json");
@@ -1346,7 +1347,7 @@ describe("Skishes' agent loop tools", () => {
   });
 
   test("records what a turn read on the web, so that a memory save that repeats it becomes a proposal", async () => {
-    const web = new ExaWeb({
+    const web = fakeWeb({
       fetch: Object.assign(
         async () => Response.json({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "Title: Library hours\nURL: https://library.example/hours" }] } }),
         { preconnect: fetch.preconnect },
@@ -1372,7 +1373,7 @@ describe("Skishes' agent loop tools", () => {
 
   test("opens a web address only when Skishes finds no problem with it", async () => {
     let fetched = 0;
-    const web = new ExaWeb({ fetch: Object.assign(async () => {
+    const web = fakeWeb({ fetch: Object.assign(async () => {
       fetched += 1;
       return Response.json({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text: "A page" }] } });
     }, { preconnect: fetch.preconnect }) });
