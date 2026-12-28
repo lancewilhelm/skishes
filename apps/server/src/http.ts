@@ -14,6 +14,7 @@ import {
   isEndpointId,
   isFontPreference,
   isLocalSpeechVoice,
+  type WebProviderId,
   isSpeechEngine,
   isVoiceInterruption,
   CONFETTI_INTENSITY,
@@ -89,6 +90,8 @@ import { McpAuthError, type McpServer } from "./mcp/server.ts";
 import type { MemoryBackend } from "./memory.ts";
 import type { ConnectionService } from "./messaging/connections.ts";
 import type { ModelEndpoints } from "./model-endpoints.ts";
+import { isWebProviderId, type WebSearchConfig } from "./web/settings.ts";
+import type { WebSearch } from "./web/web.ts";
 import { isModelProviderId, ModelProviderInputError, type ModelProviderSettings } from "./model-provider-settings.ts";
 import { openRealFile } from "./pinned-fs.ts";
 import type { GoogleAccount } from "./plugins/google.ts";
@@ -119,6 +122,8 @@ interface HttpOptions {
   deleteAgent: (personId: string, agentId: string) => Promise<void>;
   providerSettings: ModelProviderSettings;
   endpoints: ModelEndpoints;
+  webSearch: WebSearch;
+  webConfig: WebSearchConfig;
   hostname: string;
   port: number;
   /** Optional canonical external origin (such as https://mac-mini.tail12345.ts.net). */
@@ -1462,7 +1467,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/model-endpoints": {
       POST: api(async (req, _server, ctx) => {
         const body = await readJson(req);
-        ownerForModelProviders(ctx);
+        ownerForProviders(ctx, "model providers");
         return json(options.endpoints.add(body), 201);
       }),
     },
@@ -1471,6 +1476,33 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const id = modelProviderForEdit(ctx, req.params.id!);
         if (!isEndpointId(id)) throw new ChatError(400, "Only an endpoint can be removed.");
         return json(options.endpoints.remove(id));
+      }),
+    },
+    "/api/web-search": {
+      GET: api((_req, _server, ctx) => {
+        if (ctx.person.role !== "owner") throw new AuthError(403, "Only the host owner can see the web search settings.");
+        return json(options.webSearch.settings());
+      }),
+      PUT: api(async (req, _server, ctx) => {
+        const body = await readJson(req);
+        ownerForProviders(ctx, "web search");
+        options.webConfig.setOrder(body.order);
+        return json(options.webSearch.settings());
+      }),
+    },
+    "/api/web-search/:id": {
+      PUT: api(async (req, _server, ctx) => {
+        const body = await readJson(req);
+        const id = webProviderForEdit(ctx, req.params.id!);
+        options.webConfig.configure(id, body);
+        options.webSearch.forgetProblem(id);
+        return json(options.webSearch.settings());
+      }),
+      DELETE: api((req, _server, ctx) => {
+        const id = webProviderForEdit(ctx, req.params.id!);
+        options.webConfig.clear(id);
+        options.webSearch.forgetProblem(id);
+        return json(options.webSearch.settings());
       }),
     },
     "/api/search/messages": {
@@ -1834,14 +1866,20 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     bus.publish({ type: "preferences.changed", preferences }, personId);
   }
 
-  function ownerForModelProviders(ctx: AuthContext): void {
+  function ownerForProviders(ctx: AuthContext, what: string): void {
     if (ctx.person.role !== "owner" || ctx.sessionId === null) {
-      throw new AuthError(403, "Sign in as the host owner to configure model providers.");
+      throw new AuthError(403, `Sign in as the host owner to configure ${what}.`);
     }
   }
 
+  function webProviderForEdit(ctx: AuthContext, id: string): WebProviderId {
+    ownerForProviders(ctx, "web search");
+    if (!isWebProviderId(id)) throw new ChatError(404, "That web search provider is unavailable.");
+    return id;
+  }
+
   function modelProviderForEdit(ctx: AuthContext, id: string): string {
-    ownerForModelProviders(ctx);
+    ownerForProviders(ctx, "model providers");
     if (!(isModelProviderId(id) || isEndpointId(id)) || !options.harnesses.has(id)) throw new ChatError(404, "That model provider is unavailable.");
     return id;
   }

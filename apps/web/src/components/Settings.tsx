@@ -78,6 +78,8 @@ import { copyText } from "../clipboard.ts";
 import { Field } from "./Field.tsx";
 import { PhoneSettings } from "./PhoneSettings.tsx";
 import { formatDate } from "../dates.ts";
+import { ProviderPasswordNote } from "./ProviderPasswordNote.tsx";
+import { WebSearchPane } from "./WebSearchPane.tsx";
 import { SectionActions, SettingsHead } from "./SettingsHead.tsx";
 import { EmptyState, Loading } from "./EmptyState.tsx";
 
@@ -131,6 +133,7 @@ const GROUPS: SectionGroup[] = [
     owner: true,
     items: [
       { id: "providers", icon: "plug", keywords: "chatgpt claude openai api key local models sign in" },
+      { id: "webSearch", icon: "globe", keywords: "exa firecrawl api key internet pages self-hosted" },
       { id: "people", icon: "users", keywords: "household members invite reset mcp access" },
       { id: "access", icon: "shield", keywords: "host access commands mcp local command servers" },
       { id: "systemPrompt", icon: "edit", keywords: "instructions prompt guidance model behavior" },
@@ -194,6 +197,7 @@ export function Settings({ view }: { view: SettingsView }) {
       {activeSection === "mcp" && <div className="integrations-pane"><McpConnectionSettings isOwner={isOwner} /></div>}
       {activeSection === "secrets" && <SecretsPane />}
       {activeSection === "providers" && isOwner && <ProvidersPane />}
+      {activeSection === "webSearch" && isOwner && <WebSearchPane />}
       {activeSection === "people" && isOwner && <PeoplePane />}
       {activeSection === "access" && isOwner && <AccessPane />}
       {activeSection === "systemPrompt" && isOwner && <SystemPromptPane />}
@@ -406,17 +410,6 @@ function PasteCodeForm({ harness, login, onRestart, onCancel }: {
           : <button type="submit" className="button primary" disabled={busy}>{busy ? "Checking…" : "Finish sign-in"}</button>}
       </div>
     </form>
-  );
-}
-
-/** The note that stands in for provider settings until the host owner has a password. */
-function ProviderPasswordNote() {
-  return (
-    <p className="field-note">
-      Set a password on{" "}
-      <button type="button" className="link" onClick={() => openYou()}>your profile</button>
-      {" "}to configure providers.
-    </p>
   );
 }
 

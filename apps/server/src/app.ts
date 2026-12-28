@@ -29,7 +29,10 @@ import { ApiModelProvider } from "./harness/chatgpt/api-provider.ts";
 import { ClaudeSubscription } from "./harness/chatgpt/claude-subscription.ts";
 import { ChatGptLoopAdapter } from "./harness/chatgpt/adapter.ts";
 import { ChatGptAuth } from "./harness/chatgpt/auth.ts";
-import { ExaWeb } from "./harness/chatgpt/exa.ts";
+import { ExaProvider } from "./web/exa.ts";
+import { FirecrawlProvider } from "./web/firecrawl.ts";
+import { WebSearchConfig } from "./web/settings.ts";
+import { WebSearch } from "./web/web.ts";
 import { ChatGptImageGen } from "./harness/chatgpt/image-gen.ts";
 import { FakeHarness } from "./harness/fake.ts";
 import { moveRetiredAssignments } from "./harness/retired.ts";
@@ -228,12 +231,30 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     ...(options.chatgptImageFetch ? { fetch: options.chatgptImageFetch } : {}),
   });
   const providerSettings = new ModelProviderSettings(`${dirname(paths.chatgptAuth)}/providers.json`);
+  const webConfig = new WebSearchConfig(`${dirname(paths.chatgptAuth)}/web-search.json`);
+  try {
+    webConfig.adoptExaKey(secrets);
+  } catch (error) {
+    // An unreadable file must not stop the host. Web search reports it when an agent uses it.
+    console.error(error);
+  }
+  const web = new WebSearch({
+    config: webConfig,
+    providers: {
+      exa: new ExaProvider({
+        apiKey: () => webConfig.get("exa").apiKey ?? null,
+        ...(options.exaTestEndpoint ? { testEndpoint: options.exaTestEndpoint } : {}),
+      }),
+      firecrawl: new FirecrawlProvider({ settings: () => webConfig.get("firecrawl") }),
+    },
+    onProblem: (message) => log.record("warn", "web search", message),
+  });
   const commandAccess = (personId: string) => readCommandAccess(paths.people, personId);
   const loopOptions = {
     history: store,
     commandAccess,
     runScopes,
-    web: new ExaWeb({ apiKey: () => secrets.getValue("exa.api_key", DEFAULT_PERSON_ID), testEndpoint: options.exaTestEndpoint }),
+    web,
     sandbox: scriptRunner,
   };
   /** The harness for a named API provider or an OpenAI-compatible endpoint. */
@@ -558,6 +579,8 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
   const server = startHttp({
     providerSettings,
     endpoints,
+    webSearch: web,
+    webConfig,
     hostname: options.hostname,
     port: options.port,
     publicUrl,

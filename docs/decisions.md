@@ -3,6 +3,22 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-27. Web search has a second provider, and a failed search says why
+
+**The host owner sets up Exa and Firecrawl under Settings → Web search, and Skishes asks the next one when
+one fails.** Searches failed with "Exa could not complete the web request" when the host had used up Exa's free
+limit. Exa sends that limit as a successful response with an error inside, and Skishes had discarded the text.
+
+- **An error names its cause:** the limit, a refused key, no credits, or a site that the provider cannot read. When only
+  Exa's free service is left, it also tells the agent to point the person to the setting instead of trying again.
+- **Fallback is per page.** Exa can read some pages of a request and not others, so only the others go on.
+- **The order is also the list of who is contacted.** "Only Firecrawl" exists because someone with their own server may
+  not want searches to leave for Exa. Until the owner chooses, their own accounts come before the free service.
+- **Firecrawl can be the owner's own server.** That server is inside the home network, so Skishes first checks that a
+  page's address is public. Pages read through Firecrawl are not stored in its shared cache.
+- **The keys left Settings → Secrets,** where a person had to know the name `exa.api_key` and where agents can list names.
+- **This does not open Reddit.** On this date Reddit refused Exa, plain requests, and a clean headless browser.
+
 ## 2026-12-27. A Skish can have its own context window, and small local models are summarized in time
 
 **A Skish that uses an endpoint has an optional context window in its settings, beside its model. Skishes also reads the size from
