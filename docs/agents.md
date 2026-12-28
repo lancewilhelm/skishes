@@ -249,10 +249,27 @@ first. A server that loads models on demand, such as llama-swap, can take a minu
 answer the first message, and Skishes waits for it. Skishes saves API keys on the host and uses
 them only for requests to that provider.
 
-Skishes uses Exa to search the web and read public pages. Skishes sends the search
-queries and page URLs to Exa. The tools work even when the agent's command sandbox is
-offline. The free service works without a key. To use your Exa plan's limits, save an
-API key as `exa.api_key` under **Settings → Secrets** in the host owner's account.
+Skishes searches the web and reads public pages with Exa, Firecrawl, or both. It sends them the
+search queries and page URLs of every Skish on the host, also of private ones. The tools work even
+when the agent's command sandbox is offline. The host owner sets them up under
+**Settings → Web search**, after setting a password:
+
+- **Exa** works without a key, but its free service has a low limit that the whole host shares. A
+  key gives the host the limits of your own Exa plan.
+- **Firecrawl** needs a key, or the address of your own Firecrawl server, such as
+  `http://127.0.0.1:3002`. Your own server reads only pages on the public internet, so an agent
+  cannot use it to reach your home network. See
+  [Firecrawl's guide](https://docs.firecrawl.dev/contributing/self-host).
+- **Search with** sets which one Skishes asks first. When the first one fails, Skishes asks the
+  next. For pages, it passes on only those that the first one could not read. **Only Firecrawl**
+  and **Only Exa** never contact the other one. Until you choose, a provider that you set up comes
+  before Exa's free service.
+
+A card shows the last problem with an account or a server, such as a refused key, until a request
+works again. The same problem is in **Settings → Logs**, without the search or the address. Some
+sites, such as Reddit, refuse services like these, and then the Skish says that it could not read
+the page. The keys are in `auth/web-search.json`, where agents cannot name them. A key that you
+saved earlier as the secret `exa.api_key` moves there when Skishes starts.
 
 Attach a PNG, JPEG, WebP, or non-animated GIF in the composer to ask **ChatGPT**
 about the image itself. Each model request includes up to eight images and 20 MiB of image

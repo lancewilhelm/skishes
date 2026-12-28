@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { builtInToolOf, builtInToolsForAgent } from "@skishes/protocol";
 import { TOOLS } from "../src/harness/chatgpt/tools.ts";
-import { EXA_TOOLS } from "../src/harness/chatgpt/exa.ts";
+import { WEB_TOOLS } from "../src/web/web.ts";
 import { browserClient } from "./fixtures/browser-client.ts";
 import { callTool } from "./fixtures/skishes-tools.ts";
 import { GateHarness, testHosts } from "./fixtures/test-app.ts";
@@ -15,7 +15,7 @@ const readSettings = (home: string) => JSON.parse(readFileSync(settingsFile(home
 
 describe("built-in tool switches", () => {
   test("every tool of the loop belongs to a switch", () => {
-    expect([...TOOLS, ...EXA_TOOLS].filter((tool) => builtInToolOf(tool.name) === null).map((tool) => tool.name)).toEqual([]);
+    expect([...TOOLS, ...WEB_TOOLS].filter((tool) => builtInToolOf(tool.name) === null).map((tool) => tool.name)).toEqual([]);
   });
 
   test("only a signed-in person turns them off and on, and agent.json keeps only the tools that are off", async () => {

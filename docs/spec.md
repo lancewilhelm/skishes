@@ -1545,9 +1545,11 @@ Skishes runs every agent through its own loop. See [decisions.md](decisions.md).
    native tools. The host passes the current turn directly to the tool service, which
    enforces permissions and approvals. A tool that asks
    for approval or a secret pauses the answer until the person responds or stops the turn.
-4. **Web, images, and long threads.** Done. Web search and page reading use Exa's free hosted
-   service. The host owner can save `exa.api_key` in Settings → Secrets to use their
-   Exa plan. This works independently of the command sandbox's network setting.
+4. **Web, images, and long threads.** Done. Web search and page reading use the
+   host owner's providers in Settings → Web search: Exa, which has a free service without a key,
+   and Firecrawl, with a key or on the owner's own server. Skishes asks them in the owner's order
+   and passes on only what the one before could not answer. It never contacts a provider that is
+   not in the order. This works independently of the command sandbox's network setting.
    Image uploads go to the model as image input. The host makes a smaller WebP copy of an image
    that is too large for the provider, for that request only: over 5 MiB, or over 350 KB on Claude
    Subscription. When the host is signed in to ChatGPT,

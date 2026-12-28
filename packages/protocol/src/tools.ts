@@ -330,7 +330,7 @@ export function builtInToolsForAgent(agent: {
     {
       id: "web",
       name: "Web search and page reading",
-      description: "Sends search queries and page addresses to Exa.",
+      description: "Sends search queries and page addresses to the host's web search provider, which is Exa or Firecrawl.",
       names: BUILT_IN_TOOL_NAMES.web,
       status: "enabled",
       statusLabel: "On",
