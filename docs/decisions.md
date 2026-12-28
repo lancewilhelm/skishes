@@ -3,6 +3,19 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-27. Search on a phone is an icon in the top bar
+
+**The phone's list no longer has a bar at the bottom. Search is an icon at the top that opens a field across the top
+bar, and All pages moved up beside it.** The search field sat at the bottom of the screen, where a chat has its
+message box, and people took it for one.
+
+- **The bottom of the screen now only means "write a message".** An icon at the bottom that opened the field in place
+  lost, because the open field would still have been where the message box goes.
+- **A field at the head of the list also lost.** It was easy to notice, but it pushed the list down, scrolled out
+  of reach, and was still a text box on the first screen.
+- **The cost is a longer reach for the thumb,** and five icons in the top bar.
+- **In the private space, the lock stays beside the open field,** because it is the way out.
+
 ## 2026-12-27. A Skish can have its own context window, and small local models are summarized in time
 
 **A Skish that uses an endpoint has an optional context window in its settings, beside its model. Skishes also reads the size from

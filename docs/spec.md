@@ -544,9 +544,11 @@ through the host's proxy, with the person's local-network grants.
   the thread that it is working on or its latest message. Each row has the same status dot
   as the sidebar, and an amber badge on the avatar shows that the agent waits for the
   person. The top bar holds the account menu behind a Settings icon (the person's name, which
-  opens the You page, then Settings, a ready update, and Sign out) and `+` for **New Skish**. The bottom bar holds **All apps**, a
-  grid of every agent's apps with the newest first, and **Search**. Search finds the same results as
-  the desktop search window, described above. The roster, All apps, and Search share the root address `/`, so the
+  opens the You page, then Settings, a ready update, and Sign out), a **Search** icon, **All pages**, which is a
+  grid of every agent's pages with the newest first, the private space's lock, and `+` for **New Skish**.
+  Nothing sits at the bottom of the screen, because that is the place of the message box in a chat.
+  Search opens a field across the top bar and finds the same results as
+  the desktop search window, described above. In the private space, the lock stays beside the field. The roster, All pages, and Search share the root address `/`, so the
   browser's back gesture from an agent returns to them.
   - **An agent's page** has a floating header. **Back to Skishes** shows how many other
     agents have a status dot or a running thread. The agent's avatar and name, and the
@@ -555,7 +557,7 @@ through the host's proxy, with the person's local-network grants.
     Schedules, and Artifacts pages. A thread's header has **Back to threads**,
     the title, and the ⋯ menu, and one opened from its row on the roster has **Back to
     Skishes** instead. An app's header has a way back, its name, and **Chat**,
-    **Source**, and **History**. An app opened from All apps or Search goes back there.
+    **Source**, and **History**. An app opened from All pages or Search goes back there.
   - **The message box** floats over the conversation, with `+` to attach a file. A picture
     that is attached, pasted, or dropped shows as a small preview in the box until it is sent,
     and any other file shows its name and size. In a
