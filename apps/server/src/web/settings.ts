@@ -4,6 +4,8 @@ import { SecretError, SecretStore } from "../secrets.ts";
 interface StoredWebProvider {
   apiKey?: string;
   baseUrl?: string;
+  /** This computer only: whether the owner turned it on. */
+  on?: true;
 }
 
 const ORDER_KEY = "order";
@@ -27,8 +29,8 @@ export class WebSearchConfig {
 
   isReady(id: WebProviderId): boolean {
     if (id === "exa") return true;
-    const { apiKey, baseUrl } = this.get(id);
-    return Boolean(apiKey || baseUrl);
+    const { apiKey, baseUrl, on } = this.get(id);
+    return Boolean(apiKey || baseUrl || on);
   }
 
   configure(id: WebProviderId, input: Record<string, unknown>): void {
@@ -39,6 +41,15 @@ export class WebSearchConfig {
     const apiKey = readKey(input.apiKey) ?? (baseUrl === current.baseUrl ? current.apiKey : undefined);
     if (!apiKey && !baseUrl) throw new SecretError(400, `Enter the ${WEB_PROVIDER_LABELS[id]} API key${id === "firecrawl" ? " or your server's address" : ""}.`);
     this.records.set({ key: id, value: JSON.stringify({ ...(apiKey ? { apiKey } : {}), ...(baseUrl ? { baseUrl } : {}) }) });
+  }
+
+  /** Turns this computer on or off. When the owner had chosen an order without it, it goes first. */
+  useLocal(use: boolean): void {
+    if (this.isReady("local") === use) return;
+    if (!use) return void this.records.delete("local");
+    this.records.set({ key: "local", value: JSON.stringify({ on: true }) });
+    const saved = this.records.getValue(ORDER_KEY);
+    if (saved && !saved.includes('"local"')) this.setOrder(["local", ...this.order().filter((id) => id !== "local")]);
   }
 
   /** Forgets a provider's settings. Firecrawl also leaves the order, so that nobody is left without a provider. */

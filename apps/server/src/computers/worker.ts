@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { startCommandRelay } from "../command-relay.ts";
+import { cdp, waitFor } from "./cdp.ts";
 import { readComputerAction, type ComputerAction } from "./actions.ts";
 
 const CONTROL = "/run/skishes-computer";
@@ -7,39 +8,6 @@ const PROFILE = "/home/skishes/chromium";
 const DISPLAY = ":99";
 const PORT_FILE = `${PROFILE}/DevToolsActivePort`;
 const PROXY_PORT = 3128;
-
-async function waitFor(read: () => Promise<string>, exited: () => boolean): Promise<string> {
-  const until = Date.now() + 12_000;
-  while (!exited() && Date.now() < until) {
-    const result = await read().catch(() => "");
-    if (result) return result;
-    await Bun.sleep(80);
-  }
-  throw new Error("The virtual display or Chromium could not start.");
-}
-
-/** Talks only to the Chromium CDP endpoint inside this computer's network namespace. */
-async function cdp(
-  endpoint: string, method: string, params: Record<string, unknown>, signal: AbortSignal,
-): Promise<Record<string, unknown>> {
-  signal.throwIfAborted();
-  const ws = new WebSocket(endpoint);
-  const lifetime = new AbortController();
-  return await new Promise<Record<string, unknown>>((resolve, reject) => {
-    const fail = () => reject(new Error("Chromium did not answer the computer action."));
-    const abort = () => reject(signal.reason);
-    signal.addEventListener("abort", abort, { once: true, signal: lifetime.signal });
-    ws.addEventListener("open", () => ws.send(JSON.stringify({ id: 1, method, params })), { once: true });
-    ws.addEventListener("error", fail, { once: true });
-    ws.addEventListener("close", fail, { once: true });
-    ws.addEventListener("message", (event) => {
-      const message = JSON.parse(String(event.data));
-      if (message.id !== 1) return;
-      if (message.error) reject(new Error(String(message.error.message ?? "Chromium could not perform the action.")));
-      else resolve(message.result ?? {});
-    });
-  }).finally(() => { lifetime.abort(); ws.close(); });
-}
 
 const INTERACTIVE_ELEMENTS = String.raw`
   const controls = () => [...document.querySelectorAll('a[href], button, input:not([type=file]):not([type=password]), textarea, [role=button]')]

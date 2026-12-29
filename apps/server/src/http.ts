@@ -90,6 +90,7 @@ import { McpAuthError, type McpServer } from "./mcp/server.ts";
 import type { MemoryBackend } from "./memory.ts";
 import type { ConnectionService } from "./messaging/connections.ts";
 import type { ModelEndpoints } from "./model-endpoints.ts";
+import type { LocalSearchServer } from "./web/local-search.ts";
 import { isWebProviderId, type WebSearchConfig } from "./web/settings.ts";
 import type { WebSearch } from "./web/web.ts";
 import { isModelProviderId, ModelProviderInputError, type ModelProviderSettings } from "./model-provider-settings.ts";
@@ -125,6 +126,7 @@ interface HttpOptions {
   endpoints: ModelEndpoints;
   webSearch: WebSearch;
   webConfig: WebSearchConfig;
+  localSearch: LocalSearchServer;
   hostname: string;
   port: number;
   /** Optional canonical external origin (such as https://mac-mini.tail12345.ts.net). */
@@ -1513,6 +1515,19 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return json(options.webSearch.settings());
       }),
     },
+    "/api/web-search/local/server": {
+      POST: api(async (req, _server, ctx) => {
+        const { action } = await readJson(req);
+        ownerForProviders(ctx, "web search");
+        if (action === "start") options.localSearch.start();
+        else if (action === "cancel") await options.localSearch.cancel();
+        else if (action === "stop") await options.localSearch.stop();
+        else if (action === "remove") await options.localSearch.remove();
+        else throw new ChatError(400, "Choose start, cancel, stop, or remove.");
+        options.webSearch.forgetProblem("local");
+        return json(options.webSearch.settings());
+      }),
+    },
     "/api/search/messages": {
       GET: api((req, _server, ctx) => {
         const params = new URL(req.url).searchParams;
@@ -1887,7 +1902,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
 
   function webProviderForEdit(ctx: AuthContext, id: string): WebProviderId {
     ownerForProviders(ctx, "web search");
-    if (!isWebProviderId(id)) throw new ChatError(404, "That web search provider is unavailable.");
+    if (!isWebProviderId(id) || id === "local") throw new ChatError(404, "That web search provider is unavailable.");
     return id;
   }
 

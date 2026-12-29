@@ -1548,8 +1548,10 @@ Skishes runs every agent through its own loop. See [decisions.md](decisions.md).
    enforces permissions and approvals. A tool that asks
    for approval or a secret pauses the answer until the person responds or stops the turn.
 4. **Web, images, and long threads.** Done. Web search and page reading use the
-   host owner's providers in Settings → Web search: Exa, which has a free service without a key,
-   and Firecrawl, with a key or on the owner's own server. Skishes asks them in the owner's order
+   host owner's providers in Settings → Web search: this computer, Exa, which has a free service without a key,
+   and Firecrawl, with a key or on the owner's own server. This computer searches with a SearXNG server that Skishes
+   installs and runs in Podman on a Linux host. It reads a page with a plain request first, and in a headless Chromium
+   inside bubblewrap when the page needs its scripts to run. Both reach only public addresses. Skishes asks them in the owner's order
    and passes on only what the one before could not answer. It never contacts a provider that is
    not in the order. This works independently of the command sandbox's network setting.
    Image uploads go to the model as image input. The host makes a smaller WebP copy of an image

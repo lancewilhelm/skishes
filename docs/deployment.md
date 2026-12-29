@@ -24,6 +24,7 @@ different folder, for example on a server's data disk.
 | `logs/skishes.log` | Output of the host when it runs as a service (`skishes service install`) | Skishes |
 | `logs/host.jsonl` and `logs/host.1.jsonl` | The host log, which the owner reads under **Settings → Logs**. Skishes keeps about the last 2 MB. | Skishes |
 | `speech/` | Installed local speech models, Python environment, and setup log | Skishes |
+| `searxng/installed.json` | Which version of the search server is installed on this computer. Podman keeps the server itself. | Skishes |
 | `updates/` | A downloaded update while Skishes installs it | Skishes |
 | `backups/before-<version>/skishes.db` | A copy of the database made just before updating to that version. Skishes keeps the newest 5 by default. See [Backups from before updates](#backups-from-before-updates). | Skishes |
 | `bin/skishes` | Executable shim placed on `PATH` during scheduled workspace script runs | Skishes |
@@ -332,6 +333,33 @@ then have Computer enabled in its [Tools settings](agents.md#agent-computers).
 Turning Labs off stops the browser and keeps the agent grants, packages, and profiles
 for the next time you enable it. An installation that you already requested can finish.
 The first run that uses the tool starts the browser.
+
+#### Web search on this computer
+
+A Linux host can search the web without an account, through its own [SearXNG](https://docs.searxng.org/) server. Install
+[Podman](https://podman.io/docs/installation) 5 or newer with its `passt` package, then open **Settings → Web search**
+and choose **Install** under **This computer**. This needs no administrator access, but the account that runs Skishes must
+be an ordinary one with ranges in `/etc/subuid` and `/etc/subgid`, which most distributions add by themselves. Docker is
+not used, because access to it is as good as administrator access.
+
+The server takes about 300 MB of disk space and 120 MB of memory. It asks Bing, DuckDuckGo, Mojeek, and Yahoo. Some of
+them block a computer for a while after many searches, and the others then go on answering.
+
+Skishes reads the pages itself, with a plain request. When a page needs its scripts to run, it opens the page in a
+Chromium that runs only for that page. This needs Chromium or Chrome and `bubblewrap`. Without them, Skishes passes such
+pages to the next provider. It also passes on PDF files.
+
+- **The server starts and stops with Skishes,** and is ready after a few seconds. Until then, searches go to the next
+  provider that is turned on. It keeps no data between starts.
+- **Only this computer can reach it,** on a new port at each start. The server and the browser can reach the public internet, but not
+  your home network or this computer.
+- **Websites and search engines see this computer's internet address.**
+- **Skishes downloads only when you choose Install or Update.** It fixes the exact version of the server. When a newer
+  Skishes has another version, the installed one goes on running and **Update** appears in the settings.
+- **Stop** keeps the files. **Remove** deletes them.
+
+If it cannot start, the card and **Settings → Logs** show Podman's message. `podman pod ps` lists the server as
+`skishes-search-<id>`, and `podman logs skishes-search-<id>-searxng` shows its own messages.
 
 ### Unraid (Planned)
 

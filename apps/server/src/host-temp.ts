@@ -4,7 +4,7 @@ import { join } from "node:path";
 let root: string | undefined;
 
 /**
- * The folder that holds this host's temporary folders: turns, script runs, proxies, and computers.
+ * The folder that holds this host's temporary folders: turns, script runs, proxies, computers, and pages.
  * They share one parent, so that one rule keeps a limited host command out of all of them, also
  * those that start after it. The path is short, because macOS limits the length of a socket's path.
  */
@@ -16,6 +16,6 @@ export function hostTempRoot(): string {
 }
 
 /** Makes a temporary folder outside every folder that an agent can write. The caller deletes it. */
-export function makeHostTemp(kind: "turn" | "job" | "proxy" | "computer"): string {
+export function makeHostTemp(kind: "turn" | "job" | "proxy" | "computer" | "page"): string {
   return mkdtempSync(join(hostTempRoot(), `${kind}-`));
 }

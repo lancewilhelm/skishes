@@ -3,6 +3,30 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-29. Skishes can search the web and read pages from its own computer
+
+**On a Linux host, the owner can install SearXNG from Settings → Web search. Skishes runs it in Podman for searches and reads
+pages itself. Exa and Firecrawl stay as choices.**
+
+- **SearXNG and our own reader, not a Firecrawl server.** We first built an installer for Firecrawl. It needed six containers,
+  3.5 GB of disk space, and 1.2 GB of memory, and SearXNG did its searches anyway. SearXNG alone takes about 300 MB and 120 MB.
+- **A plain request first, a browser second.** Most of the 12 pages in our trial needed only a request. A page with little
+  text, or one that refuses the request, opens in the Chromium that Agent computers already use, once, with an empty profile.
+- **Two dependencies, `defuddle` and `linkedom`.** They find the main text of a page and turn it into Markdown without a browser.
+  They run in a process of their own, which Skishes can stop when a page is too much for them.
+- **Four engines: Bing, DuckDuckGo, Mojeek, and Yahoo.** SearXNG turns most engines off by default, which left only DuckDuckGo, and
+  it asked for a CAPTCHA after about four searches. With four, each of 30 searches in a row had results, although DuckDuckGo
+  and later Mojeek blocked us.
+- **Podman without administrator access, not Docker.** Membership of Docker's group is as good as root.
+- **Neither part can reach the home network.** The pod's first container replaces its routes, so that only public addresses are left,
+  and nothing starts if that fails. The reader checks each address and each redirect.
+- **A fixed version.** The image is named by digest in `searxng-pod.ts`. Only Install and Update download it, so the server
+  adds no update check of its own.
+- **It lives as long as Skishes.** It keeps no data, so each start is a new pod with a new port and secret, and a restart
+  after a crash replaces whatever is left.
+- **Reddit is still closed.** It shows our browser a check for people. Searches with `site:reddit.com` find threads with short
+  excerpts, so the error tells the Skish to do that. Skishes does not try to get past the check.
+
 ## 2026-12-29. A private Skish keeps its files in its vault
 
 **A private Skish can create, read, change, and search files, such as a journal. The files are rows of its encrypted
