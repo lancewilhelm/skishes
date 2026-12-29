@@ -1059,6 +1059,11 @@ export interface AgentSummary {
   skillPermission: SkillPermission | null;
   /** Whether the agent asks before it opens a web address of its own making, or null to follow the person's preference. */
   webPermission: WebPermission | null;
+  /**
+   * Whether the agent saves tasks, prompts, and instructions for the person's other agents without a card in a chat
+   * that read outside content. Scripts and new access still ask. Defaults to false.
+   */
+  newWorkAllowed?: boolean;
   /** Whether commands that the agent runs can use the network. */
   network: boolean;
   /** Which of Skishes' own web, shell, and file tools the agent has. */
@@ -1106,6 +1111,8 @@ export interface AgentFields {
   skillPermission?: SkillPermission | null;
   /** The agent's own tools cannot change it. Null follows the person's preference. */
   webPermission?: WebPermission | null;
+  /** The agent's own tools cannot change it. */
+  newWorkAllowed?: boolean;
   /** The voice for local voice calls. A new agent without one uses Alba. */
   voice?: LocalSpeechVoice;
   /** Whether it may send notifications. Until the person chooses, a private Skish sends none and any other Skish does. */

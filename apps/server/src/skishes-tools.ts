@@ -1716,14 +1716,30 @@ export class SkishesTools {
     run: RunContext,
     doneKey: string,
     reason: string,
-    request: { toolName: ToolName; title: string; summary: string; details: ApprovalDetailRow[] },
+    request: { toolName: ToolName; title: string; summary: string; details: ApprovalDetailRow[]; always?: ApprovalAlwaysOption[] },
   ): Promise<Record<string, unknown> | null> {
     const decision = await this.deps.requests.requestApproval(run, request);
     if (decision.decision !== "approved") {
       return { [doneKey]: false, approved: false, decision: decision.decision, reason: decision.note ?? reason };
     }
     this.requireToolAccess(run, request.toolName);
+    if (decision.always === NEW_WORK_OPTION) this.rememberNewWork(run);
     return null;
+  }
+
+  /** Whether the person lets this agent give their other agents new work without a card, in a chat that read outside content. */
+  private mayAddNewWork(run: RunContext): boolean {
+    return this.deps.agents.list(run.personId).find((agent) => agent.id === run.agentId)?.newWorkAllowed === true;
+  }
+
+  /** Saves the choice that the person made on a card, and approves the waiting cards that offered the same choice. */
+  private rememberNewWork(run: RunContext): void {
+    this.deps.agents.update(run.agentId, { newWorkAllowed: true }, run.personId);
+    this.deps.bus.publish({ type: "agents.changed" }, run.personId);
+    for (const toolName of ["fleet_save_task", "update_agent"]) {
+      this.deps.requests.approveWaiting(toolName, (other, options) =>
+        other.personId === run.personId && other.agentId === run.agentId && options.includes(NEW_WORK_OPTION));
+    }
   }
 
   private async handleMcpConnect(run: RunContext, args: ToolArguments): Promise<Record<string, unknown>> {
@@ -3165,7 +3181,9 @@ export class SkishesTools {
     const input = parseCreateTaskArgs(args);
     const fields = this.deps.scheduler.validateCreateTask(agentId, input, Date.now(), run.personId);
 
-    const asks = run.trigger !== "chat" || this.outsideReads(run).length > 0;
+    // A script runs commands with nobody there, so it always asks.
+    const coverable = run.trigger === "chat" && agentId !== run.agentId && !fields.script;
+    const asks = run.trigger !== "chat" || (this.outsideReads(run).length > 0 && !(coverable && this.mayAddNewWork(run)));
     if (asks) {
       const refused = await this.approve(run, "created", "The person did not approve creating this scheduled task.", {
         toolName: "fleet_save_task",
@@ -3177,6 +3195,7 @@ export class SkishesTools {
           ...(input.reporting ? [{ label: "Reporting", value: input.reporting }] : []),
           ...this.outsideRow(run),
         ],
+        ...(coverable ? { always: newWorkAlwaysOptions(this.agentById(run.agentId, run.personId).name) } : {}),
       });
       if (refused) return refused;
       this.deps.scheduler.validateCreateTask(agentId, input, Date.now(), run.personId);
@@ -3203,13 +3222,16 @@ export class SkishesTools {
     }
     const next = { ...this.deps.scheduler.validateUpdateTask(taskId, patch, Date.now(), run.personId), reporting: patch.reporting };
 
-    const asks = run.trigger !== "chat" || (changesTaskWork(existing, next) && this.outsideReads(run).length > 0);
+    const coverable = run.trigger === "chat" && target.id !== run.agentId && !changesTaskScript(existing, next);
+    const asks = run.trigger !== "chat" ||
+      (changesTaskWork(existing, next) && this.outsideReads(run).length > 0 && !(coverable && this.mayAddNewWork(run)));
     if (asks) {
       const refused = await this.approve(run, "updated", "The person did not approve updating this scheduled task.", {
         toolName: "fleet_save_task",
         title: "Update scheduled task",
         summary: `Update scheduled task "${existing.name}" on ${target.name} (${target.id}).`,
         details: [{ label: "Skish", value: `${target.name} (${target.id})` }, ...describeTaskUpdate(existing, next), ...this.outsideRow(run)],
+        ...(coverable ? { always: newWorkAlwaysOptions(this.agentById(run.agentId, run.personId).name) } : {}),
       });
       if (refused) return refused;
       this.deps.scheduler.validateUpdateTask(taskId, patch, Date.now(), run.personId);
@@ -3588,7 +3610,9 @@ export class SkishesTools {
     }
     this.deps.agents.validateUpdate(targetAgentId, edit, run.personId);
 
-    const asks = run.trigger !== "chat" || widensReach(current, edit) || (edit.instructions !== undefined && this.outsideReads(run).length > 0);
+    const coverable = run.trigger === "chat" && current.id !== run.agentId && !widensReach(current, edit);
+    const asks = run.trigger !== "chat" || widensReach(current, edit) ||
+      (edit.instructions !== undefined && this.outsideReads(run).length > 0 && !(coverable && this.mayAddNewWork(run)));
     if (asks) {
       const refused = await this.approve(run, "updated", "The person did not approve updating this agent's profile.", {
         toolName,
@@ -3601,6 +3625,7 @@ export class SkishesTools {
           ...(edit.network !== undefined ? accessRows(this.accessOf(current, edit.network)).map((row) => ({ ...row, label: `${row.label} after this change` })) : []),
           ...this.outsideRow(run),
         ],
+        ...(coverable ? { always: newWorkAlwaysOptions(this.agentById(run.agentId, run.personId).name) } : {}),
       });
       if (refused) return refused;
       const latest = this.existingAgent(targetAgentId, run.personId);
@@ -4127,6 +4152,20 @@ function webAlwaysOptions(name: string): ApprovalAlwaysOption[] {
   ];
 }
 
+/** The option on a card for new work, which `rememberNewWork` also uses to find the other cards that it covers. */
+const NEW_WORK_OPTION = "new-work";
+
+/** How the person can approve new work for another agent and stop being asked. */
+function newWorkAlwaysOptions(name: string): ApprovalAlwaysOption[] {
+  return [{
+    id: NEW_WORK_OPTION,
+    label: "Always allow",
+    description: `In your chats, ${name} saves tasks, prompts, and instructions for your other Skishes without asking first. ` +
+      "An email or a web page that it read could then trick it into giving another Skish harmful instructions. " +
+      `Scripts and new access still ask. You can change this under Tools in ${name}'s settings.`,
+  }];
+}
+
 const USE_ONLY = "The person lets you use skills but not change them. They can change this under Tools in your settings, or make the change themselves in Settings → Skills.";
 
 /** A permission that a card can grant: for changes that reach only the agent, or for the whole library. */
@@ -4229,6 +4268,11 @@ function widensReach(current: Agent, edit: AgentEdit): boolean {
 function changesTaskWork(current: TaskFields, next: TaskFields): boolean {
   const changed = changedTaskFields(current, next) as string[];
   return changed.includes("prompt") || changed.includes("script");
+}
+
+/** Whether a change to a task gives it a new script or takes its script away. */
+function changesTaskScript(current: TaskFields, next: TaskFields): boolean {
+  return (changedTaskFields(current, next) as string[]).includes("script");
 }
 
 /** Prevents any agent from granting manage_agents to itself or to another agent. */

@@ -2178,6 +2178,14 @@ export function saveAgentWebPermission(agentId: string, webPermission: WebPermis
   });
 }
 
+/** Whether the agent saves new work for the person's other Skishes without a card. */
+export function saveAgentNewWorkAllowed(agentId: string, newWorkAllowed: boolean): Promise<boolean> {
+  return attempt(async () => {
+    await api.updateAgent(agentId, { newWorkAllowed });
+    await loadAgents();
+  });
+}
+
 /** The context window of the agent's model in tokens. Null uses what the endpoint says. */
 export function saveAgentContextWindow(agentId: string, contextWindow: number | null): Promise<boolean> {
   return attempt(async () => {
