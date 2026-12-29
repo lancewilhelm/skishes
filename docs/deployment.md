@@ -332,7 +332,7 @@ run `skishes computer install`. Back in Labs, choose **Check packages**. Each ag
 then have Computer enabled in its [Tools settings](agents.md#agent-computers).
 Turning Labs off stops the browser and keeps the agent grants, packages, and profiles
 for the next time you enable it. An installation that you already requested can finish.
-The first run that uses the tool starts the browser.
+The first run that uses the tool, or **Open browser**, starts the browser.
 
 #### Web search on this computer
 

@@ -1,4 +1,4 @@
-import type { AgentComputer, ComputerLab } from "./computers.ts";
+import type { AgentComputer, ComputerInput, ComputerInputResult, ComputerLab } from "./computers.ts";
 import type { CustomEmoji } from "./reactions.ts";
 import type { ConnectMcpInput, McpConnectionSummary, McpConnectResult, McpGrant, McpSettings } from "./mcp.ts";
 // A small API client that works in browsers, Bun, and (later) React Native.
@@ -268,6 +268,20 @@ export class SkishesClient {
 
   setAgentComputer(agentId: string, enabled: boolean): Promise<AgentComputer> {
     return this.request("PATCH", `/api/agents/${encodeURIComponent(agentId)}/computer`, { enabled });
+  }
+
+  /** Takes control of the agent's browser, which starts it if needed, or gives control back. */
+  controlAgentComputer(agentId: string, control: boolean): Promise<AgentComputer> {
+    return this.request("POST", `/api/agents/${encodeURIComponent(agentId)}/computer/control`, { control });
+  }
+
+  sendComputerInput(agentId: string, events: ComputerInput[]): Promise<ComputerInputResult> {
+    return this.request("POST", `/api/agents/${encodeURIComponent(agentId)}/computer/input`, { events });
+  }
+
+  /** Deletes the browser's profile, with its sign-ins and history. */
+  clearAgentComputer(agentId: string): Promise<AgentComputer> {
+    return this.request("DELETE", `/api/agents/${encodeURIComponent(agentId)}/computer`);
   }
 
   async agentComputerFrame(agentId: string, signal: AbortSignal): Promise<Blob> {
