@@ -24,6 +24,7 @@ different folder, for example on a server's data disk.
 | `logs/skishes.log` | Output of the host when it runs as a service (`skishes service install`) | Skishes |
 | `logs/host.jsonl` and `logs/host.1.jsonl` | The host log, which the owner reads under **Settings → Logs**. Skishes keeps about the last 2 MB. | Skishes |
 | `speech/` | Installed local speech models, Python environment, and setup log | Skishes |
+| `firecrawl/installed.json` | Which version of the Firecrawl server is installed on this computer. Podman keeps the server itself. | Skishes |
 | `updates/` | A downloaded update while Skishes installs it | Skishes |
 | `backups/before-<version>/skishes.db` | A copy of the database made just before updating to that version. Skishes keeps the newest 5 by default. See [Backups from before updates](#backups-from-before-updates). | Skishes |
 | `bin/skishes` | Executable shim placed on `PATH` during scheduled workspace script runs | Skishes |
@@ -332,6 +333,41 @@ then have Computer enabled in its [Tools settings](agents.md#agent-computers).
 Turning Labs off stops the browser and keeps the agent grants, packages, and profiles
 for the next time you enable it. An installation that you already requested can finish.
 The first run that uses the tool starts the browser.
+
+#### Firecrawl on this computer
+
+A Linux host can run its own [Firecrawl](https://github.com/firecrawl/firecrawl) server for
+[web search](agents.md). Install [Podman](https://podman.io/docs/installation) 5 or newer with its
+`passt` package, then open **Settings → Web search**, set up **Firecrawl**, choose **This computer**, and
+choose **Install**. This needs no administrator access, but the account that runs Skishes must be an
+ordinary one with ranges in `/etc/subuid` and `/etc/subgid`, which most distributions add by
+themselves. Docker is not used, because access to it is as good as administrator access.
+
+The download is about 1.3 GB and takes 3.5 GB of disk space. The server uses about 1.2 GB of
+memory. It runs as one Podman pod, which `podman pod ps` lists as `skishes-firecrawl-<id>`:
+
+| Container | What it does |
+| --- | --- |
+| `api` | Firecrawl itself: takes the requests and turns pages into text |
+| `browser` | A Chromium browser that opens pages which need one |
+| `searxng` | [SearXNG](https://docs.searxng.org/), which asks Google, Bing, DuckDuckGo, Brave, Startpage, and Mojeek. Firecrawl's own search uses only DuckDuckGo, which blocked it in our trial. |
+| `postgres` | Firecrawl's list of jobs |
+| `rabbitmq` | Tells Firecrawl when a job is done |
+| `redis` | Firecrawl's short-lived counters and locks |
+
+- **It starts and stops with Skishes.** For about ten seconds after a start, searches go to the next
+  provider, if **Search with** has one. It keeps no data between starts.
+- **Only this computer can reach it,** on a new port at each start. The containers can reach the public
+  internet, but not your home network or this computer, so a page that opens in the browser cannot
+  either.
+- **Websites and search engines see this computer's internet address.** Some block it for a while.
+- **Skishes downloads only when you choose Install or Update.** It fixes the exact version of each
+  container. When a newer Skishes has other versions, the installed ones go on running and
+  **Update** appears in the settings.
+- **Stop** keeps the files. **Remove** deletes them.
+
+If it cannot start, the card and **Settings → Logs** show Podman's message.
+`podman logs skishes-firecrawl-<id>-api` shows Firecrawl's own.
 
 ### Unraid (Planned)
 

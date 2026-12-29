@@ -31,6 +31,7 @@ import { ChatGptLoopAdapter } from "./harness/chatgpt/adapter.ts";
 import { ChatGptAuth } from "./harness/chatgpt/auth.ts";
 import { ExaProvider } from "./web/exa.ts";
 import { FirecrawlProvider } from "./web/firecrawl.ts";
+import { LocalFirecrawlServer } from "./web/local-firecrawl.ts";
 import { WebSearchConfig } from "./web/settings.ts";
 import { WebSearch } from "./web/web.ts";
 import { ChatGptImageGen } from "./harness/chatgpt/image-gen.ts";
@@ -238,14 +239,25 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     // An unreadable file must not stop the host. Web search reports it when an agent uses it.
     console.error(error);
   }
+  const localFirecrawl = new LocalFirecrawlServer({
+    folder: join(paths.home, "firecrawl"),
+    config: webConfig,
+    onFailure: (message) => log.record("warn", "web search", message),
+  });
   const web = new WebSearch({
     config: webConfig,
+    localFirecrawl: () => localFirecrawl.status(),
     providers: {
       exa: new ExaProvider({
         apiKey: () => webConfig.get("exa").apiKey ?? null,
         ...(options.exaTestEndpoint ? { testEndpoint: options.exaTestEndpoint } : {}),
       }),
-      firecrawl: new FirecrawlProvider({ settings: () => webConfig.get("firecrawl") }),
+      firecrawl: new FirecrawlProvider({
+        settings: () => {
+          const settings = webConfig.get("firecrawl");
+          return settings.local ? { baseUrl: localFirecrawl.url() } : settings;
+        },
+      }),
     },
     onProblem: (message) => log.record("warn", "web search", message),
   });
@@ -580,6 +592,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     providerSettings,
     endpoints,
     webSearch: web,
+    localFirecrawl,
     webConfig,
     hostname: options.hostname,
     port: options.port,
@@ -626,6 +639,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
   serverUrl = wildcardBind ? `http://127.0.0.1:${server.port}` : server.url.origin;
   hostLock.setUrl(server.url.href);
   void speech.refresh();
+  localFirecrawl.resume();
   return {
     url: server.url,
     publicUrl,
@@ -646,6 +660,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     host,
     async stop() {
       clearInterval(temporarySweep);
+      const firecrawlStopped = localFirecrawl.close();
       await mcpTransport.closeAll?.();
       updater.stop();
       push.stop();
@@ -659,6 +674,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
       runTokens.revokeAll();
       await server.stop(true);
       await speech.stop();
+      await firecrawlStopped;
       await Promise.all(list.map((harness) => harness.close()));
       // Every command and script swept its own processes when it stopped. This catches any
       // that slipped through, while this host still holds the folder.

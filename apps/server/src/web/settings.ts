@@ -4,6 +4,8 @@ import { SecretError, SecretStore } from "../secrets.ts";
 interface StoredWebProvider {
   apiKey?: string;
   baseUrl?: string;
+  /** Firecrawl only: Skishes uses the server that it runs on this computer, and keeps the key for later. */
+  local?: true;
 }
 
 const ORDER_KEY = "order";
@@ -27,8 +29,8 @@ export class WebSearchConfig {
 
   isReady(id: WebProviderId): boolean {
     if (id === "exa") return true;
-    const { apiKey, baseUrl } = this.get(id);
-    return Boolean(apiKey || baseUrl);
+    const { apiKey, baseUrl, local } = this.get(id);
+    return Boolean(apiKey || baseUrl || local);
   }
 
   configure(id: WebProviderId, input: Record<string, unknown>): void {
@@ -39,6 +41,14 @@ export class WebSearchConfig {
     const apiKey = readKey(input.apiKey) ?? (baseUrl === current.baseUrl ? current.apiKey : undefined);
     if (!apiKey && !baseUrl) throw new SecretError(400, `Enter the ${WEB_PROVIDER_LABELS[id]} API key${id === "firecrawl" ? " or your server's address" : ""}.`);
     this.records.set({ key: id, value: JSON.stringify({ ...(apiKey ? { apiKey } : {}), ...(baseUrl ? { baseUrl } : {}) }) });
+  }
+
+  useLocalFirecrawl(use: boolean): void {
+    const { local, ...rest } = this.get("firecrawl");
+    if (Boolean(local) === use) return;
+    if (use) this.records.set({ key: "firecrawl", value: JSON.stringify({ ...rest, local: true }) });
+    else if (rest.apiKey || rest.baseUrl) this.records.set({ key: "firecrawl", value: JSON.stringify(rest) });
+    else this.records.delete("firecrawl");
   }
 
   /** Forgets a provider's settings. Firecrawl also leaves the order, so that nobody is left without a provider. */

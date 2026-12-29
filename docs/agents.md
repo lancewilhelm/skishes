@@ -256,11 +256,17 @@ when the agent's command sandbox is offline. The host owner sets them up under
 
 - **Exa** works without a key, but its free service has a low limit that the whole host shares. A
   key gives the host the limits of your own Exa plan.
-- **Firecrawl** needs a key, or the address of your own Firecrawl server, such as
-  `http://127.0.0.1:3002`. Your own server reads only pages on the public internet, so an agent
-  cannot use it to reach your home network. See
-  [Firecrawl's guide](https://docs.firecrawl.dev/contributing/self-host). To search with your own
-  server, connect it to SearXNG (`SEARXNG_ENDPOINT`), because other search engines may block it.
+- **Firecrawl** can run in three places:
+  - **Firecrawl's service** needs a key.
+  - **This computer** needs no account. Choose **Install**, and Skishes downloads and runs
+    [its own Firecrawl server](deployment.md#firecrawl-on-this-computer) with SearXNG for the searches.
+  - **Another server** needs the address of a Firecrawl server that you run, such as
+    `http://192.168.1.20:3002`. See
+    [Firecrawl's guide](https://docs.firecrawl.dev/contributing/self-host). To search, connect that
+    server to SearXNG (`SEARXNG_ENDPOINT`), because other search engines may block it.
+
+  On your own servers, Skishes reads only pages on the public internet, so an agent cannot use
+  them to reach your home network.
 - **Search with** sets which one Skishes asks first. When the first one fails, Skishes asks the
   next. For pages, it passes on only those that the first one could not read. **Only Firecrawl**
   and **Only Exa** never contact the other one. Until you choose, a provider that you set up comes

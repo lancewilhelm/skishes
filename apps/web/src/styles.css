@@ -5711,6 +5711,10 @@ dl.access-rows dd {
   margin: 6px 0 14px;
 }
 
+.provider .firecrawl-places {
+  margin: 14px 0;
+}
+
 .provider-key-link a {
   color: var(--link);
 }

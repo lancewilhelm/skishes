@@ -265,6 +265,7 @@ describe("web search settings", () => {
   test("only the signed-in owner changes them, and no reply holds a key", async () => {
     const { client, url, home } = start({});
     await expect(client.configureWebProvider("exa", { apiKey: secret })).rejects.toMatchObject({ status: 403 });
+    await expect(client.changeLocalFirecrawl("start")).rejects.toMatchObject({ status: 403 });
     const owner = browserClient(url).client;
     await owner.updateAccount({ newPassword: "owner-password" });
     const saved = await owner.configureWebProvider("exa", { apiKey: secret });

@@ -90,6 +90,7 @@ import { McpAuthError, type McpServer } from "./mcp/server.ts";
 import type { MemoryBackend } from "./memory.ts";
 import type { ConnectionService } from "./messaging/connections.ts";
 import type { ModelEndpoints } from "./model-endpoints.ts";
+import type { LocalFirecrawlServer } from "./web/local-firecrawl.ts";
 import { isWebProviderId, type WebSearchConfig } from "./web/settings.ts";
 import type { WebSearch } from "./web/web.ts";
 import { isModelProviderId, ModelProviderInputError, type ModelProviderSettings } from "./model-provider-settings.ts";
@@ -124,6 +125,7 @@ interface HttpOptions {
   endpoints: ModelEndpoints;
   webSearch: WebSearch;
   webConfig: WebSearchConfig;
+  localFirecrawl: LocalFirecrawlServer;
   hostname: string;
   port: number;
   /** Optional canonical external origin (such as https://mac-mini.tail12345.ts.net). */
@@ -1495,13 +1497,29 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const body = await readJson(req);
         const id = webProviderForEdit(ctx, req.params.id!);
         options.webConfig.configure(id, body);
+        // A key or an address replaces the server on this computer, which stays installed.
+        if (id === "firecrawl") await options.localFirecrawl.stop();
         options.webSearch.forgetProblem(id);
         return json(options.webSearch.settings());
       }),
-      DELETE: api((req, _server, ctx) => {
+      DELETE: api(async (req, _server, ctx) => {
         const id = webProviderForEdit(ctx, req.params.id!);
         options.webConfig.clear(id);
+        if (id === "firecrawl") await options.localFirecrawl.stop();
         options.webSearch.forgetProblem(id);
+        return json(options.webSearch.settings());
+      }),
+    },
+    "/api/web-search/firecrawl/local": {
+      POST: api(async (req, _server, ctx) => {
+        const { action } = await readJson(req);
+        webProviderForEdit(ctx, "firecrawl");
+        if (action === "start") options.localFirecrawl.start();
+        else if (action === "cancel") await options.localFirecrawl.cancel();
+        else if (action === "stop") await options.localFirecrawl.stop();
+        else if (action === "remove") await options.localFirecrawl.remove();
+        else throw new ChatError(400, "Choose start, cancel, stop, or remove.");
+        options.webSearch.forgetProblem("firecrawl");
         return json(options.webSearch.settings());
       }),
     },

@@ -106,6 +106,8 @@ state, commands, and observable proof.
   `$V messaging start`, and its approval step also needs `$V up --real` and `$V google start`.
 - [MCP servers](./mcp-client.md): connect a fixture server in chat, grant a tool, approve a call,
   and verify both owner switches. Start with `$V up --mcp`.
+- [Web search](./web-search.md): install, use, restart, and remove the Firecrawl server that Skishes runs in
+  Podman, against real search engines and websites.
 - [Updates](./updates.md): run an old compiled build as a disposable service, check a fake GitHub
   Releases from Settings → Updates, click Update and restart, see the page come back on the new
   build, and roll back from the CLI. This one needs `$V updates start`.

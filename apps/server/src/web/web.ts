@@ -1,4 +1,4 @@
-import { SETTINGS_SECTIONS, settingsPath, WEB_PROVIDER_IDS, type WebProviderId, type WebSearchSettings } from "@skishes/protocol";
+import { SETTINGS_SECTIONS, settingsPath, WEB_PROVIDER_IDS, type LocalFirecrawl, type WebProviderId, type WebSearchSettings } from "@skishes/protocol";
 import { WebProviderError, type WebProvider } from "./provider.ts";
 import type { WebSearchConfig } from "./settings.ts";
 
@@ -63,6 +63,7 @@ class WebError extends Error {}
 interface WebSearchOptions {
   config: WebSearchConfig;
   providers: Record<WebProviderId, WebProvider>;
+  localFirecrawl: () => LocalFirecrawl;
   /** Hears of a new problem with a provider's account or server. */
   onProblem?: (message: string) => void;
 }
@@ -86,6 +87,8 @@ export class WebSearch {
         const { apiKey, baseUrl } = config.get(id);
         return { id, ready: config.isReady(id), hasKey: Boolean(apiKey), baseUrl: baseUrl ?? null, problem: this.problems.get(id) ?? null };
       }),
+      localFirecrawl: this.options.localFirecrawl(),
+      usesLocalFirecrawl: Boolean(config.get("firecrawl").local),
       order: config.order(),
     };
   }

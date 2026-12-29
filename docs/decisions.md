@@ -16,6 +16,24 @@ message box, and people took it for one.
 - **The cost is a longer reach for the thumb,** and five icons in the top bar.
 - **In the private space, the lock stays beside the open field,** because it is the way out.
 
+## 2026-12-29. Skishes can install and run its own Firecrawl server
+
+**On a Linux host, the owner can install Firecrawl from Settings → Web search. Skishes runs it as one Podman pod with SearXNG,
+and starts and stops it with itself. Firecrawl's service and an address of another server stay as choices.**
+
+- **Podman without administrator access, not Docker.** Membership of Docker's group is as good as root.
+- **Six containers.** Five are Firecrawl's own set, and its start program refuses to run without its job queue. SearXNG is the
+  sixth, because DuckDuckGo, Firecrawl's only other free search, blocked every trial search. SearXNG keeps only the general web
+  engines, since its other defaults contact their sites at every start.
+- **The pod cannot reach the home network.** Firecrawl opens pages in a browser that runs their scripts. The first container
+  replaces the pod's routes, so that only public addresses are left, and nothing starts if that fails.
+- **Fixed versions.** The images are named by digest in `firecrawl-pod.ts`. Only Install and Update download them, so the
+  server adds no update check of its own.
+- **It lives as long as Skishes.** It keeps no data, so each start is a new pod with a new port and password, and a restart
+  after a crash replaces whatever is left.
+- **Stop is a choice to use something else.** Until then, a server that is starting or broken counts as chosen, so "Only
+  Firecrawl" never sends a search to Exa by surprise.
+
 ## 2026-12-27. Web search has a second provider, and a failed search says why
 
 **The host owner sets up Exa and Firecrawl under Settings → Web search, and Skishes asks the next one when

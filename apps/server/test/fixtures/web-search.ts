@@ -39,6 +39,7 @@ export function fakeWeb(options: {
   if (options.apiKey) config.configure("exa", { apiKey: options.apiKey() });
   return new WebSearch({
     config,
+    localFirecrawl: () => ({ unavailable: null, installed: false, updateAvailable: false, state: "stopped" }),
     providers: {
       exa: new ExaProvider({
         apiKey: () => config.get("exa").apiKey ?? null,
