@@ -140,6 +140,13 @@ export const VAULT_ROUTES: VaultRoutes = {
   listAttachmentsForMessage: { by: "row", table: "messages", id: (id) => id },
   getAttachment: { by: "row", table: "attachments", id: (id) => id },
 
+  // Files, which only a private Skish keeps here
+  listVaultFiles: { by: "agent", owner: (agentId, personId) => owner(agentId, personId) },
+  readVaultFile: { by: "agent", owner: (agentId, _path, personId) => owner(agentId, personId) },
+  writeVaultFile: { by: "agent", owner: (agentId, _path, _data, personId) => owner(agentId, personId) },
+  renameVaultFile: { by: "agent", owner: (agentId, _from, _to, personId) => owner(agentId, personId) },
+  deleteVaultFile: { by: "agent", owner: (agentId, _path, personId) => owner(agentId, personId) },
+
   // Approvals and questions
   createPendingRequest: { by: "row", table: "threads", id: (input) => input.threadId },
   listPendingRequestsForPage: { by: "row", table: "threads", id: (id) => id },

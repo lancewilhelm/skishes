@@ -270,9 +270,12 @@ export const BUILT_IN_TOOL_NAMES: Record<BuiltInToolId, readonly string[]> = {
   files: ["read_file", "write_file", "patch", "search_files"],
 };
 
+/** File tools that only a private Skish has, because it has no shell to delete and move files with. */
+export const PRIVATE_FILE_TOOL_NAMES: readonly string[] = ["delete_file", "move_file"];
+
 const BUILT_IN_TOOL_BY_NAME = new Map<string, BuiltInToolId>(
   (Object.entries(BUILT_IN_TOOL_NAMES) as [BuiltInToolId, readonly string[]][]).flatMap(([id, names]) =>
-    names.map((name) => [name, id] as const),
+    [...names, ...(id === "files" ? PRIVATE_FILE_TOOL_NAMES : [])].map((name) => [name, id] as const),
   ),
 );
 
@@ -302,6 +305,7 @@ export function builtInToolsForAgent(agent: {
   readOnlyFolders?: string[];
   hostCommands?: boolean;
   builtInTools?: BuiltInTools;
+  locked?: boolean;
 }): BuiltInToolCapability[] {
   const on = agent.builtInTools ?? ALL_BUILT_IN_TOOLS;
   const extraFolders = agent.writableFolders.length;
@@ -346,11 +350,12 @@ export function builtInToolsForAgent(agent: {
     {
       id: "files",
       name: "Workspace files",
-      description: folderNote,
-      names: BUILT_IN_TOOL_NAMES.files,
+      description: agent.locked ? "Text files that stay encrypted in the private space." : folderNote,
+      names: agent.locked ? [...BUILT_IN_TOOL_NAMES.files, ...PRIVATE_FILE_TOOL_NAMES] : BUILT_IN_TOOL_NAMES.files,
       status: "enabled",
       statusLabel: "On",
     },
   ];
-  return capabilities.map((cap) => (on[cap.id] ? cap : { ...cap, status: "off", statusLabel: "Off" }));
+  // A command needs plain files on disk, so a private Skish never has the shell.
+  return capabilities.filter((cap) => !(agent.locked && cap.id === "shell")).map((cap) => (on[cap.id] ? cap : { ...cap, status: "off", statusLabel: "Off" }));
 }

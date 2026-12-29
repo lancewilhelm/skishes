@@ -1,5 +1,6 @@
+import { Database } from "bun:sqlite";
 import { describe, expect, setSystemTime, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ALL_BUILT_IN_TOOLS } from "@skishes/protocol";
@@ -17,6 +18,7 @@ import { describeCall, runTool } from "../src/harness/chatgpt/tools.ts";
 import { describeSkishesTool, reasoningTitle } from "../src/harness/activities.ts";
 import type { HarnessEvent, TurnRequest } from "../src/harness/types.ts";
 import { Store } from "../src/store.ts";
+import { MAX_VAULT_FILES_BYTES, VaultFiles } from "../src/vault-files.ts";
 import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 import { testHosts } from "./fixtures/test-app.ts";
 
@@ -453,14 +455,120 @@ async function runTools(calls: Array<[string, unknown]>, overrides: Partial<Turn
 }
 
 describe("a private Skish's turn", () => {
-  test("offers no file tools, tells the agent so, and refuses a file tool that the model calls anyway", async () => {
+  /** The files of a private Skish whose vault is open. */
+  function openVaultFiles(): VaultFiles {
+    const store = new Store(join(tempHome(), "skishes.db"));
+    defer(() => store.close());
+    store.setLocked("default", "journal", true);
+    store.attachVault("default", "journal", new Database(":memory:", { strict: true }));
+    return new VaultFiles(store, { personId: "default", agentId: "journal" });
+  }
+
+  test("keeps the files that it writes in the vault, and offers no commands", async () => {
     const workspace = agentWorkspace();
-    const { outputs, requests } = await runTools([["write_file", { path: "diary.txt", content: "secret" }]], { cwd: workspace, files: false });
+    const vaultFiles = openVaultFiles();
+    const { outputs, requests } = await runTools([
+      ["write_file", { path: "journal/monday.md", content: "Dear diary\nRain today\n" }],
+      ["patch", { path: "~/journal/monday.md", old_string: "Rain", new_string: "Sun" }],
+      // A Skish that moved in may remember the full path of its old workspace.
+      ["read_file", { path: join(workspace, "journal/monday.md") }],
+      ["read_file", { path: "." }],
+      ["search_files", { pattern: "sun", path: "journal" }],
+      ["search_files", { pattern: "Sun" }],
+      ["search_files", { pattern: "*.md", target: "files" }],
+      ["terminal", { command: "echo secret > diary.txt" }],
+      ["read_file", { path: "/etc/hosts" }],
+      ["write_file", { path: "../escape.md", content: "x" }],
+      ["write_file", { path: "journal", content: "x" }],
+      ["read_file", { path: "tuesday.md" }],
+    ], { cwd: workspace, vaultFiles });
+
+    expect(outputs.slice(0, 7)).toEqual([
+      "Wrote 22 bytes to journal/monday.md.",
+      "Replaced 1 occurrence in journal/monday.md.",
+      "1|Dear diary\n2|Sun today",
+      "journal/",
+      "No matches.",
+      "journal/monday.md:2:Sun today",
+      "journal/monday.md",
+    ]);
+    expect(outputs[7]).toContain("not available in a private Skish");
+    expect(outputs[8]).toContain("outside your files");
+    expect(outputs[9]).toContain('cannot contain ".."');
+    expect(outputs[10]).toContain("cannot also be a folder");
+    expect(outputs[11]).toBe("Error: tuesday.md does not exist.");
+    expect(vaultFiles.list().map((file) => file.path)).toEqual(["journal/monday.md"]);
+    expect(readdirSync(workspace)).toEqual([]);
+
+    const body = requests[0]!.body as { instructions: string; tools: Array<{ name: string }> };
+    expect(body.tools.map((tool) => tool.name)).toContain("write_file");
+    expect(body.tools.map((tool) => tool.name)).not.toContain("terminal");
+    expect(body.instructions).toContain("# Your files");
+  });
+
+  test("deletes and moves files and folders in the vault, without replacing any or deleting a folder by mistake", async () => {
+    const vaultFiles = openVaultFiles();
+    for (const path of ["journal/mon.md", "journal/old/sun.md", "journals.md", "draft.md"]) vaultFiles.write(path, path);
+    const { outputs, requests } = await runTools([
+      ["delete_file", { path: "draft.md" }],
+      ["delete_file", { path: "draft.md" }],
+      ["delete_file", { path: "journal" }],
+      ["delete_file", { path: ".", recursive: true }],
+      ["move_file", { path: "journal", new_path: "diary/2026" }],
+      ["move_file", { path: "journals.md", new_path: "diary/2026/mon.md" }],
+      ["move_file", { path: "diary", new_path: "diary/inner" }],
+      ["move_file", { path: "journals.md", new_path: "Journals.md" }],
+      ["delete_file", { path: "diary/2026/old", recursive: true }],
+    ], { vaultFiles });
+    expect(outputs).toEqual([
+      "Deleted draft.md.",
+      "Error: That file or folder does not exist in the workspace.",
+      "Error: journal is a folder with 2 files. Set recursive to delete all of it.",
+      "Error: The whole workspace cannot be deleted at once.",
+      "Moved journal to diary/2026.",
+      "Error: diary/2026/mon.md already exists.",
+      "Error: A folder cannot move into itself.",
+      "Moved journals.md to Journals.md.",
+      "Deleted diary/2026/old.",
+    ]);
+    expect(vaultFiles.list().map((file) => file.path)).toEqual(["Journals.md", "diary/2026/mon.md"]);
+    expect(vaultFiles.read("diary/2026/mon.md")!.toString()).toBe("journal/mon.md");
+    expect((requests[0]!.body as { tools: Array<{ name: string }> }).tools.map((tool) => tool.name)).toContain("delete_file");
+  });
+
+  test("gives no other Skish the private file tools", async () => {
+    const workspace = agentWorkspace();
+    writeFileSync(join(workspace, "keep.md"), "keep");
+    const { outputs, requests } = await runTools([["delete_file", { path: "keep.md" }]], { cwd: workspace });
+    expect(outputs[0]).toContain("no tool named delete_file");
+    expect((requests[0]!.body as { tools: Array<{ name: string }> }).tools.map((tool) => tool.name)).not.toContain("delete_file");
+    expect(existsSync(join(workspace, "keep.md"))).toBe(true);
+  });
+
+  test("refuses files that the vault has no room for, or that could not leave it", () => {
+    const files = openVaultFiles();
+    files.write("big.txt", Buffer.alloc(MAX_VAULT_FILES_BYTES - 10));
+    expect(() => files.write("more.txt", "more than ten bytes")).toThrow(/up to 20 MB/);
+    // Replacing a file counts only its new size.
+    files.write("big.txt", Buffer.alloc(MAX_VAULT_FILES_BYTES));
+    files.write("big.txt", "");
+    expect(() => files.write("BIG.txt", "x")).toThrow(/capital letters/);
+    expect(() => files.write("a".repeat(300), "x")).toThrow(/too long/);
+    expect(files.list()).toHaveLength(1);
+  });
+
+  test("offers no file tools when the person turned them off, and refuses one that the model calls anyway", async () => {
+    const workspace = agentWorkspace();
+    const { outputs, requests } = await runTools([["write_file", { path: "diary.txt", content: "secret" }]], {
+      cwd: workspace,
+      vaultFiles: openVaultFiles(),
+      access: { hostCommands: false, network: true, builtInTools: { ...ALL_BUILT_IN_TOOLS, files: false }, writableFolders: [] },
+    });
     const body = requests[0]!.body as { instructions: string; tools: Array<{ name: string }> };
     expect(body.tools.map((tool) => tool.name)).not.toContain("terminal");
     expect(body.tools.map((tool) => tool.name)).not.toContain("write_file");
-    expect(body.instructions).toContain("cannot run commands or read and write files");
-    expect(outputs[0]).toContain("not available in a private Skish");
+    expect(body.instructions).toContain("its file tools are turned off");
+    expect(outputs[0]).toContain("turned off for this Skish");
     expect(existsSync(join(workspace, "diary.txt"))).toBe(false);
   });
 });

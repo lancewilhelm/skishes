@@ -6,6 +6,7 @@ import {
   WORKSPACE_SEARCH_LIMIT,
   WORKSPACE_SEARCH_SCAN_LIMIT,
   type WorkspaceEntry,
+  type WorkspaceFile,
   type WorkspaceListing,
   type WorkspaceSearchResult,
 } from "@skishes/protocol";
@@ -20,6 +21,7 @@ import { deleteRealFile } from "./pinned-fs.ts";
 const SEARCH_SKIPPED_FOLDERS = new Set([".git", "node_modules", "__pycache__", ".venv", "venv"]);
 const MAX_QUERY_LENGTH = 200;
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+export const compareNames = collator.compare;
 
 /** A workspace path that a request may not use (400), or that does not exist (404). */
 export class WorkspacePathError extends Error {
@@ -94,18 +96,22 @@ function describe(agentId: string, rel: string, abs: string, kind: "file" | "fol
   } catch {
     return null;
   }
-  const name = basename(rel);
   const modifiedAt = Math.round(stat.mtimeMs);
-  if (kind === "folder") return { kind, path: rel, name, modifiedAt };
-  return {
-    kind,
-    path: rel,
-    name,
-    mimeType: normalizeMimeType(null, name),
-    sizeBytes: stat.size,
-    modifiedAt,
-    url: workspaceFileUrl(agentId, rel),
-  };
+  if (kind === "folder") return { kind, path: rel, name: basename(rel), modifiedAt };
+  return describeFile(agentId, rel, { sizeBytes: stat.size, modifiedAt });
+}
+
+export function describeFile(agentId: string, rel: string, { sizeBytes, modifiedAt }: { sizeBytes: number; modifiedAt: number }): WorkspaceFile {
+  const name = basename(rel);
+  return { kind: "file", path: rel, name, mimeType: normalizeMimeType(null, name), sizeBytes, modifiedAt, url: workspaceFileUrl(agentId, rel) };
+}
+
+/** The text of a search by name, or an error when it is empty or too long. */
+export function readSearch(raw: string): string {
+  const query = raw.trim();
+  if (!query) throw invalid("Type something to search for.");
+  if (query.length > MAX_QUERY_LENGTH) throw invalid(`Search for at most ${MAX_QUERY_LENGTH} characters.`);
+  return query;
 }
 
 /**
@@ -157,9 +163,7 @@ export function searchWorkspace(
   rawQuery: string,
   options: { hidden?: boolean; limit?: number; depth?: number; scanLimit?: number } = {},
 ): WorkspaceSearchResult {
-  const query = rawQuery.trim();
-  if (!query) throw invalid("Type something to search for.");
-  if (query.length > MAX_QUERY_LENGTH) throw invalid(`Search for at most ${MAX_QUERY_LENGTH} characters.`);
+  const query = readSearch(rawQuery);
   if (!existsSync(workspaceDir)) return { query, entries: [] };
   const limit = options.limit ?? WORKSPACE_SEARCH_LIMIT;
   const depth = options.depth ?? WORKSPACE_SEARCH_DEPTH;

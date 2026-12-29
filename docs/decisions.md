@@ -27,6 +27,24 @@ pages itself. Exa and Firecrawl stay as choices.**
 - **Reddit is still closed.** It shows our browser a check for people. Searches with `site:reddit.com` find threads with short
   excerpts, so the error tells the Skish to do that. Skishes does not try to get past the check.
 
+## 2026-12-29. A private Skish keeps its files in its vault
+
+**A private Skish can create, read, change, and search files, such as a journal. The files are rows of its encrypted
+vault, and they are never on disk as plain text.** Until now it could not use files at all, because its file tools wrote to a folder.
+
+- **The vault already had what files need:** encryption, the lock, saving, and backups. One encrypted file for each
+  document lost, because it needs its own key handling, and its names, sizes, and dates would show in the folder.
+- **No commands.** A command needs plain files on disk. A folder in memory (tmpfs) that commands could use would work only on Linux,
+  and it can still reach the disk through swap.
+- **20 MB for each Skish.** The host encrypts the whole vault when it saves, at most once a second. On the owner's
+  computer that took about 6 ms with 1 MB of files and 55 ms with 20 MB. Years of daily writing fit in it, but photos do not.
+- **Workspace files move in and out with the Skish.** Files no longer stop a move, but a link in the workspace does.
+- **The Skish manages its own workspace.** It also has `delete_file` and `move_file`, because it has no shell for `rm` and `mv`. Other
+  Skishes do not get them. There is no trash, so deleting a folder needs `recursive`, a move never replaces anything, and
+  the workspace cannot be deleted at once.
+- **Attachments still wait.** They can be 25 MB each, so they do not belong in the vault's database.
+- **Its HTML files always open sealed,** because a page that can move its own frame could take the text along in an address.
+
 ## 2026-12-27. Search on a phone is an icon in the top bar
 
 **The phone's list no longer has a bar at the bottom. Search is an icon at the top that opens a field across the top

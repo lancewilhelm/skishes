@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { passcodeStrength } from "@skishes/protocol";
+import { passcodeStrength, SkishesClient } from "@skishes/protocol";
 import { GateHarness, testHosts } from "./fixtures/test-app.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { HOST_ONLY_METHODS, VAULT_ROUTES } from "../src/store-vaults.ts";
@@ -408,7 +408,55 @@ describe("vaults", () => {
     expect(() => app.agents.update(agent.id, { instructions: "While locked" })).toThrow(/locked/);
   });
 
-  test("gives a private Skish no files, no attachments, no About you, and no tools that reach other Skishes", async () => {
+  test("keeps a private Skish's files encrypted across a restart, and serves them only to a session that opened the space", async () => {
+    const harness = new GateHarness("fake", "Fake", false);
+    const deviceKeys = new FileDeviceKeys(join(tempHome(), "device-key"));
+    const first = await startSignedIn({ harnessOverride: "fake", harnesses: [harness], deviceKeys });
+    await first.client.createPrivateSpace(PASSPHRASE);
+    const agent = await first.client.createPrivateAgent(NEW_AGENT);
+    const thread = await first.client.createThread({ agentId: agent.id });
+    await first.client.sendMessage(thread.id, "hello");
+    await first.app.chat.idle();
+    const word = `canary${crypto.randomUUID().replace(/-/g, "")}`;
+    const files = harness.requests[0]!.vaultFiles!;
+    first.app.store.asAgent("default", agent.id, () => {
+      files.write("journal/monday.md", `Dear ${word}`);
+      files.write(`journal/${word}.md`, "named");
+      files.write(".draft", "hidden");
+      files.write("page.html", "<p>page</p>");
+    });
+    // Another Skish's turn finds none of them, and cannot write any.
+    first.app.store.asAgent("default", "default", () => {
+      expect(files.list()).toEqual([]);
+      expect(() => files.write("planted.md", "x")).toThrow(VaultLockedError);
+    });
+
+    const { token } = await first.client.login({ username: "owner", password: "owner-strong-password", mode: "cli" });
+    const second = new SkishesClient(first.url);
+    second.setToken(token!);
+    await second.unlockPrivateSpace({ passcode: PASSPHRASE });
+    // Its HTML is always in a frame that cannot leave with what it holds, whatever its network setting is.
+    expect(first.app.agents.get(agent.id)!.access.network).toBe(true);
+    expect(await (await fetch(`${first.url}/api/agents/${agent.id}/workspace?path=page.html`, { headers: { authorization: `Bearer ${token}` } })).text()).toContain("srcdoc=");
+
+    const root = await first.client.listWorkspace(agent.id);
+    expect(root.entries.map((entry) => [entry.kind, entry.path])).toEqual([["folder", "journal"], ["file", "page.html"]]);
+    expect((await first.client.listWorkspace(agent.id, "", { hidden: true })).total).toBe(3);
+    expect((await first.client.searchWorkspace(agent.id, "MONDAY")).entries.map((entry) => entry.path)).toEqual(["journal/monday.md"]);
+    await first.client.deleteWorkspaceFile(agent.id, `journal/${word}.md`);
+    expect((await first.client.listWorkspace(agent.id, "journal")).entries.map((entry) => entry.name)).toEqual(["monday.md"]);
+    await expect(first.client.readWorkspaceText(agent.id, "journal/tuesday.md")).rejects.toMatchObject({ status: 404 });
+    await first.app.stop();
+    expect(filesContaining(first.home, word)).toEqual([]);
+
+    const again = await startSignedIn({ harnessOverride: "fake", harnesses: [harness], deviceKeys }, first.home);
+    await expect(again.client.listWorkspace(agent.id)).rejects.toMatchObject({ status: 423 });
+    await expect(again.client.readWorkspaceText(agent.id, "journal/monday.md")).rejects.toMatchObject({ status: 423 });
+    await again.client.unlockPrivateSpace({ passcode: PASSPHRASE });
+    expect(await again.client.readWorkspaceText(agent.id, "journal/monday.md")).toBe(`Dear ${word}`);
+  });
+
+  test("gives a private Skish files in its vault, no attachments, no About you, and no tools that reach other Skishes", async () => {
     const harness = new GateHarness("fake", "Fake", false);
     const deviceKeys = new FileDeviceKeys(join(tempHome(), "device-key"));
     const { app, client } = await startSignedIn({ harnessOverride: "fake", harnesses: [harness], deviceKeys });
@@ -419,13 +467,13 @@ describe("vaults", () => {
     const thread = await client.createThread({ agentId: agent.id });
     await client.sendMessage(thread.id, "hello");
     await app.chat.idle();
-    expect(harness.requests[0]!.files).toBe(false);
+    expect(harness.requests[0]!.vaultFiles).toBeDefined();
     expect(harness.requests[0]!.instructions).toContain("This Skish is private: its notes stay encrypted");
     expect(harness.requests[0]!.instructions).not.toContain("apps/<slug>/index.html");
     const open = await client.createThread({ agentId: "default" });
     await client.sendMessage(open.id, "hello");
     await app.chat.idle();
-    expect(harness.requests[1]!.files).toBeUndefined();
+    expect(harness.requests[1]!.vaultFiles).toBeUndefined();
 
     await expect(client.uploadAttachment(thread.id, new Blob(["x"], { type: "text/plain" }), "note.txt"))
       .rejects.toMatchObject({ status: 400 });
