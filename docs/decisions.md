@@ -28,9 +28,13 @@ limit. Exa sends that limit as a successful response with an error inside, and S
 - **The order is also the list of who is contacted.** "Only Firecrawl" exists because someone with their own server may
   not want searches to leave for Exa. Until the owner chooses, their own accounts come before the free service.
 - **Firecrawl can be the owner's own server.** That server is inside the home network, so Skishes first checks that a
-  page's address is public. Pages read through Firecrawl are not stored in its shared cache.
+  page's address is public. Pages read through Firecrawl's service are not stored in its shared cache.
+  The open-source server has no such cache, and it refuses the option.
+- **A Firecrawl server needs SearXNG to search.** Without it, DuckDuckGo blocked every trial search, and Firecrawl reported
+  success with no results. Skishes therefore treats an empty search from an own server as a failure and asks the next provider.
 - **The keys left Settings → Secrets,** where a person had to know the name `exa.api_key` and where agents can list names.
-- **This does not open Reddit.** On this date Reddit refused Exa, plain requests, and a clean headless browser.
+- **This does not reliably open Reddit.** Reddit refused Exa, plain requests, and a clean headless browser. In a trial of a
+  Firecrawl server on 2026-12-29, it answered most page loads and then blocked one.
 
 ## 2026-12-27. A Skish can have its own context window, and small local models are summarized in time
 

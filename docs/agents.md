@@ -259,7 +259,8 @@ when the agent's command sandbox is offline. The host owner sets them up under
 - **Firecrawl** needs a key, or the address of your own Firecrawl server, such as
   `http://127.0.0.1:3002`. Your own server reads only pages on the public internet, so an agent
   cannot use it to reach your home network. See
-  [Firecrawl's guide](https://docs.firecrawl.dev/contributing/self-host).
+  [Firecrawl's guide](https://docs.firecrawl.dev/contributing/self-host). To search with your own
+  server, connect it to SearXNG (`SEARXNG_ENDPOINT`), because other search engines may block it.
 - **Search with** sets which one Skishes asks first. When the first one fails, Skishes asks the
   next. For pages, it passes on only those that the first one could not read. **Only Firecrawl**
   and **Only Exa** never contact the other one. Until you choose, a provider that you set up comes

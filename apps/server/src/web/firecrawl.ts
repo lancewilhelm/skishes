@@ -24,6 +24,10 @@ export class FirecrawlProvider implements WebProvider {
   async search({ query, results }: WebQuery, signal: AbortSignal): Promise<string> {
     const data = await this.post("search", { query, limit: results, timeout: SEARCH_TIMEOUT_MS - 2_000 }, SEARCH_TIMEOUT_MS, signal);
     const found = isObject(data) && Array.isArray(data.web) ? data.web : [];
+    // A Firecrawl server reports success with no results when its search engine blocks it.
+    if (found.length === 0 && this.options.settings().baseUrl) {
+      throw new WebProviderError("Your Firecrawl server found no pages. Its search engine may be blocking it.");
+    }
     return found
       .flatMap((item: unknown) => isObject(item) && typeof item.url === "string"
         ? [[`Title: ${errorText(item.title)}`, `URL: ${item.url}`, ...(typeof item.description === "string" ? [item.description.trim()] : [])].join("\n")]
@@ -54,12 +58,15 @@ export class FirecrawlProvider implements WebProvider {
   }
 
   private async page(url: string, signal: AbortSignal): Promise<{ title: string; markdown: string }> {
+    const { baseUrl } = this.options.settings();
     // The owner's own server can reach their home network, and a page must not lead an agent into it.
-    if (this.options.settings().baseUrl && !(await (this.options.isPublicHost ?? isPublicHost)(new URL(url)).catch(() => false))) {
+    if (baseUrl && !(await (this.options.isPublicHost ?? isPublicHost)(new URL(url)).catch(() => false))) {
       throw new WebProviderError("Skishes reads only pages on the public internet.");
     }
     const data = await this.post("scrape", {
-      url, formats: ["markdown"], timeout: PAGE_TIMEOUT_MS, storeInCache: false,
+      url, formats: ["markdown"], timeout: PAGE_TIMEOUT_MS,
+      // Only Firecrawl's service has a shared cache. Its open-source server refuses the option.
+      ...(baseUrl ? {} : { storeInCache: false }),
     }, PAGE_TIMEOUT_MS + 5_000, signal);
     const metadata = isObject(data) && isObject(data.metadata) ? data.metadata : {};
     if (typeof metadata.statusCode === "number" && metadata.statusCode >= 400) {

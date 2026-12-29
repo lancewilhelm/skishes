@@ -187,7 +187,8 @@ describe("a provider that cannot answer", () => {
         if (request.url.startsWith("https://mcp.exa.ai/")) {
           return Response.json(reply("# First\n\nError fetching https://two.example/: SOURCE_NOT_AVAILABLE\nError fetching https://three.example/: SOURCE_NOT_AVAILABLE"));
         }
-        const { url } = await request.json() as { url: string };
+        const { url, storeInCache } = await request.json() as { url: string; storeInCache?: boolean };
+        expect(storeInCache).toBe(false);
         scraped.push(url);
         return url.includes("two") ? page("Second") : Response.json({ success: false, code: "UNSUPPORTED_SITE", error: "No." }, { status: 403 });
       }),
@@ -218,14 +219,24 @@ describe("a provider that cannot answer", () => {
     const web = fakeWeb({
       config,
       isPublicHost: async (url) => url.hostname === "public.example",
-      fetch: fakeFetch((request) => {
+      fetch: fakeFetch(async (request) => {
         asked.push(request.url);
         expect(request.headers.has("authorization")).toBe(false);
+        // The open-source server refuses a request that has any option it does not know.
+        expect(Object.keys(await request.json() as object).sort()).toEqual(["formats", "timeout", "url"]);
         return page("Hello");
       }),
     });
     expect(await web.call("web_fetch", { urls: ["https://public.example/", "http://nas.example/"] }, signal)).toContain("Could not read http://nas.example/");
     expect(asked).toEqual(["http://127.0.0.1:3002/v2/scrape"]);
+  });
+
+  test("an empty search from a self-hosted Firecrawl says that its search engine may be blocking it", async () => {
+    const config = tempConfig();
+    config.configure("firecrawl", { baseUrl: "http://127.0.0.1:3002" });
+    config.setOrder(["firecrawl"]);
+    const web = fakeWeb({ config, fetch: fakeFetch(() => Response.json({ success: true, data: {} })) });
+    await expect(web.call("web_search", { query: "jukebox" }, signal)).rejects.toThrow("may be blocking it");
   });
 });
 
