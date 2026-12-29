@@ -276,7 +276,7 @@ there when Skishes starts.
 
 Some sites refuse programs, and then the Skish says that it could not read the page. **Reddit** is one of them. A Skish can
 still search it, for example with `site:reddit.com/r/selfhosted backups`, which finds threads with a short excerpt of
-each but not the whole discussion.
+each but not the whole discussion. To let it read whole discussions, [sign in to Reddit in its browser](#agent-computers).
 
 Attach a PNG, JPEG, WebP, or non-animated GIF in the composer to ask **ChatGPT**
 about the image itself. Each model request includes up to eight images and 20 MiB of image
@@ -349,8 +349,22 @@ also needs network access and a model that supports tool calls.
 Ask the agent to use its computer to open a public website. When the browser starts,
 choose **Watch computer** in the conversation to follow along. You can close the view
 while the agent works. Turning Computer off stops its browser. The browser profile
-stays with the agent for future use. You can watch this version of the browser.
-Keyboard and mouse takeover are **Planned**.
+stays with the agent for future use.
+
+**To let the agent read a site that needs an account,** such as Reddit, sign in to it yourself. Choose
+**Open browser** on the Computer card, or **Take control** while you watch. Then use the page with
+your mouse and keyboard, or tap it on a phone and type in the field below it. **Back** also closes a window that a site opened.
+Choose **Give back control** when you are done.
+
+- **The agent cannot see or use the browser while you have control,** and Skishes never shows it what you typed. You also give
+  back control by closing the view, or when it has been gone for five minutes.
+- **From then on, the agent can read what your account can read.** It opens pages and links by itself, and some sites have links
+  that do something, such as signing out. It asks you before it presses a button or types, once or for the rest of the answer. After it has read a page, it
+  also asks before it opens an address of its own making.
+- **Use an account that you can afford to lose.** The browser tells sites that a program controls it, and Skishes does not hide that. A site
+  can refuse such a browser, ask you to prove that you are a person, or lock the account.
+- **Clear sign-ins** deletes the browser's sign-ins, history, and saved site data. The sign-ins are plain files on the host, also for a private
+  Skish, and backups include them only with `--include-credentials`.
 
 ## Examples
 

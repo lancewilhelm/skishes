@@ -1,3 +1,4 @@
+import { readComputerAction, readComputerTarget } from "./computers/actions.ts";
 import type { ComputerService } from "./computers/service.ts";
 import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
@@ -1170,7 +1171,7 @@ const HOST_ACCESS_TOOL: ToolDefinition = {
 
 const COMPUTER_TOOL: ToolDefinition = {
   name: "computer",
-  description: "Use this agent’s watchable browser. Open a public website, then inspect the page. Use element numbers from the latest inspection to click or fill a text field. Inspect again after navigation. The person can watch these actions live.",
+  description: "Use this agent’s watchable browser. Open a public website, then inspect the page. Use element numbers from the latest inspection to click or fill a text field. Inspect again after navigation or scrolling. When a page has moreTextFrom, inspect again with that number in `from` to read on. The person can sign in to a site here, so use this browser for a page that web_fetch cannot read, such as Reddit. When a site wants a sign-in or a check that a person is there, do not try it yourself: end your answer and ask the person to choose Watch computer, then Take control, and to write to you when they are done. Links open at once, but the person approves each press of a button and all typing.",
   inputSchema: {
     type: "object",
     properties: {
@@ -1179,6 +1180,7 @@ const COMPUTER_TOOL: ToolDefinition = {
       element: { type: "integer" },
       text: { type: "string" },
       direction: { enum: ["up", "down"] },
+      from: { type: "integer", description: "For inspect: the character of the page's text to start from." },
     },
     required: ["action"],
   },
@@ -1324,10 +1326,14 @@ export class SkishesTools {
   finishTurn(run: RunContext): void {
     this.deps.computers?.finishTurn(run);
     this.placesForAnswer.delete(run.messageId);
+    this.sitesForAnswer.delete(run.messageId);
   }
 
   /** Places that the host owner opened for one answer, by the answer's message ID. */
   private readonly placesForAnswer = new Map<string, Set<string>>();
+
+  /** The sites where the person lets an answer press buttons and type without asking again. */
+  private readonly sitesForAnswer = new Map<string, Set<string>>();
 
   private hostLimits(run: RunContext, folders: { writable: readonly string[]; readable: readonly string[] }): HostLimits | null {
     const grant = this.deps.agents.get(run.agentId, run.personId)?.hostAccess;
@@ -1347,6 +1353,46 @@ export class SkishesTools {
     const agent = this.deps.agents.get(scope.agentId, scope.personId);
     return scope.personId === DEFAULT_PERSON_ID && agent?.hostAccess?.level === "ask" && agent.access.builtInTools.shell && !agent.locked &&
       scope.threadId !== undefined && !isScriptRun({ threadId: scope.threadId });
+  }
+
+  /**
+   * The browser can be signed in as the person, and a page can try to trick the agent. So the person approves
+   * what can change something on a site, and an address that could carry private data to one.
+   */
+  private async useComputer(run: RunContext, computers: ComputerService, args: ToolArguments): Promise<Record<string, unknown>> {
+    const action = readComputerAction(args);
+    if (action.action === "open") {
+      const problem = await this.webAddressProblem(run, [action.url]);
+      if (problem) throw new ToolInputError(problem);
+    }
+    const result = await computers.action(run, action);
+    const target = readComputerTarget(result.needsApproval);
+    if (!target) return result;
+    if (!this.sitesForAnswer.get(run.messageId)?.has(target.site)) {
+      const typing = action.action === "fill";
+      const decision = await this.deps.requests.requestApproval(run, {
+        toolName: COMPUTER_TOOL.name,
+        title: typing ? `Type on ${target.site}` : `Press a button on ${target.site}`,
+        summary: "This happens in the Skish's browser, as you if you signed in to the site there. Choose Watch computer to see the page.",
+        details: [
+          { label: typing ? "Field" : "Button", value: target.label || "It has no name" },
+          ...(typing ? [{ label: "Text", value: action.text }] : []),
+          ...this.outsideRow(run),
+        ],
+        always: [{
+          id: "answer",
+          label: "Allow for this answer",
+          description: `The Skish can press buttons and type on ${target.site} until this answer ends, without asking.`,
+        }],
+      });
+      if (decision.decision !== "approved") {
+        return { changed: false, decision: decision.decision, reason: decision.note ?? "The person did not allow this. Do not try it another way." };
+      }
+      if (decision.always === "answer") {
+        this.sitesForAnswer.set(run.messageId, (this.sitesForAnswer.get(run.messageId) ?? new Set()).add(target.site));
+      }
+    }
+    return computers.action(run, action, target);
   }
 
   private async requestHostAccess(run: RunContext, args: ToolArguments): Promise<Record<string, unknown>> {
@@ -1517,7 +1563,7 @@ export class SkishesTools {
         return await this.handleMcpCall(run, this.deps.mcpConnections, requestedName, args);
       }
       if (requestedName === COMPUTER_TOOL.name && this.deps.computers && !isScriptRun(run)) {
-        return success(await this.deps.computers.action(run, args));
+        return success(await this.useComputer(run, this.deps.computers, args));
       }
       if (requestedName === HOST_ACCESS_TOOL.name) return success(await this.requestHostAccess(run, args));
       const canonical = RENAMED_TOOLS[requestedName] ?? requestedName;
