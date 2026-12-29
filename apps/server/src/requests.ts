@@ -72,7 +72,7 @@ export interface QuestionOutcome {
 interface ActiveWaiter {
   kind: PendingRequest["kind"];
   /** For an approval, the turn that asked and the tool that it asked for. */
-  approval?: { run: RunContext; toolName: string };
+  approval?: { run: RunContext; toolName: string; options: string[] };
   resolve: (value: unknown) => void;
 }
 
@@ -167,7 +167,7 @@ export class PendingRequestService {
       },
       createdAt: now,
     });
-    const approval = { run, toolName: input.toolName };
+    const approval = { run, toolName: input.toolName, options: (input.always ?? []).map((option) => option.id) };
     const stopped: ApprovalDecision = { decision: "cancelled", note: STOPPED };
     if (!expiry) return this.wait(request, { signal: run.signal, stopped, approval });
 
@@ -376,10 +376,13 @@ export class PendingRequestService {
     return this.decide(id, "approved", note, personId, always);
   }
 
-  /** Approves the cards for one tool that already wait, after the person chose to stop being asked for these turns. */
-  approveWaiting(toolName: string, covers: (run: RunContext) => boolean): void {
+  /**
+   * Approves the cards for one tool that already wait, after the person chose to stop being asked for these turns.
+   * `covers` also gets the IDs of the card's `always` options.
+   */
+  approveWaiting(toolName: string, covers: (run: RunContext, options: string[]) => boolean): void {
     for (const [id, { approval }] of [...this.waiters]) {
-      if (approval?.toolName === toolName && covers(approval.run)) this.approve(id, undefined, approval.run.personId);
+      if (approval?.toolName === toolName && covers(approval.run, approval.options)) this.approve(id, undefined, approval.run.personId);
     }
   }
 

@@ -90,6 +90,8 @@ interface AgentSettings {
   skillPermission?: SkillPermission;
   /** Whether the agent asks before it opens an address of its own making. The person's preference when it is missing. */
   webPermission?: WebPermission;
+  /** Whether the agent saves new work for the person's other agents without a card, in a chat that read outside content. */
+  newWorkAllowed?: boolean;
   /** Whether a person granted this agent a computer. */
   computer: boolean;
   /** How the agent looks. Skishes picks a random bot when it is missing. */
@@ -183,6 +185,8 @@ export interface Agent {
   skillPermission: SkillPermission | null;
   /** Whether the agent asks before it opens an address of its own making, or null to follow the person's preference. */
   webPermission: WebPermission | null;
+  /** Whether the agent saves new work for the person's other agents without a card, in a chat that read outside content. */
+  newWorkAllowed: boolean;
   computer: boolean;
   access: AgentAccess;
   /** Who gave the agent host access and when, or null when its commands run in the sandbox. */
@@ -269,6 +273,8 @@ export interface AgentEdit {
   skillPermission?: SkillPermission | null;
   /** Only the person sets it, in settings or on an approval card. Null follows their preference. */
   webPermission?: WebPermission | null;
+  /** Only the person sets it, in settings or on an approval card. */
+  newWorkAllowed?: boolean;
   /** A bot or letters. Pictures are set with `setAvatarImage`. */
   avatar?: AgentAvatar;
   voice?: LocalSpeechVoice;
@@ -537,6 +543,7 @@ export class Agents {
       taskPreauthorization: settings.taskPreauthorization,
       skillPermission: settings.skillPermission ?? null,
       webPermission: settings.webPermission ?? null,
+      newWorkAllowed: settings.newWorkAllowed ?? false,
       computer: settings.computer,
       access: {
         hostCommands: settings.hostAccess !== undefined,
@@ -909,6 +916,10 @@ function applyEditToRaw(
     if (edit.webPermission) raw.webPermission = edit.webPermission;
     else delete raw.webPermission;
   }
+  if (edit.newWorkAllowed !== undefined) {
+    if (edit.newWorkAllowed) raw.newWorkAllowed = true;
+    else delete raw.newWorkAllowed;
+  }
   if (edit.runWhileLocked !== undefined) {
     if (!current.locked) throw new AgentInputError("Only a private Skish can run its scheduled tasks while it is locked.");
     if (edit.runWhileLocked) raw.runWhileLocked = true;
@@ -998,6 +1009,7 @@ function parseSettings(id: string, raw: unknown): AgentSettings {
     memory: parseMemorySettings(id, value.memory),
     tools: parseToolsSettings(id, value.tools),
     taskPreauthorization: parseTaskPreauthorization(id, value.taskPreauthorization),
+    ...(value.newWorkAllowed === undefined ? {} : { newWorkAllowed: field("newWorkAllowed", isBoolean, "true or false") }),
     ...(value.webPermission === undefined ? {} : { webPermission: field("webPermission", isWebPermission, '"ask" or "allow"') }),
     ...(value.skillPermission === undefined
       ? {}

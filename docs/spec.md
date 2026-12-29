@@ -228,7 +228,10 @@ and tasks that it manages:
 - **New work after outside content.** New instructions, a new agent, a new task, or a changed task prompt or
   script, once the conversation has read outside content (see
   [memory.md](memory.md#outside-content)). An email could have written it, and it would act later
-  with nobody there. The card shows the whole text and what the conversation read.
+  with nobody there. The card shows the whole text and what the conversation read. For a task's prompt or
+  instructions of *another* agent, the card also offers **Always allow** (`newWorkAllowed` in `agent.json`),
+  which ends these cards in chats for the agent that asked. Scripts, more reach, new agents, the
+  agent's own tasks and instructions, and turns outside a chat still ask.
 
 For its own scheduled tasks, the person can turn on three opt-ins per agent, in its
 **Scheduled tasks** tool settings (`taskPreauthorization` in `agent.json`): pausing or

@@ -1889,6 +1889,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       taskPreauthorization: agent.taskPreauthorization,
       skillPermission: agent.skillPermission,
       webPermission: agent.webPermission,
+      ...(agent.newWorkAllowed ? { newWorkAllowed: true } : {}),
       ...(agent.computer ? { computerEnabled: true } : {}),
       network: agent.access.network,
       builtInTools: agent.access.builtInTools,
@@ -1974,6 +1975,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     readField(body, edit, "voice", isLocalSpeechVoice, "Unknown local speech voice.");
     readField(body, edit, "notifications", isFlag, "notifications must be true or false.");
     readField(body, edit, "skillPermission", (value) => value === null || isSkillPermission(value), 'skillPermission must be "use", "ask", "own", "library", or null.');
+    readField(body, edit, "newWorkAllowed", isFlag, "newWorkAllowed must be true or false.");
     readField(body, edit, "webPermission", (value) => value === null || isWebPermission(value), 'webPermission must be "ask", "allow", or null.');
     readField(body, edit, "skills", (value) => Array.isArray(value) && value.every(isText), "Skills must be a list of skill names.");
     return edit;

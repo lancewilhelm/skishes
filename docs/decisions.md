@@ -13,6 +13,21 @@ button could only work before on a host where `sudo` asks for nothing.
 - **Only for the fixed list of packages.** The request holds nothing but the password, so it cannot run another command.
 - **Polkit's own window lost.** It opens only on the host's screen, so it does not help from a phone or on a server without a screen.
 
+## 2026-12-29. The person can let an agent give their other Skishes new work without asking
+
+**The card for a task, a prompt, or instructions that an agent writes for another Skish after it read outside content
+now offers Always allow, for the agent that asked.** An agent that manages the others showed ten cards in one
+afternoon, and nine of them had no way to stop the next one.
+
+- **Scripts and new access still ask.** A script runs commands with nobody there, and a new tool or network access gives a
+  Skish more reach. New Skishes ask too, because they come with tools and network access of their own.
+- **It does not cover the agent's own tasks and instructions,** so outside content cannot use the choice to
+  rewrite the agent that holds it.
+- **It covers chats only.** A scheduled run, or a turn that another agent started, asks as before.
+- **The cost:** an email or a web page could trick an allowed agent into planting instructions in another Skish. The
+  card and the settings say so, and asking stays the default. The agent's tools cannot set the choice.
+- **It has no choice for all Skishes,** because few agents manage others.
+
 ## 2026-12-29. A person can sign in to sites in their Skish's browser
 
 **Take control in the live view of a Skish's browser lets the person use it with their own mouse and keyboard. The Skish can then read

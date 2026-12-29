@@ -67,6 +67,12 @@ Skish, the change waits for your approval. A new task, or a changed prompt or sc
 in a chat that has read outside content, such as an email or a web page. Profile changes and the **Manage other Skishes**
 tools follow the same rule.
 
+To stop the cards for the Skishes that an agent manages, choose **Always allow** on one, or under
+**Manage other Skishes** in the agent's **Tools**. In your chats, it then saves tasks, prompts, and
+instructions for your other Skishes without asking. A new or changed script, new access, a new Skish, and
+changes to its own tasks and instructions still ask. The risk is that an email or a web page tricks it into
+giving another Skish harmful instructions, which that Skish later follows with nobody there.
+
 The approval card names the task, shows each change as old → new (such as "Weekdays at
 4:30 PM → Every 15 minutes"), and says what the agent was doing when it asked, such as "The
 scheduled run of Train alerts" or "A message from Planner". When another Skish started the

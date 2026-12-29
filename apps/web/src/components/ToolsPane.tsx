@@ -28,6 +28,7 @@ import {
 
 import { ComputerPermission } from "./AgentComputer.tsx";
 import { AgentSkillPermission } from "./SkillPermissionChoice.tsx";
+import { NewWorkPermission } from "./NewWorkPermission.tsx";
 import { AgentWebPermission } from "./WebPermissionChoice.tsx";
 
 export function ToolsPane({ agent }: { agent: AgentSummary }) {
@@ -125,6 +126,7 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
         </div>
 
         {tool.id === "skills" && enabled && <AgentSkillPermission agent={agent} />}
+        {tool.id === "manage_agents" && enabled && <NewWorkPermission agent={agent} />}
         {tool.id === "scheduled_tasks" && enabled && <TaskPreauthorizationChoices agent={agent} />}
       </article>
     );
