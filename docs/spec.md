@@ -2570,8 +2570,10 @@ they are. See [agents.md](agents.md#skills) for how to use them.
 
 The host owner enables **Settings → Labs → Agent computers**. This makes setup available.
 **Download and install packages** is a separate action. It uses the Linux distribution's
-package manager on Debian and Arch Linux. When the package manager needs administrator
-approval, the owner runs `skishes computer install` in a terminal on the host.
+package manager on Debian and Arch Linux. When `sudo` needs a password, the page asks the owner for the
+password of the account that runs Skishes. `sudo` reads it from its standard input, one attempt for each time the owner sends it, and `-k` keeps
+`sudo` from remembering it for later commands, such as an agent's. Skishes does not save or log it. The page
+asks only in a secure context. `skishes computer install` in a terminal on the host does the same.
 
 Each agent starts with **Computer** off in its **Tools** settings. A person's grant,
 a ready runtime, and agent networking are all required before Skishes offers the `computer`

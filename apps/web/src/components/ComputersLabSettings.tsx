@@ -1,5 +1,5 @@
 import type { ComputerLab } from "@skishes/protocol";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../store.ts";
 import { Switch } from "./Switch.tsx";
 import { errorMessage } from "../errors.ts";
@@ -9,6 +9,7 @@ export function ComputersLabSettings() {
   const [lab, setLab] = useState<ComputerLab | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [password, setPassword] = useState("");
   const installing = lab?.setup.state === "installing";
 
   const check = () => api.computerLab().then(setLab, (failure: Error) => setError(failure.message));
@@ -32,6 +33,11 @@ export function ComputersLabSettings() {
   }
 
   const setup = lab?.setup;
+  function installWithPassword(event: FormEvent) {
+    event.preventDefault();
+    setPassword("");
+    void change(() => api.installComputer(password));
+  }
   return (
     <div className="lab-settings">
       {error && <p role="alert" className="field-note">{error}</p>}
@@ -50,14 +56,29 @@ export function ComputersLabSettings() {
             <div className="lab-settings">
               <p className="field-note">Packages: {setup.packages.join(", ")}</p>
               {setup.state === "failed" && <p className="field-note" role="alert">{setup.reason}</p>}
-              <div className="computer-actions">
+              {setup.state === "password" && (window.isSecureContext ? (
+                <form className="lab-settings" onSubmit={installWithPassword}>
+                  <label className="field">
+                    <span>Password for {setup.account} on the host computer</span>
+                    <input type="password" value={password} autoComplete="off" required maxLength={1000} onChange={(event) => setPassword(event.target.value)} />
+                  </label>
+                  {setup.reason && <p className="field-note" role="alert">{setup.reason}</p>}
+                  <p className="field-note">Installing packages needs it. Skishes uses it once and does not save it.</p>
+                  <div className="computer-actions"><button className="button primary" type="submit" disabled={busy || !password}>Install</button></div>
+                </form>
+              ) : (
+                <p className="field-note" role="alert">
+                  Installing needs a password, and this page’s connection is not encrypted. Open Skishes over HTTPS or on the host itself, or run <code>skishes computer install</code> in a terminal on the host.
+                </p>
+              ))}
+              {setup.state !== "password" && <div className="computer-actions">
                 <button className="button" type="button" disabled={busy || installing} onClick={() => void change(() => api.installComputer())}>
                   {installing ? "Installing packages…" : "Download and install packages"}
                 </button>
                 {!installing && <button className="button" type="button" disabled={busy} onClick={() => void change(() => api.computerLab())}>Check packages</button>}
-              </div>
+              </div>}
               {setup.state === "failed" && (
-                <p className="field-note">Without administrator rights, run <code>skishes computer install</code> in a terminal on the host.</p>
+                <p className="field-note">You can also run <code>skishes computer install</code> in a terminal on the host.</p>
               )}
             </div>
           )}

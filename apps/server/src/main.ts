@@ -157,7 +157,7 @@ async function main(argv: string[]): Promise<number> {
       return (await import("./computers/worker.ts")).runComputerWorker(args);
     case "computer":
       if (args.length !== 1 || args[0] !== "install") throw new Error("Run skishes computer install on the Linux host.");
-      await (await import("./computers/install.ts")).installComputerPackages(true);
+      await (await import("./computers/install.ts")).installComputerPackages({ interactive: true });
       process.stdout.write("Agent computer packages are installed.\n");
       return 0;
     case "__search-worker":

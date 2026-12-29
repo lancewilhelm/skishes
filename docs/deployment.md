@@ -327,8 +327,9 @@ Choose **Download and install packages** to install bubblewrap, Chromium, Xvfb,
 fonts, and certificate packages through the host's package manager. On Arch Linux,
 run the regular system update first if the package database is missing or stale.
 
-If the host needs administrator approval, open a terminal on that Linux machine and
-run `skishes computer install`. Back in Labs, choose **Check packages**. Each agent can
+If the host needs a password for this, the page asks for the one of the account that runs Skishes. Skishes gives it
+to `sudo` for this installation and does not save it. The page asks only over HTTPS or on the host itself. You can
+also run `skishes computer install` in a terminal on that Linux machine. Each agent can
 then have Computer enabled in its [Tools settings](agents.md#agent-computers).
 Turning Labs off stops the browser and keeps the agent grants, packages, and profiles
 for the next time you enable it. An installation that you already requested can finish.

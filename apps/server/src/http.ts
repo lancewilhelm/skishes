@@ -399,7 +399,13 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       PATCH: ownerApi(async (req) => json(options.computers.setLab(readEnabled(await readJson(req))))),
     },
     "/api/settings/labs/computers/install": {
-      POST: ownerApi(() => json(options.computers.install())),
+      POST: ownerApi(async (req) => {
+        const { password } = await readJson(req);
+        if (password !== undefined && (typeof password !== "string" || !password || password.length > 1_000 || /[\r\n\0]/.test(password))) {
+          throw new ComputerError(400, "Enter the password on one line.");
+        }
+        return json(options.computers.install(password));
+      }),
     },
     "/api/agents/:id/computer": {
       GET: api((req, _server, ctx) => json(options.computers.status(ownAgent(req.params.id!, ctx)))),

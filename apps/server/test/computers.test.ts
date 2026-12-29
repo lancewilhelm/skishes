@@ -1,14 +1,15 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SkishesClient, type ApprovalPendingRequest } from "@skishes/protocol";
 import { readComputerInput } from "../src/computers/actions.ts";
+import { PasswordNeeded, runAsRoot } from "../src/computers/install.ts";
 import type { ComputerHost, DesktopProcess } from "../src/computers/service.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import type { TurnRequest } from "../src/harness/types.ts";
 import { testHosts } from "./fixtures/test-app.ts";
 
-const { apps, start } = testHosts();
+const { apps, start, tempHome } = testHosts();
 
 test("a host opt-in does not install a computer or grant it to an agent", async () => {
   const options = { harnessOverride: "fake", harnesses: [new FakeHarness()] };
@@ -201,4 +202,31 @@ test("the browser takes only known input, and an error does not repeat it", () =
   }
   const secret = "s3cret".repeat(500);
   expect(() => readComputerInput([{ type: "text", text: secret }])).toThrow("Enter text under 2,000 characters.");
+});
+
+test("installing packages asks for the account's password only when sudo needs it, and gives it one try", async () => {
+  const folder = tempHome();
+  const sudo = join(folder, "sudo");
+  const log = join(folder, "log");
+  // Answers as sudo does. It records its options, and how many lines it could read.
+  writeFileSync(sudo, `#!/bin/sh
+echo "$*" >> ${log}
+case "$1" in -n) echo "sudo: a password is required" >&2; exit 1;; esac
+read -r first; read -r second && echo "second line" >> ${log}
+[ "$first" = "right one" ] || { echo "sudo: 1 incorrect password attempt" >&2; exit 1; }
+while [ "$1" != "--" ]; do shift; done; shift; exec "$@"
+`, { mode: 0o755 });
+  const done = join(folder, "done");
+  const run = (password?: string) => runAsRoot(["/usr/bin/touch", done], { password }, sudo, false).then(() => null, (error: unknown) => error);
+  const first = await run();
+  expect(first).toBeInstanceOf(PasswordNeeded);
+  expect((first as PasswordNeeded).reason).toBeUndefined();
+  const wrong = await run("wrong one");
+  expect((wrong as PasswordNeeded).reason).toContain("did not work");
+  expect(existsSync(done)).toBe(false);
+  expect(await run("right one")).toBeNull();
+  expect(existsSync(done)).toBe(true);
+  // The password is never an argument, and sudo is told to forget it.
+  const calls = readFileSync(log, "utf8");
+  expect(calls.trim().split("\n")).toEqual([`-n -- /usr/bin/touch ${done}`, `-k -S -p  -- /usr/bin/touch ${done}`, `-k -S -p  -- /usr/bin/touch ${done}`]);
 });

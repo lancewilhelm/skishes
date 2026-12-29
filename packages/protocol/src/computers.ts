@@ -2,6 +2,8 @@ export type ComputerSetup =
   | { state: "unsupported"; reason: string }
   | { state: "missing"; packages: string[] }
   | { state: "installing"; packages: string[] }
+  /** The host's package manager needs the password of this account. `reason` says why an earlier one did not work. */
+  | { state: "password"; packages: string[]; account: string; reason?: string }
   | { state: "failed"; packages: string[]; reason: string }
   | { state: "ready" };
 

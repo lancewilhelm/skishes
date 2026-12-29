@@ -3,6 +3,16 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-29. The settings can install the packages for Skish computers with the owner's password
+
+**When `sudo` needs a password, Settings → Host features asks for it, so that nobody has to open a terminal.** The install
+button could only work before on a host where `sudo` asks for nothing.
+
+- **The password is used once.** Skishes gives it to `sudo` through standard input and never saves it. `sudo -k` forgets it at
+  once, because an agent with host access could otherwise use `sudo` for some minutes.
+- **Only for the fixed list of packages.** The request holds nothing but the password, so it cannot run another command.
+- **Polkit's own window lost.** It opens only on the host's screen, so it does not help from a phone or on a server without a screen.
+
 ## 2026-12-29. The person can let an agent give their other Skishes new work without asking
 
 **The card for a task, a prompt, or instructions that an agent writes for another Skish after it read outside content
