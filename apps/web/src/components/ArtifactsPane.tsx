@@ -9,7 +9,8 @@ import { EmptyState } from "./EmptyState.tsx";
 
 export function ArtifactsPane({ agent }: { agent: AgentSummary }) {
   const data = useAgentArtifacts(agent.id);
-  const [tab, setTab] = useState<"delivered" | "workspace">("delivered");
+  // A private Skish delivers no attachments, so its workspace is all that there is to show.
+  const [tab, setTab] = useState<"delivered" | "workspace">(agent.locked ? "workspace" : "delivered");
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [workspaceReload, setWorkspaceReload] = useState(0);
@@ -41,7 +42,7 @@ export function ArtifactsPane({ agent }: { agent: AgentSummary }) {
   return (
     <div className="drawer-scroll artifacts-pane">
       <div className="artifacts-toolbar">
-        <div className="artifact-subtabs" role="tablist" aria-label="Artifact source">
+        {!agent.locked && <div className="artifact-subtabs" role="tablist" aria-label="Artifact source">
           <button
             type="button"
             role="tab"
@@ -61,7 +62,7 @@ export function ArtifactsPane({ agent }: { agent: AgentSummary }) {
           >
             Workspace
           </button>
-        </div>
+        </div>}
 
         <div className="artifacts-controls">
           <SearchField

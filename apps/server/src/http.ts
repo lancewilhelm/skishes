@@ -114,6 +114,7 @@ import type { SkillInstaller } from "./skill-install.ts";
 import { SkillError, type SkillLibrary, type SkillUpload } from "./skills.ts";
 import { localVoice, voiceCapture } from "./voice.ts";
 import { webRoutes } from "./web-assets.ts";
+import { VaultFiles } from "./vault-files.ts";
 import { listWorkspaceFolder, removeWorkspaceFile, resolveWorkspaceFile, searchWorkspace, WorkspacePathError } from "./workspace-files.ts";
 
 interface HttpOptions {
@@ -1076,7 +1077,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const agent = ownAgent(req.params.id!, ctx);
         const url = new URL(req.url);
         const hidden = url.searchParams.get("hidden") === "1";
-        return json(inWorkspace(() => listWorkspaceFolder(agent.id, agent.workspace, url.searchParams.get("path") ?? "", { hidden })));
+        const path = url.searchParams.get("path") ?? "";
+        return json(inWorkspace(() => vaultFilesOf(agent)?.listFolder(path, { hidden }) ?? listWorkspaceFolder(agent.id, agent.workspace, path, { hidden })));
       }),
     },
     "/api/agents/:id/workspace/search": {
@@ -1084,7 +1086,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const agent = ownAgent(req.params.id!, ctx);
         const url = new URL(req.url);
         const hidden = url.searchParams.get("hidden") === "1";
-        return json(inWorkspace(() => searchWorkspace(agent.id, agent.workspace, url.searchParams.get("q") ?? "", { hidden })));
+        const query = url.searchParams.get("q") ?? "";
+        return json(inWorkspace(() => vaultFilesOf(agent)?.search(query, { hidden }) ?? searchWorkspace(agent.id, agent.workspace, query, { hidden })));
       }),
     },
     "/api/agents/:id/workspace": {
@@ -1092,13 +1095,18 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const agent = ownAgent(req.params.id!, ctx);
         const url = new URL(req.url);
         return inWorkspace(() => {
-          const file = resolveWorkspaceFile(agent.workspace, url.searchParams.get("path") ?? "");
+          const path = url.searchParams.get("path") ?? "";
+          const sealed = vaultFilesOf(agent)?.open(path);
+          if (sealed) return fileResponse(url, sealed, agent, new Response(new Uint8Array(sealed.bytes)));
+          const file = resolveWorkspaceFile(agent.workspace, path);
           return fileResponse(url, file, agent, openedFile(req, openRealFile(file.fullPath)));
         });
       }),
       DELETE: noContentApi((req, ctx) => {
         const agent = ownAgent(req.params.id!, ctx);
-        inWorkspace(() => removeWorkspaceFile(agent.workspace, new URL(req.url).searchParams.get("path") ?? ""));
+        const path = new URL(req.url).searchParams.get("path") ?? "";
+        const sealed = vaultFilesOf(agent);
+        inWorkspace(() => (sealed ? sealed.delete(path) : removeWorkspaceFile(agent.workspace, path)));
       }),
     },
     "/api/skills": {
@@ -1722,6 +1730,11 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     return agent;
   }
 
+  /** The files of a private Skish, which are in its vault, or null for a Skish with a workspace on disk. */
+  function vaultFilesOf(agent: Agent): VaultFiles | null {
+    return agent.locked ? new VaultFiles(options.store, { personId: agent.personId, agentId: agent.id }) : null;
+  }
+
   /**
    * For a session's live events: whether an event is about a private Skish that the session has not
    * unlocked, so that its stream leaves the event out. It checks each event as it is sent.
@@ -2013,10 +2026,11 @@ function readRange(header: string | null, size: number): { start: number; end: n
  * with its bridge token, never reaches the next page that the frame shows.
  *
  * A page can still move its own frame to another address, with data in that address. When the
- * agent's commands have no internet access, the page goes inside a frame that cannot be moved.
+ * agent's commands have no internet access, or the agent is private, the page goes inside a frame
+ * that cannot be moved.
  */
 function pageResponse(html: string, name: string, agent: Agent | null, bridge = ""): Response {
-  const sealed = !agent?.access.network;
+  const sealed = !agent?.access.network || agent.locked;
   const start = (sealed ? SEALED_BASE : "") + bridge;
   const page = (start ? html.replace(LEADING_DOCTYPE, (doctype) => doctype + start) : html) + WIDGET_THEME_STYLE + WIDGET_SCRIPT;
   return new Response(sealed ? sealedPage(page, name) : page, {

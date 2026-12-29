@@ -425,7 +425,7 @@ export function Composer({ agentId, members, running, autoFocus, placeholder = "
             event.target.value = "";
           }}
         />
-        {/* A private Skish cannot keep files yet, because they would sit on disk unencrypted. */}
+        {/* A private Skish cannot keep attachments yet, because they would sit on disk unencrypted. */}
         {!self?.locked && <button
           type="button"
           className="composer-attach"

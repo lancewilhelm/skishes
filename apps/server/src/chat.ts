@@ -47,6 +47,7 @@ import type { SkishesTools } from "./skishes-tools.ts";
 import type { HostLog } from "./host-log.ts";
 import { invokedSkillsNote, skillsInstructions, type SkillLibrary } from "./skills.ts";
 import { DEFAULT_PERSON_ID, publicAttachment, publicThread, type GroupWork, type OwedTurn, type Store, type StoredAttachment, type StoredMessageMeta, type StoredThread } from "./store.ts";
+import { VaultFiles } from "./vault-files.ts";
 import { cleanTitle, excerpt, TITLE_INPUT_FROM_PERSON, TITLE_INSTRUCTIONS, TITLE_LENGTH, TITLE_TIMEOUT_MS, titleInput, wantsModelTitle } from "./titles.ts";
 
 export const NO_SCHEDULED_REPORT = "SKISHES_NO_REPORT";
@@ -737,7 +738,7 @@ export class ChatService {
   ): Attachment {
     const owner = this.store.getThread(threadId);
     if (owner && this.store.isLocked(owner.personId, owner.agentId)) {
-      throw new ChatError(400, "A private Skish cannot keep files yet, because they would sit on disk unencrypted.");
+      throw new ChatError(400, "A private Skish cannot keep attachments yet, because they would sit on disk unencrypted.");
     }
     if (input.bytes.byteLength === 0) throw new ChatError(400, "The file is empty.");
     if (input.bytes.byteLength > MAX_ATTACHMENT_BYTES) {
@@ -2264,7 +2265,7 @@ export class ChatService {
       turnStartedAt: askedAt,
       harnessId: choice.harness,
       cwd: agent.workspace,
-      ...(agent.locked ? { files: false as const } : {}),
+      ...(agent.locked ? { vaultFiles: new VaultFiles(this.store, { personId: thread.personId, agentId: agent.id }) } : {}),
       access: agent.access,
       instructions: [
         base.text,
@@ -2438,7 +2439,7 @@ export class ChatService {
     harnessId: string;
     cwd: string;
     /** False for a private Skish, which gets no commands or file tools. */
-    files?: false;
+    vaultFiles?: VaultFiles;
     access: AgentAccess;
     instructions: string;
     instructionParts: InstructionParts;
@@ -2603,7 +2604,7 @@ export class ChatService {
             personId,
             sessionId: input.sessionId,
             cwd: input.cwd,
-            ...(input.files === false ? { files: false as const } : {}),
+            ...(input.vaultFiles ? { vaultFiles: input.vaultFiles } : {}),
             access: input.access,
             instructions: input.instructions,
             instructionParts: input.instructionParts,
