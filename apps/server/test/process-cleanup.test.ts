@@ -130,8 +130,11 @@ describe.if(CONFINED)("process cleanup in the sandbox", () => {
     const script = join(root, "host.ts");
     writeFileSync(script, [
       `import { AgentShell } from ${JSON.stringify(join(import.meta.dir, "../src/agent-shell.ts"))};`,
+      `import { setHostTempParent } from ${JSON.stringify(join(import.meta.dir, "../src/host-temp.ts"))};`,
       `import { RunScopes } from ${JSON.stringify(join(import.meta.dir, "../src/run-scope.ts"))};`,
       `import { resolveScriptRunner } from ${JSON.stringify(join(import.meta.dir, "../src/script-runner.ts"))};`,
+      // The killed host leaves its temporary folder, so it goes where this test deletes it.
+      `setHostTempParent(${JSON.stringify(root)});`,
       `const shell = new AgentShell(resolveScriptRunner(), { workspace: ${JSON.stringify(workspace)}, home: ${JSON.stringify(join(root, "home"))}, writable: [], network: false }, undefined, undefined, new RunScopes(${JSON.stringify(join(root, "runs"))}));`,
       `await shell.run(${JSON.stringify(`${escapee("beat")}; sleep 60`)}, { signal: new AbortController().signal, timeoutMs: 60_000 });`,
     ].join("\n"));
