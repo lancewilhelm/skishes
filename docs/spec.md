@@ -2573,7 +2573,8 @@ approval, the owner runs `skishes computer install` in a terminal on the host.
 Each agent starts with **Computer** off in its **Tools** settings. A person's grant,
 a ready runtime, and agent networking are all required before Skishes offers the `computer`
 tool to a model. The tool can open and inspect a public website, click a page control,
-fill a text field, and scroll. It is available to turns that use a model with tools.
+fill a text field, and scroll. `inspect` returns 8,000 characters of the page's text at a time and
+the first 60 controls from the top of the window down. It is available to turns that use a model with tools.
 Background scripts cannot call it.
 
 Skishes starts Chromium on a virtual Linux display inside bubblewrap. The computer has
@@ -2589,8 +2590,24 @@ installed packages across stops.
 
 **Watch computer** in the agent's conversation shows frames from its current browser.
 Skishes checks ownership and the active session for every frame. It serves frames on
-demand and keeps them out of the transcript and browser cache. Keyboard and mouse
-takeover and native desktop app controls are **Planned**.
+demand and keeps them out of the transcript and browser cache. Native desktop app controls
+are **Planned**.
+
+**Take control** lets the person use the browser, mainly to sign in to a site. **Open browser** in the
+agent's **Tools** starts it with control. The page sends mouse, wheel, key, and text events to
+`POST /api/agents/:id/computer/input`, which nothing logs. Until the person gives control back, closes the view, or
+sends nothing and shows no picture for five minutes, the agent's calls return an error, also one that was already running.
+On a narrow screen the browser window takes a phone's width. **Clear sign-ins** stops the browser and deletes its profile.
+
+The browser can be signed in as the person, and a page can try to trick the agent. So Skishes limits what the
+agent does on its own:
+
+- **A link opens by its address.** The worker does not click it, so a page cannot run something else under the name of a link.
+- **A press of any other control, and all typing, needs the person's approval.** The card names the site and the control, and the
+  worker checks that the page still shows the same ones. The person can allow the site for the rest of the answer.
+- **An address that the agent wrote itself** goes through the same check as `web_fetch` after the conversation read outside content.
+
+These rules hold on every site, because Skishes cannot tell where the person is signed in.
 
 ### Local voice calls
 

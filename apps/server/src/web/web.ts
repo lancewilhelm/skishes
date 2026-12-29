@@ -172,7 +172,7 @@ function redditAdvice(url: string): string {
   const { hostname, pathname } = new URL(url);
   if (!/(?:^|\.)reddit\.com$/.test(hostname)) return "";
   const community = /^\/r\/\w+/.exec(pathname)?.[0] ?? "";
-  return ` A web_search with "site:reddit.com${community}" and some words can still find its threads, with a short excerpt of each. Say that these are excerpts.`;
+  return ` A web_search with "site:reddit.com${community}" and some words can still find its threads, with a short excerpt of each. Say that these are excerpts. If you have the computer tool, it can open the whole page once the person has signed in to Reddit there.`;
 }
 
 function requiredText(value: unknown, field: string, limit: number): string {

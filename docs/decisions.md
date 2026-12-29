@@ -3,6 +3,22 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-29. A person can sign in to sites in their Skish's browser
+
+**Take control in the live view of a Skish's browser lets the person use it with their own mouse and keyboard. The Skish can then read
+what their account can read, and asks before it presses a button or types.** Reddit led to this. It closed its feeds and its open
+API, and it shows signed-out programs a check for people.
+
+- **The person signs in, not the Skish.** The Skish never gets the password, and it cannot see the browser until it gets control back.
+  A saved password that the Skish fills in lost, because a page could trick the Skish into typing it somewhere else.
+- **Approval on every site, not only after a sign-in.** Skishes cannot tell reliably whether a site has an account signed in, and a rule
+  that depends on it would fail silently.
+- **Links are free, because Skishes opens their address instead of clicking.** Reading a site would otherwise need a card for each page.
+  A site can still have a link that does something, such as signing out. We accept that.
+- **Skishes does not hide that a program controls the browser.** Hiding it would help against some checks, but it would trick the
+  site. Reddit's sign-in page opened in this browser on 2026-12-29, sometimes after a check that the person has to answer. Nobody has yet tried reading Reddit with an account.
+- **Xvfb runs without GLX.** On a host with an NVIDIA card, its driver crashed Xvfb inside the sandbox.
+
 ## 2026-12-29. Skishes can search the web and read pages from its own computer
 
 **On a Linux host, the owner can install SearXNG from Settings → Web search. Skishes runs it in Podman for searches and reads

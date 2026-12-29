@@ -409,6 +409,18 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         bus.publish({ type: "agents.changed" }, ctx.person.id);
         return json(next);
       }),
+      DELETE: api(async (req, _server, ctx) => json(await options.computers.clear(ownAgent(req.params.id!, ctx)))),
+    },
+    "/api/agents/:id/computer/control": {
+      POST: api(async (req, _server, ctx) => {
+        const { control } = await readJson(req);
+        if (typeof control !== "boolean") throw new ComputerError(400, "Say whether to take control.");
+        const agent = ownAgent(req.params.id!, ctx);
+        return json(await (control ? options.computers.takeControl(agent) : options.computers.releaseControl(agent)));
+      }),
+    },
+    "/api/agents/:id/computer/input": {
+      POST: api(async (req, _server, ctx) => json(await options.computers.input(ownAgent(req.params.id!, ctx), (await readJson(req)).events))),
     },
     "/api/agents/:id/computer/frame": {
       GET: api((req, _server, ctx) => {

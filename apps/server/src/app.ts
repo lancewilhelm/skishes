@@ -1,4 +1,4 @@
-import { ComputerService } from "./computers/service.ts";
+import { ComputerService, type ComputerHost } from "./computers/service.ts";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { HTMLBundle } from "bun";
@@ -101,6 +101,8 @@ export interface AppOptions {
   chatgptApiBase?: string | null;
   /** Sends every Google call to this origin instead of Google, for a fake Google in checks. */
   googleApiBase?: string | null;
+  /** Replaces the virtual display and Chromium of Skish computers, for tests. */
+  computerHost?: ComputerHost;
   /** Sends web search and page reads to a fake Exa in checks. */
   exaTestEndpoint?: string;
   /** Sends every Discord call to this REST base instead of Discord, for a fake Discord in checks. */
@@ -381,7 +383,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     } catch {}
     return effectiveAccess(agent, lan, scriptRunner);
   };
-  const computers = new ComputerService(store, agents);
+  const computers = new ComputerService(store, agents, options.computerHost);
   const speech = new SpeechWorker(options.paths.home);
   const runTokens = new RunTokenStore();
   const memory = new MemoryService(store, agents, bus, { dates: process.env.SKISHES_BENCH_MEMORY_DATES !== "0" });

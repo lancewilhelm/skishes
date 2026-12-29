@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { AgentComputer, ComputerLab } from "@skishes/protocol";
+import type { AgentComputer, ComputerInputResult, ComputerLab } from "@skishes/protocol";
 import type { Agent, Agents } from "../agents.ts";
 import { startCommandProxy } from "../command-proxy.ts";
 import { makeHostTemp } from "../host-temp.ts";
@@ -8,10 +8,13 @@ import { bubblewrapComputerCommand } from "../linux-script-runner.ts";
 import type { RunContext } from "../mcp/tokens.ts";
 import { bundle } from "../script-runner.ts";
 import type { Store } from "../store.ts";
-import { readComputerAction } from "./actions.ts";
+import { readComputerAction, readComputerInput, type ComputerTarget } from "./actions.ts";
 import { ComputerInstaller, computerPrograms, type ComputerPrograms } from "./install.ts";
 
 const IDLE_MS = 10 * 60_000;
+/** How long a person keeps control while their page shows no picture, such as while they look up a code in another app. */
+const CONTROL_MS = 5 * 60_000;
+const CONTROLLED = "The person has control of the browser. End your answer now, and ask them to write to you when they are done.";
 const CONTROL_PATH = "/run/skishes-computer";
 let workerBundle: Promise<string> | undefined;
 
@@ -23,9 +26,11 @@ type RunningComputer = {
   running: boolean;
   turn: string | null;
   working: boolean;
+  /** Set while the person has control. It ends their control when their page goes away. */
+  control: ReturnType<typeof setTimeout> | null;
 };
 
-type DesktopProcess = {
+export type DesktopProcess = {
   closed: Promise<number>;
   request: (path: string, init: RequestInit, signal: AbortSignal) => Promise<Response>;
   stop: () => Promise<void>;
@@ -35,12 +40,23 @@ export class ComputerError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
+/** What the service needs from the machine. Tests replace it, because they have no virtual display. */
+export interface ComputerHost {
+  programs: () => ComputerPrograms | null;
+  start: (agent: Agent, programs: ComputerPrograms, signal: AbortSignal) => Promise<DesktopProcess>;
+}
+
 /** Owns computer setup and the one active desktop budget for this Skishes host. */
 export class ComputerService {
-  private readonly installer = new ComputerInstaller();
   private active: RunningComputer | null = null;
 
-  constructor(private readonly store: Store, private readonly agents: Agents) {}
+  constructor(
+    private readonly store: Store,
+    private readonly agents: Agents,
+    private readonly host: ComputerHost = { programs: computerPrograms, start: startDesktop },
+  ) {}
+
+  private readonly installer = new ComputerInstaller();
 
   lab(): ComputerLab {
     return { enabled: this.store.computersEnabled(), setup: this.installer.status() };
@@ -64,8 +80,10 @@ export class ComputerService {
     const lab = this.lab();
     return {
       enabled: agent.computer,
-      available: lab.enabled && lab.setup.state === "ready",
+      available: lab.enabled && this.host.programs() !== null && lab.setup.state !== "installing",
       running: this.matches(agent) && this.active?.running === true,
+      controlled: this.matches(agent) && this.active?.control != null,
+      saved: existsSync(join(agent.dir, "computer")),
     };
   }
 
@@ -87,10 +105,14 @@ export class ComputerService {
   }
 
   canUse(agent: Agent): boolean {
-    return agent.computer && agent.access.network && this.store.computersEnabled() && computerPrograms() !== null;
+    return agent.computer && agent.access.network && this.store.computersEnabled() && this.host.programs() !== null;
   }
 
-  async action(run: RunContext, args: unknown): Promise<Record<string, unknown>> {
+  /**
+   * Does one action for an agent. A press or typing needs `approved`. Without it, nothing happens, and the
+   * answer has `needsApproval` with the target to show to the person.
+   */
+  async action(run: RunContext, args: unknown, approved: ComputerTarget | null = null): Promise<Record<string, unknown>> {
     const agent = this.agents.get(run.agentId, run.personId);
     if (!agent || !this.canUse(agent)) {
       throw new ComputerError(409, "The computer needs Labs, an agent grant, and network access.");
@@ -98,27 +120,24 @@ export class ComputerService {
     const action = readComputerAction(args);
     const signal = run.signal;
     signal?.throwIfAborted();
-    if (this.active && !this.matches(agent) && !this.active.turn) {
-      await this.stop();
-      signal?.throwIfAborted();
-      const current = this.agents.get(agent.id, agent.personId);
-      if (!current || !this.canUse(current)) throw new ComputerError(409, "The agent’s computer is unavailable.");
-    }
-    const slot = this.active ?? this.start(agent);
+    const slot = await this.claim(agent, signal);
+    if (this.matches(agent) && slot.control) throw new ComputerError(409, CONTROLLED);
     if (!this.matches(agent) || slot.controller.signal.aborted || slot.working || (slot.turn && slot.turn !== run.messageId)) {
       throw new ComputerError(409, "Another run is using the computer. Try again when it is free.");
     }
     slot.turn = run.messageId;
     slot.working = true;
     if (slot.idle) clearTimeout(slot.idle);
-    const onAbort = () => { if (this.active === slot) void this.stop(); };
+    const onAbort = () => { if (this.active === slot && !slot.control) void this.stop(); };
     signal?.addEventListener("abort", onAbort, { once: true });
     try {
       const desktop = await slot.startup;
-      const response = await desktop.request("/action", { method: "POST", body: JSON.stringify(action) }, slot.controller.signal);
+      const response = await desktop.request("/action", { method: "POST", body: JSON.stringify({ action, approved }) }, slot.controller.signal);
       const result = await response.json();
       if (!result || typeof result !== "object" || Array.isArray(result)) throw new ComputerError(502, "The computer returned an invalid response.");
       if (!response.ok) throw new ComputerError(502, String("error" in result ? result.error : "Chromium could not perform the action."));
+      // The person can take control while a page loads. What it shows from then on is theirs.
+      if (slot.control) throw new ComputerError(409, CONTROLLED);
       return { ...result };
     } finally {
       slot.working = false;
@@ -130,8 +149,87 @@ export class ComputerService {
     const slot = this.active;
     if (slot?.turn !== run.messageId) return;
     slot.turn = null;
+    if (slot.control) return;
     if (run.signal?.aborted) void this.stop();
     else this.resetIdle(slot);
+  }
+
+  /** Gives the person control of the agent's browser, and starts it if needed. The agent cannot use or read it until they give it back. */
+  async takeControl(agent: Agent): Promise<AgentComputer> {
+    if (!this.canUse(agent)) throw new ComputerError(409, "The computer needs Skish computers, this Skish’s Computer switch, and Internet for commands.");
+    const slot = await this.claim(agent);
+    if (!this.matches(agent)) throw new ComputerError(409, "Another Skish is using its computer. Try again when it is done.");
+    this.holdControl(slot);
+    try {
+      await slot.startup;
+    } catch (error) {
+      if (slot.control) clearTimeout(slot.control);
+      throw error;
+    }
+    return this.status(agent);
+  }
+
+  async releaseControl(agent: Agent): Promise<AgentComputer> {
+    const slot = this.active;
+    if (slot?.control && this.matches(agent)) {
+      // The agent works with the usual window again.
+      await this.sendInput(slot, [{ type: "shape", narrow: false }]).catch(() => {});
+      this.endControl(slot);
+    }
+    return this.status(agent);
+  }
+
+  async input(agent: Agent, raw: unknown): Promise<ComputerInputResult> {
+    const slot = this.active;
+    if (!slot?.control || !this.matches(agent)) throw new ComputerError(409, "Take control of the browser first.");
+    let events;
+    try {
+      events = readComputerInput(raw);
+    } catch (error) {
+      throw new ComputerError(400, error instanceof Error ? error.message : "Send a list of events.");
+    }
+    this.holdControl(slot);
+    return this.sendInput(slot, events);
+  }
+
+  /** Deletes the browser's profile: its sign-ins, history, and saved site data. */
+  async clear(agent: Agent): Promise<AgentComputer> {
+    if (this.matches(agent)) await this.stop();
+    if (this.matches(agent)) throw new ComputerError(409, "The browser started again. Try once more.");
+    rmSync(join(agent.dir, "computer"), { recursive: true, force: true });
+    return this.status(agent);
+  }
+
+  private async sendInput(slot: RunningComputer, events: unknown): Promise<ComputerInputResult> {
+    const desktop = await slot.startup;
+    const response = await desktop.request("/input", { method: "POST", body: JSON.stringify(events) }, slot.controller.signal);
+    const result = await response.json() as ComputerInputResult & { error?: string };
+    if (!response.ok) throw new ComputerError(502, result.error ?? "The browser did not answer.");
+    return result;
+  }
+
+  /** The active computer, after stopping another agent's when nobody uses it. The caller checks whose it is. */
+  private async claim(agent: Agent, signal?: AbortSignal): Promise<RunningComputer> {
+    if (this.active && !this.matches(agent) && !this.active.turn && !this.active.control) {
+      await this.stop();
+      signal?.throwIfAborted();
+      const current = this.agents.get(agent.id, agent.personId);
+      if (!current || !this.canUse(current)) throw new ComputerError(409, "The agent’s computer is unavailable.");
+    }
+    return this.active ?? this.start(agent);
+  }
+
+  private holdControl(slot: RunningComputer): void {
+    if (slot.idle) clearTimeout(slot.idle);
+    if (slot.control) clearTimeout(slot.control);
+    slot.control = setTimeout(() => this.endControl(slot), CONTROL_MS);
+    slot.control.unref();
+  }
+
+  private endControl(slot: RunningComputer): void {
+    if (slot.control) clearTimeout(slot.control);
+    slot.control = null;
+    if (!slot.turn) this.resetIdle(slot);
   }
 
   async frame(agent: Agent, signal: AbortSignal): Promise<Response> {
@@ -140,6 +238,7 @@ export class ComputerService {
       throw new ComputerError(409, "The agent’s computer is stopped or unavailable.");
     }
     try {
+      if (slot.control) this.holdControl(slot);
       const desktop = await slot.startup;
       const response = await desktop.request("/frame", {}, AbortSignal.any([slot.controller.signal, signal]));
       if (!response.ok) throw new ComputerError(502, "The browser did not send a picture.");
@@ -158,6 +257,8 @@ export class ComputerService {
     slot.running = false;
     slot.controller.abort();
     if (slot.idle) clearTimeout(slot.idle);
+    if (slot.control) clearTimeout(slot.control);
+    slot.control = null;
     const desktop = await slot.startup.catch(() => null);
     if (desktop) await desktop.stop();
     if (this.active === slot) this.active = null;
@@ -168,17 +269,18 @@ export class ComputerService {
   }
 
   private start(agent: Agent): RunningComputer {
-    const programs = computerPrograms();
+    const programs = this.host.programs();
     if (!programs) throw new ComputerError(409, "Install the computer packages in Labs first.");
     const controller = new AbortController();
-    const startup = startDesktop(agent, programs, controller.signal);
-    const slot: RunningComputer = { agent, controller, startup, idle: null, running: false, working: false, turn: null };
+    const startup = this.host.start(agent, programs, controller.signal);
+    const slot: RunningComputer = { agent, controller, startup, idle: null, running: false, working: false, turn: null, control: null };
     this.active = slot;
     void startup.then(
       (desktop) => {
         slot.running = !controller.signal.aborted;
         void desktop.closed.finally(() => {
           if (slot.idle) clearTimeout(slot.idle);
+          if (slot.control) clearTimeout(slot.control);
           if (this.active === slot) this.active = null;
         });
       },
