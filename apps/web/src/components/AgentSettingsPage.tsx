@@ -6,12 +6,15 @@ import {
   type AgentInput,
   type AgentModelInput,
   type AgentSummary,
+  type WorkspaceListing,
 } from "@skishes/protocol";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { confirmAction } from "../confirm.ts";
+import { formatDayTime } from "../dates.ts";
 import {
   clearAgentFeed,
   effortName,
+  listAgentWorkspace,
   loadAgentArtifacts,
   loadAgentMemory,
   loadAgentTasks,
@@ -280,7 +283,8 @@ function AgentProfile({ agent }: { agent: AgentSummary }) {
             </div>
           </section>
 
-          <section className="profile-card" aria-labelledby="access-heading">
+          {/* A private Skish runs no commands and has no folders on the host. */}
+          {!agent.locked && <section className="profile-card" aria-labelledby="access-heading">
             <div className="profile-card-head"><h3 id="access-heading">Access</h3></div>
             <div className="profile-row">
               <button
@@ -310,14 +314,14 @@ function AgentProfile({ agent }: { agent: AgentSummary }) {
               )}
               <AccessSummary agent={agent} isOwner={isOwner} />
             </div>
-          </section>
+          </section>}
         </div>
 
         <div className="profile-column">
           <div className="profile-column-label">What {agent.name} keeps</div>
           <MemorySummary agent={agent} />
           <TasksSummary agent={agent} />
-          <ArtifactsSummary agent={agent} />
+          {agent.locked ? <PrivateFilesSummary agent={agent} /> : <ArtifactsSummary agent={agent} />}
           <PrivateSpaceCard agent={agent} />
           <DangerZone agent={agent} threadCount={threadCount} />
         </div>
@@ -459,6 +463,43 @@ function ArtifactsSummary({ agent }: { agent: AgentSummary }) {
           <button key={`${file.url}-${index}`} type="button" className="profile-row profile-row-link" onClick={open}>
             <span className="profile-row-text">{file.name}</span>
             <span className="field-note">{file.threadTitle}</span>
+          </button>
+        ))
+      )}
+    </SummaryCard>
+  );
+}
+
+/** The top of a private Skish's workspace. It delivers no attachments, so these are all of its files. */
+function PrivateFilesSummary({ agent }: { agent: AgentSummary }) {
+  const [listing, setListing] = useState<WorkspaceListing | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let current = true;
+    void listAgentWorkspace(agent.id, "", false).then((next) => {
+      if (!current) return;
+      setListing(next);
+      setFailed(next === null);
+    });
+    return () => {
+      current = false;
+    };
+  }, [agent.id]);
+  const open = () => openAgentSettings(agent.id, "artifacts");
+
+  return (
+    <SummaryCard id="artifacts-summary-heading" title="Artifacts" link="Browse" onOpen={open}>
+      {failed ? (
+        <div className="profile-row"><p className="field-note error" role="alert">Its files could not be read.</p></div>
+      ) : !listing ? (
+        <div className="profile-row"><Loading /></div>
+      ) : listing.entries.length === 0 ? (
+        <div className="profile-row"><EmptyState size="inline">No files yet.</EmptyState></div>
+      ) : (
+        listing.entries.slice(0, 3).map((entry) => (
+          <button key={entry.path} type="button" className="profile-row profile-row-link" onClick={open}>
+            <span className="profile-row-text">{entry.name}{entry.kind === "folder" ? "/" : ""}</span>
+            <span className="field-note">{formatDayTime(entry.modifiedAt)}</span>
           </button>
         ))
       )}

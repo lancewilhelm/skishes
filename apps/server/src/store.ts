@@ -763,6 +763,33 @@ export class Store {
     return db;
   }
 
+  // A private Skish's files. See vault-files.ts, which checks paths and sizes.
+
+  listVaultFiles(_agentId: string, _personId: string): Array<{ path: string; sizeBytes: number; modifiedAt: number }> {
+    return this.db.query("SELECT path, length(data) AS sizeBytes, modified_at AS modifiedAt FROM vault_files ORDER BY path").all() as Array<{ path: string; sizeBytes: number; modifiedAt: number }>;
+  }
+
+  readVaultFile(_agentId: string, path: string, _personId: string): Buffer | null {
+    const row = this.db.query("SELECT data FROM vault_files WHERE path = $path").get({ path }) as { data: Uint8Array } | null;
+    return row && Buffer.from(row.data);
+  }
+
+  writeVaultFile(_agentId: string, path: string, data: Uint8Array, _personId: string): void {
+    if (this.db === this.hostDb) throw new Error("Only a private Skish keeps files in its vault.");
+    this.db
+      .query("INSERT INTO vault_files (path, data, modified_at) VALUES ($path, $data, $now) ON CONFLICT (path) DO UPDATE SET data = $data, modified_at = $now")
+      .run({ path, data, now: Date.now() });
+  }
+
+  renameVaultFile(_agentId: string, from: string, to: string, _personId: string): void {
+    this.db.query("UPDATE vault_files SET path = $to WHERE path = $from").run({ from, to });
+  }
+
+  /** Returns whether the file existed. */
+  deleteVaultFile(_agentId: string, path: string, _personId: string): boolean {
+    return this.db.query("DELETE FROM vault_files WHERE path = $path").run({ path }).changes > 0;
+  }
+
   /** Wraps each method in VAULT_ROUTES so that it runs in the right database. */
   private installVaultRoutes(): void {
     const self = this as unknown as Record<string, (...args: unknown[]) => unknown>;
@@ -913,6 +940,15 @@ export class Store {
     if (version < 54) this.migrateToV54();
     if (version < 55) this.migrateToV55();
     if (version < 56) this.migrateToV56();
+    if (version < 57) this.migrateToV57();
+  }
+
+  /** Gives a private Skish files, which only its vault holds. The table in `skishes.db` stays empty. */
+  private migrateToV57(): void {
+    this.db.transaction(() => {
+      this.db.run("CREATE TABLE IF NOT EXISTS vault_files (path TEXT PRIMARY KEY, data BLOB NOT NULL, modified_at INTEGER NOT NULL)");
+      this.db.run("PRAGMA user_version = 57");
+    })();
   }
 
   /**

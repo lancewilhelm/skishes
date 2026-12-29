@@ -992,7 +992,7 @@ export interface PasskeySummary {
 export interface LockCheck {
   /** Why the Skish cannot move yet. Empty when it can. */
   blockers: string[];
-  /** Attachments that the move deletes, because a private Skish keeps no files. */
+  /** Attachments that the move deletes, because a private Skish cannot keep them yet. */
   attachments: number;
   /** Conversations with other Skishes and groups, which stay where those Skishes read them. */
   sharedThreads: Array<{ id: string; title: string; kind: "agent" | "group" }>;
@@ -1000,6 +1000,8 @@ export interface LockCheck {
   sharedMemories: Array<{ id: string; text: string }>;
   /** Connected accounts and MCP servers that the Skish can use, by name. The move turns them off. */
   connections: string[];
+  /** Its home folder on the host, when commands left files there. The move does not encrypt or delete them. */
+  homeFolder: string | null;
   /** Update backups under the data folder that hold a plain copy, which the move cleans. */
   backups: number;
 }

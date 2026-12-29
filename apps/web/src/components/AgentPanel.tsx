@@ -127,7 +127,7 @@ function NewAgentForm() {
         {inside && (
           <div className="new-agent-private">
             <p className="field-note">
-              Its chats, notes, and instructions are encrypted. It cannot use files, commands, or other Skishes.
+              Its chats, notes, files, and instructions are encrypted. It cannot use commands, attachments, or other Skishes.
             </p>
             <LockedProviderNote harness={choice.followsDefaultModel ? defaultModel.harness : choice.harness} />
           </div>

@@ -32,7 +32,7 @@ import {
   type PreparedImages,
 } from "./images.ts";
 import { readEvents, type FunctionCall, type LoopItem as Item, type ModelCallbacks, type ModelCodec, type ModelRequest, type ModelRound, type ModelSettings } from "./model-codec.ts";
-import { describeCall, parseArguments, runTool, TOOLS, type ToolContext, type ToolResult } from "./tools.ts";
+import { describeCall, parseArguments, runTool, TOOLS, type ToolContext, type ToolResult, VAULT_TOOLS, vaultFileAccess } from "./tools.ts";
 import { LOAD_TOOLS, routeTools, unwrapUseTool, USE_TOOL, type ToolRoute } from "./tool-router.ts";
 
 // Skishes' own agent loop on ChatGPT. It follows Hermes Agent's Codex backend: the Responses
@@ -368,12 +368,12 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         }
       }
       const folders = shell.paths();
-      // A private Skish has no computer, because its files would sit on disk unencrypted.
-      const builtInTools = request.files === false
-        ? { ...request.access.builtInTools, shell: false, files: false }
+      // A private Skish has no commands, because they need plain files on disk. Its files are in its vault.
+      const builtInTools = request.vaultFiles
+        ? { ...request.access.builtInTools, shell: false }
         : request.access.builtInTools;
       const web = builtInTools.web ? this.options.web : undefined;
-      const loopTools = TOOLS.filter((tool) => {
+      const loopTools = [...TOOLS, ...(request.vaultFiles ? VAULT_TOOLS : [])].filter((tool) => {
         const id = builtInToolOf(tool.name);
         return id !== null && builtInTools[id];
       });
@@ -386,7 +386,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         tempDir: folders.temp,
         tempMount: this.sandbox().kind === "bubblewrap" && !folders.hostCommands ? "/tmp" : undefined,
         signal: request.signal,
-        ...(request.files === false ? { filesOff: true } : {}),
+        ...(request.vaultFiles ? { files: vaultFileAccess(request.vaultFiles, folders.workspace) } : {}),
       };
       const answer = new AnswerText(request.emit);
       // The person's steering messages join the turn between rounds, and each starts a new answer.
@@ -421,7 +421,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           model: target.model,
           instructions: [
             request.instructions,
-            ...(request.files === false ? [NO_FILES] : environment(folders, builtInTools, {
+            ...(request.vaultFiles ? [builtInTools.files ? VAULT_FILES : NO_FILES] : environment(folders, builtInTools, {
                 canAsk: request.skishesTools?.list().some((tool) => tool.name === "request_host_access") ?? false,
                 approved: folders.hostLimited ? request.skishesTools?.hostLimits?.({ writable: [], readable: [] })?.approved ?? [] : [],
               })),
@@ -1185,8 +1185,8 @@ async function executeTool(
   // A model can name a tool that it was not offered, directly or through use_tool.
   const builtIn = builtInToolOf(name);
   if (builtIn && !context.builtInTools[builtIn]) {
-    const detail = context.filesOff
-      ? `${name} is not available in a private Skish, because its files would sit on disk unencrypted.`
+    const detail = context.files && builtIn === "shell"
+      ? `${name} is not available in a private Skish, because commands need files that are not encrypted.`
       : `${name} is turned off for this Skish.`;
     return { output: `Error: ${detail}`, detail, failed: true };
   }
@@ -1204,7 +1204,7 @@ async function executeTool(
       return { output: `Error: ${detail}`, detail, failed: true };
     }
   }
-  const fileTool = TOOLS.some((tool) => tool.name === name);
+  const fileTool = [...TOOLS, ...VAULT_TOOLS].some((tool) => tool.name === name);
   if (!skishesTools || fileTool) return runTool(name, args, context);
   const result = await skishesTools.call(name, args);
   return result.kind === "success"
@@ -1253,8 +1253,11 @@ function answerEveryCall(turn: Item[]): Item[] {
 }
 
 /** What a private Skish is told in place of its computer. */
+const VAULT_FILES =
+  "# Your files\n\nThis Skish is private. You have a workspace of your own, where you can create, read, change, search, move, and delete text files and folders, such as a journal, and they stay encrypted with your conversations. Give paths relative to your workspace, such as `journal/2026-01-31.md`. A folder exists while a file is in it. Deleting is permanent, so delete only what the person asked you to or a file that you made and no longer need. You cannot run commands or attach files to a message. The person reads, downloads, and deletes your files in this Skish's settings, under Artifacts. If a request needs a command, say that a private Skish cannot run one.";
+/** The same, when the person turned the file tools off. */
 const NO_FILES =
-  "# No computer\n\nThis Skish is private, so you cannot run commands or read and write files. Its conversations stay encrypted on the host, and files would not. If the person asks for something that needs files or commands, say that a private Skish cannot do it.";
+  "# No computer\n\nThis Skish is private, so you cannot run commands, and its file tools are turned off. If the person asks for something that needs either, say so.";
 
 /**
  * The folders and limits of the agent's sandbox, as instructions for the model. An agent with

@@ -42,7 +42,7 @@ export function PrivateSpaceCard({ agent }: { agent: AgentSummary }) {
   const moveOut = async () => {
     const ok = await confirmAction({
       title: `Move ${agent.name} out of your private space?`,
-      body: "Its chats, notes, scheduled tasks, and instructions go back to plain text on this host, and it shows with your other Skishes. This also locks the space.",
+      body: "Its chats, notes, files, scheduled tasks, and instructions go back to plain text on this host, and it shows with your other Skishes. This also locks the space.",
       confirmLabel: "Move out",
     });
     if (ok) await moveOutOfPrivateSpace(agent.id);
@@ -75,7 +75,7 @@ export function PrivateSpaceCard({ agent }: { agent: AgentSummary }) {
         <div className="profile-row private-space-row">
           <div>
             {agent.name} is with your other Skishes
-            <div className="field-note">Moving it in encrypts its chats, notes, and instructions.</div>
+            <div className="field-note">Moving it in encrypts its chats, notes, files, and instructions.</div>
           </div>
           <button type="button" className="button" onClick={() => setOpen(true)}>Move in…</button>
         </div>
@@ -141,9 +141,9 @@ function MoveInForm({ agent, busy, onMove, onDone }: {
   return (
     <div className="profile-card-body profile-form">
       <p className="field-note">
-        Skishes encrypts {agent.name}'s chats, notes, scheduled tasks, and instructions.
-        {check.attachments > 0 && ` Its ${check.attachments === 1 ? "attachment is" : `${check.attachments} attachments are`} deleted, because a private Skish keeps no files.`}
-        {" "}In the private space, it cannot use files, commands, skills, or other Skishes.
+        Skishes encrypts {agent.name}'s chats, notes, files, scheduled tasks, and instructions.
+        {check.attachments > 0 && ` Its ${check.attachments === 1 ? "attachment is" : `${check.attachments} attachments are`} deleted, because a private Skish cannot keep attachments yet.`}
+        {" "}In the private space, it cannot use commands, attachments, skills, or other Skishes.
       </p>
       {check.connections.length > 0 && (
         <p className="field-note">
@@ -180,6 +180,11 @@ function MoveInForm({ agent, busy, onMove, onDone }: {
             ))}
           </ul>
         </div>
+      )}
+      {check.homeFolder && (
+        <p className="field-note">
+          Files that its commands left in its home folder stay plain text: <code>{check.homeFolder}</code>
+        </p>
       )}
       <p className="field-note">
         Backups that Skishes did not make, such as Time Machine, still hold plain text.

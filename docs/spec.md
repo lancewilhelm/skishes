@@ -2886,9 +2886,16 @@ no new dependency.
 - **Inside the vault:** instructions (in the vault's `vault_profile` table, in place of
   `AGENTS.md`), Skish notes, threads and their titles, messages, saved model context and
   summaries, outside reads and their search index, pending approvals and questions, scheduled
-  tasks and their runs, and usage stats.
-- **No files yet.** A private Skish refuses uploads and the files that tools make, with "A private
-  Skish cannot keep files yet, because they would sit on disk unencrypted." **Planned:** each
+  tasks and their runs, usage stats, and files.
+- **Files of a private Skish** (`apps/server/src/vault-files.ts`) are rows of the vault's `vault_files` table, with a path such
+  as `journal/2026-12-29.md`. A folder exists while a file is in it. The loop's `read_file`, `write_file`, `patch`, and
+  `search_files` work on them, with `delete_file` and `move_file`, which only a private Skish has (`FileAccess` in `apps/server/src/harness/chatgpt/tools.ts`), and so do the workspace
+  routes, so **Artifacts** in the Skish's settings lists, opens, downloads, and deletes them. A Skish can keep 20 MB in
+  5,000 files, because each save encrypts the whole vault. Two names that differ only in capital
+  letters are refused, because they would be one file on some disks when the Skish moves out. An HTML file always opens in a
+  frame that cannot be moved to another address.
+- **No attachments yet.** A private Skish refuses uploads and the attachments that tools make, with "A private
+  Skish cannot keep attachments yet, because they would sit on disk unencrypted." **Planned:** each
   attachment as one encrypted file beside the vault, decrypted in memory for the model.
 - **Outside the vault,** in `agent.json`: the name, the avatar, the default model, and
   `locked: true`, so that the sidebar can list the Skish while it is locked. `skishes.db` holds no
@@ -2914,15 +2921,14 @@ no new dependency.
   database, and overwrites the key's buffer with zeros, unless **Run scheduled tasks while locked**
   is on (below). JavaScript can copy strings in memory, so
   this is a best effort, not a guarantee.
-- **No workspace at first.** A shell command or a file tool needs plain files on disk, so a
-  private Skish's turns offer no commands or file tools (`files: false` on the turn), and the loop
-  refuses one that the model calls anyway. Its instructions leave out pages and workspace scripts,
-  and say that it cannot use files. It also never has the tools that write files or reach other
+- **No commands.** A shell command needs plain files on disk, so a private Skish's turns offer none, and the loop
+  refuses one that the model calls anyway. The turn carries the vault's files (`vaultFiles`), which its file tools use in
+  place of the host's folders. Its instructions leave out pages and workspace scripts,
+  and say what it can do with files. Its settings page has no **Access** card. It also never has the tools that need plain files or reach other
   Skishes: attachments, image generation, page records, skills, messaging, and managing agents
   (`LOCKED_OFF_TOOLS` in `apps/server/src/agents.ts`). Skills are off because the library is
-  shared and its skills mostly need files. It is a private conversation partner with memory and
-  the person's integrations. A workspace that lives only in memory while unlocked comes later, if
-  it is needed.
+  shared and its skills mostly need commands. It is a private conversation partner with memory, files, and
+  the person's integrations.
 - **Scheduled tasks while it is locked.** With no key in memory, nothing can read the vault, so its
   scheduled tasks wait. **Run scheduled tasks while locked**, a setting on each private Skish that
   starts off, keeps that Skish's vault open in the host's memory from the space's first unlock until the host restarts, in
@@ -3152,7 +3158,7 @@ space yet, or it is locked, the card first sets it up or opens it
 (`PrivateSpaceCard.tsx`, `Vaults.moveIn` in `apps/server/src/vault.ts`, and
 `apps/server/src/vault-move.ts`).
 
-- **What stops it.** Files in its workspace, pages, a Discord or Slack bot, script tasks, or an
+- **What stops it.** A link in its workspace or more files than a vault holds, pages, a Discord or Slack bot, script tasks, or an
   answer that is running. Each one would leave plain text outside the vault or put text there
   later, so the card names each one, and the person removes it first.
 - **Its connections are turned off.** Gmail, Google Calendar, and the tools of MCP servers, because
@@ -3160,14 +3166,17 @@ space yet, or it is locked, the card first sets it up or opens it
   they want again under **Tools** in its settings. A new private Skish starts without any too.
 - **What moves.** Its own threads (its feed, chats, task runs, and temporary chats) with their
   messages, outside reads, saved model context, and approvals, plus its scheduled tasks with their
-  runs, its own notes, and its instructions. Its attachments are deleted, because a private Skish
-  keeps no files, and the card says how many.
+  runs, its own notes, its instructions, and the files in its workspace, with their dates. Its attachments are deleted, because a
+  private Skish cannot keep them yet, and the card says how many. Its home folder, where commands keep packages and caches, stays
+  as it is, and the card names it when it is not empty.
 - **The order.** The rows are copied into a new vault, which is saved to `vault.bin`. Then
   `agent.json` marks the Skish locked and `AGENTS.md` is deleted. Only then are its rows deleted
   from `skishes.db`, with `secure_delete` on. Skishes rebuilds both search indexes, which keep the
   words of deleted rows until they are rebuilt, runs `VACUUM`, and empties the write-ahead log, so
   that no deleted text stays in the file. If the host stops partway, the next start finds plain
-  rows of a private Skish that has a vault file and deletes them in the same way.
+  rows of a private Skish that has a vault file and deletes them in the same way. The workspace waits as
+  `workspace.moving` during a move. At the next start, the host deletes that folder if the Skish is private, and makes it the
+  workspace again if it is not (`settleWorkspace` in `apps/server/src/vault-files.ts`).
 - **Update backups.** The copies in `backups/before-<version>/` lose the Skish's rows in the same
   way, so that they stay useful for rolling back an update. A copy from an older Skishes that
   lacks a table is left alone, and the card names it so that the person can delete it. Copies
@@ -3180,7 +3189,7 @@ space yet, or it is locked, the card first sets it up or opens it
   it, because a private Skish cannot message other Skishes and they cannot see it.
 
 **Move out** on the same card moves one Skish back, from a session that has the space open. Its rows go
-back into `skishes.db` and its instructions back into `AGENTS.md`, as plain text, before
+back into `skishes.db`, its instructions back into `AGENTS.md`, and its files back into its workspace, as plain text, before
 `agent.json` stops marking it locked. Then its vault file is deleted. A stop in between leaves a
 private Skish whose plain rows the next start deletes again, with its vault whole. It then shows outside the space, so the
 page locks the space. **Remove the private space** does the same for every Skish and asks for the passcode.
@@ -3310,7 +3319,14 @@ slice 3 moved it out.
    chat's canary while the Skish was in the space. A data folder from the build before this one, with a private
    Skish in it, started with that Skish in the trash and its other Skish in place.
 
-**Out of scope for now:** a workspace for private Skishes, more than one space for a person, and locking single threads.
+10. **Files in the vault. Built.**
+   *Check:* `apps/server/test/chatgpt.test.ts` runs each file tool on a vault and tests the limits, `vault.test.ts` tests that the
+   files are encrypted across a restart and need an unlock, and `lock-existing.test.ts` tests moves in both directions and moves that
+   stopped halfway. Then `verify-skishes` on 2026-12-29 with a scripted model at an endpoint: it wrote and edited a journal entry, its
+   shell command was refused, **Artifacts** showed the entry, also after a restart, and no file under the data folder held its
+   words. A Skish with a file in its workspace moved in, and the journal moved out to a plain workspace.
+
+**Out of scope for now:** commands for private Skishes, more than one space for a person, and locking single threads.
 
 ### Product backlog
 

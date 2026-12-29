@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { testHosts } from "./fixtures/test-app.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import { FileDeviceKeys } from "../src/vault.ts";
@@ -119,16 +119,16 @@ describe("moving a Skish into the private space and out of it", () => {
     expect((await client.updateAgent(diary.id, { tools: { gmail_read: true } })).tools.gmail_read).toBe(true);
   });
 
-  test("refuses while its workspace has files or it has a script task", async () => {
+  test("refuses while its workspace has a link or it has a script task", async () => {
     const host = await start();
     const { app, client } = host;
     const { diary } = await plainSkishWithHistory(host, canary());
-    writeFileSync(join(app.agents.get(diary.id)!.workspace, "draft.md"), "draft");
+    symlinkSync("/etc/hosts", join(app.agents.get(diary.id)!.workspace, "hosts"));
     await client.createScheduledTask(diary.id, { name: "Check", script: "scripts/check.sh", schedule: { type: "interval", everyMinutes: 60 } });
 
     const { blockers } = await client.getLockCheck(diary.id);
     expect(blockers).toHaveLength(2);
-    expect(blockers[0]).toMatch(/workspace has files/);
+    expect(blockers[0]).toMatch(/"hosts" is a link/);
     expect(blockers[1]).toMatch(/1 script task/);
     await client.createPrivateSpace(PASSPHRASE);
     await expect(client.moveIntoPrivateSpace(diary.id)).rejects.toMatchObject({ status: 400 });
@@ -160,6 +160,61 @@ describe("moving a Skish into the private space and out of it", () => {
     expect(texts).toContain("Written while locked");
     expect((await again.client.getAgentMemory(diary.id)).active.map((entry) => entry.text)).toContain(`Note ${words}`);
     expect(again.app.agents.get(diary.id)).toMatchObject({ locked: false, instructions: `Rules ${words}` });
+  });
+
+  test("moves its workspace files into the vault, and back out with their folders and times", async () => {
+    const words = canary();
+    const host = await start();
+    const { app, client, home } = host;
+    const { diary } = await plainSkishWithHistory(host, canary());
+    const workspace = app.agents.get(diary.id)!.workspace;
+    mkdirSync(join(workspace, "journal"));
+    writeFileSync(join(workspace, "journal", "monday.md"), `Dear ${words}`);
+    utimesSync(join(workspace, "journal", "monday.md"), 1_700_000_000, 1_700_000_000);
+    writeFileSync(join(workspace, "photo.bin"), Buffer.from([0, 255, 1, 254]));
+    expect((await client.getLockCheck(diary.id)).homeFolder).toBeNull();
+    const agentHome = join(dirname(workspace), "home");
+    mkdirSync(agentHome, { recursive: true });
+    writeFileSync(join(agentHome, ".cache"), "x");
+    expect((await client.getLockCheck(diary.id)).homeFolder).toBe(agentHome);
+
+    await client.createPrivateSpace(PASSPHRASE);
+    await client.moveIntoPrivateSpace(diary.id);
+    expect(filesContaining(home, words)).toEqual([]);
+    expect(await client.readWorkspaceText(diary.id, "journal/monday.md")).toBe(`Dear ${words}`);
+
+    // Something on the host put a file where the workspace was, so moving out must not mix the two.
+    writeFileSync(join(workspace, "stray.txt"), "stray");
+    await expect(client.moveOutOfPrivateSpace(diary.id)).rejects.toMatchObject({ status: 400 });
+    expect(app.agents.get(diary.id)?.locked).toBe(true);
+    rmSync(join(workspace, "stray.txt"));
+
+    await client.moveOutOfPrivateSpace(diary.id);
+    expect(readFileSync(join(workspace, "journal", "monday.md"), "utf8")).toBe(`Dear ${words}`);
+    expect(statSync(join(workspace, "journal", "monday.md")).mtimeMs).toBe(1_700_000_000_000);
+    expect([...readFileSync(join(workspace, "photo.bin"))]).toEqual([0, 255, 1, 254]);
+    expect(existsSync(`${workspace}.moving`)).toBe(false);
+  });
+
+  test("the next start finishes a move of files that stopped halfway, in either direction", async () => {
+    const words = canary();
+    const host = await start();
+    const { app, client, home, deviceKeys } = host;
+    const { diary } = await plainSkishWithHistory(host, canary());
+    const fern = await client.createAgent({ name: "Fern", harness: "fake", model: null, effort: null, fast: false, instructions: "" });
+    const plain = app.agents.get(fern.id)!.workspace;
+    await client.createPrivateSpace(PASSPHRASE);
+    await client.moveIntoPrivateSpace(diary.id);
+    const locked = app.agents.get(diary.id)!.workspace;
+    await app.stop();
+    for (const workspace of [plain, locked]) {
+      mkdirSync(`${workspace}.moving`);
+      writeFileSync(join(`${workspace}.moving`, "note.md"), words);
+    }
+
+    await start(home, deviceKeys);
+    // A plain Skish's only copy comes back, and a private Skish's plain copy goes.
+    expect(filesContaining(home, words)).toEqual([join(plain, "note.md")]);
   });
 
   test("the next start deletes plain rows that a move left behind when it stopped halfway", async () => {

@@ -8,6 +8,7 @@ import { type Agent, type AgentCreate, AgentInputError, type Agents, type VaultP
 import { deleteThreadAttachmentFiles } from "./attachments.ts";
 import type { HostLog } from "./host-log.ts";
 import type { McpConnections } from "./mcp/connections.ts";
+import { copyFilesIn, copyFilesOut, scanWorkspace, setWorkspaceAside, settleWorkspace } from "./vault-files.ts";
 import { listUpdateBackups } from "./update-backups.ts";
 import { agentFootprint, compact, copyAgentRows, deleteAgentRows, hasAgentRows, scrubCopy } from "./vault-move.ts";
 import { type Store, vaultKey } from "./store.ts";
@@ -223,11 +224,16 @@ export class Vaults implements VaultProfile {
   /**
    * Tells the store which of the people's Skishes are locked. Call once at start. A lock or a
    * removal of a lock that stopped halfway left plain rows of a private Skish in `skishes.db`, which
-   * its vault also holds, so they are deleted here.
+   * its vault also holds, so they are deleted here. A workspace that was moving is settled too.
    */
   start(people: readonly string[]): void {
     for (const personId of people) {
       for (const agent of this.options.agents.list(personId)) {
+        try {
+          settleWorkspace(agent.workspace, agent.locked);
+        } catch (error) {
+          console.error(`Skishes could not finish moving the files of ${vaultKey(personId, agent.id)}: ${error instanceof Error ? error.message : String(error)}`);
+        }
         if (!agent.locked) continue;
         this.options.store.setLocked(personId, agent.id, true);
         const owner = { personId, agentId: agent.id };
@@ -552,9 +558,8 @@ export class Vaults implements VaultProfile {
     if (agent.locked) throw new AgentInputError("This Skish is already private.");
     const found = agentFootprint(this.options.store.db, { personId, agentId });
     const blockers: string[] = [];
-    if (existsSync(agent.workspace) && readdirSync(agent.workspace).length > 0) {
-      blockers.push("Its workspace has files. A private Skish cannot keep files yet, so delete them first.");
-    }
+    const { problem } = scanWorkspace(agent.workspace);
+    if (problem) blockers.push(`Its workspace cannot move: ${problem}`);
     if (found.pages > 0) blockers.push(`It has ${plural(found.pages, "page")}. Delete them first, because a private Skish cannot keep pages.`);
     if (found.connections > 0) blockers.push("It has a Discord or Slack bot. Remove it first, because those apps have no lock.");
     if (found.scriptTasks > 0) {
@@ -562,6 +567,7 @@ export class Vaults implements VaultProfile {
     }
     if (this.options.store.asHost(() => this.isBusy(personId, agentId))) blockers.push("It is answering. Wait until it finishes.");
     const backups = this.options.home ? (await listUpdateBackups(this.options.home)).length : 0;
+    const homeFolder = join(dirname(agent.workspace), "home");
     return {
       blockers,
       attachments: found.attachments,
@@ -571,6 +577,7 @@ export class Vaults implements VaultProfile {
         ...GOOGLE_SERVICES.filter(({ id }) => SKISHES_TOOL_CATALOG.some((tool) => tool.integration === id && agent.tools[tool.id])).map(({ name }) => name),
         ...(this.options.mcp?.grantedServers(personId, agentId) ?? []),
       ],
+      homeFolder: existsSync(homeFolder) && readdirSync(homeFolder).length > 0 ? homeFolder : null,
       backups,
     };
   }
@@ -579,7 +586,7 @@ export class Vaults implements VaultProfile {
    * Moves a Skish into the person's private space, which has to be open. Its rows go into a new vault, which is saved before
    * anything is deleted. Then its rows leave `skishes.db`, whose file is rewritten so that no
    * deleted text stays in it, and the update backups lose their copies too. Its attachments are
-   * deleted, because a private Skish keeps no files, and its connections are turned off. Conversations with other Skishes stay where
+   * deleted, because a private Skish cannot keep attachments yet, its workspace files move into the vault, and its connections are turned off. Conversations with other Skishes stay where
    * they are. Returns how many update backups were cleaned, and the names of those that were not.
    */
   async moveIn(personId: string, agentId: string): Promise<{ agent: Agent; backupsCleaned: number; backupsFailed: string[] }> {
@@ -593,21 +600,26 @@ export class Vaults implements VaultProfile {
     const agent = this.options.agents.get(agentId, personId);
     if (!agent || agent.locked) throw new AgentInputError("This Skish is already private.");
     if (this.options.store.asHost(() => this.isBusy(personId, agentId))) throw new AgentInputError("It is answering. Wait until it finishes.");
+    const { files, problem } = scanWorkspace(agent.workspace);
+    if (problem) throw new AgentInputError(`Its workspace cannot move: ${problem}`);
     const spaceVaultKey = vaultKeyOf(this.openSpaceKey(personId), personId, agentId);
     const db = new Database(":memory:", { strict: true });
     this.options.store.prepareVault(db);
     db.transaction(() => {
       copyAgentRows(this.options.store.db, db, owner);
-      // Attachments are not copied, because a private Skish keeps no files.
+      // Attachments are not copied, because a private Skish cannot keep them yet.
       db.run("DELETE FROM attachments");
+      copyFilesIn(files, db);
       db.query("INSERT INTO vault_profile (key, value) VALUES ('instructions', $text)").run({ text: agent.instructions });
     })();
+    setWorkspaceAside(agent.workspace);
     this.options.store.setLocked(personId, agentId, true);
     this.attach(personId, agentId, db, spaceVaultKey);
     // The vault is on disk before the Skish counts as locked, and both happen before any plain row
-    // is deleted. A stop in between leaves rows that `start` deletes.
+    // or file is deleted. A stop in between leaves rows and files that `start` deletes.
     this.save(personId, agentId);
     this.options.agents.setLocked(agentId, personId, true);
+    settleWorkspace(agent.workspace, true);
     this.options.mcp?.removeAgent(personId, agentId);
     this.deleteHostRows(owner);
     const backupsFailed: string[] = [];
@@ -622,20 +634,25 @@ export class Vaults implements VaultProfile {
   }
 
   /**
-   * Moves a Skish out of the private space: its rows and instructions go back into `skishes.db` and
-   * AGENTS.md as plain text, and its vault file is deleted.
+   * Moves a Skish out of the private space: its rows, instructions, and files go back into `skishes.db`,
+   * AGENTS.md, and its workspace as plain text, and its vault file is deleted.
    */
   moveOut(personId: string, agentId: string): Agent {
     const vault = this.open.get(vaultKey(personId, agentId));
     const agent = this.options.agents.get(agentId, personId);
     if (!vault || !agent?.locked) throw new AgentInputError("This Skish is not in your private space.");
     if (this.options.store.asHost(() => this.isBusy(personId, agentId))) throw new AgentInputError(`${agent.name} is answering. Wait until it finishes.`);
+    if (existsSync(agent.workspace) && readdirSync(agent.workspace).length > 0) {
+      throw new AgentInputError(`Something put files in ${agent.name}'s folder on the host, outside the vault. Move them out of ${agent.workspace} first.`);
+    }
     const row = vault.db.query("SELECT value FROM vault_profile WHERE key = 'instructions'").get() as { value: string } | null;
+    copyFilesOut(vault.db, agent.workspace);
     const host = this.options.store.db;
     host.transaction(() => copyAgentRows(vault.db, host, { personId, agentId }))();
     // The rows are in skishes.db before the Skish stops counting as locked. A stop in between
-    // leaves a private Skish whose plain rows `start` deletes again, with its vault whole.
+    // leaves a private Skish whose plain rows and files `start` deletes again, with its vault whole.
     this.options.agents.setLocked(agentId, personId, false, row?.value ?? "");
+    settleWorkspace(agent.workspace, false);
     this.forget(personId, agentId);
     rmSync(this.vaultPath(personId, agentId), { force: true });
     this.onUnlocksChanged(personId);
