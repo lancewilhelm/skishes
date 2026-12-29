@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ExaProvider } from "../../src/web/exa.ts";
 import { FirecrawlProvider } from "../../src/web/firecrawl.ts";
+import type { WebProvider } from "../../src/web/provider.ts";
 import { WebSearchConfig } from "../../src/web/settings.ts";
 import { WebSearch } from "../../src/web/web.ts";
 
@@ -34,13 +35,15 @@ export function fakeWeb(options: {
   config?: WebSearchConfig;
   isPublicHost?: (url: URL) => Promise<boolean>;
   onProblem?: (message: string) => void;
+  local?: WebProvider;
 }): WebSearch {
   const config = options.config ?? tempConfig();
   if (options.apiKey) config.configure("exa", { apiKey: options.apiKey() });
   return new WebSearch({
     config,
-    localFirecrawl: () => ({ unavailable: null, installed: false, updateAvailable: false, state: "stopped" }),
+    local: () => ({ unavailable: null, installed: false, updateAvailable: false, hasBrowser: false, state: "stopped", reason: null }),
     providers: {
+      local: options.local ?? { id: "local", search: async () => "", read: async () => ({ text: "", unread: [] }) },
       exa: new ExaProvider({
         apiKey: () => config.get("exa").apiKey ?? null,
         fetch: options.fetch,

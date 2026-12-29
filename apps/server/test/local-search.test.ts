@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { LocalFirecrawlServer, type Podman } from "../src/web/local-firecrawl.ts";
+import { LocalSearchServer, type Podman } from "../src/web/local-search.ts";
 import { tempConfig } from "./fixtures/web-search.ts";
 
 /** A Podman that remembers what it was asked. `answer` can fail or wait for a command. */
@@ -18,8 +18,8 @@ function fakeServer(options: { config?: ReturnType<typeof tempConfig>; answer?: 
     if (command.startsWith("image exists") && !options.have) throw new Error("missing");
     return "";
   };
-  const folder = join(config.folder, "firecrawl");
-  const server = new LocalFirecrawlServer({
+  const folder = join(config.folder, "searxng");
+  const server = new LocalSearchServer({
     folder, config, podman, unavailable: () => null, isUp: async () => true, resumeWaitMs: 1, onFailure: (message) => failures.push(message),
   });
   return { config, calls, inputs, failures, folder, server };
@@ -29,35 +29,36 @@ async function until(done: () => boolean): Promise<void> {
   while (!done()) await Bun.sleep(1);
 }
 
-test("installing downloads every image by digest, starts the pod on this computer only, and has Skishes use it", async () => {
+test("installing downloads the image by digest, starts the pod on this computer only, and has Skishes use it", async () => {
   const { server, calls, inputs, config, folder } = fakeServer();
   config.configure("firecrawl", { apiKey: "fc-fixture" });
+  config.setOrder(["firecrawl"]);
   expect(() => server.url()).toThrow("not running");
   server.start();
   expect(() => server.start()).toThrow("Wait until");
   expect(() => server.url()).toThrow("starting");
   await until(() => server.status().state === "running");
   const pulls = calls.filter((call) => call.startsWith("pull"));
-  expect(pulls).toHaveLength(6);
+  expect(pulls).toHaveLength(1);
   expect(pulls.every((call) => /@sha256:[0-9a-f]{64}$/.test(call))).toBe(true);
 
   const pod = JSON.parse(inputs[0]!.split("\n---\n")[1]!) as { spec: { containers: { name: string; imagePullPolicy: string; ports?: unknown[] }[]; initContainers: { name: string }[] } };
   expect(pod.spec.containers.flatMap((container) => container.ports ?? []))
-    .toEqual([{ containerPort: 3002, hostIP: "127.0.0.1", hostPort: Number(new URL(server.url()).port) }]);
+    .toEqual([{ containerPort: 8080, hostIP: "127.0.0.1", hostPort: Number(new URL(server.url()).port) }]);
   expect(pod.spec.containers.every((container) => container.imagePullPolicy === "Never")).toBe(true);
   expect(pod.spec.initContainers.map((container) => container.name)).toEqual(["public-only"]);
   expect(inputs[0]).not.toContain("{{");
-  // The password is new at every start, so it is not on the disk.
-  expect(readFileSync(join(folder, "installed.json"), "utf8")).toContain("{{password}}");
+  // The secret is new at every start, so it is not on the disk.
+  expect(readFileSync(join(folder, "installed.json"), "utf8")).toContain("{{secret}}");
 
-  expect(config.get("firecrawl")).toEqual({ apiKey: "fc-fixture", local: true });
+  // Whoever installs it wants to use it, also after choosing an order before.
+  expect(config.order()).toEqual(["local", "firecrawl"]);
   await server.stop();
   expect(calls.at(-1)).toBe("kube down --force -");
-  // The key from before is used again.
-  expect(config.get("firecrawl")).toEqual({ apiKey: "fc-fixture" });
+  expect(config.order()).toEqual(["firecrawl"]);
   expect(server.status()).toMatchObject({ state: "stopped", installed: true });
   await server.remove();
-  expect(calls.filter((call) => call.startsWith("image rm"))).toHaveLength(6);
+  expect(calls.filter((call) => call.startsWith("image rm"))).toHaveLength(1);
   expect(existsSync(folder)).toBe(false);
 });
 
@@ -70,7 +71,7 @@ test("a cancelled download changes nothing", async () => {
   await until(() => server.status().state === "downloading");
   await server.cancel();
   expect(server.status()).toMatchObject({ state: "stopped", installed: false });
-  expect(config.isReady("firecrawl")).toBe(false);
+  expect(config.isReady("local")).toBe(false);
 });
 
 test("a failed download says why, and Skishes keeps the provider that it had", async () => {
@@ -89,7 +90,7 @@ test("a restart starts the installed version again without a download, also when
   first.server.start();
   await until(() => first.server.status().state === "running");
   await first.server.close();
-  expect(first.config.get("firecrawl").local).toBe(true);
+  expect(first.config.isReady("local")).toBe(true);
 
   // An older version is installed.
   const file = join(first.folder, "installed.json");

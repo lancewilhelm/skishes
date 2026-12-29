@@ -4,8 +4,8 @@ import { SecretError, SecretStore } from "../secrets.ts";
 interface StoredWebProvider {
   apiKey?: string;
   baseUrl?: string;
-  /** Firecrawl only: Skishes uses the server that it runs on this computer, and keeps the key for later. */
-  local?: true;
+  /** This computer only: whether the owner turned it on. */
+  on?: true;
 }
 
 const ORDER_KEY = "order";
@@ -29,8 +29,8 @@ export class WebSearchConfig {
 
   isReady(id: WebProviderId): boolean {
     if (id === "exa") return true;
-    const { apiKey, baseUrl, local } = this.get(id);
-    return Boolean(apiKey || baseUrl || local);
+    const { apiKey, baseUrl, on } = this.get(id);
+    return Boolean(apiKey || baseUrl || on);
   }
 
   configure(id: WebProviderId, input: Record<string, unknown>): void {
@@ -43,12 +43,13 @@ export class WebSearchConfig {
     this.records.set({ key: id, value: JSON.stringify({ ...(apiKey ? { apiKey } : {}), ...(baseUrl ? { baseUrl } : {}) }) });
   }
 
-  useLocalFirecrawl(use: boolean): void {
-    const { local, ...rest } = this.get("firecrawl");
-    if (Boolean(local) === use) return;
-    if (use) this.records.set({ key: "firecrawl", value: JSON.stringify({ ...rest, local: true }) });
-    else if (rest.apiKey || rest.baseUrl) this.records.set({ key: "firecrawl", value: JSON.stringify(rest) });
-    else this.records.delete("firecrawl");
+  /** Turns this computer on or off. When the owner had chosen an order without it, it goes first. */
+  useLocal(use: boolean): void {
+    if (this.isReady("local") === use) return;
+    if (!use) return void this.records.delete("local");
+    this.records.set({ key: "local", value: JSON.stringify({ on: true }) });
+    const saved = this.records.getValue(ORDER_KEY);
+    if (saved && !saved.includes('"local"')) this.setOrder(["local", ...this.order().filter((id) => id !== "local")]);
   }
 
   /** Forgets a provider's settings. Firecrawl also leaves the order, so that nobody is left without a provider. */

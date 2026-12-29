@@ -1,4 +1,4 @@
-import { SETTINGS_SECTIONS, settingsPath, WEB_PROVIDER_IDS, type LocalFirecrawl, type WebProviderId, type WebSearchSettings } from "@skishes/protocol";
+import { SETTINGS_SECTIONS, settingsPath, WEB_PROVIDER_IDS, type LocalSearch, type WebProviderId, type WebSearchSettings } from "@skishes/protocol";
 import { WebProviderError, type WebProvider } from "./provider.ts";
 import type { WebSearchConfig } from "./settings.ts";
 
@@ -63,7 +63,7 @@ class WebError extends Error {}
 interface WebSearchOptions {
   config: WebSearchConfig;
   providers: Record<WebProviderId, WebProvider>;
-  localFirecrawl: () => LocalFirecrawl;
+  local: () => LocalSearch;
   /** Hears of a new problem with a provider's account or server. */
   onProblem?: (message: string) => void;
 }
@@ -87,8 +87,7 @@ export class WebSearch {
         const { apiKey, baseUrl } = config.get(id);
         return { id, ready: config.isReady(id), hasKey: Boolean(apiKey), baseUrl: baseUrl ?? null, problem: this.problems.get(id) ?? null };
       }),
-      localFirecrawl: this.options.localFirecrawl(),
-      usesLocalFirecrawl: Boolean(config.get("firecrawl").local),
+      local: this.options.local(),
       order: config.order(),
     };
   }
@@ -134,7 +133,7 @@ export class WebSearch {
       waiting = pages.unread.map((page) => page.url);
       if (waiting.length === 0) break;
     }
-    const unread = waiting.filter((url) => reasons.has(url)).map((url) => `Could not read ${url}: ${reasons.get(url)!.join(" ")}`);
+    const unread = waiting.filter((url) => reasons.has(url)).map((url) => `Could not read ${url}: ${reasons.get(url)!.join(" ")}${redditAdvice(url)}`);
     if (texts.length === 0) throw this.failed([...unread, ...failures]);
     return [...texts, ...unread, ...(waiting.length ? failures : [])].join("\n\n");
   }
@@ -162,10 +161,18 @@ export class WebSearch {
     // With only Exa's free service, more searches will fail too. The way on is the owner's.
     const freeOnly = this.options.config.order().every((id) => id === "exa" && !this.options.config.get(id).apiKey);
     const advice = freeOnly && this.problems.has("exa")
-      ? ` The host owner can add an Exa or Firecrawl key at ${settingsPath("webSearch")} (Settings → ${SETTINGS_SECTIONS.webSearch}). Tell the person instead of trying again now.`
+      ? ` The host owner can set up another web search at ${settingsPath("webSearch")} (Settings → ${SETTINGS_SECTIONS.webSearch}). Tell the person instead of trying again now.`
       : "";
     return new WebError(`${failures.join(" ") || "No web search provider answered."}${advice}`);
   }
+}
+
+/** Reddit refuses most programs, but search engines still show parts of its threads. */
+function redditAdvice(url: string): string {
+  const { hostname, pathname } = new URL(url);
+  if (!/(?:^|\.)reddit\.com$/.test(hostname)) return "";
+  const community = /^\/r\/\w+/.exec(pathname)?.[0] ?? "";
+  return ` A web_search with "site:reddit.com${community}" and some words can still find its threads, with a short excerpt of each. Say that these are excerpts.`;
 }
 
 function requiredText(value: unknown, field: string, limit: number): string {

@@ -99,7 +99,7 @@ import type {
   UpdateStatus,
 } from "./updates.ts";
 import type { HostState } from "./host.ts";
-import type { ConfigureWebProvider, LocalFirecrawlAction, WebProviderId, WebSearchSettings } from "./web-search.ts";
+import type { ConfigureWebProvider, LocalSearchAction, WebProviderId, WebSearchSettings } from "./web-search.ts";
 import type { CompactionSettings, CompactionSettingsPatch } from "./compaction.ts";
 import type { SystemPromptPatch, SystemPromptPreview, SystemPromptSettings } from "./system-prompt.ts";
 import type { TitleSettings, TitleSettingsPatch } from "./titles.ts";
@@ -168,9 +168,9 @@ export class SkishesClient {
     return this.request("PUT", `/api/web-search/${id}`, input);
   }
 
-  /** Starts the Firecrawl server on the host, and first downloads what is missing. Or cancels that, stops it, or removes it. */
-  changeLocalFirecrawl(action: LocalFirecrawlAction): Promise<WebSearchSettings> {
-    return this.request("POST", "/api/web-search/firecrawl/local", { action });
+  /** Starts SearXNG on the host, and first downloads it if it is missing. Or cancels that, stops it, or removes it. */
+  changeLocalSearch(action: LocalSearchAction): Promise<WebSearchSettings> {
+    return this.request("POST", "/api/web-search/local/server", { action });
   }
 
   clearWebProvider(id: WebProviderId): Promise<WebSearchSettings> {

@@ -1,43 +1,42 @@
 // The services that search the web and read pages for every Skish on the host.
 
-export const WEB_PROVIDER_IDS = ["exa", "firecrawl"] as const;
+export const WEB_PROVIDER_IDS = ["local", "exa", "firecrawl"] as const;
 export type WebProviderId = (typeof WEB_PROVIDER_IDS)[number];
 
-export const WEB_PROVIDER_LABELS: Record<WebProviderId, string> = { exa: "Exa", firecrawl: "Firecrawl" };
+export const WEB_PROVIDER_LABELS: Record<WebProviderId, string> = { local: "This computer", exa: "Exa", firecrawl: "Firecrawl" };
 
 /** One provider's settings, as only the host owner sees them. The key itself never leaves the host. */
 export interface WebProviderInfo {
   id: WebProviderId;
-  /** Whether Skishes can use it now. Exa is always ready, because it has a free service without a key. */
+  /** Whether the owner set it up. Exa is always ready, because it has a free service without a key. */
   ready: boolean;
   hasKey: boolean;
-  /** The address of the owner's own Firecrawl server, or null for the provider's service or the server on this computer. */
+  /** The address of the owner's own Firecrawl server, or null for the provider's service. */
   baseUrl: string | null;
   /** The problem with the account or the server that the last request met, until a request works. */
   problem: { message: string; at: number } | null;
 }
 
-/** The Firecrawl server that Skishes installs and runs on the host. */
-export type LocalFirecrawl = {
-  /** Why this host cannot run it, or null. */
+/** SearXNG, which Skishes installs and runs on the host, and the reader that opens pages from the host. */
+export interface LocalSearch {
+  /** Why this host cannot run SearXNG, or null. */
   unavailable: string | null;
   installed: boolean;
   /** Whether this Skishes has another version than the installed one. */
   updateAvailable: boolean;
-} & (
-  | { state: "stopped" | "starting" | "running" }
-  | { state: "downloading"; done: number; total: number }
-  | { state: "failed"; reason: string }
-);
+  /** Whether the host has a Chromium for pages that need a browser. */
+  hasBrowser: boolean;
+  state: "stopped" | "downloading" | "starting" | "running" | "failed";
+  /** Why it failed. */
+  reason: string | null;
+}
 
-export const LOCAL_FIRECRAWL_ACTIONS = ["start", "cancel", "stop", "remove"] as const;
-export type LocalFirecrawlAction = (typeof LOCAL_FIRECRAWL_ACTIONS)[number];
+export const LOCAL_SEARCH_ACTIONS = ["start", "cancel", "stop", "remove"] as const;
+export type LocalSearchAction = (typeof LOCAL_SEARCH_ACTIONS)[number];
 
 export interface WebSearchSettings {
   providers: WebProviderInfo[];
-  localFirecrawl: LocalFirecrawl;
-  /** Whether Skishes uses the server on this computer instead of the Firecrawl key or address. */
-  usesLocalFirecrawl: boolean;
+  local: LocalSearch;
   /** The providers that Skishes tries, in order. It never contacts one that is missing here. */
   order: WebProviderId[];
 }

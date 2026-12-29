@@ -3,6 +3,30 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-29. Skishes can search the web and read pages from its own computer
+
+**On a Linux host, the owner can install SearXNG from Settings → Web search. Skishes runs it in Podman for searches and reads
+pages itself. Exa and Firecrawl stay as choices.**
+
+- **SearXNG and our own reader, not a Firecrawl server.** We first built an installer for Firecrawl. It needed six containers,
+  3.5 GB of disk space, and 1.2 GB of memory, and SearXNG did its searches anyway. SearXNG alone takes about 300 MB and 120 MB.
+- **A plain request first, a browser second.** Most of the 12 pages in our trial needed only a request. A page with little
+  text, or one that refuses the request, opens in the Chromium that Agent computers already use, once, with an empty profile.
+- **Two dependencies, `defuddle` and `linkedom`.** They find the main text of a page and turn it into Markdown without a browser.
+  They run in a process of their own, which Skishes can stop when a page is too much for them.
+- **Four engines: Bing, DuckDuckGo, Mojeek, and Yahoo.** SearXNG turns most engines off by default, which left only DuckDuckGo, and
+  it asked for a CAPTCHA after about four searches. With four, each of 30 searches in a row had results, although DuckDuckGo
+  and later Mojeek blocked us.
+- **Podman without administrator access, not Docker.** Membership of Docker's group is as good as root.
+- **Neither part can reach the home network.** The pod's first container replaces its routes, so that only public addresses are left,
+  and nothing starts if that fails. The reader checks each address and each redirect.
+- **A fixed version.** The image is named by digest in `searxng-pod.ts`. Only Install and Update download it, so the server
+  adds no update check of its own.
+- **It lives as long as Skishes.** It keeps no data, so each start is a new pod with a new port and secret, and a restart
+  after a crash replaces whatever is left.
+- **Reddit is still closed.** It shows our browser a check for people. Searches with `site:reddit.com` find threads with short
+  excerpts, so the error tells the Skish to do that. Skishes does not try to get past the check.
+
 ## 2026-12-27. Search on a phone is an icon in the top bar
 
 **The phone's list no longer has a bar at the bottom. Search is an icon at the top that opens a field across the top
@@ -15,24 +39,6 @@ message box, and people took it for one.
   of reach, and was still a text box on the first screen.
 - **The cost is a longer reach for the thumb,** and five icons in the top bar.
 - **In the private space, the lock stays beside the open field,** because it is the way out.
-
-## 2026-12-29. Skishes can install and run its own Firecrawl server
-
-**On a Linux host, the owner can install Firecrawl from Settings → Web search. Skishes runs it as one Podman pod with SearXNG,
-and starts and stops it with itself. Firecrawl's service and an address of another server stay as choices.**
-
-- **Podman without administrator access, not Docker.** Membership of Docker's group is as good as root.
-- **Six containers.** Five are Firecrawl's own set, and its start program refuses to run without its job queue. SearXNG is the
-  sixth, because DuckDuckGo, Firecrawl's only other free search, blocked every trial search. SearXNG keeps only the general web
-  engines, since its other defaults contact their sites at every start.
-- **The pod cannot reach the home network.** Firecrawl opens pages in a browser that runs their scripts. The first container
-  replaces the pod's routes, so that only public addresses are left, and nothing starts if that fails.
-- **Fixed versions.** The images are named by digest in `firecrawl-pod.ts`. Only Install and Update download them, so the
-  server adds no update check of its own.
-- **It lives as long as Skishes.** It keeps no data, so each start is a new pod with a new port and password, and a restart
-  after a crash replaces whatever is left.
-- **Stop is a choice to use something else.** Until then, a server that is starting or broken counts as chosen, so "Only
-  Firecrawl" never sends a search to Exa by surprise.
 
 ## 2026-12-27. Web search has a second provider, and a failed search says why
 

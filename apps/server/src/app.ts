@@ -31,7 +31,10 @@ import { ChatGptLoopAdapter } from "./harness/chatgpt/adapter.ts";
 import { ChatGptAuth } from "./harness/chatgpt/auth.ts";
 import { ExaProvider } from "./web/exa.ts";
 import { FirecrawlProvider } from "./web/firecrawl.ts";
-import { LocalFirecrawlServer } from "./web/local-firecrawl.ts";
+import { LocalSearchServer } from "./web/local-search.ts";
+import { LocalProvider } from "./web/local.ts";
+import { hasPageBrowser, PageBrowser } from "./web/page-browser.ts";
+import { pageText } from "./web/page-text.ts";
 import { WebSearchConfig } from "./web/settings.ts";
 import { WebSearch } from "./web/web.ts";
 import { ChatGptImageGen } from "./harness/chatgpt/image-gen.ts";
@@ -239,25 +242,26 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     // An unreadable file must not stop the host. Web search reports it when an agent uses it.
     console.error(error);
   }
-  const localFirecrawl = new LocalFirecrawlServer({
-    folder: join(paths.home, "firecrawl"),
+  const localSearch = new LocalSearchServer({
+    folder: join(paths.home, "searxng"),
     config: webConfig,
     onFailure: (message) => log.record("warn", "web search", message),
   });
+  const pageBrowser = new PageBrowser();
   const web = new WebSearch({
     config: webConfig,
-    localFirecrawl: () => localFirecrawl.status(),
+    local: () => localSearch.status(),
     providers: {
+      local: new LocalProvider({
+        searxng: () => localSearch.url(),
+        text: pageText,
+        browser: () => hasPageBrowser() ? (urls, signal) => pageBrowser.open(urls, signal) : null,
+      }),
       exa: new ExaProvider({
         apiKey: () => webConfig.get("exa").apiKey ?? null,
         ...(options.exaTestEndpoint ? { testEndpoint: options.exaTestEndpoint } : {}),
       }),
-      firecrawl: new FirecrawlProvider({
-        settings: () => {
-          const settings = webConfig.get("firecrawl");
-          return settings.local ? { baseUrl: localFirecrawl.url() } : settings;
-        },
-      }),
+      firecrawl: new FirecrawlProvider({ settings: () => webConfig.get("firecrawl") }),
     },
     onProblem: (message) => log.record("warn", "web search", message),
   });
@@ -592,7 +596,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     providerSettings,
     endpoints,
     webSearch: web,
-    localFirecrawl,
+    localSearch,
     webConfig,
     hostname: options.hostname,
     port: options.port,
@@ -639,7 +643,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
   serverUrl = wildcardBind ? `http://127.0.0.1:${server.port}` : server.url.origin;
   hostLock.setUrl(server.url.href);
   void speech.refresh();
-  localFirecrawl.resume();
+  localSearch.resume();
   return {
     url: server.url,
     publicUrl,
@@ -660,7 +664,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     host,
     async stop() {
       clearInterval(temporarySweep);
-      const firecrawlStopped = localFirecrawl.close();
+      const searchStopped = localSearch.close();
       await mcpTransport.closeAll?.();
       updater.stop();
       push.stop();
@@ -674,7 +678,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
       runTokens.revokeAll();
       await server.stop(true);
       await speech.stop();
-      await firecrawlStopped;
+      await searchStopped;
       await Promise.all(list.map((harness) => harness.close()));
       // Every command and script swept its own processes when it stopped. This catches any
       // that slipped through, while this host still holds the folder.

@@ -249,34 +249,33 @@ first. A server that loads models on demand, such as llama-swap, can take a minu
 answer the first message, and Skishes waits for it. Skishes saves API keys on the host and uses
 them only for requests to that provider.
 
-Skishes searches the web and reads public pages with Exa, Firecrawl, or both. It sends them the
-search queries and page URLs of every Skish on the host, also of private ones. The tools work even
-when the agent's command sandbox is offline. The host owner sets them up under
-**Settings → Web search**, after setting a password:
+Skishes searches the web and reads public pages with this computer, Exa, Firecrawl, or any mix of them. Exa and
+Firecrawl receive the search queries and page URLs of every Skish on the host, also of private ones. With this computer,
+the search engines and the websites receive them instead. The tools work even when the agent's command sandbox is
+offline. The host owner sets them up under **Settings → Web search**, after setting a password:
 
+- **This computer** is free and needs no account. Choose **Install**, and Skishes downloads and runs
+  [its own search server](deployment.md#web-search-on-this-computer), SearXNG, and reads pages itself. It needs Linux with
+  Podman.
 - **Exa** works without a key, but its free service has a low limit that the whole host shares. A
   key gives the host the limits of your own Exa plan.
-- **Firecrawl** can run in three places:
-  - **Firecrawl's service** needs a key.
-  - **This computer** needs no account. Choose **Install**, and Skishes downloads and runs
-    [its own Firecrawl server](deployment.md#firecrawl-on-this-computer) with SearXNG for the searches.
-  - **Another server** needs the address of a Firecrawl server that you run, such as
-    `http://192.168.1.20:3002`. See
-    [Firecrawl's guide](https://docs.firecrawl.dev/contributing/self-host). To search, connect that
-    server to SearXNG (`SEARXNG_ENDPOINT`), because other search engines may block it.
-
-  On your own servers, Skishes reads only pages on the public internet, so an agent cannot use
-  them to reach your home network.
-- **Search with** sets which one Skishes asks first. When the first one fails, Skishes asks the
-  next. For pages, it passes on only those that the first one could not read. **Only Firecrawl**
-  and **Only Exa** never contact the other one. Until you choose, a provider that you set up comes
-  before Exa's free service.
+- **Firecrawl** needs a key, or the address of your own Firecrawl server, such as
+  `http://127.0.0.1:3002`. Your own server reads only pages on the public internet, so an agent
+  cannot use it to reach your home network. See
+  [Firecrawl's guide](https://docs.firecrawl.dev/contributing/self-host). To search with your own
+  server, connect it to SearXNG (`SEARXNG_ENDPOINT`), because other search engines may block it.
+- **Ask in this order** sets which one Skishes asks first. When the first one fails, Skishes asks the
+  next. For pages, it passes on only those that the first one could not read. Skishes never contacts
+  one that you turn off there. Until you change the order, what you set up comes before Exa's free service.
 
 A card shows the last problem with an account or a server, such as a refused key, until a request
-works again. The same problem is in **Settings → Logs**, without the search or the address. Some
-sites, such as Reddit, refuse services like these, and then the Skish says that it could not read
-the page. The keys are in `auth/web-search.json`, where agents cannot name them. A key that you
-saved earlier as the secret `exa.api_key` moves there when Skishes starts.
+works again. The same problem is in **Settings → Logs**, without the search or the address. The keys are in
+`auth/web-search.json`, where agents cannot name them. A key that you saved earlier as the secret `exa.api_key` moves
+there when Skishes starts.
+
+Some sites refuse programs, and then the Skish says that it could not read the page. **Reddit** is one of them. A Skish can
+still search it, for example with `site:reddit.com/r/selfhosted backups`, which finds threads with a short excerpt of
+each but not the whole discussion.
 
 Attach a PNG, JPEG, WebP, or non-animated GIF in the composer to ask **ChatGPT**
 about the image itself. Each model request includes up to eight images and 20 MiB of image

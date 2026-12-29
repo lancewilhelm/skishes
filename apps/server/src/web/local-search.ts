@@ -1,10 +1,11 @@
-import type { LocalFirecrawl } from "@skishes/protocol";
+import type { LocalSearch } from "@skishes/protocol";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { SecretError } from "../secrets.ts";
-import { currentPod, fillPod, type FirecrawlPod } from "./firecrawl-pod.ts";
+import { currentPod, fillPod, type SearxngPod } from "./searxng-pod.ts";
+import { hasPageBrowser } from "./page-browser.ts";
 import { WebProviderError } from "./provider.ts";
 import type { WebSearchConfig } from "./settings.ts";
 
@@ -16,7 +17,7 @@ const RESUME_WAIT_MS = 30_000;
 /** Runs Podman and returns its output. Rejects with Podman's last words when it fails. */
 export type Podman = (args: string[], options?: { input?: string; signal?: AbortSignal }) => Promise<string>;
 
-interface LocalFirecrawlOptions {
+interface LocalSearchOptions {
   /** Where Skishes keeps which version is installed. */
   folder: string;
   config: WebSearchConfig;
@@ -29,11 +30,11 @@ interface LocalFirecrawlOptions {
 }
 
 /**
- * Firecrawl on this computer: six containers in one Podman pod, which need no administrator access. The pod lives
- * as long as Skishes does. It keeps no data, so every start is a fresh one with a new port and password.
+ * SearXNG on this computer: one container in a Podman pod, which needs no administrator access. The pod lives as long
+ * as Skishes does. It keeps no data, so every start is a fresh one with a new port and secret.
  */
-export class LocalFirecrawlServer {
-  private activity: { state: "downloading"; done: number; total: number } | { state: "starting" } | null = null;
+export class LocalSearchServer {
+  private activity: { state: "downloading" | "starting" } | null = null;
   private failure: string | null = null;
   private address: string | null = null;
   private work: { abort: AbortController; done: Promise<void> } | null = null;
@@ -41,20 +42,20 @@ export class LocalFirecrawlServer {
   private readonly file: string;
   private readonly podman: Podman;
 
-  constructor(private readonly options: LocalFirecrawlOptions) {
+  constructor(private readonly options: LocalSearchOptions) {
     this.file = join(options.folder, "installed.json");
     this.podman = options.podman ?? runPodman;
   }
 
-  status(): LocalFirecrawl {
+  status(): LocalSearch {
     const installed = this.installed();
     return {
       unavailable: (this.options.unavailable ?? whyUnavailable)(),
       installed: installed !== null,
       updateAvailable: installed !== null && installed.revision !== this.current().revision,
-      ...(this.activity
-        ?? (this.address ? { state: "running" as const }
-          : this.failure ? { state: "failed" as const, reason: this.failure } : { state: "stopped" as const })),
+      hasBrowser: hasPageBrowser(),
+      state: this.activity?.state ?? (this.address ? "running" : this.failure ? "failed" : "stopped"),
+      reason: this.activity || this.address ? null : this.failure,
     };
   }
 
@@ -62,8 +63,8 @@ export class LocalFirecrawlServer {
   url(): string {
     if (this.address) return this.address;
     throw this.activity
-      ? new WebProviderError("The Firecrawl server on this computer is starting. Try again in a minute.")
-      : new WebProviderError("The Firecrawl server on this computer is not running. The host owner can start it in Settings → Web search.", true);
+      ? new WebProviderError("SearXNG on this computer is starting. Try again in a minute.")
+      : new WebProviderError("SearXNG on this computer is not running. The host owner can start it in Settings → Web search.", true);
   }
 
   /** Downloads what is missing, starts this Skishes' version, and has Skishes use it. */
@@ -73,8 +74,8 @@ export class LocalFirecrawlServer {
     this.begin(async (signal) => {
       const before = this.installed();
       const pod = this.current();
-      for (const [done, image] of pod.images.entries()) {
-        this.activity = { state: "downloading", done, total: pod.images.length };
+      for (const image of pod.images) {
+        this.activity = { state: "downloading" };
         await this.podman(["image", "exists", image], { signal })
           .catch(() => {
             signal.throwIfAborted();
@@ -84,7 +85,7 @@ export class LocalFirecrawlServer {
       signal.throwIfAborted();
       await this.launch(pod, signal);
       this.save(pod);
-      this.options.config.useLocalFirecrawl(true);
+      this.options.config.useLocal(true);
       await this.removeImages((before?.images ?? []).filter((image) => !pod.images.includes(image)));
     });
   }
@@ -92,7 +93,7 @@ export class LocalFirecrawlServer {
   /** Starts the installed version when Skishes starts. It never downloads anything. */
   resume(): void {
     try {
-      if (!this.options.config.get("firecrawl").local) return;
+      if (!this.options.config.isReady("local")) return;
     } catch {
       return; // Web search reports an unreadable settings file when someone uses it.
     }
@@ -117,9 +118,9 @@ export class LocalFirecrawlServer {
     await this.work?.done;
   }
 
-  /** Stops the server, and has Skishes use the owner's other Firecrawl settings, if any. */
+  /** Stops the server, and leaves this computer out of web search. */
   async stop(): Promise<void> {
-    this.options.config.useLocalFirecrawl(false);
+    this.options.config.useLocal(false);
     await this.halt();
     this.failure = null;
   }
@@ -140,14 +141,14 @@ export class LocalFirecrawlServer {
 
   private begin(run: (signal: AbortSignal) => Promise<void>): void {
     if (this.closed) throw new SecretError(503, "Skishes is shutting down.");
-    if (this.work) throw new SecretError(409, "Wait until the Firecrawl server has started, or cancel first.");
+    if (this.work) throw new SecretError(409, "Wait until SearXNG has started, or cancel first.");
     const abort = new AbortController();
     this.failure = null;
     this.activity = { state: "starting" };
     const done = run(abort.signal).catch((error: unknown) => {
       if (abort.signal.aborted) return;
       this.failure = error instanceof Error ? error.message : String(error);
-      this.options.onFailure?.(`The Firecrawl server on this computer could not start. ${this.failure}`);
+      this.options.onFailure?.(`SearXNG on this computer could not start. ${this.failure}`);
     }).finally(() => {
       this.activity = null;
       this.work = null;
@@ -155,7 +156,7 @@ export class LocalFirecrawlServer {
     this.work = { abort, done };
   }
 
-  private async launch(pod: FirecrawlPod, signal: AbortSignal): Promise<void> {
+  private async launch(pod: SearxngPod, signal: AbortSignal): Promise<void> {
     this.activity = { state: "starting" };
     this.address = null;
     const port = freePort();
@@ -187,9 +188,9 @@ export class LocalFirecrawlServer {
   }
 
   /** Removes the pod with its volumes. A pod that is already gone is fine. */
-  private async down(pod: FirecrawlPod): Promise<void> {
+  private async down(pod: SearxngPod): Promise<void> {
     await this.podman(["kube", "down", "--force", "-"], { input: fillPod(pod, 1, "-") }).catch((error: unknown) => {
-      this.options.onFailure?.(`Podman could not remove the Firecrawl server. ${error instanceof Error ? error.message : ""}`);
+      this.options.onFailure?.(`Podman could not remove SearXNG. ${error instanceof Error ? error.message : ""}`);
     });
   }
 
@@ -199,19 +200,19 @@ export class LocalFirecrawlServer {
   }
 
   /** The name has the folder in it, so that two hosts on one computer do not replace each other's server. */
-  private current(): FirecrawlPod {
-    return currentPod(`skishes-firecrawl-${createHash("sha256").update(this.options.folder).digest("hex").slice(0, 8)}`);
+  private current(): SearxngPod {
+    return currentPod(`skishes-search-${createHash("sha256").update(this.options.folder).digest("hex").slice(0, 8)}`);
   }
 
-  private installed(): FirecrawlPod | null {
+  private installed(): SearxngPod | null {
     try {
-      return JSON.parse(readFileSync(this.file, "utf8")) as FirecrawlPod;
+      return JSON.parse(readFileSync(this.file, "utf8")) as SearxngPod;
     } catch {
       return null;
     }
   }
 
-  private save(pod: FirecrawlPod): void {
+  private save(pod: SearxngPod): void {
     mkdirSync(this.options.folder, { recursive: true, mode: 0o700 });
     writeFileSync(`${this.file}.new`, JSON.stringify(pod), { mode: 0o600 });
     renameSync(`${this.file}.new`, this.file);
@@ -219,8 +220,8 @@ export class LocalFirecrawlServer {
 }
 
 function whyUnavailable(): string | null {
-  if (process.platform !== "linux") return "Skishes can run Firecrawl only on a Linux host.";
-  if (process.getuid?.() === 0) return "Skishes runs as root here. It runs Firecrawl only from an ordinary account.";
+  if (process.platform !== "linux") return "Skishes can run SearXNG only on a Linux host.";
+  if (process.getuid?.() === 0) return "Skishes runs as root here. It runs SearXNG only from an ordinary account.";
   if (!Bun.which("podman") || !Bun.which("pasta")) return "Install Podman 5 or newer on the Skishes host, with its passt package, and reopen this page.";
   return null;
 }
@@ -241,7 +242,7 @@ async function runPodman(args: string[], { input, signal }: { input?: string; si
 
 async function isUp(url: string): Promise<boolean> {
   try {
-    return (await fetch(url, { signal: AbortSignal.timeout(2_000) })).ok;
+    return (await fetch(`${url}/healthz`, { signal: AbortSignal.timeout(2_000) })).ok;
   } catch {
     return false;
   }

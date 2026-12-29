@@ -5711,8 +5711,32 @@ dl.access-rows dd {
   margin: 6px 0 14px;
 }
 
-.provider .firecrawl-places {
-  margin: 14px 0;
+.web-order {
+  font-size: 14px;
+  margin: 0;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  list-style: none;
+}
+
+.web-order li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+}
+
+.web-order li + li {
+  border-top: 1px solid var(--line);
+}
+
+.web-order li.off .web-order-name {
+  color: var(--faint);
+}
+
+.web-order-name {
+  flex: 1;
 }
 
 .provider-key-link a {

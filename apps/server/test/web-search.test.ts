@@ -148,7 +148,7 @@ describe("a provider that cannot answer", () => {
     await expect(web.call("web_search", { query: "private words" }, signal)).rejects.toThrow(/free service was reached\..*\/settings\/web-search/);
     await expect(web.call("web_search", { query: "private words" }, signal)).rejects.toThrow("free service");
     expect(problems).toEqual(["The limit of Exa's free service was reached."]);
-    expect(web.settings().providers[0]!.problem?.message).toBe(problems[0]!);
+    expect(web.settings().providers.find((provider) => provider.id === "exa")!.problem?.message).toBe(problems[0]!);
   });
 
   test("the next provider answers the search, and the owner's order decides who is asked", async () => {
@@ -200,7 +200,12 @@ describe("a provider that cannot answer", () => {
     expect(output).toContain("Could not read https://three.example/: Exa cannot read this site. Firecrawl does not read this site.");
     expect(output).not.toContain("Could not read https://two.example/");
     // A site that refuses is not a problem with the owner's account.
-    expect(web.settings().providers.map((provider) => provider.problem)).toEqual([null, null]);
+    expect(web.settings().providers.map((provider) => provider.problem)).toEqual([null, null, null]);
+  });
+
+  test("a Reddit page that nobody can read points to a search of its community", async () => {
+    const web = fakeWeb({ fetch: fakeFetch(() => Response.json(reply("Error fetching https://www.reddit.com/r/music/: SOURCE_NOT_AVAILABLE"))) });
+    await expect(web.call("web_fetch", { urls: ["https://www.reddit.com/r/music/"] }, signal)).rejects.toThrow('"site:reddit.com/r/music"');
   });
 
   test("a site's own error page is not page text", async () => {
@@ -265,11 +270,11 @@ describe("web search settings", () => {
   test("only the signed-in owner changes them, and no reply holds a key", async () => {
     const { client, url, home } = start({});
     await expect(client.configureWebProvider("exa", { apiKey: secret })).rejects.toMatchObject({ status: 403 });
-    await expect(client.changeLocalFirecrawl("start")).rejects.toMatchObject({ status: 403 });
+    await expect(client.changeLocalSearch("start")).rejects.toMatchObject({ status: 403 });
     const owner = browserClient(url).client;
     await owner.updateAccount({ newPassword: "owner-password" });
     const saved = await owner.configureWebProvider("exa", { apiKey: secret });
-    expect(saved.providers[0]).toMatchObject({ id: "exa", ready: true, hasKey: true });
+    expect(saved.providers.find((provider) => provider.id === "exa")).toMatchObject({ id: "exa", ready: true, hasKey: true });
     expect(JSON.stringify([saved, await owner.webSearch()])).not.toContain(secret);
     await expect(client.webSearch()).rejects.toMatchObject({ status: 401 });
     await expect(owner.configureWebProvider("firecrawl", { baseUrl: "file:///etc" })).rejects.toMatchObject({ status: 400 });

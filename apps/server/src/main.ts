@@ -162,6 +162,10 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     case "__search-worker":
       return (await import("./search-worker.ts")).runSearchWorker();
+    case "__page-text":
+      return (await import("./web/page-text.ts")).runPageText(args);
+    case "__page-browser":
+      return (await import("./web/page-browser-worker.ts")).runPageBrowser(args);
     case "__command-relay":
       return (await import("./command-relay.ts")).runCommandRelay(args);
     case "version":
