@@ -68,11 +68,11 @@ export class ComputerService {
     return this.lab();
   }
 
-  install(): ComputerLab {
+  install(password?: string): ComputerLab {
     const lab = this.lab();
     if (!lab.enabled) throw new ComputerError(409, "Enable Agent computers in Labs before installing.");
     if (lab.setup.state === "unsupported") throw new ComputerError(409, lab.setup.reason);
-    this.installer.start();
+    this.installer.start(password);
     return this.lab();
   }
 

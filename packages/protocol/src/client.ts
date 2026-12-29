@@ -258,8 +258,9 @@ export class SkishesClient {
     return this.request("PATCH", "/api/settings/labs/computers", { enabled });
   }
 
-  installComputer(): Promise<ComputerLab> {
-    return this.request("POST", "/api/settings/labs/computers/install");
+  /** Installs the packages. The password is the host account's own, for when a first try answered that it needs one. */
+  installComputer(password?: string): Promise<ComputerLab> {
+    return this.request("POST", "/api/settings/labs/computers/install", password === undefined ? undefined : { password });
   }
 
   agentComputer(agentId: string): Promise<AgentComputer> {
