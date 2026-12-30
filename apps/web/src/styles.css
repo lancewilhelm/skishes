@@ -74,6 +74,12 @@
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 24px rgba(0, 0, 0, 0.35);
 }
 
+/* The private space's locks and buttons take the palette's accent. theme.ts sets --private, because --accent can follow
+   the open agent's avatar instead. */
+:root {
+  --private-soft: color-mix(in srgb, var(--private) 12%, transparent);
+}
+
 /* The accent of each palette, picked in Settings -> Appearance. The palette also colors the
    app icon (brand.ts) and an avatar glow. Light accents hold white text, and dark accents
    hold the page color, at a contrast of at least 4.5:1. The root element has a palette, and
@@ -352,6 +358,8 @@ textarea:focus-visible {
   gap: 4px;
   padding-top: 4px;
   scrollbar-width: thin;
+  /* A lock's mask is wider than its avatar, and must not make the list scroll sideways. */
+  overflow-x: hidden;
 }
 
 /* A line separates the pinned agents at the top from the others. */
@@ -3673,6 +3681,11 @@ a.message-link:focus-visible {
   min-width: 0;
 }
 
+/* A private Skish has no attach button, so the text itself keeps clear of the rounded edge. */
+.composer-input-row:not(:has(> .composer-attach)) > .composer-editor-mount {
+  padding-inline-start: 4px;
+}
+
 .composer-editor {
   position: relative;
   outline: none;
@@ -4381,6 +4394,26 @@ button.activity-head:hover {
   margin-top: 10px;
 }
 
+.notice > svg {
+  flex: none;
+}
+
+.notice > .notice-action {
+  flex: none;
+  margin-left: auto;
+  padding: 4px 12px;
+  border-color: currentColor;
+  color: inherit;
+  font-size: 13px;
+}
+
+/* A finger needs a taller target than a pointer. */
+@media (hover: none) {
+  .notice > .notice-action {
+    min-height: 44px;
+  }
+}
+
 .notice.warn {
   display: block;
   background: var(--warn-bg);
@@ -4588,7 +4621,7 @@ button.link {
   overflow-y: auto;
 }
 
-/* Every section starts with its name and one sentence, with its main action on the right. */
+/* Every section starts with its name, with its main action on the right. */
 .settings-head {
   display: flex;
   align-items: flex-start;
@@ -4598,13 +4631,9 @@ button.link {
 }
 
 .settings-head h3 {
-  margin: 0 0 4px;
+  margin: 0 0 14px;
   font-size: 16px;
   font-weight: 600;
-}
-
-.settings-head .field-note {
-  margin: 0 0 14px;
 }
 
 .settings-head-actions {
@@ -4783,9 +4812,7 @@ button.link {
 
 .tasks-head {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+  justify-content: flex-end;
 }
 
 .tasks-intro {
@@ -5078,7 +5105,8 @@ button.link {
 .field input,
 .field select,
 .field textarea,
-.secret-field input {
+.secret-field input,
+.computer-bar input {
   width: 100%;
   padding: 8px 10px;
   border: 1px solid var(--line);
@@ -5098,7 +5126,8 @@ button.link {
 .field input:focus-visible,
 .field select:focus-visible,
 .field textarea:focus-visible,
-.secret-field input:focus-visible {
+.secret-field input:focus-visible,
+.computer-bar input:focus-visible {
   outline: 2px solid var(--link);
   outline-offset: 1px;
 }
@@ -5215,7 +5244,8 @@ button.link {
 }
 
 .mobile-scroll > .empty-note {
-  margin: 24px 20px 0;
+  margin: 8px 18px 0;
+  font-size: 15px;
 }
 
 /* The one search field (SearchField.tsx) looks like the text fields above. The selectors are a
@@ -5741,6 +5771,42 @@ dl.access-rows dd {
   margin-top: 2px;
 }
 
+.provider .fields .provider-key-link {
+  margin: 6px 0 14px;
+}
+
+.web-order {
+  font-size: 14px;
+  margin: 0;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  list-style: none;
+}
+
+.web-order li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+}
+
+.web-order li + li {
+  border-top: 1px solid var(--line);
+}
+
+.web-order li.off .web-order-name {
+  color: var(--faint);
+}
+
+.web-order-name {
+  flex: 1;
+}
+
+.provider-key-link a {
+  color: var(--link);
+}
+
 .endpoint-advanced .fields {
   display: flex;
   flex-direction: column;
@@ -5759,7 +5825,8 @@ dl.access-rows dd {
   margin-top: 22px;
 }
 
-.palette-note ~ .connection-switch + .connection-switch {
+.palette-options + .connection-switch,
+.appearance-pane > .connection-switch + .connection-switch {
   margin-top: 14px;
 }
 
@@ -6286,10 +6353,6 @@ dl.access-rows dd {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.palette-note {
-  margin: 0 0 16px;
 }
 
 .skish-icon {
@@ -9646,8 +9709,16 @@ button.delegation-agent-chip:focus-visible {
   margin-bottom: .75rem;
 }
 
+.computer-viewer-head .computer-actions {
+  flex: none;
+  flex-wrap: nowrap;
+}
+
 .computer-viewer-head h2 {
+  overflow: hidden;
   margin: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 1rem;
 }
 
@@ -9668,12 +9739,50 @@ button.delegation-agent-chip:focus-visible {
   object-fit: contain;
 }
 
+/* While the person controls the browser, the picture has no empty edges, so that a click lands where it points. */
+.computer-viewer-screen.controlled {
+  cursor: default;
+  touch-action: none;
+  user-select: none;
+}
+
+.computer-viewer-screen.controlled:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.computer-viewer-screen.controlled img {
+  width: auto;
+  max-width: 100%;
+  max-height: 60vh;
+}
+
+.computer-bar {
+  display: flex;
+  gap: .5rem;
+  margin-block: .5rem;
+}
+
+.computer-bar input {
+  flex: 1;
+  min-width: 0;
+}
+
 /* Phones: the roster layout. The canvas goes true black in dark mode and plain white in
    light mode, and the controls float over the content as frosted glass. */
 
 @keyframes mobile-sheet-in {
   from {
     transform: translateY(100%);
+  }
+}
+
+@keyframes mobile-search-in {
+  from {
+    clip-path: inset(-4px 144px -4px 50%);
+  }
+  to {
+    clip-path: inset(-4px);
   }
 }
 
@@ -9746,7 +9855,7 @@ button.delegation-agent-chip:focus-visible {
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: calc(var(--safe-top) + 66px) 0 calc(max(var(--safe-bottom), 12px) + 88px);
+    padding: calc(var(--safe-top) + 66px) 0 calc(max(var(--safe-bottom), 12px) + 12px);
     scrollbar-width: none;
   }
 
@@ -9778,12 +9887,6 @@ button.delegation-agent-chip:focus-visible {
     background: linear-gradient(var(--bg) calc(100% - 20px), transparent);
   }
 
-  .mobile-fade.bottom {
-    bottom: 0;
-    height: calc(max(var(--safe-bottom), 12px) + 100px);
-    background: linear-gradient(transparent, var(--bg) 44px);
-  }
-
   .mobile-top {
     position: absolute;
     top: calc(var(--safe-top) + 8px);
@@ -9792,7 +9895,7 @@ button.delegation-agent-chip:focus-visible {
     z-index: 3;
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    gap: 4px;
     pointer-events: none;
   }
 
@@ -9806,35 +9909,20 @@ button.delegation-agent-chip:focus-visible {
     right: 0;
   }
 
-  .mobile-bottom {
-    position: absolute;
-    left: 12px;
-    right: 12px;
-    bottom: calc(max(var(--safe-bottom), 12px) + 8px);
-    z-index: 3;
-    display: flex;
-    gap: 8px;
-  }
-
-  .mobile-bottom .mobile-bar-button {
-    width: 48px;
-    height: 48px;
-  }
-
+  /* The open search field covers the top bar, and grows out of the search button. */
   .mobile-search {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 4px;
+    animation: mobile-search-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 
   .mobile-search > .search-field {
     flex: 1;
+    /* As tall as the buttons, so that the bar does not move. */
+    --search-height: 44px;
   }
 
   .mobile-account {
     position: relative;
+    margin-right: auto;
   }
 
   .mobile-account-button {
@@ -10109,6 +10197,10 @@ button.delegation-agent-chip:focus-visible {
     text-transform: uppercase;
   }
 
+  .result-section:first-child h2 {
+    margin-top: 4px;
+  }
+
   .result-row {
     display: flex;
     align-items: flex-start;
@@ -10127,7 +10219,8 @@ button.delegation-agent-chip:focus-visible {
     display: grid;
     place-items: center;
     flex: none;
-    min-width: 24px;
+    /* As wide as an agent's avatar, so that the text of every section starts at one edge. */
+    min-width: 32px;
     margin-top: 1px;
     line-height: 0;
   }
@@ -10325,6 +10418,12 @@ button.delegation-agent-chip:focus-visible {
     flex: none;
   }
 
+  .mobile-head-end {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
   .mobile-head-spacer {
     width: 44px;
   }
@@ -10440,6 +10539,10 @@ button.delegation-agent-chip:focus-visible {
   .app.phone .composer-attach {
     width: 38px;
     height: 38px;
+  }
+
+  .app.phone .composer-input-row:not(:has(> .composer-attach)) > .composer-editor-mount {
+    padding-inline-start: 12px;
   }
 
   .app.phone .composer textarea {
@@ -10697,6 +10800,7 @@ button.delegation-agent-chip:focus-visible {
 
 @media (max-width: 760px) and (prefers-reduced-motion: reduce) {
   .mobile-spinner,
+  .mobile-search,
   .agent-sheet[open] {
     animation: none;
   }
@@ -11709,7 +11813,75 @@ button.delegation-agent-chip:focus-visible {
 }
 
 .account-settings {
+  position: relative;
   flex-shrink: 0;
+}
+
+.menu.account-settings-menu {
+  right: 0;
+  left: auto;
+  width: 190px;
+}
+
+/* The private space (PrivateSpace.tsx) */
+.private-space-button {
+  flex-shrink: 0;
+}
+
+/* In the space, the lock is a soft patch of the accent. It shows where the person is, and locks. */
+.private-space-leave {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--private-soft);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.private-space-leave svg {
+  color: var(--private);
+}
+
+.private-space-leave:hover {
+  background: color-mix(in srgb, var(--private) 20%, transparent);
+}
+
+.private-space-leave.phone {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  font-size: 15px;
+}
+
+.private-space-leave.named {
+  width: auto;
+  padding: 0 11px 0 9px;
+}
+
+.sidebar.collapsed .sidebar-foot {
+  justify-content: center;
+}
+
+.view-head-space {
+  line-height: 44px;
+}
+
+.private-space-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: var(--private-soft);
+  color: var(--private);
 }
 
 .mobile-account-you .menu-label {
@@ -11971,10 +12143,6 @@ button.profile-row-warn:hover {
 
 .profile-danger h3 {
   color: var(--error-text);
-}
-
-.profile-footnote {
-  margin: 0 2px;
 }
 
 /* The agent panes keep their own layout inside a card or a page of their own. */
@@ -12256,9 +12424,42 @@ button.profile-row-warn:hover {
   text-align: center;
 }
 
-.lock-card-avatar {
-  position: relative;
+.lock-card-mark {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
   margin-bottom: 6px;
+  border-radius: 20px;
+  background: var(--private-soft);
+  color: var(--private);
+}
+
+.lock-card-form {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.lock-card-form .button.primary {
+  background: var(--private);
+  color: var(--accent-text);
+}
+
+.lock-dialog > .lock-card-form {
+  padding: 0 18px 18px;
+}
+
+.private-space-row > .button {
+  flex: none;
+  white-space: nowrap;
+}
+
+.lock-card-reset {
+  width: 100%;
+  text-align: left;
 }
 
 .lock-card-title {
@@ -12299,51 +12500,8 @@ button.profile-row-warn:hover {
   color: var(--error-text);
 }
 
-.lock-card .button {
+.lock-card-form .button {
   width: 100%;
-}
-
-/* The lock on an avatar in the sidebar, the roster, and the lock screen (LockedAvatar.tsx). The mask cuts the avatar
-   along the lock's outline plus a gap of 1.5, in the lock's own units, where the avatar is 37 wide.
-   The art's box is twice the avatar's size, so the mask keeps what a bot draws outside its box. */
-.lock-avatar {
-  position: relative;
-  display: block;
-  flex: none;
-}
-
-.lock-avatar-art {
-  position: absolute;
-  inset: -50%;
-  display: grid;
-  place-items: center;
-  pointer-events: none;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-30 -46.5 74 74'%3E%3Cpath d='M-30 -46.5H44V27.5H14.25V7.75A3.25 3.25 0 0 0 12.25 4.75V4A5.25 5.25 0 0 0 1.75 4V4.75A3.25 3.25 0 0 0 -.25 7.75V27.5H-30Z'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
-}
-
-.lock-avatar.unlocked .lock-avatar-art {
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-30 -46.5 74 74'%3E%3Cpath d='M-30 -46.5H44V27.5H13.25V8A3.5 3.5 0 0 0 12.34645 5.65299A2.25 2.25 0 0 0 15.25 3.5A4.75 4.75 0 0 0 5.75 3.5V4.5H2.75A3.5 3.5 0 0 0 -.75 8V27.5H-30Z'/%3E%3C/svg%3E");
-}
-
-.lock-avatar-mark {
-  position: absolute;
-  left: calc(100% * 11.5 / 37);
-  top: calc(100% * 28 / 37);
-  width: calc(100% * 14 / 37);
-  height: calc(100% * 14 / 37);
-  overflow: visible;
-  color: var(--text);
-}
-
-/* The lock follows the name or title, which gives up its spare width so that the lock stays beside it. */
-.view-head-title:has(+ .view-head-lock) {
-  flex: 0 1 auto;
-}
-
-.view-head-lock {
-  flex: none;
-  margin-right: auto;
-  color: var(--muted);
 }
 
 .recovery-key {
@@ -12360,7 +12518,7 @@ button.profile-row-warn:hover {
   overflow-wrap: anywhere;
 }
 
-.new-agent-lock {
+.new-agent-private {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -12456,6 +12614,10 @@ button.profile-row-warn:hover {
   align-items: center;
   gap: 10px;
   padding: 16px 18px 10px;
+}
+
+.lock-dialog-close {
+  margin-left: auto;
 }
 
 .lock-dialog-head h2 {

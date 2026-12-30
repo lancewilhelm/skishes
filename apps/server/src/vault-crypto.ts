@@ -2,9 +2,9 @@ import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, scrypt, timing
 import { PASSCODE_MIN_LENGTH } from "@skishes/protocol";
 
 /**
- * The encryption behind private Skishes, with no state of its own. Each private Skish's passcode,
- * its recovery key, and each of its passkeys unwrap the vault's own key, which encrypts the vault
- * file. See "Private Skishes" in docs/spec.md.
+ * The encryption behind private Skishes, with no state of its own. The passcode of a person's
+ * private space, its recovery key, and each of its passkeys unwrap the space's key. Each Skish's vault
+ * file is encrypted with a key that comes from the space's key. See "Private Skishes" in docs/spec.md.
  */
 
 export interface ScryptParams {
@@ -36,7 +36,7 @@ export function newScryptParams(): ScryptParams {
 }
 
 /**
- * The key that wraps a vault's key from its passcode. For a weak or fair passcode, the host's
+ * The key that wraps a private space's key from its passcode. For a weak or fair passcode, the host's
  * device key is mixed in, so that a copy of the data folder alone gives nothing to guess against.
  */
 export async function passcodeKey(passcode: string, params: ScryptParams, deviceKey: Buffer | null): Promise<Buffer> {
@@ -97,17 +97,22 @@ export function parseRecoveryKey(typed: string): Buffer | null {
   return Buffer.from(out);
 }
 
-/** The key that wraps a vault's key from its recovery key. The recovery key is random, so it needs no stretching. */
+/** The key that wraps a private space's key from its recovery key. The recovery key is random, so it needs no stretching. */
 export function recoveryKeyKey(recovery: Buffer): Buffer {
   return Buffer.from(hkdfSync("sha256", recovery, Buffer.alloc(0), "skishes vault recovery", KEY_BYTES));
 }
 
 /**
- * The key that wraps a vault's key from a passkey's PRF output, for one credential. The output is
+ * The key that wraps a private space's key from a passkey's PRF output, for one credential. The output is
  * random, so it needs no stretching.
  */
-export function passkeyKey(secret: Buffer, personId: string, agentId: string, credentialId: string): Buffer {
-  return Buffer.from(hkdfSync("sha256", secret, Buffer.alloc(0), `skishes vault passkey ${personId}/${agentId} ${credentialId}`, KEY_BYTES));
+export function passkeyKey(secret: Buffer, personId: string, credentialId: string): Buffer {
+  return Buffer.from(hkdfSync("sha256", secret, Buffer.alloc(0), `skishes private space passkey ${personId} ${credentialId}`, KEY_BYTES));
+}
+
+/** The key that encrypts one Skish's vault, from the key of the private space that it is in. */
+export function vaultKeyOf(spaceKey: Buffer, personId: string, agentId: string): Buffer {
+  return Buffer.from(hkdfSync("sha256", spaceKey, Buffer.alloc(0), `skishes vault ${personId}/${agentId}`, KEY_BYTES));
 }
 
 export function newKey(): Buffer {
@@ -143,9 +148,9 @@ export function sameBytes(a: Buffer, b: Buffer): boolean {
 // The vault file: a magic number, the header's length and JSON, then the sealed database.
 const MAGIC = Buffer.from("SKVAULT1");
 
-/** Version 1 also held the vault's key, sealed with a person's private key, which version 2 keeps in `skishes.db`. */
+/** Versions 1 and 2 had their own locks, from before the private space, and nothing opens them now. */
 export interface VaultHeader {
-  version: 2;
+  version: 3;
   personId: string;
   agentId: string;
 }
@@ -159,6 +164,7 @@ export function encodeVault(header: VaultHeader, vaultKey: Buffer, database: Uin
   return Buffer.concat([prefix, seal(vaultKey, database, prefix)]);
 }
 
+/** Reads a vault file's parts, of any version. The caller checks the version before it opens the body. */
 export function readVaultHeader(file: Uint8Array): { header: VaultHeader; prefix: Buffer; body: Buffer } {
   const bytes = Buffer.from(file.buffer, file.byteOffset, file.byteLength);
   if (bytes.length < MAGIC.length + 4 || !bytes.subarray(0, MAGIC.length).equals(MAGIC)) {
@@ -168,14 +174,10 @@ export function readVaultHeader(file: Uint8Array): { header: VaultHeader; prefix
   const end = MAGIC.length + 4 + length;
   if (end > bytes.length) throw new VaultCryptoError("The vault's header is cut short.");
   const header = JSON.parse(bytes.subarray(MAGIC.length + 4, end).toString("utf8")) as VaultHeader;
-  if ((header.version as number) === 1) {
-    throw new VaultCryptoError("This vault was locked with a passcode for each person, which this build no longer reads.");
-  }
-  if (header.version !== 2) throw new VaultCryptoError(`Vault version ${String(header.version)} is newer than this build reads.`);
   return { header, prefix: bytes.subarray(0, end), body: bytes.subarray(end) };
 }
 
-/** What each wrap of a vault's key is bound to, so that one Skish's wrap cannot open another's. */
-export function vaultKeyAad(personId: string, agentId: string, by: "passcode" | "recovery" | `passkey ${string}`): string {
-  return `skishes vault key ${personId}/${agentId} ${by}`;
+/** What each wrap of a private space's key is bound to, so that one person's wrap cannot open another's. */
+export function spaceKeyAad(personId: string, by: "passcode" | "recovery" | `passkey ${string}`): string {
+  return `skishes private space key ${personId} ${by}`;
 }

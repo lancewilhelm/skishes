@@ -1,16 +1,20 @@
 import {
   accessRows,
   formatScheduleSummary,
+  isEndpointId,
   type AgentAvatar as Avatar,
   type AgentInput,
   type AgentModelInput,
   type AgentSummary,
+  type WorkspaceListing,
 } from "@skishes/protocol";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { confirmAction } from "../confirm.ts";
+import { formatDayTime } from "../dates.ts";
 import {
   clearAgentFeed,
   effortName,
+  listAgentWorkspace,
   loadAgentArtifacts,
   loadAgentMemory,
   loadAgentTasks,
@@ -21,6 +25,7 @@ import {
   openYou,
   removeAgent,
   saveAgent,
+  saveAgentNotifications,
   useAgentArtifacts,
   useAgentMemory,
   useAgentTasks,
@@ -32,18 +37,20 @@ import { AgentVoicePane } from "./AgentVoicePane.tsx";
 import { ArtifactsPane } from "./ArtifactsPane.tsx";
 import { AvatarEditor } from "./AvatarEditor.tsx";
 import { ConnectionsPane } from "./ConnectionsPane.tsx";
+import { ContextWindowField } from "./ContextWindowField.tsx";
 import { MemoryPane } from "./MemoryPane.tsx";
 import { AgentModelPicker } from "./ModelPicker.tsx";
 import { LockedProviderNote } from "./LockedProviderNote.tsx";
-import { PrivateLockCard } from "./PrivateLockCard.tsx";
+import { PrivateSpaceCard } from "./PrivateSpaceCard.tsx";
 import { ScheduledTasksPane } from "./ScheduledTasksPane.tsx";
 import { ToolsPane } from "./ToolsPane.tsx";
+import { Switch } from "./Switch.tsx";
 import { errorMessage } from "../errors.ts";
 import { EmptyState, Loading } from "./EmptyState.tsx";
 
 /**
  * An agent's settings page. Setup is on the left: model, instructions, tools, connections,
- * voice, and access. What the agent keeps is on the right: memory, scheduled tasks, and
+ * voice, notifications, and access. What the agent keeps is on the right: memory, scheduled tasks, and
  * artifacts, each summed up with a link to its own page. Changes save as the person makes them.
  */
 export function AgentSettingsPage({
@@ -183,6 +190,7 @@ function AgentProfile({ agent }: { agent: AgentSummary }) {
   const networkHintId = useId();
   const defaultModel = useDefaultModel();
   const modelChoice: AgentModelInput = draft.model ?? agent;
+  const modelHarness = modelChoice.followsDefaultModel ? defaultModel.harness : modelChoice.harness;
 
   const details = [
     agent.harnessLabel,
@@ -229,10 +237,10 @@ function AgentProfile({ agent }: { agent: AgentSummary }) {
                 <AgentModelPicker
                   value={modelChoice}
                   onChange={(choice) => change({ model: choice })}
-                  note="The feed answers with this model. New threads start with it, and each thread can change its own."
                 />
-                {agent.locked && <LockedProviderNote harness={modelChoice.followsDefaultModel ? defaultModel.harness : modelChoice.harness} />}
+                {agent.locked && <LockedProviderNote harness={modelHarness} />}
               </div>
+              {isEndpointId(modelHarness) && <ContextWindowField agent={agent} />}
               <label className="field">
                 <span>Instructions</span>
                 <textarea
@@ -262,7 +270,21 @@ function AgentProfile({ agent }: { agent: AgentSummary }) {
             </section>
           )}
 
-          <section className="profile-card" aria-labelledby="access-heading">
+          <section className="profile-card" aria-labelledby="agent-notifications-heading">
+            <div className="profile-card-head"><h3 id="agent-notifications-heading">Notifications</h3></div>
+            <div className="profile-card-body">
+              <Switch
+                label={`Notifications from ${agent.name}`}
+                on={agent.notifications}
+                onChange={(on) => void saveAgentNotifications(agent.id, on)}
+              >
+                <strong>Notifications from {agent.name}</strong>
+              </Switch>
+            </div>
+          </section>
+
+          {/* A private Skish runs no commands and has no folders on the host. */}
+          {!agent.locked && <section className="profile-card" aria-labelledby="access-heading">
             <div className="profile-card-head"><h3 id="access-heading">Access</h3></div>
             <div className="profile-row">
               <button
@@ -292,15 +314,15 @@ function AgentProfile({ agent }: { agent: AgentSummary }) {
               )}
               <AccessSummary agent={agent} isOwner={isOwner} />
             </div>
-          </section>
+          </section>}
         </div>
 
         <div className="profile-column">
           <div className="profile-column-label">What {agent.name} keeps</div>
           <MemorySummary agent={agent} />
           <TasksSummary agent={agent} />
-          <ArtifactsSummary agent={agent} />
-          <PrivateLockCard agent={agent} />
+          {agent.locked ? <PrivateFilesSummary agent={agent} /> : <ArtifactsSummary agent={agent} />}
+          <PrivateSpaceCard agent={agent} />
           <DangerZone agent={agent} threadCount={threadCount} />
         </div>
       </div>
@@ -311,7 +333,6 @@ function AgentProfile({ agent }: { agent: AgentSummary }) {
 function AccessSummary({ agent, isOwner }: { agent: AgentSummary; isOwner: boolean }) {
   return (
     <>
-      <p className="field-note">What this Skish&apos;s commands can reach now:</p>
       <dl className="access-rows">
         {accessRows(agent.access).map((row) => (
           <div key={row.label}>
@@ -320,20 +341,9 @@ function AccessSummary({ agent, isOwner }: { agent: AgentSummary; isOwner: boole
           </div>
         ))}
       </dl>
-      <p className="field-note">
-        {isOwner ? (
-          <>
-            Choose which Skishes may run commands on the host in{" "}
-            <button type="button" className="link" onClick={() => openSettings({ section: "access" })}>
-              Settings → Access
-            </button>
-            .
-          </>
-        ) : (
-          "Only the host owner can let a Skish run commands on the host."
-        )}{" "}
-        Set extra folders in the Skish’s <code>agent.json</code> file.
-      </p>
+      {isOwner && (
+        <p className="field-note"><button type="button" className="link" onClick={() => openSettings({ section: "access" })}>Change host access</button></p>
+      )}
     </>
   );
 }
@@ -394,12 +404,6 @@ function MemorySummary({ agent }: { agent: AgentSummary }) {
           <span>Review</span>
         </button>
       )}
-      <div className="profile-row">
-        <span className="field-note">
-          What every Skish knows about you is in{" "}
-          <button type="button" className="link" onClick={() => openYou()}>About you</button>.
-        </span>
-      </div>
     </SummaryCard>
   );
 }
@@ -466,6 +470,43 @@ function ArtifactsSummary({ agent }: { agent: AgentSummary }) {
   );
 }
 
+/** The top of a private Skish's workspace. It delivers no attachments, so these are all of its files. */
+function PrivateFilesSummary({ agent }: { agent: AgentSummary }) {
+  const [listing, setListing] = useState<WorkspaceListing | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let current = true;
+    void listAgentWorkspace(agent.id, "", false).then((next) => {
+      if (!current) return;
+      setListing(next);
+      setFailed(next === null);
+    });
+    return () => {
+      current = false;
+    };
+  }, [agent.id]);
+  const open = () => openAgentSettings(agent.id, "artifacts");
+
+  return (
+    <SummaryCard id="artifacts-summary-heading" title="Artifacts" link="Browse" onOpen={open}>
+      {failed ? (
+        <div className="profile-row"><p className="field-note error" role="alert">Its files could not be read.</p></div>
+      ) : !listing ? (
+        <div className="profile-row"><Loading /></div>
+      ) : listing.entries.length === 0 ? (
+        <div className="profile-row"><EmptyState size="inline">No files yet.</EmptyState></div>
+      ) : (
+        listing.entries.slice(0, 3).map((entry) => (
+          <button key={entry.path} type="button" className="profile-row profile-row-link" onClick={open}>
+            <span className="profile-row-text">{entry.name}{entry.kind === "folder" ? "/" : ""}</span>
+            <span className="field-note">{formatDayTime(entry.modifiedAt)}</span>
+          </button>
+        ))
+      )}
+    </SummaryCard>
+  );
+}
+
 function DangerZone({ agent, threadCount }: { agent: AgentSummary; threadCount: number }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
@@ -510,9 +551,6 @@ function DangerZone({ agent, threadCount }: { agent: AgentSummary; threadCount: 
     <section className="profile-card profile-danger" aria-labelledby="danger-heading">
       <div className="profile-card-head"><h3 id="danger-heading">Danger zone</h3></div>
       <div className="profile-card-body">
-        <p className="field-note">
-          Clearing the feed deletes its messages. Deleting {agent.name} moves its workspace to the trash.
-        </p>
         <div className="proposal-actions">
           <button type="button" className="button danger" disabled={busy} onClick={() => void clearFeed()}>Clear feed</button>
           <button type="button" className="button danger" disabled={busy} onClick={() => void remove()}>Delete {agent.name}</button>

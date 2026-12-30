@@ -157,11 +157,15 @@ async function main(argv: string[]): Promise<number> {
       return (await import("./computers/worker.ts")).runComputerWorker(args);
     case "computer":
       if (args.length !== 1 || args[0] !== "install") throw new Error("Run skishes computer install on the Linux host.");
-      await (await import("./computers/install.ts")).installComputerPackages(true);
+      await (await import("./computers/install.ts")).installComputerPackages({ interactive: true });
       process.stdout.write("Agent computer packages are installed.\n");
       return 0;
     case "__search-worker":
       return (await import("./search-worker.ts")).runSearchWorker();
+    case "__page-text":
+      return (await import("./web/page-text.ts")).runPageText(args);
+    case "__page-browser":
+      return (await import("./web/page-browser-worker.ts")).runPageBrowser(args);
     case "__command-relay":
       return (await import("./command-relay.ts")).runCommandRelay(args);
     case "version":

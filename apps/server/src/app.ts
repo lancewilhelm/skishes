@@ -1,4 +1,4 @@
-import { ComputerService } from "./computers/service.ts";
+import { ComputerService, type ComputerHost } from "./computers/service.ts";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { HTMLBundle } from "bun";
@@ -29,7 +29,14 @@ import { ApiModelProvider } from "./harness/chatgpt/api-provider.ts";
 import { ClaudeSubscription } from "./harness/chatgpt/claude-subscription.ts";
 import { ChatGptLoopAdapter } from "./harness/chatgpt/adapter.ts";
 import { ChatGptAuth } from "./harness/chatgpt/auth.ts";
-import { ExaWeb } from "./harness/chatgpt/exa.ts";
+import { ExaProvider } from "./web/exa.ts";
+import { FirecrawlProvider } from "./web/firecrawl.ts";
+import { LocalSearchServer } from "./web/local-search.ts";
+import { LocalProvider } from "./web/local.ts";
+import { hasPageBrowser, PageBrowser } from "./web/page-browser.ts";
+import { pageText } from "./web/page-text.ts";
+import { WebSearchConfig } from "./web/settings.ts";
+import { WebSearch } from "./web/web.ts";
 import { ChatGptImageGen } from "./harness/chatgpt/image-gen.ts";
 import { FakeHarness } from "./harness/fake.ts";
 import { moveRetiredAssignments } from "./harness/retired.ts";
@@ -94,6 +101,8 @@ export interface AppOptions {
   chatgptApiBase?: string | null;
   /** Sends every Google call to this origin instead of Google, for a fake Google in checks. */
   googleApiBase?: string | null;
+  /** Replaces the virtual display and Chromium of Skish computers, for tests. */
+  computerHost?: ComputerHost;
   /** Sends web search and page reads to a fake Exa in checks. */
   exaTestEndpoint?: string;
   /** Sends every Discord call to this REST base instead of Discord, for a fake Discord in checks. */
@@ -228,12 +237,42 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     ...(options.chatgptImageFetch ? { fetch: options.chatgptImageFetch } : {}),
   });
   const providerSettings = new ModelProviderSettings(`${dirname(paths.chatgptAuth)}/providers.json`);
+  const webConfig = new WebSearchConfig(`${dirname(paths.chatgptAuth)}/web-search.json`);
+  try {
+    webConfig.adoptExaKey(secrets);
+  } catch (error) {
+    // An unreadable file must not stop the host. Web search reports it when an agent uses it.
+    console.error(error);
+  }
+  const localSearch = new LocalSearchServer({
+    folder: join(paths.home, "searxng"),
+    config: webConfig,
+    onFailure: (message) => log.record("warn", "web search", message),
+  });
+  const pageBrowser = new PageBrowser();
+  const web = new WebSearch({
+    config: webConfig,
+    local: () => localSearch.status(),
+    providers: {
+      local: new LocalProvider({
+        searxng: () => localSearch.url(),
+        text: pageText,
+        browser: () => hasPageBrowser() ? (urls, signal) => pageBrowser.open(urls, signal) : null,
+      }),
+      exa: new ExaProvider({
+        apiKey: () => webConfig.get("exa").apiKey ?? null,
+        ...(options.exaTestEndpoint ? { testEndpoint: options.exaTestEndpoint } : {}),
+      }),
+      firecrawl: new FirecrawlProvider({ settings: () => webConfig.get("firecrawl") }),
+    },
+    onProblem: (message) => log.record("warn", "web search", message),
+  });
   const commandAccess = (personId: string) => readCommandAccess(paths.people, personId);
   const loopOptions = {
     history: store,
     commandAccess,
     runScopes,
-    web: new ExaWeb({ apiKey: () => secrets.getValue("exa.api_key", DEFAULT_PERSON_ID), testEndpoint: options.exaTestEndpoint }),
+    web,
     sandbox: scriptRunner,
   };
   /** The harness for a named API provider or an OpenAI-compatible endpoint. */
@@ -344,7 +383,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     } catch {}
     return effectiveAccess(agent, lan, scriptRunner);
   };
-  const computers = new ComputerService(store, agents);
+  const computers = new ComputerService(store, agents, options.computerHost);
   const speech = new SpeechWorker(options.paths.home);
   const runTokens = new RunTokenStore();
   const memory = new MemoryService(store, agents, bus, { dates: process.env.SKISHES_BENCH_MEMORY_DATES !== "0" });
@@ -496,12 +535,34 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     options.temporarySweepMs ?? TEMPORARY_SWEEP_MS,
   );
   temporarySweep.unref?.();
+  /** Deletes a Skish and everything of it. Its folder goes to Skishes' trash. */
+  const deleteAgent = async (personId: string, id: string): Promise<void> => {
+    connections.removeForAgent(id, personId);
+    await chat.deleteThreadsOf(id, personId);
+    if (store.isLocked(personId, id)) vaults.forget(personId, id);
+    scheduler.deleteTasksForAgent(id, personId);
+    memory.deleteForAgent(id, personId);
+    apps.deleteForAgent(id, personId);
+    computers.stopAgent({ id, personId });
+    mcpConnections.removeAgent(personId, id);
+    agents.remove(id, personId);
+    bus.publish({ type: "agents.changed" }, personId);
+  };
+  // Private Skishes from before the private space had a passcode each, which nothing opens now.
+  const deleteOutdatedPrivateSkishes = async (): Promise<void> => {
+    for (const { id: personId } of store.listPeople()) {
+      for (const id of vaults.outdated(personId)) await deleteAgent(personId, id);
+    }
+  };
   // Push and bots start before the scheduler, so that they deliver the notices of missed runs.
   const startBackgroundWork = () => {
     // Threads from before each pair of agents shared one conversation are deleted once. A
     // restored copy waits, because their sessions may still belong to the original host.
     void chat.deleteOldAgentThreads().then((deleted) => {
       if (deleted > 0) log.record("info", "host", `Skishes deleted ${deleted} old ${deleted === 1 ? "thread" : "threads"} from other agents.`);
+    });
+    void deleteOutdatedPrivateSkishes().catch((error: unknown) => {
+      log.record("error", "host", `Skishes could not delete an old private Skish: ${error instanceof Error ? error.message : String(error)}`);
     });
     push.start();
     connections.start();
@@ -536,11 +597,15 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
   const server = startHttp({
     providerSettings,
     endpoints,
+    webSearch: web,
+    localSearch,
+    webConfig,
     hostname: options.hostname,
     port: options.port,
     publicUrl,
     store,
     vaults,
+    deleteAgent,
     auth,
     chat,
     scheduler,
@@ -580,6 +645,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
   serverUrl = wildcardBind ? `http://127.0.0.1:${server.port}` : server.url.origin;
   hostLock.setUrl(server.url.href);
   void speech.refresh();
+  localSearch.resume();
   return {
     url: server.url,
     publicUrl,
@@ -600,6 +666,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     host,
     async stop() {
       clearInterval(temporarySweep);
+      const searchStopped = localSearch.close();
       await mcpTransport.closeAll?.();
       updater.stop();
       push.stop();
@@ -613,6 +680,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
       runTokens.revokeAll();
       await server.stop(true);
       await speech.stop();
+      await searchStopped;
       await Promise.all(list.map((harness) => harness.close()));
       // Every command and script swept its own processes when it stopped. This catches any
       // that slipped through, while this host still holds the folder.

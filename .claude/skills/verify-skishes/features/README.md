@@ -106,6 +106,10 @@ state, commands, and observable proof.
   `$V messaging start`, and its approval step also needs `$V up --real` and `$V google start`.
 - [MCP servers](./mcp-client.md): connect a fixture server in chat, grant a tool, approve a call,
   and verify both owner switches. Start with `$V up --mcp`.
+- [Skish computers](./computers.md): take control of a Skish's browser, sign in to a practice site, and check the cards for
+  pressing and typing. Needs Linux with Xvfb.
+- [Web search](./web-search.md): install, use, restart, and remove the SearXNG server that Skishes runs in
+  Podman, and read pages, against real search engines and websites.
 - [Updates](./updates.md): run an old compiled build as a disposable service, check a fake GitHub
   Releases from Settings → Updates, click Update and restart, see the page come back on the new
   build, and roll back from the CLI. This one needs `$V updates start`.

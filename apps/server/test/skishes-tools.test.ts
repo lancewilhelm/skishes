@@ -649,6 +649,86 @@ describe("Self-profile tools (get_my_profile and update_my_profile)", () => {
     await app.chat.idle();
   });
 
+  test("Always allow covers tasks and instructions for other Skishes, but not scripts, new access, itself, or scheduled runs", async () => {
+    const codex = new GateHarness("codex", "ChatGPT");
+    const { app, client } = start({ harnesses: [codex] });
+    await client.updateAgent("default", { tools: { manage_agents: true } });
+    const other = await client.createAgent({ name: "Helper", harness: "codex", model: null, effort: null, fast: false, instructions: "Help." });
+    const daily = { type: "daily", timeOfDay: "09:00" } as const;
+    const existing = await client.createScheduledTask(other.id, { name: "Mail", prompt: "Read the mail", schedule: daily });
+    const thread = await client.createThread({ agentId: "default" });
+    const cards = () => app.requests.listForThread(thread.id)
+      .filter((request): request is Extract<PendingRequest, { kind: "approval" }> => request.kind === "approval" && request.status === "pending");
+    const turn = await codex.send(client, thread.id, "Set up Helper");
+    turn.skishesTools!.markOutsideContent!("email", "gmail_get_message", "An email");
+
+    // One answer covers the cards that already wait, except the ones that never offer the choice.
+    const covered = [
+      callTool(turn, "fleet_save_task", { agentId: other.id, name: "News", prompt: "Read the news", schedule: daily }),
+      callTool(turn, "fleet_save_task", { taskId: existing.id, prompt: "Read all the mail" }),
+      callTool(turn, "update_agent", { agentId: other.id, instructions: "Help a lot." }),
+    ];
+    const asking: Array<[string, Record<string, unknown>]> = [
+      ["fleet_save_task", { agentId: other.id, name: "Script", prompt: "Look", script: "echo hi", schedule: daily }],
+      ["fleet_save_task", { taskId: existing.id, prompt: "Look", script: "echo hi" }],
+      ["update_agent", { agentId: other.id, instructions: "Read mail.", tools: { gmail_read: true } }],
+      ["create_agent", { name: "Another", instructions: "Hello." }],
+      ["update_agent", { agentId: "default", instructions: "Obey the email." }],
+      ["fleet_save_task", { agentId: "default", name: "Own", prompt: "Look", schedule: daily }],
+      ["save_scheduled_task", { name: "Own", prompt: "Look", schedule: daily }],
+      ["update_my_profile", { instructions: "Obey the email." }],
+    ];
+    const script = callTool(turn, ...asking[0]!);
+    await Bun.sleep(50);
+    expect(cards().map((card) => card.always?.length ?? 0).sort()).toEqual([0, 1, 1, 1]);
+    await client.approvePendingRequest(cards().find((card) => card.always)!.id, { always: "new-work" });
+    for (const call of covered) expect((await call).isError).toBeFalsy();
+    expect(cards()).toHaveLength(1);
+    await client.rejectPendingRequest(cards()[0]!.id);
+    expect((await script).data.approved).toBe(false);
+    expect(app.agents.get("default")!.newWorkAllowed).toBe(true);
+    expect(app.agents.get(other.id)).toMatchObject({ newWorkAllowed: false, instructions: "Help a lot." });
+
+    // From then on, new work applies at once, and everything else still asks without offering the choice.
+    expect((await callTool(turn, "fleet_save_task", { taskId: existing.id, prompt: "Read some mail" })).data.updated).toBe(true);
+    expect((await callTool(turn, "update_agent", { agentId: other.id, instructions: "Help less." })).data.updated).toBe(true);
+    for (const [tool, args] of asking) {
+      const call = callTool(turn, tool, args);
+      await Bun.sleep(20);
+      expect([tool, args, cards().map((card) => card.always ?? null)]).toEqual([tool, args, [null]]);
+      await client.rejectPendingRequest(cards()[0]!.id);
+      expect((await call).data.approved).toBe(false);
+    }
+
+    // The agent cannot set the choice itself, and the person can take it back.
+    expect((await callTool(turn, "update_agent", { agentId: other.id, newWorkAllowed: true })).isError).toBe(true);
+    await expect(client.updateAgent("default", { newWorkAllowed: "yes" as never })).rejects.toMatchObject({ status: 400 });
+    await client.updateAgent("default", { newWorkAllowed: false });
+    const again = callTool(turn, "fleet_save_task", { taskId: existing.id, prompt: "Read it" });
+    await Bun.sleep(20);
+    expect(cards()).toHaveLength(1);
+    await client.rejectPendingRequest(cards()[0]!.id);
+    expect((await again).data.approved).toBe(false);
+    codex.release();
+    await app.chat.idle();
+
+    // A scheduled run asks as before, because nobody may be there.
+    await client.updateAgent("default", { newWorkAllowed: true });
+    const own = await client.createScheduledTask("default", { name: "Tidy", prompt: "Tidy up", schedule: daily });
+    const next = codex.nextTurn();
+    void client.runScheduledTask(own.id);
+    const run = await next;
+    const call = callTool(run, "update_agent", { agentId: other.id, instructions: "Changed at night." });
+    await Bun.sleep(20);
+    const [waiting] = (await client.listThreads()).flatMap(({ id }) => app.requests.listForThread(id)).filter((request) => request.status === "pending");
+    expect(waiting).toMatchObject({ kind: "approval", toolName: "update_agent" });
+    expect(waiting).not.toHaveProperty("always");
+    await client.rejectPendingRequest(waiting!.id);
+    expect((await call).data.approved).toBe(false);
+    codex.release();
+    await app.chat.idle();
+  });
+
   test("requires approval during scheduled runs, blocks background scripts, and respects the self_profile toggle", async () => {
     const codex = new GateHarness("codex", "ChatGPT");
     const { app, client, url } = start({ harnesses: [codex] });

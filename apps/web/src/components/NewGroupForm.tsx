@@ -8,7 +8,8 @@ import { AgentAvatar } from "./AgentAvatar.tsx";
  * which has no lead and takes their names, so choosing two opens that one.
  */
 export function NewGroupForm() {
-  const agents = useStore((s) => s.agents);
+  // A private Skish cannot take part in a conversation with other Skishes.
+  const agents = useStore((s) => s.agents).filter((agent) => !agent.locked);
   /** The chosen agents, in the order that the person chose them. */
   const [chosen, setChosen] = useState<string[]>([]);
   const [leadId, setLeadId] = useState<string | null>(null);
@@ -60,19 +61,18 @@ export function NewGroupForm() {
           {members.length < 2
             ? "Choose at least two Skishes."
             : pair
-              ? "Two Skishes share one conversation, so this opens it with everything that they already said to each other. The one that wrote last answers, unless you @ the other."
+              ? "Opens the conversation that these two already share."
               : full
                 ? `A group holds at most ${MAX_GROUP_MEMBERS} Skishes.`
-                : "In the group, @ the Skishes that should answer, or use @everyone to ask them all."}
+                : "@ the Skishes that should answer, or use @everyone."}
         </p>
         {members.length > 2 && (
           <>
             <label className="field">
-              <span>Lead</span>
+              <span>Lead, who answers when you do not @ anyone</span>
               <select value={lead?.id} onChange={(event) => setLeadId(event.target.value)}>
                 {members.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
               </select>
-              <span className="field-note">Answers a message that does not @ anyone.</span>
             </label>
             <label className="field">
               <span>Name</span>

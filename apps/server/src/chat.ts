@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { agentsAskedByAgent, askedMembers, compactionBudget, customEmojiName, GROUP_SUGGESTION_PAUSE_MS, GROUP_TURN_LIMIT, invokedSkillNames, isMcpToolEnabled, MAX_GROUP_MEMBERS, MAX_REACTIONS, MAX_THREAD_TITLE_LENGTH, WORK_TURN_LIMIT, type CompactionSettings, type SkillDetail, type SkillSummary, type TokenUsage } from "@skishes/protocol";
+import { agentsAskedByAgent, askedMembers, canRetryAnswer, compactionBudget, customEmojiName, GROUP_SUGGESTION_PAUSE_MS, GROUP_TURN_LIMIT, invokedSkillNames, isEndpointId, isMcpToolEnabled, MAX_GROUP_MEMBERS, MAX_REACTIONS, MAX_THREAD_TITLE_LENGTH, WORK_TURN_LIMIT, type CompactionSettings, type SkillDetail, type SkillSummary, type TokenUsage } from "@skishes/protocol";
 import type {
   Activity,
   AgentReplyDelivery,
@@ -35,7 +35,7 @@ import {
   writeAttachmentFile,
 } from "./attachments.ts";
 import type { EventBus } from "./bus.ts";
-import { SHARED_SUMMARY_INSTRUCTIONS, SUMMARY_INSTRUCTIONS, SUMMARY_TIMEOUT_MS, summaryInput, summaryParts } from "./compaction.ts";
+import { SHARED_SUMMARY_INSTRUCTIONS, SUMMARY_INSTRUCTIONS, SUMMARY_TIMEOUT_MS, summaryInput, summaryInputLength, summaryParts } from "./compaction.ts";
 import { customEmojiInstructions, explainReaction } from "./emoji.ts";
 import { prepareProviderSwitchHistory } from "./harness/chatgpt/adapter.ts";
 import type { InstructionParts } from "./context-composition.ts";
@@ -47,6 +47,7 @@ import type { SkishesTools } from "./skishes-tools.ts";
 import type { HostLog } from "./host-log.ts";
 import { invokedSkillsNote, skillsInstructions, type SkillLibrary } from "./skills.ts";
 import { DEFAULT_PERSON_ID, publicAttachment, publicThread, type GroupWork, type OwedTurn, type Store, type StoredAttachment, type StoredMessageMeta, type StoredThread } from "./store.ts";
+import { VaultFiles } from "./vault-files.ts";
 import { cleanTitle, excerpt, TITLE_INPUT_FROM_PERSON, TITLE_INSTRUCTIONS, TITLE_LENGTH, TITLE_TIMEOUT_MS, titleInput, wantsModelTitle } from "./titles.ts";
 
 export const NO_SCHEDULED_REPORT = "SKISHES_NO_REPORT";
@@ -737,7 +738,7 @@ export class ChatService {
   ): Attachment {
     const owner = this.store.getThread(threadId);
     if (owner && this.store.isLocked(owner.personId, owner.agentId)) {
-      throw new ChatError(400, "A private Skish cannot keep files yet, because they would sit on disk unencrypted.");
+      throw new ChatError(400, "A private Skish cannot keep attachments yet, because they would sit on disk unencrypted.");
     }
     if (input.bytes.byteLength === 0) throw new ChatError(400, "The file is empty.");
     if (input.bytes.byteLength > MAX_ATTACHMENT_BYTES) {
@@ -942,8 +943,10 @@ export class ChatService {
     if (harness?.complete) {
       summary = this.store.latestSummary(threadId)?.text ?? "";
       try {
+        const window = this.contextWindow(thread, harnessId, model);
+        const length = window ? summaryInputLength(window) : undefined;
         const speaker = names ? (message: Pick<Message, "fromAgentId">) => speakerName(names, message.fromAgentId) : undefined;
-        for (const part of summaryParts(this.store.messagesSinceSummary(threadId), undefined, speaker)) {
+        for (const part of summaryParts(this.store.messagesSinceSummary(threadId), length, speaker)) {
           summary = await harness.complete({
             model,
             instructions: shared ? SHARED_SUMMARY_INSTRUCTIONS : SUMMARY_INSTRUCTIONS,
@@ -1392,6 +1395,24 @@ export class ChatService {
         this.logFor(thread, () => console.error(`Skishes could not delete session ${thread.sessionId}:`, error))
       );
     }
+  }
+
+  /**
+   * The context window that the person set for the agent, when the conversation uses the agent's
+   * model on an endpoint. Other providers know their models' windows, and a thread that was moved
+   * to another model has that model's own.
+   */
+  private ownContextWindow(agent: Agent, harness: string, model: string | null): number | undefined {
+    if (!isEndpointId(harness) || harness !== (this.harnessOverride ?? agent.harness) || model !== agent.model) return undefined;
+    return agent.contextWindow ?? undefined;
+  }
+
+  /** The smaller of the agent's own context window and the one that the newest answer reported, if any. */
+  private contextWindow(thread: StoredThread, harness: string, model: string | null): number | undefined {
+    const agent = this.loadAgent(thread.agentId, thread.personId);
+    const own = agent ? this.ownContextWindow(agent, harness, model) : undefined;
+    const last = this.store.lastContextWindow(thread.id);
+    return own && last ? Math.min(own, last) : own ?? last;
   }
 
   /** Whether a finished turn left the feed's context over the owner's compaction budget. */
@@ -1898,6 +1919,22 @@ export class ChatService {
     };
   }
 
+  /**
+   * Starts a new turn after the thread's newest answer failed. The session still holds the
+   * person's message and the steps that ran, so the agent gets only a note that asks it to go on.
+   * The failed answer stays, because its steps may have changed something.
+   */
+  retryAnswer(threadId: string, messageId: string, personId = DEFAULT_PERSON_ID): SendMessageResponse {
+    const thread = this.visibleThread(threadId, personId);
+    if (this.running.has(threadId)) throw new ChatError(409, "The agent is already answering.");
+    const failed = this.store.latestMessage(threadId);
+    const asked = this.store.latestMessage(threadId, "user");
+    if (failed?.id !== messageId || !asked || !canRetryAnswer(thread, failed)) {
+      throw new ChatError(409, "Only the newest answer can be retried, and only after it failed.");
+    }
+    return this.send(threadId, RETRY_NOTE, [], { personId, retry: asked });
+  }
+
   send(
     threadId: string,
     rawText: string,
@@ -1921,6 +1958,8 @@ export class ChatService {
       };
       /** The next agent to answer a saved message in a shared conversation, which asks for its turn. */
       next?: { message: Message; agentId: string; closing?: boolean };
+      /** The person's saved message whose answer failed. The turn's text is then Skishes' note, and no message is added. */
+      retry?: Message;
       /** Makes the message a goal that the group works out without the person. */
       work?: { reportThreadId?: string; /** The agent that gives the goal for the person. */ fromAgentId?: string };
       /** The agent that started the thread for the person and wrote this first message. */
@@ -1972,6 +2011,9 @@ export class ChatService {
     const mentionedBy = options.next?.message.fromAgentId;
     const pendingAttachments = options.next
       ? mentionedBy ? [] : options.next.message.attachments.flatMap(({ id }) => this.store.getAttachment(id) ?? [])
+      : options.retry
+        // The session already has the files. Without a session, the turn needs them again.
+        ? thread.sessionId ? [] : options.retry.attachments.flatMap(({ id }) => this.store.getAttachment(id) ?? [])
       : attachmentIds.map((id) => {
           const item = this.store.getAttachment(id);
           if (!item || item.threadId !== threadId) {
@@ -2000,7 +2042,8 @@ export class ChatService {
     if (filesNote) promptText = promptText ? `${filesNote}\n\n${promptText}` : filesNote;
     if (options.voiceCallId) promptText = `${VOICE_CALL_NOTE}\n\n${promptText}`;
     // The agent hears about the person's new reactions with their next message. Read them before it is saved.
-    const reactions = shared ? [] : this.store.reactionsSinceLastMessage(threadId);
+    // A retry saves no message, so it leaves them for the next one.
+    const reactions = shared || options.retry ? [] : this.store.reactionsSinceLastMessage(threadId);
     if (reactions.length) {
       const list = reactions
         .map(({ emoji, text, card }) => {
@@ -2017,7 +2060,7 @@ export class ChatService {
 
     const results = shared ? [] : this.store.groupResultsSinceLastAnswer(threadId);
     // A group that already finished is in the note about its result.
-    const suggestions = shared ? [] : this.store.groupSuggestionsSinceLastMessage(threadId)
+    const suggestions = shared || options.retry ? [] : this.store.groupSuggestionsSinceLastMessage(threadId)
       .filter((suggestion) => !suggestion.threadId || !results.some((result) => result.work?.threadId === suggestion.threadId));
     if (suggestions.length) promptText = `${suggestions.map(groupSuggestionNote).join("\n")}\n\n${promptText}`;
 
@@ -2026,6 +2069,7 @@ export class ChatService {
     const userMessageCount = earlier.user + 1;
     if (
       trigger === "chat" &&
+      !options.retry &&
       !thread.temporary &&
       this.memory &&
       agent.tools.memory &&
@@ -2074,7 +2118,7 @@ export class ChatService {
     const summary = thread.source === "feed" ? this.store.latestSummary(threadId) : null;
     // After a compaction, the recent messages take at most about a quarter of the budget (four characters a token).
     const compacted = summary
-      ? { summary: summary.text, length: Math.min(HANDOFF_LENGTH, compactionBudget(this.store.getCompactionSettings(), this.store.lastContextWindow(threadId))) }
+      ? { summary: summary.text, length: Math.min(HANDOFF_LENGTH, compactionBudget(this.store.getCompactionSettings(), this.contextWindow(thread, choice.harness, choice.model))) }
       : undefined;
     const handoff = isFirst || shared ? promptText : handoffInput(history, promptText, compacted);
     const withHistory = handoff === promptText ? undefined : handoff;
@@ -2090,13 +2134,14 @@ export class ChatService {
           ? { by: "mention", callerName: speakerName(this.memberNames(thread), mentionedBy) }
           : { by: "person", together: options.next !== undefined || laterIds.length > 0, messageId: options.next?.message.id });
     }
-    const userMessage = options.next?.message ?? this.store.addUserMessage(threadId, text, pendingAttachments, {
+    const userMessage = options.next?.message ?? options.retry ?? this.store.addUserMessage(threadId, text, pendingAttachments, {
       ...(options.voiceCallId ? { voiceCallId: options.voiceCallId } : {}),
       ...(options.delegation ? { fromAgentId: options.delegation.callerAgentId } : {}),
       ...(options.work?.fromAgentId ? { fromAgentId: options.work.fromAgentId } : {}),
       ...(options.openedBy ? { fromAgentId: options.openedBy } : {}),
       ...(options.work ? { work: { kind: "goal" } } : {}),
     });
+    const askedAt = options.retry ? Date.now() : userMessage.createdAt;
     const outsideContent = this.carryOutsideReads(threadId, copied);
 
     // Freeze the agent's memory block on the first turn so instructions stay stable during the thread.
@@ -2157,7 +2202,7 @@ export class ChatService {
     }
     const sessionStartedAt = hasSession
       ? (this.store.sessionStartedAt(choice.harness, choice.sessionId!) ?? thread.createdAt)
-      : userMessage.createdAt;
+      : askedAt;
     const compaction = thread.source === "feed" ? this.store.getCompactionSettings() : undefined;
     const previousContextTokens = hasSession ? this.store.lastContextTokens(threadId, choice.sessionId!) : undefined;
 
@@ -2183,7 +2228,7 @@ export class ChatService {
       this.chains.set(threadId, { owed: laterIds.map((agentId) => ({ agentId, messageId: userMessage.id })), turns: 1 });
     }
     // Whoever writes in a conversation has read it, whichever app they wrote from.
-    if (trigger === "chat") this.store.markThreadRead(threadId, userMessage.createdAt);
+    if (trigger === "chat") this.store.markThreadRead(threadId, askedAt);
     const updated = this.store.updateThread(threadId, {
       status: "running",
       runningSince: assistantMessage.createdAt,
@@ -2193,7 +2238,7 @@ export class ChatService {
         ? { repliedAt: assistantMessage.createdAt }
         : {}),
       // Only the person's own message counts as activity, not a scheduled run or another agent.
-      ...(trigger === "chat" ? { activeAt: userMessage.createdAt } : {}),
+      ...(trigger === "chat" ? { activeAt: askedAt } : {}),
       ...(shared && trigger === "chat" ? { pausedTurns: null } : {}),
       ...(options.work
         ? { work: { goalId: userMessage.id, ...(options.work.reportThreadId ? { reportThreadId: options.work.reportThreadId } : {}) } }
@@ -2203,7 +2248,7 @@ export class ChatService {
         ? { title: excerpt(text || pendingAttachments[0]!.name, TITLE_LENGTH) } : {}),
     })!;
     if (!thread.reportDraft) {
-      if (!options.next) this.bus.publish({ type: "message.created", message: userMessage }, thread.personId);
+      if (!options.next && !options.retry) this.bus.publish({ type: "message.created", message: userMessage }, thread.personId);
       this.bus.publish({ type: "message.created", message: assistantMessage }, thread.personId);
       this.bus.publish({ type: "thread.upserted", thread: publicThread(updated) }, thread.personId);
     }
@@ -2226,10 +2271,10 @@ export class ChatService {
       threadId,
       sessionId: choice.sessionId,
       sessionStartedAt,
-      turnStartedAt: userMessage.createdAt,
+      turnStartedAt: askedAt,
       harnessId: choice.harness,
       cwd: agent.workspace,
-      ...(agent.locked ? { files: false as const } : {}),
+      ...(agent.locked ? { vaultFiles: new VaultFiles(this.store, { personId: thread.personId, agentId: agent.id }) } : {}),
       access: agent.access,
       instructions: [
         base.text,
@@ -2257,6 +2302,7 @@ export class ChatService {
       model: choice.model,
       effort: choice.effort,
       fast: choice.fast,
+      contextWindow: this.ownContextWindow(agent, choice.harness, choice.model),
       trigger,
       taskId: thread.taskId,
       outsideContent,
@@ -2278,7 +2324,7 @@ export class ChatService {
             ? `From ${options.delegation.callerAgentName}`
             : mentionedBy
               ? `From ${speakerName(this.memberNames(thread), mentionedBy)}`
-              : versionNote(text || pendingAttachments[0]!.name),
+              : versionNote(options.retry ? options.retry.text || options.retry.attachments[0]!.name : text || pendingAttachments[0]!.name),
       input,
       ...(withHistory ? { inputWithHistory: withHistory } : {}),
       ...(seedHistory ? { seedHistory } : {}),
@@ -2402,7 +2448,7 @@ export class ChatService {
     harnessId: string;
     cwd: string;
     /** False for a private Skish, which gets no commands or file tools. */
-    files?: false;
+    vaultFiles?: VaultFiles;
     access: AgentAccess;
     instructions: string;
     instructionParts: InstructionParts;
@@ -2414,6 +2460,7 @@ export class ChatService {
     model: string | null;
     effort: string | null;
     fast: boolean;
+    contextWindow: number | undefined;
     trigger: RunTrigger;
     taskId: string | null;
     /** The kinds of outside content in the texts that this turn got from other threads. */
@@ -2566,13 +2613,14 @@ export class ChatService {
             personId,
             sessionId: input.sessionId,
             cwd: input.cwd,
-            ...(input.files === false ? { files: false as const } : {}),
+            ...(input.vaultFiles ? { vaultFiles: input.vaultFiles } : {}),
             access: input.access,
             instructions: input.instructions,
             instructionParts: input.instructionParts,
             model: input.model,
             effort: input.effort,
             fast: input.fast,
+            ...(input.contextWindow ? { contextWindow: input.contextWindow } : {}),
             ...(skishesTools ? { skishesTools } : {}),
             images: {
               ids: input.imageIds,
@@ -2704,6 +2752,10 @@ export class ChatService {
 function publicFollowUp({ personId: _personId, attachmentIds: _attachmentIds, ...followUp }: StoredFollowUp): PendingFollowUp {
   return { ...followUp, attachmentNames: [...followUp.attachmentNames] };
 }
+
+/** What the agent reads when the person retries its failed answer. */
+const RETRY_NOTE =
+  "[Skishes: your last answer stopped because of an error, and the person asked you to try again. Answer their latest message now. Steps that already ran are still done, so go on from them and do not repeat anything that sends, changes, or deletes something. You do not need to mention the error.]";
 
 /** What an agent answers in a conversation that several agents share, and who asked. */
 type SharedAsk =

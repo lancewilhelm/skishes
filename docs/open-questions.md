@@ -6,6 +6,21 @@ question says why it matters, what we know, and what would settle it.
 When a question is settled, add a dated entry to [decisions.md](decisions.md), update
 [spec.md](spec.md) if the design changed, and delete the question from this file.
 
+## Should Claude Subscription send large conversations through Claude Code's input stream?
+
+Claude Code takes at most 2 MiB in the settings file that carries a conversation, so Skishes leaves out old
+images or summarizes earlier messages beyond that. The input stream has no such limit. A test on 2026-12-26 sent
+8 MB of images that way, and earlier tool calls stayed intact when Skishes waited for Claude Code to accept each
+message before it sent an answer. The risks are these:
+
+- Sending an earlier answer this way is not a documented feature. A mistake in the order loses tool results
+  without an error, and the agent can then repeat an action.
+- It reused less of the prompt cache than the settings file did, for a reason that we did not find.
+- Claude Code re-encodes some images and adds the host's temporary path and system to the request.
+
+It would settle this if people often lose images that they still need. The stream would then carry only the requests
+that do not fit in the settings file.
+
 ## Should the composer and Markdown load after the first screen?
 
 After the split on 2026-12-15, the first load was about 275 KiB gzipped, against a 200 KB target. On
@@ -367,3 +382,13 @@ because a tap opens Bark instead of Skishes, and the pushes go through Bark's re
 
 **What would settle it.** Revisit this when enough of the native features above matter to
 the owner to justify $99 a year. Avatars on notifications alone don't justify it.
+
+## A private space with a lost passcode and recovery key
+
+**The concern.** Someone who loses both can never open their private space again. They also cannot remove it, because
+that asks for the passcode, so they cannot start a new one or delete the Skishes in it.
+
+**What we know.** Nothing can recover the data, and that is on purpose. A reset would have to delete the space and its
+Skishes. Anyone at a signed-in browser could press it, so it needs a check, such as the account password.
+
+**What would settle it.** Decide who may reset a space and what they have to prove.

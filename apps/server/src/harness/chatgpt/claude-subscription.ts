@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { HarnessInfo, LoginStart, ModelInfo, ProviderUsage, UsageWindow } from "@skishes/protocol";
 import { isOverflowErrorMessage } from "../../compaction.ts";
 import { encodeAnthropic, readAnthropicRound } from "./anthropic-codec.ts";
+import { OMITTED_IMAGE_NOTE } from "./images.ts";
 import type { LoopItem, ModelCallbacks, ModelRequest, ModelRound, ModelSettings } from "./model-codec.ts";
 
 /** Environment variables that keep Claude Code from sending product telemetry or error reports. */
@@ -57,6 +58,8 @@ export function claudeModelId(model: string): string {
 
 const MIN_VERSION = "2.1.337";
 const USAGE_TIMEOUT_MS = 15_000;
+/** Claude Code refuses a settings file over 2 MiB. */
+const MAX_SETTINGS_BYTES = 2 * 1024 * 1024;
 /** How much of Claude Code's own error text Skishes shows. */
 const MAX_DETAIL = 500;
 const LOGIN_TIMEOUT_MS = 15 * 60_000;
@@ -214,14 +217,9 @@ export class ClaudeSubscription {
     const settings = join(root, "settings.json");
     const system = join(root, "system.md");
     try {
-      const { messages, tools } = encodeAnthropic(input);
-      markForCache(messages.at(-1)?.content ?? []);
       // Replay Skishes' history in the request so that Claude receives the original tool calls and results.
       // Keep the CLI's account, endpoint, and authentication intact.
-      writeFileSync(settings, JSON.stringify({
-        fastMode: false,
-        env: { CLAUDE_CODE_EXTRA_BODY: JSON.stringify({ messages, tools: tools ?? [] }) },
-      }), { mode: 0o600 });
+      writeFileSync(settings, requestSettings(input), { mode: 0o600 });
       writeFileSync(system, input.instructions, { mode: 0o600 });
       const deadline = AbortSignal.timeout(180_000);
       const proc = Bun.spawn([
@@ -238,13 +236,14 @@ export class ClaudeSubscription {
           message: { role: "user", content: "Continue the supplied Skishes conversation." },
         }) + "\n"]),
         stdout: "pipe",
-        stderr: "ignore",
+        stderr: "pipe",
         signal: AbortSignal.any([signal, deadline]),
         env: claudeEnvironment(),
       });
+      const errors = new Response(proc.stderr).text();
       try {
         const items: LoopItem[] = [];
-        const round = await readAnthropicRound(claudeEvents(proc.stdout), { ...callbacks, item: (item) => items.push(item) });
+        const round = await readAnthropicRound(claudeEvents(proc.stdout, errors), { ...callbacks, item: (item) => items.push(item) });
         signal.throwIfAborted();
         const offered = (name: string) => input.tools.some((tool) => tool.name === name) || (input.callable?.includes(name) ?? false);
         if (round.calls.some((call) => !input.allowTools || !offered(call.name))) {
@@ -262,6 +261,28 @@ export class ClaudeSubscription {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  }
+}
+
+/**
+ * The settings file that carries the conversation. When it is too large, the oldest images make way first.
+ * The newest image stays, and the loop then summarizes earlier messages, as for a full context window.
+ */
+function requestSettings(input: ModelRequest): string {
+  const { messages, tools } = encodeAnthropic(input);
+  const images = messages.flatMap(({ content }) =>
+    content.flatMap((block, index) => block.type === "image" ? [{ content, index }] : []));
+  for (;;) {
+    markForCache(messages.at(-1)?.content ?? []);
+    const settings = JSON.stringify({
+      fastMode: false,
+      env: { CLAUDE_CODE_EXTRA_BODY: JSON.stringify({ messages, tools: tools ?? [] }) },
+    });
+    if (Buffer.byteLength(settings) <= MAX_SETTINGS_BYTES) return settings;
+    const oldest = images.length > 1 ? images.shift() : undefined;
+    // The loop recognizes "prompt is too long" as a full context window.
+    if (!oldest) throw new Error("The prompt is too long. Claude Code takes at most 2 MiB of conversation.");
+    oldest.content[oldest.index] = { type: "text", text: OMITTED_IMAGE_NOTE };
   }
 }
 
@@ -350,7 +371,7 @@ function claudeEnvironment(): Record<string, string | undefined> {
   };
 }
 
-async function* claudeEvents(stdout: ReadableStream<Uint8Array>): AsyncGenerator<unknown> {
+async function* claudeEvents(stdout: ReadableStream<Uint8Array>, errors: Promise<string>): AsyncGenerator<unknown> {
   for await (const line of lines(stdout)) {
     const row: unknown = JSON.parse(line);
     if (!row || typeof row !== "object" || !("type" in row)) continue;
@@ -380,6 +401,9 @@ async function* claudeEvents(stdout: ReadableStream<Uint8Array>): AsyncGenerator
         : "Claude Code stopped before completing the request. Check your Claude plan and update Claude Code.");
     }
   }
+  // The reader stops at the end of an answer, so Claude Code ended early if the output runs out.
+  const detail = (await errors).trim().slice(0, MAX_DETAIL);
+  throw new Error(`Claude Code stopped before completing the request${detail ? `: ${detail}` : "."}`);
 }
 
 /** The text that Claude Code put in its error message, such as "API Error: 400 ...". */

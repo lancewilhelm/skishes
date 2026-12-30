@@ -978,19 +978,21 @@ export interface HostAccessEntry {
   access: EffectiveAccess;
 }
 
-/** A private Skish's passcode, recovery key, and passkeys, without any secret. */
-export interface LockStatus {
+/** A person's private space: the lock that all of their private Skishes share, without any secret. */
+export interface PrivateSpaceStatus {
+  /** Whether this browser session has the space open. */
+  open: boolean;
   /** How strong the passcode is, by the same rule as the page's meter. */
   strength: PasscodeStrength;
   passcodeChangedAt: number;
   recoveryKeyMadeAt: number;
   /** After too many wrong tries, when the host takes the next one. */
   retryAt: number | null;
-  /** Passkeys, such as Face ID or Touch ID, that also open this Skish. */
+  /** Passkeys, such as Face ID or Touch ID, that also open the space. */
   passkeys: PasskeySummary[];
 }
 
-/** A passkey that opens one private Skish through the PRF extension. */
+/** A passkey that opens a private space through the PRF extension. */
 export interface PasskeySummary {
   /** The credential's ID, base64url. */
   credentialId: string;
@@ -1000,44 +1002,38 @@ export interface PasskeySummary {
   createdAt: number;
 }
 
-/** A private Skish that was just made, with its recovery key, which Skishes shows only once. */
-export interface CreatedLockedAgent {
-  agent: AgentSummary;
-  recoveryKey: string;
-}
-
-/** What stops a Skish that already has history from being locked, and what of it is already shared. */
+/** What stops a Skish from moving into the private space, and what of it is already shared. */
 export interface LockCheck {
-  /** Why the Skish cannot be locked yet. Empty when it can. */
+  /** Why the Skish cannot move yet. Empty when it can. */
   blockers: string[];
-  /** Attachments that locking deletes, because a private Skish keeps no files. */
+  /** Attachments that the move deletes, because a private Skish cannot keep them yet. */
   attachments: number;
   /** Conversations with other Skishes and groups, which stay where those Skishes read them. */
   sharedThreads: Array<{ id: string; title: string; kind: "agent" | "group" }>;
   /** About you entries that the Skish saved, which every Skish of the person reads. */
   sharedMemories: Array<{ id: string; text: string }>;
-  /** Connected accounts and MCP servers that the Skish can use, by name. Locking turns them off. */
+  /** Connected accounts and MCP servers that the Skish can use, by name. The move turns them off. */
   connections: string[];
-  /** Update backups under the data folder that hold a plain copy, which locking cleans. */
+  /** Its home folder on the host, when commands left files there. The move does not encrypt or delete them. */
+  homeFolder: string | null;
+  /** Update backups under the data folder that hold a plain copy, which the move cleans. */
   backups: number;
 }
 
-/** The result of locking a Skish that already has history. */
-export interface LockResult {
+/** The result of moving a Skish into the private space. */
+export interface MoveInResult {
   agent: AgentSummary;
   /** Update backups that no longer hold the Skish's rows. */
   backupsCleaned: number;
   /** Update backups that Skishes could not clean, by folder name. */
   backupsFailed: string[];
-  /** The Skish's recovery key, which Skishes shows only once. */
-  recoveryKey: string;
 }
 
 export interface AgentSummary {
   id: string;
   name: string;
   /**
-   * Set for a private Skish, whose chats and memory open only with its own passcode.
+   * Set for a private Skish, whose chats and memory open only with the person's private space.
    * `unlocked` says whether this browser session has opened it.
    */
   locked?: true;
@@ -1061,6 +1057,8 @@ export interface AgentSummary {
    * four fields above then hold that default.
    */
   followsDefaultModel: boolean;
+  /** The context window in tokens that the person set for this agent's model on an endpoint, or null for what the endpoint says. */
+  contextWindow: number | null;
   /** The contents of AGENTS.md. */
   instructions: string;
   /** Memory block limits and reminder interval for this agent. */
@@ -1073,6 +1071,13 @@ export interface AgentSummary {
   taskPreauthorization: TaskPreauthorization;
   /** How much the agent may do with skills without asking, or null to follow the person's preference. */
   skillPermission: SkillPermission | null;
+  /** Whether the agent asks before it opens a web address of its own making, or null to follow the person's preference. */
+  webPermission: WebPermission | null;
+  /**
+   * Whether the agent saves tasks, prompts, and instructions for the person's other agents without a card in a chat
+   * that read outside content. Scripts and new access still ask. Defaults to false.
+   */
+  newWorkAllowed?: boolean;
   /** Whether commands that the agent runs can use the network. */
   network: boolean;
   /** Which of Skishes' own web, shell, and file tools the agent has. */
@@ -1085,6 +1090,8 @@ export interface AgentSummary {
   access: EffectiveAccess;
   /** The voice that reads this agent's replies in a local voice call. */
   voice: LocalSpeechVoice;
+  /** Whether the agent may send notifications to the person's devices. */
+  notifications: boolean;
   /** The names of the person's skills that are turned on for this agent. */
   skills: string[];
 }
@@ -1100,6 +1107,8 @@ export type AgentInput = AgentModelInput & AgentFields;
 export interface AgentFields {
   name: string;
   instructions: string;
+  /** The agent's own tools cannot change it. Null uses what the endpoint says. Other providers ignore it. */
+  contextWindow?: number | null;
   /** Requires a signed-in session. */
   network?: boolean;
   /** A bot or letters. A picture is set by uploading it. A new agent without one gets a random bot. */
@@ -1114,8 +1123,14 @@ export interface AgentFields {
   runWhileLocked?: boolean;
   /** The agent's own tools cannot change it. Null follows the person's preference. */
   skillPermission?: SkillPermission | null;
+  /** The agent's own tools cannot change it. Null follows the person's preference. */
+  webPermission?: WebPermission | null;
+  /** The agent's own tools cannot change it. */
+  newWorkAllowed?: boolean;
   /** The voice for local voice calls. A new agent without one uses Alba. */
   voice?: LocalSpeechVoice;
+  /** Whether it may send notifications. Until the person chooses, a private Skish sends none and any other Skish does. */
+  notifications?: boolean;
   /** The names of the person's skills to turn on for this agent. */
   skills?: string[];
 }
@@ -1187,8 +1202,12 @@ export interface ModelProviderConfiguration {
  */
 export const RESERVED_ENDPOINT_PARAMETERS = ["model", "messages", "stream", "stream_options", "tools", "tool_choice"] as const;
 
-/** The context windows, in tokens, that an endpoint accepts. */
-export const ENDPOINT_CONTEXT_WINDOW_RANGE = { min: 1_000, max: 10_000_000 } as const;
+/** The context windows, in tokens, that a person can give for an endpoint or an agent. */
+export const CONTEXT_WINDOW_RANGE = { min: 1_000, max: 10_000_000 } as const;
+
+export function isContextWindow(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= CONTEXT_WINDOW_RANGE.min && value <= CONTEXT_WINDOW_RANGE.max;
+}
 
 export interface ConfigureModelProvider {
   apiKey?: string;
@@ -1330,6 +1349,19 @@ export interface SendMessageResponse {
 }
 
 /**
+ * Whether the person can retry an answer, given that it is the newest message apart from cards.
+ * Groups, scheduled runs, and conversations between agents decide for themselves who goes next,
+ * and a voice call has ended. A group's result in another chat is a copy, which has no turn of its own.
+ */
+export function canRetryAnswer(
+  thread: Pick<ThreadSummary, "source" | "memberIds">,
+  message: Pick<Message, "role" | "status" | "voiceCallId" | "work">,
+): boolean {
+  return message.role === "assistant" && message.status === "failed" && !message.voiceCallId && !message.work
+    && !thread.memberIds && thread.source !== "schedule" && thread.source !== "agent";
+}
+
+/**
  * What happens to a message that the person sends while the agent is still answering. "steer"
  * gives it to the running answer at the next step, and "queue" sends it after the answer ends.
  */
@@ -1369,6 +1401,13 @@ export type FontPreference =
  */
 export const SKILL_PERMISSIONS = ["use", "ask", "own", "library"] as const;
 export type SkillPermission = (typeof SKILL_PERMISSIONS)[number];
+
+/**
+ * Whether an agent may open a web address of its own making after its conversation read outside
+ * content: "ask" shows a card first, and "allow" opens it at once, also in a scheduled run.
+ */
+export const WEB_PERMISSIONS = ["ask", "allow"] as const;
+export type WebPermission = (typeof WEB_PERMISSIONS)[number];
 
 /** Appearance and interface preferences synced per person on the host. */
 export interface UserPreferences {
@@ -1425,6 +1464,11 @@ export interface UserPreferences {
    * `skillPermission` replaces it. "ask" by default.
    */
   skillPermission: SkillPermission;
+  /**
+   * Whether the person's agents ask before they open a web address of their own making. An agent's
+   * own `webPermission` replaces it. "ask" by default.
+   */
+  webPermission: WebPermission;
   /**
    * The IDs of the agents that the person pinned to the top of the sidebar, in the order that
    * they appear there. IDs of agents that no longer exist are ignored.

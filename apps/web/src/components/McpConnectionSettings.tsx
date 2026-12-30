@@ -270,7 +270,6 @@ function McpConnectionForm({ localAllowed, commandsAllowed, busy, setBusy, setEr
     return (
       <div className="secret-add-form">
         <p className="field-note">
-          {name.trim()} uses OAuth. Sign in on its page, and Skishes adds the server when you finish.
           The link works once and expires in 10 minutes.
         </p>
         <div className="proposal-actions">
@@ -337,10 +336,6 @@ function McpConnectionForm({ localAllowed, commandsAllowed, busy, setBusy, setEr
             placeholder="API_KEY"
             max={16}
           />
-          <p className="field-note">
-            Skishes starts the command when an agent uses one of its tools and stops it after 5 minutes without use.
-            Variable values stay secret.
-          </p>
         </>
       ) : (
         <>
@@ -358,7 +353,7 @@ function McpConnectionForm({ localAllowed, commandsAllowed, busy, setBusy, setEr
             />
           </label>
           <label className="secret-field">
-            <span className="secret-field-label">Access token (optional)</span>
+            <span className="secret-field-label">Access token (leave empty for OAuth)</span>
             <input
               type="password"
               autoComplete="off"
@@ -367,7 +362,6 @@ function McpConnectionForm({ localAllowed, commandsAllowed, busy, setBusy, setEr
               onChange={(event) => setToken(event.target.value)}
             />
           </label>
-          <p className="field-note">Leave the token empty for a server that uses OAuth. Skishes then opens its sign-in page.</p>
           <PairRows
             pairs={headers}
             setPairs={setHeaders}
@@ -506,7 +500,6 @@ export function McpHostSettings() {
       <header>
         <div>
           <h3>MCP servers</h3>
-          <p className="provider-sub">What people on this host may connect. Each person also needs MCP access in People.</p>
         </div>
       </header>
       {!settings ? (
@@ -531,9 +524,6 @@ export function McpHostSettings() {
               >
                 <span>Allow local MCP servers</span>
               </Switch>
-              <p className="field-note">
-                Lets people connect servers on this computer, your local network, or Tailscale, including plain HTTP addresses.
-              </p>
               <Switch
                 label="Allow command MCP servers"
                 on={settings.commandsAllowed}
@@ -542,10 +532,7 @@ export function McpHostSettings() {
               >
                 <span>Allow command MCP servers</span>
               </Switch>
-              <p className="field-note">
-                Lets people start a server as a command on this computer, such as <code>npx -y @scope/server</code>. It runs in
-                the same sandbox as their shell commands, with its own folder.
-              </p>
+              <p className="field-note">Runs programs that people choose on this host, in the sandbox.</p>
             </>
           )}
         </>

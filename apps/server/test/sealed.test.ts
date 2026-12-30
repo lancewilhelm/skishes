@@ -7,7 +7,7 @@ import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../src/harness/types.ts";
 import { McpOutcomeUnknownError } from "../src/mcp/client.ts";
 import { McpConnections } from "../src/mcp/connections.ts";
-import { MCP_UNKNOWN_OUTCOMES, mcpOutcomeKey } from "../src/store.ts";
+import { mcpOutcomeKey } from "../src/store.ts";
 import { FileDeviceKeys } from "../src/vault.ts";
 
 const { startSignedIn, tempHome } = testHosts();
@@ -48,7 +48,8 @@ async function hostWithLockedSkish() {
   const deviceKeys = new FileDeviceKeys(join(tempHome(), "device-key"));
   const host = await startSignedIn({ harnessOverride: "fake", harnesses: [harness], deviceKeys, scriptRunner: TEST_SCRIPT_RUNNER });
   const { app, client } = host;
-  const { agent: journal } = await client.createLockedAgent(NEW_AGENT, PASSPHRASE);
+  await client.createPrivateSpace(PASSPHRASE);
+  const journal = await client.createPrivateAgent(NEW_AGENT);
   harness.scripts.set(journal.id, async (request) => {
     await callTool(request, "memory", { action: "add", block: "notes", text: `Note ${CANARY}` });
   });
@@ -110,16 +111,16 @@ describe("a private Skish is sealed from other Skishes", () => {
   test("Run scheduled tasks while locked keeps the vault open after Lock, until the host restarts", async () => {
     const { app, client, journal } = await hostWithLockedSkish();
     await client.updateAgent(journal.id, { runWhileLocked: true });
-    await client.lockAgent(journal.id);
+    await client.lockPrivateSpace();
     expect(app.vaults.isOpen("default", journal.id)).toBe(true);
     expect((await client.listAgents()).find((agent) => agent.id === journal.id)).toMatchObject({ unlocked: false, runWhileLocked: true });
     await expect(client.updateAgent(journal.id, { runWhileLocked: false })).rejects.toMatchObject({ status: 423 });
     app.vaults.sweep();
     expect(app.vaults.isOpen("default", journal.id)).toBe(true);
 
-    await client.unlockAgent(journal.id, PASSPHRASE);
+    await client.unlockPrivateSpace({ passcode: PASSPHRASE });
     await client.updateAgent(journal.id, { runWhileLocked: false });
-    await client.lockAgent(journal.id);
+    await client.lockPrivateSpace();
     expect(app.vaults.isOpen("default", journal.id)).toBe(false);
     await expect(client.updateAgent("default", { runWhileLocked: true })).rejects.toMatchObject({ status: 400 });
   });
@@ -129,7 +130,7 @@ describe("a private Skish is sealed from other Skishes", () => {
       const { app, client, journal, thread, paths } = await hostWithLockedSkish();
       app.agents.update("default", { tools: { manage_agents: true } });
       if (state === "locked, with its tasks running") await client.updateAgent(journal.id, { runWhileLocked: true });
-      if (state !== "open") await client.lockAgent(journal.id);
+      if (state !== "open") await client.lockPrivateSpace();
       expect(app.vaults.isOpen("default", journal.id)).toBe(state !== "closed");
 
       const calls = {
@@ -200,18 +201,18 @@ describe("a private Skish is sealed from other Skishes", () => {
     app.store.rememberMcpUnknownOutcome(other, "{}", 200);
     expect(readFileSync(log, "utf8")).toContain(canary);
 
-    await app.vaults.lockExisting("default", diary.id, PASSPHRASE);
+    await app.vaults.moveIn("default", diary.id);
     expect(readFileSync(log, "utf8")).not.toContain(canary);
     expect(app.store.mcpUnknownOutcome(key)).toEqual({ args: canary });
     expect(app.store.mcpUnknownOutcome(other)).toEqual({ args: "{}" });
     expect(filesWith(paths.home, canary)).toEqual([]);
 
     // Ordinary again, it keeps the warning.
-    await app.vaults.removeLock("default", diary.id, PASSPHRASE);
+    app.vaults.moveOut("default", diary.id);
     expect(app.store.mcpUnknownOutcome(key)).toEqual({ args: canary });
   });
 
-  test("an MCP call that got no answer is saved in the vault, and an older build's copy moves there", async () => {
+  test("an MCP call that got no answer is saved in the vault", async () => {
     const { app, client, harness, journal, thread, paths } = await hostWithLockedSkish();
     const canary = `canary${crypto.randomUUID().replace(/-/g, "")}`;
     const alias = "mcp_remote_s_save";
@@ -228,17 +229,5 @@ describe("a private Skish is sealed from other Skishes", () => {
     const key = mcpOutcomeKey("default", thread.id, alias);
     expect(app.store.mcpUnknownOutcome(key)?.args).toContain(canary);
     expect(filesWith(paths.home, canary)).toEqual([]);
-
-    // Builds before this one saved it in skishes.db, and an update copied that to a backup.
-    await client.lockAgent(journal.id);
-    const old = `canary${crypto.randomUUID().replace(/-/g, "")}`;
-    app.store.db.query("INSERT OR REPLACE INTO host_settings (key, value, updated_at) VALUES ($key, $value, 1)").run({ key: MCP_UNKNOWN_OUTCOMES, value: JSON.stringify([[key, old]]) });
-    const backup = join(paths.home, "backups", "before-9.9.9");
-    mkdirSync(backup, { recursive: true });
-    app.store.db.query("VACUUM INTO $path").run({ path: join(backup, "skishes.db") });
-    expect(filesWith(paths.home, old).length).toBeGreaterThan(1);
-    await client.unlockAgent(journal.id, PASSPHRASE);
-    expect(app.store.mcpUnknownOutcome(key)).toEqual({ args: old });
-    expect(filesWith(paths.home, old)).toEqual([]);
   });
 });

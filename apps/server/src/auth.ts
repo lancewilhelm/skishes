@@ -109,7 +109,7 @@ export class AuthService {
     };
   }
 
-  /** Whether `text` is the person's account password, which a private Skish's passcode must not be. */
+  /** Whether `text` is the person's account password, which the private space's passcode must not be. */
   async isAccountPassword(personId: string, text: string): Promise<boolean> {
     const hash = this.options.store.getPerson(personId)?.passwordHash;
     if (!hash) return false;

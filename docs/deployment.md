@@ -18,17 +18,19 @@ different folder, for example on a server's data disk.
 | `attachments/<thread-id>/` | Uploaded and agent-delivered message attachment files | Skishes |
 | `people/<person-id>/agents/<id>/agent.json` | An agent's settings (`default` is the host owner; legacy `agents/` migrates automatically) | You and Skishes |
 | `people/<person-id>/agents/<id>/AGENTS.md` | An agent's instructions. A private Skish has none: its instructions are in its vault. | You and Skishes |
-| `people/<person-id>/agents/<id>/vault.bin` | A private Skish's conversations, memory, and instructions: a whole SQLite database, encrypted (mode `0600`). Only its own passcode, its recovery key, or one of its passkeys opens it. See [Private Skishes](spec.md#private-skishes). | Skishes |
+| `people/<person-id>/agents/<id>/vault.bin` | A private Skish's conversations, memory, and instructions: a whole SQLite database, encrypted (mode `0600`). Only the passcode of the person's private space, its recovery key, or one of its passkeys opens it. See [Private Skishes](spec.md#private-skishes). | Skishes |
 | `people/<person-id>/agents/<id>/workspace/` | Files that the agent creates: notes, scripts, skills, reports | The agent |
 | `people/<person-id>/agents/<id>/home/` | The home folder of an agent on Skishes' own loop, where packages that it installs stay | The agent |
 | `logs/skishes.log` | Output of the host when it runs as a service (`skishes service install`) | Skishes |
 | `logs/host.jsonl` and `logs/host.1.jsonl` | The host log, which the owner reads under **Settings → Logs**. Skishes keeps about the last 2 MB. | Skishes |
 | `speech/` | Installed local speech models, Python environment, and setup log | Skishes |
+| `searxng/installed.json` | Which version of the search server is installed on this computer. Podman keeps the server itself. | Skishes |
 | `updates/` | A downloaded update while Skishes installs it | Skishes |
 | `backups/before-<version>/skishes.db` | A copy of the database made just before updating to that version. Skishes keeps the newest 5 by default. See [Backups from before updates](#backups-from-before-updates). | Skishes |
 | `bin/skishes` | Executable shim placed on `PATH` during scheduled workspace script runs | Skishes |
 | `auth/chatgpt.json` | The ChatGPT sign-in of Skishes' own agent loop (mode `0600`) | Skishes |
 | `auth/providers.json` | API keys and settings for Skishes' model providers and OpenAI-compatible endpoints (mode `0600`) | Skishes |
+| `auth/web-search.json` | The keys, the Firecrawl server address, and the order of the web search providers (mode `0600`) | Skishes |
 | `people/<person-id>/command-access.json` | Optional LAN grants for commands in Skishes' own loop | You |
 | `trash/agents/` and `trash/people/` | Folders of deleted agents and removed household members. Delete them by hand when you no longer need them. | Skishes |
 
@@ -320,17 +322,45 @@ port, or other service settings, rerun `skishes service install` with those sett
 
 #### Optional packages for agent computers
 
-On Debian and Arch Linux, open **Settings → Labs** and turn on **Skish computers**.
+On Debian and Arch Linux, open **Settings → Host features** and turn on **Skish computers**.
 Choose **Download and install packages** to install bubblewrap, Chromium, Xvfb,
 fonts, and certificate packages through the host's package manager. On Arch Linux,
 run the regular system update first if the package database is missing or stale.
 
-If the host needs administrator approval, open a terminal on that Linux machine and
-run `skishes computer install`. Back in Labs, choose **Check packages**. Each agent can
+If the host needs a password for this, the page asks for the one of the account that runs Skishes. Skishes gives it
+to `sudo` for this installation and does not save it. The page asks only over HTTPS or on the host itself. You can
+also run `skishes computer install` in a terminal on that Linux machine. Each agent can
 then have Computer enabled in its [Tools settings](agents.md#agent-computers).
 Turning Labs off stops the browser and keeps the agent grants, packages, and profiles
 for the next time you enable it. An installation that you already requested can finish.
-The first run that uses the tool starts the browser.
+The first run that uses the tool, or **Open browser**, starts the browser.
+
+#### Web search on this computer
+
+A Linux host can search the web without an account, through its own [SearXNG](https://docs.searxng.org/) server. Install
+[Podman](https://podman.io/docs/installation) 5 or newer with its `passt` package, then open **Settings → Web search**
+and choose **Install** under **This computer**. This needs no administrator access, but the account that runs Skishes must
+be an ordinary one with ranges in `/etc/subuid` and `/etc/subgid`, which most distributions add by themselves. Docker is
+not used, because access to it is as good as administrator access.
+
+The server takes about 300 MB of disk space and 120 MB of memory. It asks Bing, DuckDuckGo, Mojeek, and Yahoo. Some of
+them block a computer for a while after many searches, and the others then go on answering.
+
+Skishes reads the pages itself, with a plain request. When a page needs its scripts to run, it opens the page in a
+Chromium that runs only for that page. This needs Chromium or Chrome and `bubblewrap`. Without them, Skishes passes such
+pages to the next provider. It also passes on PDF files.
+
+- **The server starts and stops with Skishes,** and is ready after a few seconds. Until then, searches go to the next
+  provider that is turned on. It keeps no data between starts.
+- **Only this computer can reach it,** on a new port at each start. The server and the browser can reach the public internet, but not
+  your home network or this computer.
+- **Websites and search engines see this computer's internet address.**
+- **Skishes downloads only when you choose Install or Update.** It fixes the exact version of the server. When a newer
+  Skishes has another version, the installed one goes on running and **Update** appears in the settings.
+- **Stop** keeps the files. **Remove** deletes them.
+
+If it cannot start, the card and **Settings → Logs** show Podman's message. `podman pod ps` lists the server as
+`skishes-search-<id>`, and `podman logs skishes-search-<id>-searxng` shows its own messages.
 
 ### Unraid (Planned)
 
@@ -359,8 +389,8 @@ host. Make sure that the Skishes service can find `uv` on its `PATH`.
    open **Voice**. Play a sample of any voice and select the one that you want.
    Each agent has its own voice.
 4. Under **During a call**, choose **Speak to interrupt** or **Tap to interrupt**.
-   Tap to interrupt suits a speakerphone in a noisy room. **Progress updates**
-   gives short spoken updates while the agent works quietly.
+   Tap to interrupt suits a speakerphone in a noisy room. **Spoken progress
+   updates** gives short spoken updates while the agent works quietly.
 5. Open the agent's feed or an existing thread and select the handset in the
    header. Allow microphone access. When the call screen says **Listening to
    you**, speak and pause to send a message. Select **Stop**, or speak when
@@ -926,7 +956,8 @@ Open **Notifications** on the **You** page on any device that is signed in over 
   Screen**), open Skishes from the Home Screen icon, and then enable notifications in
   **Notifications** on the **You** page.
 - Choose which events notify you: **Approvals and secret requests** (on by default),
-  **Scheduled runs** (on by default), and **Completed replies** (off by default).
+  **Scheduled task reports** (on by default), and **Answers that finish while you are away**
+  (off by default).
 - Skishes generates a local P-256 VAPID keypair once and stores it in `~/.skishes/secrets.json`
   (mode `0600`). Notifications are encrypted end-to-end with RFC 8291 (`aes128gcm`) and
   sent directly from your host to each browser's standard push endpoint without any

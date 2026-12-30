@@ -160,10 +160,6 @@ export function SkillsPane() {
             </button>
           </div>
         </label>
-        <p className="field-note">
-          Paste a GitHub repository or folder, a skills.sh or ClawHub page, a site with <code>/.well-known/skills/</code>, or a
-          link to a <code>SKILL.md</code> file. Skishes scans each skill and shows it to you before it installs anything.
-        </p>
         {findError && <p className="field-note error">{findError}</p>}
       </form>
 
@@ -208,10 +204,6 @@ export function SkillsPane() {
               onChange={(event) => setEditing({ ...editing, content: event.target.value, error: null })}
             />
           </label>
-          <p className="field-note">
-            The frontmatter needs a <code>name</code> (lowercase letters, digits, and hyphens) and a <code>description</code> that
-            says when to use the skill. Skishes see only the description until they load the skill.
-          </p>
           {editing.error && <p className="field-note error">{editing.error}</p>}
           <div className="proposal-actions">
             <button type="submit" className="button primary" disabled={busy}>
@@ -262,8 +254,7 @@ export function SkillsPane() {
 
       {skills.length === 0 ? (
         <EmptyState size="inline">
-          No skills yet. Install one, make one here, import a skill folder, or ask a Skish to save a task that it worked out as a
-          skill.
+          No skills yet.
         </EmptyState>
       ) : (
         <div className="secrets-list">
@@ -279,11 +270,6 @@ export function SkillsPane() {
           ))}
         </div>
       )}
-      <p className="field-note">
-        A skill is a folder with a <code>SKILL.md</code> file and any scripts or notes that it uses, in the open Agent Skills
-        format. Turn a skill on for a Skish, then type <kbd>/</kbd> in the message box to use it, or let the Skish load it when
-        a task matches. Skishes write and change skills when you ask them to.
-      </p>
 
       <SkillPermissionDefault />
     </div>
@@ -362,9 +348,9 @@ function PreviewCard({ preview, busy, onInstall, onCancel }: { preview: SkillPre
         <pre>{preview.content}</pre>
       </details>
       {preview.existing && !preview.unchanged && (
-        <p className="field-note">You already have a skill named {preview.name}. Installing replaces it, including any changes to it, and moves the current copy to Skishes' trash folder.</p>
+        <p className="field-note">This replaces your {preview.name} skill and any changes to it. The current copy moves to Skishes' trash folder.</p>
       )}
-      {preview.unchanged && <p className="field-note">This is the same as the copy that you have installed.</p>}
+      {preview.unchanged && <p className="field-note">Already installed.</p>}
       <div className="proposal-actions">
         {!preview.unchanged && (
           <button type="button" className={`button ${preview.scan.verdict === "dangerous" ? "danger" : "primary"}`} disabled={busy} onClick={onInstall}>

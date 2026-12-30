@@ -13,6 +13,9 @@
 // - private: one of three Skishes is private and closed, and another locks on the host before the
 //   page hears of it. The page asks for every Skish's apps, and then the second one shows as closed.
 // - private-relock: a private Skish that is open locks itself after its apps have loaded.
+// - arrive-root, arrive-thread, arrive-private: the page loads while this session has the private space
+//   open, at the root address, at another Skish's thread, or at a private Skish's thread. The stream then
+//   reconnects while the space is open again.
 
 import { DEFAULT_PREFERENCES } from "@skishes/protocol";
 
@@ -22,7 +25,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const storage = new Map<string, string>();
 Object.assign(globalThis, {
-  location: { origin: "http://skishes.test", pathname: "/t/t1", search: "", replace() {} },
+  location: { origin: "http://skishes.test", pathname: scenario === "arrive-root" ? "/" : "/t/t1", search: "", replace() {} },
   history: { pushState() {}, replaceState() {} },
   localStorage: {
     getItem: (key: string) => storage.get(key) ?? null,
@@ -49,7 +52,7 @@ const sendEvent = (event: unknown) => stream?.enqueue(encoder.encode(`data: ${JS
 const thread = (title: string) => ({
   id: "t1",
   title,
-  agentId: "default",
+  agentId: scenario === "arrive-private" ? "diary" : "default",
   harness: "fake",
   model: null,
   effort: null,
@@ -77,6 +80,9 @@ const delta = (text: string) => ({ type: "message.delta", threadId: "t1", messag
 const json = (body: unknown) => Response.json(body);
 const releaseMcp = Promise.withResolvers<void>();
 let switchedAccount = false;
+
+const arriving = scenario.startsWith("arrive-");
+let spaceOpen = arriving;
 
 const requests: Record<string, number> = {};
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -119,7 +125,15 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
         return json([{ id: "default" }, { id: "closed", locked: true, unlocked: false }, { id: "relocked", locked: true, unlocked: count === 1 }]);
       }
       if (scenario === "private-relock") return json([{ id: "default" }, { id: "relocked", locked: true, unlocked: count === 1 }]);
+      if (arriving) return json([{ id: "default" }, { id: "diary", locked: true, unlocked: spaceOpen }]);
       return json([]);
+    case "/api/private-space":
+      return json(arriving ? { strength: "strong", passcodeChangedAt: 1, recoveryKeyMadeAt: 1, retryAt: null, passkeys: [], open: spaceOpen } : null);
+    case "/api/private-space/lock":
+      spaceOpen = false;
+      return new Response(null, { status: 204 });
+    case "/api/unlocks/presence":
+      return new Response(null, { status: 204 });
     case "/api/agents/default/apps":
       return json([]);
     case "/api/agents/closed/apps":
@@ -186,6 +200,11 @@ if (scenario === "mcp-signout") {
   await sleep(SLOW_MS / 3);
   releaseMcp.resolve();
   await Promise.all(delayed);
+}
+if (arriving) {
+  await sleep(SLOW_MS);
+  spaceOpen = true;
+  sendEvent({ type: "ready" });
 }
 let appsBefore: string[] = [];
 if (scenario === "private" || scenario === "private-relock") {

@@ -5,11 +5,14 @@ import {
   ALL_BUILT_IN_TOOLS,
   AGENT_ID_PATTERN,
   AVATAR_IMAGE_MAX_BYTES,
+  CONTEXT_WINDOW_RANGE,
   DEFAULT_MEMORY_SETTINGS,
   PREVIOUS_MEMORY_DEFAULTS,
   DEFAULT_SPEECH_VOICE,
+  isContextWindow,
   isLocalSpeechVoice,
   isSkillPermission,
+  isWebPermission,
   readSkillPermission,
   isBuiltInToolId,
   isSkishesToolId,
@@ -29,6 +32,7 @@ import {
   type LocalSpeechVoice,
   type NewAgentModel,
   type SkillPermission,
+  type WebPermission,
   type SkishesToolId,
   type TaskPreauthorization,
   SETTINGS_PATHS,
@@ -54,6 +58,8 @@ interface AgentSettings {
   fast: boolean;
   /** Whether to use the person's default model instead of the four fields above. */
   followsDefaultModel: boolean;
+  /** The context window in tokens for the agent's model on an endpoint, or null for what the endpoint says. */
+  contextWindow: number | null;
   /** Whether commands that the agent runs may use the network. Web search works either way. */
   network: boolean;
   /** Extra folders that the agent may write to, besides its workspace. */
@@ -82,12 +88,21 @@ interface AgentSettings {
   taskPreauthorization: TaskPreauthorization;
   /** Whether the agent asks before it turns on a skill. The person's preference when it is missing. */
   skillPermission?: SkillPermission;
+  /** Whether the agent asks before it opens an address of its own making. The person's preference when it is missing. */
+  webPermission?: WebPermission;
+  /** Whether the agent saves new work for the person's other agents without a card, in a chat that read outside content. */
+  newWorkAllowed?: boolean;
   /** Whether a person granted this agent a computer. */
   computer: boolean;
   /** How the agent looks. Skishes picks a random bot when it is missing. */
   avatar?: AgentAvatar;
   /** The voice for local voice calls. Alba when it is missing. */
   voice?: LocalSpeechVoice;
+  /**
+   * Whether the agent may send notifications. Until the person chooses, a private Skish sends none and
+   * any other Skish does.
+   */
+  notifications?: boolean;
   /** The names of the person's skills that are turned on for this agent. */
   skills: string[];
   /**
@@ -159,6 +174,8 @@ export interface Agent {
   fast: boolean;
   /** Whether the four fields above come from the person's default model. */
   followsDefaultModel: boolean;
+  /** The context window in tokens that the person set for the agent's model on an endpoint, or null. */
+  contextWindow: number | null;
   memory: AgentMemorySettings;
   /** Resolved map of which built-in Skishes MCP tools are enabled for this agent. */
   tools: Record<SkishesToolId, boolean>;
@@ -166,6 +183,10 @@ export interface Agent {
   taskPreauthorization: TaskPreauthorization;
   /** Whether the agent asks before it turns on a skill, or null to follow the person's preference. */
   skillPermission: SkillPermission | null;
+  /** Whether the agent asks before it opens an address of its own making, or null to follow the person's preference. */
+  webPermission: WebPermission | null;
+  /** Whether the agent saves new work for the person's other agents without a card, in a chat that read outside content. */
+  newWorkAllowed: boolean;
   computer: boolean;
   access: AgentAccess;
   /** Who gave the agent host access and when, or null when its commands run in the sandbox. */
@@ -178,6 +199,8 @@ export interface Agent {
   instructions: string;
   /** The voice that reads this agent's replies in a local voice call. */
   voice: LocalSpeechVoice;
+  /** Whether the agent may send notifications to the person's devices. */
+  notifications: boolean;
   /** The names of the person's skills that are turned on for this agent. Some may no longer exist. */
   skills: string[];
   /** Whether the agent is a private Skish. See "Private Skishes" in docs/spec.md. */
@@ -207,6 +230,7 @@ export const DEFAULT_SETTINGS: AgentSettings = {
   effort: null,
   fast: false,
   followsDefaultModel: false,
+  contextWindow: null,
   network: true,
   builtInTools: ALL_BUILT_IN_TOOLS,
   writableFolders: [],
@@ -232,6 +256,8 @@ export interface AgentEdit {
   fast?: boolean;
   /** True follows the person's default model. Setting any of the four fields above stops that. */
   followsDefaultModel?: boolean;
+  /** Only the person sets it, in the agent's settings. Null uses what the endpoint says. */
+  contextWindow?: number | null;
   instructions?: string;
   network?: boolean;
   computer?: boolean;
@@ -245,9 +271,15 @@ export interface AgentEdit {
   runWhileLocked?: boolean;
   /** Only the person sets it, in settings or on an approval card. Null follows their preference. */
   skillPermission?: SkillPermission | null;
+  /** Only the person sets it, in settings or on an approval card. Null follows their preference. */
+  webPermission?: WebPermission | null;
+  /** Only the person sets it, in settings or on an approval card. */
+  newWorkAllowed?: boolean;
   /** A bot or letters. Pictures are set with `setAvatarImage`. */
   avatar?: AgentAvatar;
   voice?: LocalSpeechVoice;
+  /** Only a signed-in person sets it. Agent tools never do. */
+  notifications?: boolean;
   /** The names of the person's skills to turn on. Skishes does not check that they exist. */
   skills?: string[];
 }
@@ -505,10 +537,13 @@ export class Agents {
       effort: choice.effort,
       fast: choice.fast,
       followsDefaultModel: settings.followsDefaultModel,
+      contextWindow: settings.contextWindow,
       memory: settings.memory,
       tools: settings.locked ? lockedTools(resolveEnabledTools(settings.tools)) : resolveEnabledTools(settings.tools),
       taskPreauthorization: settings.taskPreauthorization,
       skillPermission: settings.skillPermission ?? null,
+      webPermission: settings.webPermission ?? null,
+      newWorkAllowed: settings.newWorkAllowed ?? false,
       computer: settings.computer,
       access: {
         hostCommands: settings.hostAccess !== undefined,
@@ -524,6 +559,7 @@ export class Agents {
       workspace,
       instructions,
       voice: settings.voice ?? DEFAULT_SPEECH_VOICE,
+      notifications: settings.notifications ?? settings.locked !== true,
       skills: settings.skills,
       locked: settings.locked === true,
       runWhileLocked: settings.locked === true && settings.runWhileLocked === true,
@@ -596,13 +632,14 @@ export class Agents {
    * (see vault.ts). Locking deletes AGENTS.md, because the vault keeps the instructions, and turns off
    * the tools that reach connected accounts, so that the person chooses them again. Removing a
    * lock writes `instructions` back to AGENTS.md before the settings change, and turns off Run
-   * scheduled tasks while locked.
+   * scheduled tasks while locked. Either way, notifications go back to the default for its new kind.
    */
   setLocked(id: string, personId: string, locked: boolean, instructions = ""): void {
     const current = this.read(id, personId);
     if (!current) throw new AgentNotFoundError(id);
     const { settingsPath, raw } = readSettings(current.dir);
     const instructionsPath = join(current.dir, "AGENTS.md");
+    delete raw.notifications;
     if (locked) {
       raw.locked = true;
       const tools = raw.tools as Record<string, unknown> | undefined;
@@ -840,9 +877,11 @@ function applyEditToRaw(
   if (edit.model !== undefined) raw.model = edit.model;
   if (edit.effort !== undefined) raw.effort = edit.effort;
   if (edit.fast !== undefined) raw.fast = edit.fast;
+  if (edit.contextWindow !== undefined) raw.contextWindow = edit.contextWindow;
   if (edit.computer !== undefined) raw.computer = edit.computer;
   if (edit.network !== undefined) raw.network = edit.network;
   if (edit.voice !== undefined) raw.voice = edit.voice;
+  if (edit.notifications !== undefined) raw.notifications = edit.notifications;
   if (edit.skills !== undefined) {
     const names = [...new Set(edit.skills.map((name) => name.trim()))];
     if (!names.every((name) => SKILL_NAME_RE.test(name))) throw new AgentInputError("Skill names use lowercase letters, digits, and hyphens.");
@@ -872,6 +911,14 @@ function applyEditToRaw(
   if (edit.skillPermission !== undefined) {
     if (edit.skillPermission) raw.skillPermission = edit.skillPermission;
     else delete raw.skillPermission;
+  }
+  if (edit.webPermission !== undefined) {
+    if (edit.webPermission) raw.webPermission = edit.webPermission;
+    else delete raw.webPermission;
+  }
+  if (edit.newWorkAllowed !== undefined) {
+    if (edit.newWorkAllowed) raw.newWorkAllowed = true;
+    else delete raw.newWorkAllowed;
   }
   if (edit.runWhileLocked !== undefined) {
     if (!current.locked) throw new AgentInputError("Only a private Skish can run its scheduled tasks while it is locked.");
@@ -949,6 +996,11 @@ function parseSettings(id: string, raw: unknown): AgentSettings {
     effort: field("effort", isNullableString, "a reasoning level such as \"high\", or null"),
     fast: field("fast", isBoolean, "true or false"),
     followsDefaultModel: field("followsDefaultModel", isBoolean, "true or false"),
+    contextWindow: field(
+      "contextWindow",
+      (v): v is number | null => v === null || isContextWindow(v),
+      `null or a whole number of tokens from ${CONTEXT_WINDOW_RANGE.min} to ${CONTEXT_WINDOW_RANGE.max}`,
+    ),
     network: field("network", isBoolean, "true or false"),
     builtInTools: parseBuiltInTools(id, value.builtInTools),
     computer: field("computer", isBoolean, "true or false"),
@@ -957,6 +1009,8 @@ function parseSettings(id: string, raw: unknown): AgentSettings {
     memory: parseMemorySettings(id, value.memory),
     tools: parseToolsSettings(id, value.tools),
     taskPreauthorization: parseTaskPreauthorization(id, value.taskPreauthorization),
+    ...(value.newWorkAllowed === undefined ? {} : { newWorkAllowed: field("newWorkAllowed", isBoolean, "true or false") }),
+    ...(value.webPermission === undefined ? {} : { webPermission: field("webPermission", isWebPermission, '"ask" or "allow"') }),
     ...(value.skillPermission === undefined
       ? {}
       : { skillPermission: readSkillPermission(value.skillPermission) ?? field("skillPermission", isSkillPermission, '"use", "ask", "own", or "library"') }),
@@ -966,6 +1020,7 @@ function parseSettings(id: string, raw: unknown): AgentSettings {
     ...(parseAvatar(value.avatar) ? { avatar: parseAvatar(value.avatar)! } : {}),
     // So does an unknown voice, such as one that a later Skishes removed. The agent uses Alba.
     ...(isLocalSpeechVoice(value.voice) ? { voice: value.voice } : {}),
+    ...(typeof value.notifications === "boolean" ? { notifications: value.notifications } : {}),
     ...(field("locked" as keyof AgentSettings, isBoolean, "true or false") === true ? { locked: true as const } : {}),
     ...(field("runWhileLocked" as keyof AgentSettings, isBoolean, "true or false") === true ? { runWhileLocked: true as const } : {}),
   };

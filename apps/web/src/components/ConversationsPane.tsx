@@ -12,17 +12,20 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, loadHarnesses, updatePreferences, useHarnesses, useStore } from "../store.ts";
 import { ModelPickerField } from "./ModelPicker.tsx";
 import { Switch } from "./Switch.tsx";
+import { WebPermissionDefault } from "./WebPermissionChoice.tsx";
 import { errorMessage } from "../errors.ts";
 import { Loading } from "./EmptyState.tsx";
 
 /**
- * Settings → Defaults. Everyone chooses what their messages do during an answer. Only the
+ * Settings → Defaults. Everyone chooses what their messages do during an answer, and
+ * whether their Skishes ask before they open web addresses of their own making. Only the
  * host owner sees feed compaction and thread titles, which apply to the whole host.
  */
 export function ConversationsPane({ isOwner }: { isOwner: boolean }) {
   return (
     <div className="secrets-pane">
       <FollowUpChoice />
+      <WebPermissionDefault />
       {isOwner && <FeedCompaction />}
       {isOwner && <ThreadTitles />}
     </div>
@@ -30,8 +33,8 @@ export function ConversationsPane({ isOwner }: { isOwner: boolean }) {
 }
 
 const FOLLOW_UPS: { id: FollowUpMode; label: string; hint: string }[] = [
-  { id: "steer", label: "Steer", hint: "The Skish reads your message at its next step and changes course" },
-  { id: "queue", label: "Queue", hint: "Your message waits, and the Skish answers it after the current answer" },
+  { id: "steer", label: "Steer", hint: "Read at the next step" },
+  { id: "queue", label: "Queue", hint: "Answered after the current answer" },
 ];
 
 /** What a message that the person sends during an answer does. */
@@ -55,10 +58,6 @@ function FollowUpChoice() {
           </button>
         ))}
       </div>
-      <p className="field-note">
-        Waiting messages show above the message box, where you can switch one or take it back. When you stop an answer,
-        Skishes sends the next waiting message right away. This choice syncs across your devices.
-      </p>
     </section>
   );
 }
@@ -106,11 +105,6 @@ function FeedCompaction() {
   return (
     <section className="compaction-settings" aria-labelledby="compaction-settings-heading">
       <h4 id="compaction-settings-heading" className="settings-group-heading">Long feeds</h4>
-      <p className="field-note">
-          When a feed reaches its context budget, Skishes can write a summary. The next reply uses that summary and the
-          most recent messages. Every message stays in the feed. The model picker shows the last reply's context
-          usage when the provider reports it.
-      </p>
 
       {error && (
         <p className="field-note error" role="alert">
@@ -123,18 +117,17 @@ function FeedCompaction() {
       ) : (
         <>
           <Switch
-            label="Compact long feeds"
+            label="Summarize older messages for the model"
             on={settings.enabled}
             disabled={busy}
             onChange={(on) => void save({ enabled: on })}
           >
-            <strong>Compact long feeds</strong>
-            <span className="field-note">Skishes checks after each answer. Threads are not compacted.</span>
+            <strong>Summarize older messages for the model</strong>
           </Switch>
 
           <form className="compaction-form" onSubmit={submit}>
             <label className="field">
-              <span>Compact at this share of the model's context window (%)</span>
+              <span>Summarize at this share of the context window (%)</span>
               <input
                 type="number"
                 inputMode="numeric"
@@ -148,7 +141,7 @@ function FeedCompaction() {
               />
             </label>
             <label className="field">
-              <span>Tokens to compact at when Skishes does not know the window</span>
+              <span>Summarize at this many tokens if the window is unknown</span>
               <input
                 type="number"
                 inputMode="numeric"
@@ -161,10 +154,6 @@ function FeedCompaction() {
                 onChange={(event) => setFallback(event.target.value)}
               />
             </label>
-            <p className="field-note">
-              Skishes uses the window when the provider reports it, as ChatGPT and OpenRouter do. Otherwise it uses the
-              tokens. Set them below the smallest window among your models.
-            </p>
             <div className="compaction-actions">
               <button type="submit" className="button primary" disabled={busy || !changed}>
                 {busy ? "Saving…" : "Save"}
@@ -211,11 +200,6 @@ function ThreadTitles() {
   return (
     <section className="title-settings" aria-labelledby="title-settings-heading">
       <h4 id="title-settings-heading" className="settings-group-heading">Thread titles</h4>
-      <p className="field-note">
-        Without a title model, Skishes names each thread after the start of its first message. With one, Skishes asks it for a
-        short title after the first answer. It sends the first message and the start of the answer to that provider.
-        Scheduled runs keep their task names, and a title that you edit stays. Threads with a private Skish are never sent.
-      </p>
       {error && (
         <p className="field-note error" role="alert">
           {error}
@@ -230,7 +214,11 @@ function ThreadTitles() {
             onChange={(on) => void save({ harness: on ? defaultModelChoice(writers, null).harness : null, model: null })}
           >
             <strong>Write titles with a model</strong>
-            {writers.length === 0 && <span className="field-note">No provider that can write titles is ready. Set one up in Settings → Providers.</span>}
+            <span className="field-note">
+              {writers.length === 0
+                ? "No provider that can write titles is ready. Set one up in Settings → Providers."
+                : "Sends the first message and the start of the answer to the model's provider."}
+            </span>
           </Switch>
           {settings.harness && (
             <div className="field">
@@ -240,7 +228,6 @@ function ThreadTitles() {
                 providers={writers}
                 modelOnly
                 onChange={({ harness, model }) => void save({ ...(harness === undefined ? {} : { harness }), ...(model === undefined ? {} : { model }) })}
-                note="Pick a small, fast model. A title is a few words."
               />
             </div>
           )}

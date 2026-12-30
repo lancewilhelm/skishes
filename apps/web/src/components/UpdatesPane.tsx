@@ -27,8 +27,8 @@ import { formatDayTime } from "../dates.ts";
 import { Loading } from "./EmptyState.tsx";
 
 const CHANNELS: { id: ReleaseChannel; label: string; hint: string }[] = [
-  { id: "stable", label: "Stable", hint: "Releases that the owner publishes on purpose." },
-  { id: "dev", label: "Dev", hint: "A build of every change to main. Newest, and least tested." },
+  { id: "stable", label: "Stable", hint: "Numbered releases" },
+  { id: "dev", label: "Dev", hint: "Every change, least tested" },
 ];
 
 /** Settings → Updates, which only the host owner sees. */
@@ -123,7 +123,6 @@ export function UpdatesPane() {
             onChange={(on) => void saveUpdateSettings({ autoCheck: on })}
           >
             <strong>Check automatically</strong>
-            <span className="field-note">Checks every hour on Stable, or every 15 minutes on Dev.</span>
           </Switch>
 
           <div className="update-check-row">
@@ -219,11 +218,8 @@ function BackupsSection({ keep, locked }: { keep: number; locked: boolean }) {
 
   return (
     <section className="update-backups" aria-labelledby="update-backups-title">
-      <h4 id="update-backups-title" className="settings-group-heading">Backups</h4>
-      <p className="field-note">
-        Before each update, Skishes copies the database into the backups folder, so that you can go back.{" "}
-        {backups && backupsSummary(backups)}
-      </p>
+      <h4 id="update-backups-title" className="settings-group-heading">Backups from before updates</h4>
+      {backups && <p className="field-note">{backupsSummary(backups)}</p>}
       {!backups && <Loading>Measuring…</Loading>}
       <label className="field">
         <span>Backups to keep</span>
@@ -239,11 +235,6 @@ function BackupsSection({ keep, locked }: { keep: number; locked: boolean }) {
           ))}
         </select>
       </label>
-      <p className="field-note">
-        {keep === 0
-          ? "Skishes never deletes these backups by itself."
-          : `After an update starts and runs for a minute, Skishes deletes all but the newest ${keep}. The backup from before this version always stays.`}
-      </p>
       {keep > 0 && (
         <div className="update-check-row">
           <button type="button" className="button danger" disabled={!canPrune || locked || pruning} onClick={() => void prune()}>

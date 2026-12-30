@@ -2,6 +2,7 @@ import type { Activity, CompactionSettings, HarnessInfo, LastModelRequestStats, 
 import type { AgentAccess } from "../agents.ts";
 import type { InstructionParts } from "../context-composition.ts";
 import type { SkishesTools } from "../skishes-tools.ts";
+import type { VaultFiles } from "../vault-files.ts";
 
 /** Harness-reported timing, model, and usage metadata captured during a turn. */
 export interface TurnUsageReport {
@@ -50,10 +51,11 @@ export interface TurnRequest {
   /** The agent's workspace, used as the working directory. */
   cwd: string;
   /**
-   * False for a private Skish: the turn offers no commands or file tools, because anything that
-   * they wrote would sit on disk unencrypted. See "Private Skishes" in docs/spec.md.
+   * Set for a private Skish: its files, which are in its encrypted vault. The turn's file tools use
+   * them in place of the host's folders, and it offers no commands, because those need plain files
+   * on disk. See "Private Skishes" in docs/spec.md.
    */
-  files?: false;
+  vaultFiles?: VaultFiles;
   /** What the agent may reach: network, and extra writable and read-only folders. */
   access: AgentAccess;
   /** Skishes' instructions for this run, added to the harness's own. */
@@ -67,6 +69,8 @@ export interface TurnRequest {
    * that the model does not offer.
    */
   effort: string | null;
+  /** The context window in tokens that the person set for this agent's endpoint model, if any. */
+  contextWindow?: number;
   /** Whether to use fast mode. Adapters ignore it when the model has none. */
   fast: boolean;
   /** When the person sent this turn's message, as a line that goes with the message. */

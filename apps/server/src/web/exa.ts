@@ -1,0 +1,121 @@
+import { SseParser } from "@skishes/protocol";
+import { errorText, isObject, replyChunks, WebProviderError, withTimeout, type PagesRead, type WebProvider, type WebQuery } from "./provider.ts";
+
+const EXA_ENDPOINT = "https://mcp.exa.ai/mcp?tools=web_search_exa,web_fetch_exa";
+const TIMEOUT_MS = 20_000;
+const MAX_REPLY_BYTES = 256 * 1024;
+
+interface ExaOptions {
+  apiKey?: () => string | null;
+  fetch?: typeof fetch;
+  testEndpoint?: string;
+}
+
+/** Exa's hosted MCP service, which also works without a key up to a daily limit. Page URLs are arguments, never fetch destinations. */
+export class ExaProvider implements WebProvider {
+  readonly id = "exa";
+
+  constructor(private readonly options: ExaOptions = {}) {}
+
+  async search({ query, objective, results }: WebQuery, signal: AbortSignal): Promise<string> {
+    const { text, failed } = await this.call("web_search_exa", { query, objective, numResults: results }, signal);
+    if (failed) throw new WebProviderError(`Exa could not complete the search. ${errorText(text)}`.trim());
+    return text;
+  }
+
+  async read(urls: string[], maxCharacters: number, signal: AbortSignal): Promise<PagesRead> {
+    const { text, failed } = await this.call("web_fetch_exa", { urls, maxCharacters }, signal);
+    const unread: PagesRead["unread"] = [];
+    // Exa names each page that it could not read on a line of its own, also when it read the others.
+    const pages = text.replace(/^Error fetching (?:URL\(s\): )?(\S+): (.+)$/gm, (line, url: string, reason: string) => {
+      if (!urls.includes(url)) return line;
+      unread.push({ url, reason: reason === "SOURCE_NOT_AVAILABLE" ? "Exa cannot read this site." : `Exa could not read it: ${errorText(reason)}.` });
+      return "";
+    }).trim();
+    if (failed && unread.length === 0) throw new WebProviderError(`Exa could not read the page. ${errorText(text)}`.trim());
+    return { text: failed ? "" : pages, unread: failed ? urls.map((url) => unread.find((page) => page.url === url) ?? { url, reason: "Exa could not read it." }) : unread };
+  }
+
+  private call(name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<{ text: string; failed: boolean }> {
+    return withTimeout("Exa", TIMEOUT_MS, signal, async (limited) => {
+      const apiKey = this.options.testEndpoint ? null : this.options.apiKey?.()?.trim();
+      const response = await (this.options.fetch ?? fetch)(this.options.testEndpoint ?? EXA_ENDPOINT, {
+        method: "POST",
+        redirect: "error",
+        headers: {
+          accept: "application/json, text/event-stream",
+          "content-type": "application/json",
+          ...(apiKey ? { "x-api-key": apiKey } : {}),
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+        signal: limited,
+      });
+      if (!response.ok) {
+        void response.body?.cancel().catch(() => {});
+        if (response.status === 429) throw limitError(Boolean(apiKey));
+        if (response.status === 401 || response.status === 403) throw new WebProviderError("Exa refused the API key.", true);
+        if (response.status === 402) throw new WebProviderError("The Exa account has no credits left.", true);
+        throw new WebProviderError(`Exa returned HTTP ${response.status}.`, true);
+      }
+      const { text, failed, limited: overLimit } = await readToolReply(response);
+      // Exa reports its free limit as a successful response with an error inside.
+      if (overLimit) throw limitError(Boolean(apiKey));
+      return { text: apiKey ? text.replaceAll(apiKey, "[redacted]") : text, failed };
+    });
+  }
+}
+
+function limitError(hasKey: boolean): WebProviderError {
+  return new WebProviderError(hasKey ? "Exa's rate limit was reached." : "The limit of Exa's free service was reached.", true);
+}
+
+interface ToolReply {
+  text: string;
+  failed: boolean;
+  limited: boolean;
+}
+
+async function readToolReply(response: Response): Promise<ToolReply> {
+  const parser = response.headers.get("content-type")?.includes("text/event-stream") ? new SseParser() : null;
+  const decoder = new TextDecoder();
+  let json = "";
+  for await (const chunk of replyChunks(response, "Exa", MAX_REPLY_BYTES)) {
+    if (!parser) {
+      json += decoder.decode(chunk, { stream: true });
+      continue;
+    }
+    for (const data of parser.push(chunk)) {
+      const reply = toolReply(data);
+      if (reply) return reply;
+    }
+  }
+  const reply = parser ? undefined : toolReply(json + decoder.decode());
+  if (!reply) throw new WebProviderError("Exa returned no tool reply.");
+  return reply;
+}
+
+function toolReply(data: string): ToolReply | undefined {
+  let reply: unknown;
+  try {
+    reply = JSON.parse(data);
+  } catch {
+    throw new WebProviderError("Exa returned an invalid response.");
+  }
+  if (!isObject(reply) || reply.id !== 1) return undefined;
+  if (isObject(reply.error)) {
+    const text = errorText(reply.error.message);
+    return { text, failed: true, limited: isLimit(text) };
+  }
+  const result = reply.result;
+  if (!isObject(result) || !Array.isArray(result.content)) throw new WebProviderError("Exa returned an invalid tool reply.");
+  const text = result.content
+    .flatMap((item: unknown) => isObject(item) && item.type === "text" && typeof item.text === "string" ? [item.text] : [])
+    .join("\n\n");
+  const failed = result.isError === true;
+  const limited = failed && ((isObject(result._meta) && result._meta["ai.exa/rateLimited"] === true) || isLimit(text));
+  return { text, failed, limited };
+}
+
+function isLimit(text: string): boolean {
+  return /rate limit/i.test(text);
+}

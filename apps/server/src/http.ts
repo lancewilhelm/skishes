@@ -2,6 +2,8 @@ import { ComputerError, type ComputerService } from "./computers/service.ts";
 import {
   COMPACTION_FALLBACK_RANGE,
   COMPACTION_PERCENT_RANGE,
+  CONTEXT_WINDOW_RANGE,
+  isContextWindow,
   type CompactionSettingsPatch,
   type TitleSettingsPatch,
   SYSTEM_PROMPT_SECTION_LENGTH,
@@ -12,6 +14,7 @@ import {
   isEndpointId,
   isFontPreference,
   isLocalSpeechVoice,
+  type WebProviderId,
   isSpeechEngine,
   isVoiceInterruption,
   CONFETTI_INTENSITY,
@@ -19,6 +22,8 @@ import {
   isConfettiIntensity,
   isFollowUpMode,
   isSkillPermission,
+  isWebPermission,
+  type PrivateSpaceStatus,
   isPinnedAgents,
   MAX_PINNED_AGENTS,
   isUsagePeriod,
@@ -52,7 +57,6 @@ import {
   type UpdateScheduledTaskRequest,
   type UpdateSettingsPatch,
   type UpdateThreadRequest,
-  type LockStatus,
   defaultModelChoice,
 } from "@skishes/protocol";
 import { requestHeader } from "./legacy.ts";
@@ -86,6 +90,9 @@ import { McpAuthError, type McpServer } from "./mcp/server.ts";
 import type { MemoryBackend } from "./memory.ts";
 import type { ConnectionService } from "./messaging/connections.ts";
 import type { ModelEndpoints } from "./model-endpoints.ts";
+import type { LocalSearchServer } from "./web/local-search.ts";
+import { isWebProviderId, type WebSearchConfig } from "./web/settings.ts";
+import type { WebSearch } from "./web/web.ts";
 import { isModelProviderId, ModelProviderInputError, type ModelProviderSettings } from "./model-provider-settings.ts";
 import { openRealFile } from "./pinned-fs.ts";
 import type { GoogleAccount } from "./plugins/google.ts";
@@ -108,12 +115,18 @@ import type { SkillInstaller } from "./skill-install.ts";
 import { SkillError, type SkillLibrary, type SkillUpload } from "./skills.ts";
 import { localVoice, voiceCapture } from "./voice.ts";
 import { webRoutes } from "./web-assets.ts";
+import { VaultFiles } from "./vault-files.ts";
 import { listWorkspaceFolder, removeWorkspaceFile, resolveWorkspaceFile, searchWorkspace, WorkspacePathError } from "./workspace-files.ts";
 
 interface HttpOptions {
   vaults: Vaults;
+  /** Deletes a Skish and everything of it. */
+  deleteAgent: (personId: string, agentId: string) => Promise<void>;
   providerSettings: ModelProviderSettings;
   endpoints: ModelEndpoints;
+  webSearch: WebSearch;
+  webConfig: WebSearchConfig;
+  localSearch: LocalSearchServer;
   hostname: string;
   port: number;
   /** Optional canonical external origin (such as https://mac-mini.tail12345.ts.net). */
@@ -386,7 +399,13 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       PATCH: ownerApi(async (req) => json(options.computers.setLab(readEnabled(await readJson(req))))),
     },
     "/api/settings/labs/computers/install": {
-      POST: ownerApi(() => json(options.computers.install())),
+      POST: ownerApi(async (req) => {
+        const { password } = await readJson(req);
+        if (password !== undefined && (typeof password !== "string" || !password || password.length > 1_000 || /[\r\n\0]/.test(password))) {
+          throw new ComputerError(400, "Enter the password on one line.");
+        }
+        return json(options.computers.install(password));
+      }),
     },
     "/api/agents/:id/computer": {
       GET: api((req, _server, ctx) => json(options.computers.status(ownAgent(req.params.id!, ctx)))),
@@ -396,6 +415,18 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         bus.publish({ type: "agents.changed" }, ctx.person.id);
         return json(next);
       }),
+      DELETE: api(async (req, _server, ctx) => json(await options.computers.clear(ownAgent(req.params.id!, ctx)))),
+    },
+    "/api/agents/:id/computer/control": {
+      POST: api(async (req, _server, ctx) => {
+        const { control } = await readJson(req);
+        if (typeof control !== "boolean") throw new ComputerError(400, "Say whether to take control.");
+        const agent = ownAgent(req.params.id!, ctx);
+        return json(await (control ? options.computers.takeControl(agent) : options.computers.releaseControl(agent)));
+      }),
+    },
+    "/api/agents/:id/computer/input": {
+      POST: api(async (req, _server, ctx) => json(await options.computers.input(ownAgent(req.params.id!, ctx), (await readJson(req)).events))),
     },
     "/api/agents/:id/computer/frame": {
       GET: api((req, _server, ctx) => {
@@ -719,39 +750,49 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         options.push.setActiveThread(ctx.person.id, clientId, threadId);
       }),
     },
-    "/api/agents/:id/unlock": {
+    // The person's private space: its passcode strength, recovery key date, and passkeys. The lock
+    // screen reads the passkeys before the space is open, so this answers while it is locked.
+    "/api/private-space": {
+      GET: api((_req, _server, ctx) => json(spaceStatus(ctx))),
+      // Makes the space, which this session has open afterward.
       POST: api(async (req, server, ctx) => {
-        const agent = agentMeta(req.params.id!, ctx);
-        if (!agent.locked) throw new ChatError(400, "This Skish is not private.");
-        const body = await readJson(req);
-        const passkey = body.passkey as { credentialId?: unknown; secret?: unknown } | undefined;
-        const proof = typeof body.passcode === "string"
-          ? body.passcode
-          : passkey && typeof passkey.credentialId === "string" && typeof passkey.secret === "string"
-            ? { credentialId: passkey.credentialId, secret: passkey.secret }
-            : null;
-        if (proof === null) throw new ChatError(400, "Enter the Skish's passcode.");
         requirePrivateSignIn(ctx);
-        // Scrypt takes a moment, and a wrong try may wait.
+        const passcode = await readNewPasscode(await readJson(req), ctx);
+        // Scrypt takes a moment.
         server.timeout(req, 30);
-        await options.vaults.unlock(streamScope(ctx), ctx.person.id, agent.id, proof);
+        const recoveryKey = await options.vaults.createSpace(ctx.person.id, passcode, streamScope(ctx));
+        return json({ recoveryKey, space: spaceStatus(ctx) }, 201);
+      }),
+      // Moves every Skish out and removes the space, after checking its passcode.
+      DELETE: api(async (req, server, ctx) => {
+        requirePrivateSignIn(ctx);
+        const passcode = readPasscode(await readJson(req));
+        server.timeout(req, 300);
+        await options.vaults.removeSpace(ctx.person.id, passcode);
         return new Response(null, { status: 204 });
       }),
     },
-    // A private Skish's passcode strength, recovery key date, and passkeys. The lock screen reads the
-    // passkeys before the Skish is open, so this answers while it is locked.
-    "/api/agents/:id/lock": {
-      GET: api((req, _server, ctx) => json(lockStatus(agentMeta(req.params.id!, ctx)))),
-      // Locks a private Skish in every session.
-      POST: noContentApi((req, ctx) => {
-        const agent = agentMeta(req.params.id!, ctx);
-        if (agent.locked) options.vaults.lock(ctx.person.id, agent.id);
+    "/api/private-space/unlock": {
+      POST: api(async (req, server, ctx) => {
+        requirePrivateSignIn(ctx);
+        const body = await readJson(req);
+        const passkey = body.passkey as { credentialId?: unknown; secret?: unknown } | undefined;
+        const proof = passkey && typeof passkey.credentialId === "string" && typeof passkey.secret === "string"
+          ? { credentialId: passkey.credentialId, secret: passkey.secret }
+          : readPasscode(body);
+        // Scrypt takes a moment, and a wrong try may wait.
+        server.timeout(req, 30);
+        await options.vaults.unlock(streamScope(ctx), ctx.person.id, proof);
+        return json(spaceStatus(ctx));
       }),
     },
-    // Changes a private Skish's passcode, with the current one or its recovery key.
-    "/api/agents/:id/lock/passcode": {
+    // Locks the space in every session.
+    "/api/private-space/lock": {
+      POST: noContentApi((_req, ctx) => options.vaults.lock(ctx.person.id)),
+    },
+    // Changes the passcode, with the current one or the recovery key.
+    "/api/private-space/passcode": {
       PUT: api(async (req, server, ctx) => {
-        const agent = lockedAgent(req.params.id!, ctx);
         const body = await readJson(req);
         const proof = typeof body.recoveryKey === "string"
           ? { recoveryKey: body.recoveryKey }
@@ -761,83 +802,45 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         if (!proof) throw new ChatError(400, "Give the current passcode or the recovery key.");
         const passcode = await readNewPasscode(body, ctx);
         server.timeout(req, 30);
-        await options.vaults.changePasscode(ctx.person.id, agent.id, proof, passcode, streamScope(ctx));
-        return json(lockStatus(agent));
+        await options.vaults.changePasscode(ctx.person.id, proof, passcode, streamScope(ctx));
+        return json(spaceStatus(ctx));
       }),
     },
     // Makes a new recovery key, which the page shows once. The old one stops working.
-    "/api/agents/:id/lock/recovery-key": {
+    "/api/private-space/recovery-key": {
       POST: api(async (req, server, ctx) => {
-        const agent = lockedAgent(req.params.id!, ctx);
-        const body = await readJson(req);
-        if (typeof body.passcode !== "string") throw new ChatError(400, "Enter the Skish's passcode.");
+        const passcode = readPasscode(await readJson(req));
         server.timeout(req, 30);
-        const recoveryKey = await options.vaults.newRecoveryKey(ctx.person.id, agent.id, body.passcode);
-        return json({ recoveryKey, status: lockStatus(agent) }, 201);
+        const recoveryKey = await options.vaults.newRecoveryKey(ctx.person.id, passcode);
+        return json({ recoveryKey, space: spaceStatus(ctx) }, 201);
       }),
     },
-    // Adds a passkey, such as Face ID or Touch ID, that opens one private Skish.
-    "/api/agents/:id/lock/passkeys": {
+    // Adds a passkey, such as Face ID or Touch ID, that opens the space.
+    "/api/private-space/passkeys": {
       POST: api(async (req, server, ctx) => {
-        const agent = lockedAgent(req.params.id!, ctx);
         const body = await readJson(req);
-        if (typeof body.passcode !== "string") throw new ChatError(400, "Enter the Skish's passcode.");
+        const passcode = readPasscode(body);
         const fields = ["credentialId", "salt", "secret"] as const;
         if (fields.some((field) => typeof body[field] !== "string")) throw new ChatError(400, "credentialId, salt, and secret are required.");
         server.timeout(req, 30);
-        await options.vaults.addPasskey(ctx.person.id, agent.id, body.passcode, {
+        await options.vaults.addPasskey(ctx.person.id, passcode, {
           credentialId: body.credentialId as string,
           salt: body.salt as string,
           secret: body.secret as string,
           label: typeof body.label === "string" ? body.label : "",
         });
-        return json(lockStatus(agent), 201);
+        return json(spaceStatus(ctx), 201);
       }),
     },
-    "/api/agents/:id/lock/passkeys/:credential": {
+    "/api/private-space/passkeys/:credential": {
       DELETE: api((req, _server, ctx) => {
-        const agent = lockedAgent(ownAgent(req.params.id!, ctx).id, ctx);
-        if (!options.vaults.removePasskey(ctx.person.id, agent.id, req.params.credential!)) throw new ChatError(404, "That passkey does not exist.");
-        return json(lockStatus(agent));
+        requireOpenSpace(ctx);
+        if (!options.vaults.removePasskey(ctx.person.id, req.params.credential!)) throw new ChatError(404, "That passkey does not exist.");
+        return json(spaceStatus(ctx));
       }),
     },
-    "/api/agents/:id/lock-check": {
-      GET: api(async (req, _server, ctx) => json(await options.vaults.lockCheck(ctx.person.id, ownAgent(req.params.id!, ctx).id))),
-    },
-    // Locks a Skish that already has history. This session has it open afterward.
-    "/api/agents/:id/add-lock": {
-      POST: api(async (req, server, ctx) => {
-        const agent = ownAgent(req.params.id!, ctx);
-        requirePrivateSignIn(ctx);
-        const passcode = await readNewPasscode(await readJson(req), ctx);
-        // Scrypt, the move, and rewriting skishes.db and the update backups take a while.
-        server.timeout(req, 300);
-        const session = streamScope(ctx);
-        const result = await options.vaults.lockExisting(ctx.person.id, agent.id, passcode, session);
-        return options.store.asViewer({ session, vaults: options.vaults.unlockedBy(session) }, () =>
-          json({
-            agent: summary(result.agent),
-            backupsCleaned: result.backupsCleaned,
-            backupsFailed: result.backupsFailed,
-            recoveryKey: result.recoveryKey,
-          }),
-        );
-      }),
-    },
-    // Removes a lock. The session must have the Skish open, and the passcode is asked again.
-    "/api/agents/:id/remove-lock": {
-      POST: api(async (req, server, ctx) => {
-        const agent = ownAgent(req.params.id!, ctx);
-        if (!agent.locked) throw new ChatError(400, "This Skish is not private.");
-        const body = await readJson(req);
-        if (typeof body.passcode !== "string") throw new ChatError(400, "Enter the Skish's passcode.");
-        server.timeout(req, 300);
-        const unlocked = await options.vaults.removeLock(ctx.person.id, agent.id, body.passcode);
-        return json(summary(unlocked));
-      }),
-    },
-    // The page says whether it is visible and which unlocked Skish the person is using, so that unlocks end when idle.
-    "/api/unlocks/presence": {
+    // The page says whether it is visible and whether the person is using the space, so that unlocks end when idle.
+    "/api/private-space/presence": {
       POST: noContentApi(async (req, ctx) => {
         const body = await readJson(req);
         const pageId = typeof body.pageId === "string" ? body.pageId.trim().slice(0, 80) : "";
@@ -845,16 +848,34 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         if (typeof body.visible !== "boolean") throw new ChatError(400, "visible must be true or false.");
         const session = streamScope(ctx);
         options.vaults.setPageVisible(session, pageId, body.visible);
-        if (body.visible && typeof body.agentId === "string") options.vaults.touch(session, ctx.person.id, body.agentId);
+        if (body.visible && body.inPrivateSpace === true) options.vaults.touch(session, ctx.person.id);
       }),
+    },
+    "/api/agents/:id/lock-check": {
+      GET: api(async (req, _server, ctx) => json(await options.vaults.lockCheck(ctx.person.id, ownAgent(req.params.id!, ctx).id))),
+    },
+    // Moves a Skish into the private space, which this session has to have open.
+    "/api/agents/:id/move-in": {
+      POST: api(async (req, server, ctx) => {
+        const agent = ownAgent(req.params.id!, ctx);
+        requireOpenSpace(ctx);
+        // The move, and rewriting skishes.db and the update backups, take a while.
+        server.timeout(req, 300);
+        const result = await options.vaults.moveIn(ctx.person.id, agent.id);
+        return asSessionNow(ctx, () => json({ ...result, agent: summary(result.agent) }));
+      }),
+    },
+    // Moves a Skish out of the private space, which this session has to have open.
+    "/api/agents/:id/move-out": {
+      POST: api((req, _server, ctx) => json(summary(options.vaults.moveOut(ctx.person.id, ownAgent(req.params.id!, ctx).id)))),
     },
     "/api/agents": {
       GET: api((_req, _server, ctx) => json(options.agents.list(ctx.person.id).map(summary))),
       POST: api(async (req, _server, ctx) => {
         const body = await readJson(req);
         const edit = readAgentEdit(body, ctx);
-        if (body.passcode !== undefined && typeof body.passcode !== "string") throw new ChatError(400, "passcode must be a string.");
-        if (typeof body.passcode === "string") requirePrivateSignIn(ctx);
+        if (body.private !== undefined && typeof body.private !== "boolean") throw new ChatError(400, "private must be true or false.");
+        if (body.private) requireOpenSpace(ctx);
         if (edit.name === undefined) throw new ChatError(400, "Give the agent a name.");
         if (edit.followsDefaultModel && editsModel(edit)) {
           throw new ChatError(400, "Choose the default model or a model of its own, not both.");
@@ -879,19 +900,10 @@ export function startHttp(options: HttpOptions): Server<undefined> {
           ...(edit.tools ? { tools: edit.tools } : {}),
           ...(edit.voice ? { voice: edit.voice } : {}),
         };
-        const session = streamScope(ctx);
-        // A passcode makes a private Skish, which this session has open, and answers with its recovery key.
-        if (typeof body.passcode === "string") {
-          const passcode = await readNewPasscode(body, ctx);
-          const created = await options.vaults.createAgent(ctx.person.id, input, passcode, session);
-          bus.publish({ type: "agents.changed" }, ctx.person.id);
-          return options.store.asViewer({ session, vaults: options.vaults.unlockedBy(session) }, () =>
-            json({ agent: summary(created.agent), recoveryKey: created.recoveryKey }, 201),
-          );
-        }
-        const agent = options.agents.create(input, ctx.person.id);
+        if (body.private) requireOpenSpace(ctx);
+        const agent = body.private ? options.vaults.createAgent(ctx.person.id, input) : options.agents.create(input, ctx.person.id);
         bus.publish({ type: "agents.changed" }, ctx.person.id);
-        return options.store.asViewer({ session, vaults: options.vaults.unlockedBy(session) }, () => json(summary(agent), 201));
+        return asSessionNow(ctx, () => json(summary(agent), 201));
       }),
     },
     "/api/agents/:id": {
@@ -915,18 +927,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       }),
       DELETE: noContentApi(async (req, ctx) => {
         const id = req.params.id!;
-        // Deleting a private Skish needs its passcode first, as reading it does.
-        const agent = ownAgent(id, ctx);
-        options.connections.removeForAgent(id, ctx.person.id);
-        await chat.deleteThreadsOf(id, ctx.person.id);
-        if (agent.locked) options.vaults.forget(ctx.person.id, id);
-        options.scheduler.deleteTasksForAgent(id, ctx.person.id);
-        options.memory.deleteForAgent(id, ctx.person.id);
-        options.apps.deleteForAgent(id, ctx.person.id);
-        options.computers.stopAgent({ id, personId: ctx.person.id });
-        options.mcpConnections.removeAgent(ctx.person.id, id);
-        options.agents.remove(id, ctx.person.id);
-        bus.publish({ type: "agents.changed" }, ctx.person.id);
+        // Deleting a private Skish needs the space open, as reading it does.
+        await options.deleteAgent(ctx.person.id, ownAgent(id, ctx).id);
       }),
     },
     "/api/agents/:id/avatar": {
@@ -1095,7 +1097,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const agent = ownAgent(req.params.id!, ctx);
         const url = new URL(req.url);
         const hidden = url.searchParams.get("hidden") === "1";
-        return json(inWorkspace(() => listWorkspaceFolder(agent.id, agent.workspace, url.searchParams.get("path") ?? "", { hidden })));
+        const path = url.searchParams.get("path") ?? "";
+        return json(inWorkspace(() => vaultFilesOf(agent)?.listFolder(path, { hidden }) ?? listWorkspaceFolder(agent.id, agent.workspace, path, { hidden })));
       }),
     },
     "/api/agents/:id/workspace/search": {
@@ -1103,7 +1106,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const agent = ownAgent(req.params.id!, ctx);
         const url = new URL(req.url);
         const hidden = url.searchParams.get("hidden") === "1";
-        return json(inWorkspace(() => searchWorkspace(agent.id, agent.workspace, url.searchParams.get("q") ?? "", { hidden })));
+        const query = url.searchParams.get("q") ?? "";
+        return json(inWorkspace(() => vaultFilesOf(agent)?.search(query, { hidden }) ?? searchWorkspace(agent.id, agent.workspace, query, { hidden })));
       }),
     },
     "/api/agents/:id/workspace": {
@@ -1111,13 +1115,18 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const agent = ownAgent(req.params.id!, ctx);
         const url = new URL(req.url);
         return inWorkspace(() => {
-          const file = resolveWorkspaceFile(agent.workspace, url.searchParams.get("path") ?? "");
+          const path = url.searchParams.get("path") ?? "";
+          const sealed = vaultFilesOf(agent)?.open(path);
+          if (sealed) return fileResponse(url, sealed, agent, new Response(new Uint8Array(sealed.bytes)));
+          const file = resolveWorkspaceFile(agent.workspace, path);
           return fileResponse(url, file, agent, openedFile(req, openRealFile(file.fullPath)));
         });
       }),
       DELETE: noContentApi((req, ctx) => {
         const agent = ownAgent(req.params.id!, ctx);
-        inWorkspace(() => removeWorkspaceFile(agent.workspace, new URL(req.url).searchParams.get("path") ?? ""));
+        const path = new URL(req.url).searchParams.get("path") ?? "";
+        const sealed = vaultFilesOf(agent);
+        inWorkspace(() => (sealed ? sealed.delete(path) : removeWorkspaceFile(agent.workspace, path)));
       }),
     },
     "/api/skills": {
@@ -1486,7 +1495,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/model-endpoints": {
       POST: api(async (req, _server, ctx) => {
         const body = await readJson(req);
-        ownerForModelProviders(ctx);
+        ownerForProviders(ctx, "model providers");
         return json(options.endpoints.add(body), 201);
       }),
     },
@@ -1495,6 +1504,46 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const id = modelProviderForEdit(ctx, req.params.id!);
         if (!isEndpointId(id)) throw new ChatError(400, "Only an endpoint can be removed.");
         return json(options.endpoints.remove(id));
+      }),
+    },
+    "/api/web-search": {
+      GET: api((_req, _server, ctx) => {
+        if (ctx.person.role !== "owner") throw new AuthError(403, "Only the host owner can see the web search settings.");
+        return json(options.webSearch.settings());
+      }),
+      PUT: api(async (req, _server, ctx) => {
+        const body = await readJson(req);
+        ownerForProviders(ctx, "web search");
+        options.webConfig.setOrder(body.order);
+        return json(options.webSearch.settings());
+      }),
+    },
+    "/api/web-search/:id": {
+      PUT: api(async (req, _server, ctx) => {
+        const body = await readJson(req);
+        const id = webProviderForEdit(ctx, req.params.id!);
+        options.webConfig.configure(id, body);
+        options.webSearch.forgetProblem(id);
+        return json(options.webSearch.settings());
+      }),
+      DELETE: api((req, _server, ctx) => {
+        const id = webProviderForEdit(ctx, req.params.id!);
+        options.webConfig.clear(id);
+        options.webSearch.forgetProblem(id);
+        return json(options.webSearch.settings());
+      }),
+    },
+    "/api/web-search/local/server": {
+      POST: api(async (req, _server, ctx) => {
+        const { action } = await readJson(req);
+        ownerForProviders(ctx, "web search");
+        if (action === "start") options.localSearch.start();
+        else if (action === "cancel") await options.localSearch.cancel();
+        else if (action === "stop") await options.localSearch.stop();
+        else if (action === "remove") await options.localSearch.remove();
+        else throw new ChatError(400, "Choose start, cancel, stop, or remove.");
+        options.webSearch.forgetProblem("local");
+        return json(options.webSearch.settings());
       }),
     },
     "/api/search/messages": {
@@ -1674,6 +1723,9 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/threads/:id/compact": {
       POST: api(async (req, _server, ctx) => json(await chat.compact(req.params.id!, ctx.person.id))),
     },
+    "/api/threads/:id/messages/:messageId/retry": {
+      POST: api((req, _server, ctx) => json(chat.retryAnswer(req.params.id!, req.params.messageId!, ctx.person.id), 201)),
+    },
     "/api/threads/:id/interrupt": {
       POST: noContentApi((req, ctx) => chat.interrupt(req.params.id!, ctx.person.id)),
     },
@@ -1714,6 +1766,11 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     return agent;
   }
 
+  /** The files of a private Skish, which are in its vault, or null for a Skish with a workspace on disk. */
+  function vaultFilesOf(agent: Agent): VaultFiles | null {
+    return agent.locked ? new VaultFiles(options.store, { personId: agent.personId, agentId: agent.id }) : null;
+  }
+
   /**
    * For a session's live events: whether an event is about a private Skish that the session has not
    * unlocked, so that its stream leaves the event out. It checks each event as it is sent.
@@ -1744,7 +1801,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     if (ctx.sessionId === null) throw new AuthError(403, "Private Skishes need sign-in. Set a password on your You page first.");
   }
 
-  /** Reads a new passcode for a private Skish, which must not be the person's account password. */
+  /** Reads a new passcode for the private space, which must not be the person's account password. */
   async function readNewPasscode(body: Record<string, unknown>, ctx: AuthContext): Promise<string> {
     if (typeof body.passcode !== "string") throw new ChatError(400, "Enter a passcode.");
     if (await options.auth.isAccountPassword(ctx.person.id, body.passcode)) {
@@ -1753,17 +1810,26 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     return body.passcode;
   }
 
-  /** One of the person's private Skishes, for a route that changes its lock. */
-  function lockedAgent(id: string, ctx: AuthContext): Agent {
-    const agent = agentMeta(id, ctx);
-    if (!agent.locked) throw new ChatError(400, "This Skish is not private.");
-    return agent;
+  function readPasscode(body: Record<string, unknown>): string {
+    if (typeof body.passcode !== "string") throw new ChatError(400, "Enter your private space's passcode.");
+    return body.passcode;
   }
 
-  function lockStatus(agent: Agent): LockStatus {
-    const status = agent.locked ? options.vaults.status(agent.personId, agent.id) : null;
-    if (!status) throw new ChatError(400, "This Skish is not private.");
-    return status;
+  function spaceStatus(ctx: AuthContext): PrivateSpaceStatus | null {
+    const status = options.vaults.status(ctx.person.id);
+    return status && { ...status, open: options.vaults.isUnlocked(streamScope(ctx), ctx.person.id) };
+  }
+
+  /** For a route that adds to the private space or changes it: this session has to have it open. */
+  function requireOpenSpace(ctx: AuthContext): void {
+    requirePrivateSignIn(ctx);
+    if (!options.vaults.isUnlocked(streamScope(ctx), ctx.person.id)) throw new VaultLockedError("", "");
+  }
+
+  /** Runs `run` with the vaults that the session may read now, which a request can add to after it starts. */
+  function asSessionNow<T>(ctx: AuthContext, run: () => T): T {
+    const session = streamScope(ctx);
+    return options.store.asViewer({ session, vaults: options.vaults.unlockedBy(session) }, run);
   }
 
   /** One of the person's agents, for a route that needs only its name, avatar, and settings. */
@@ -1819,11 +1885,14 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       effort: agent.effort,
       fast: agent.fast,
       followsDefaultModel: agent.followsDefaultModel,
+      contextWindow: agent.contextWindow,
       instructions: agent.instructions,
       memory: agent.memory,
       tools: agent.tools,
       taskPreauthorization: agent.taskPreauthorization,
       skillPermission: agent.skillPermission,
+      webPermission: agent.webPermission,
+      ...(agent.newWorkAllowed ? { newWorkAllowed: true } : {}),
       ...(agent.computer ? { computerEnabled: true } : {}),
       network: agent.access.network,
       builtInTools: agent.access.builtInTools,
@@ -1831,6 +1900,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       readOnlyFolders: agent.access.readOnlyFolders ?? [],
       access: options.accessFor(agent),
       voice: agent.voice,
+      notifications: agent.notifications,
       skills: agent.skills,
       ...(agent.locked ? { locked: true as const, unlocked: isUnlocked(agent), runWhileLocked: agent.runWhileLocked } : {}),
     };
@@ -1846,14 +1916,20 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     bus.publish({ type: "preferences.changed", preferences }, personId);
   }
 
-  function ownerForModelProviders(ctx: AuthContext): void {
+  function ownerForProviders(ctx: AuthContext, what: string): void {
     if (ctx.person.role !== "owner" || ctx.sessionId === null) {
-      throw new AuthError(403, "Sign in as the host owner to configure model providers.");
+      throw new AuthError(403, `Sign in as the host owner to configure ${what}.`);
     }
   }
 
+  function webProviderForEdit(ctx: AuthContext, id: string): WebProviderId {
+    ownerForProviders(ctx, "web search");
+    if (!isWebProviderId(id) || id === "local") throw new ChatError(404, "That web search provider is unavailable.");
+    return id;
+  }
+
   function modelProviderForEdit(ctx: AuthContext, id: string): string {
-    ownerForModelProviders(ctx);
+    ownerForProviders(ctx, "model providers");
     if (!(isModelProviderId(id) || isEndpointId(id)) || !options.harnesses.has(id)) throw new ChatError(404, "That model provider is unavailable.");
     return id;
   }
@@ -1868,6 +1944,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     }
     Object.assign(edit, readModelSettings(body));
     readField(body, edit, "followsDefaultModel", isFlag, "followsDefaultModel must be true or false.");
+    readField(body, edit, "contextWindow", (value) => value === null || isContextWindow(value),
+      `The context window must be a whole number of tokens from ${CONTEXT_WINDOW_RANGE.min.toLocaleString("en-US")} to ${CONTEXT_WINDOW_RANGE.max.toLocaleString("en-US")}.`);
     if (body.network !== undefined) {
       if (ctx.sessionId === null) throw new AuthError(403, "Sign in to change command networking.");
       if (typeof body.network !== "boolean") throw new ChatError(400, "Network access must be true or false.");
@@ -1898,7 +1976,10 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       edit.avatar = avatar;
     }
     readField(body, edit, "voice", isLocalSpeechVoice, "Unknown local speech voice.");
+    readField(body, edit, "notifications", isFlag, "notifications must be true or false.");
     readField(body, edit, "skillPermission", (value) => value === null || isSkillPermission(value), 'skillPermission must be "use", "ask", "own", "library", or null.');
+    readField(body, edit, "newWorkAllowed", isFlag, "newWorkAllowed must be true or false.");
+    readField(body, edit, "webPermission", (value) => value === null || isWebPermission(value), 'webPermission must be "ask", "allow", or null.');
     readField(body, edit, "skills", (value) => Array.isArray(value) && value.every(isText), "Skills must be a list of skill names.");
     return edit;
   }
@@ -1983,10 +2064,11 @@ function readRange(header: string | null, size: number): { start: number; end: n
  * with its bridge token, never reaches the next page that the frame shows.
  *
  * A page can still move its own frame to another address, with data in that address. When the
- * agent's commands have no internet access, the page goes inside a frame that cannot be moved.
+ * agent's commands have no internet access, or the agent is private, the page goes inside a frame
+ * that cannot be moved.
  */
 function pageResponse(html: string, name: string, agent: Agent | null, bridge = ""): Response {
-  const sealed = !agent?.access.network;
+  const sealed = !agent?.access.network || agent.locked;
   const start = (sealed ? SEALED_BASE : "") + bridge;
   const page = (start ? html.replace(LEADING_DOCTYPE, (doctype) => doctype + start) : html) + WIDGET_THEME_STYLE + WIDGET_SCRIPT;
   return new Response(sealed ? sealedPage(page, name) : page, {
@@ -2444,6 +2526,7 @@ function readPreferencesPatch(body: Record<string, unknown>): UpdatePreferencesR
     `confettiIntensity must be a whole number from ${CONFETTI_INTENSITY.min} to ${CONFETTI_INTENSITY.max}.`,
   );
   readField(body, patch, "skillPermission", isSkillPermission, 'skillPermission must be "use", "ask", "own", or "library".');
+  readField(body, patch, "webPermission", isWebPermission, 'webPermission must be "ask" or "allow".');
   readField(body, patch, "followUp", isFollowUpMode, 'followUp must be "steer" or "queue".');
   readField(
     body,

@@ -1,3 +1,4 @@
+import { readComputerAction, readComputerTarget } from "./computers/actions.ts";
 import type { ComputerService } from "./computers/service.ts";
 import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
@@ -1170,7 +1171,7 @@ const HOST_ACCESS_TOOL: ToolDefinition = {
 
 const COMPUTER_TOOL: ToolDefinition = {
   name: "computer",
-  description: "Use this agent’s watchable browser. Open a public website, then inspect the page. Use element numbers from the latest inspection to click or fill a text field. Inspect again after navigation. The person can watch these actions live.",
+  description: "Use this agent’s watchable browser. Open a public website, then inspect the page. Use element numbers from the latest inspection to click or fill a text field. Inspect again after navigation or scrolling. When a page has moreTextFrom, inspect again with that number in `from` to read on. The person can sign in to a site here, so use this browser for a page that web_fetch cannot read, such as Reddit. When a site wants a sign-in or a check that a person is there, do not try it yourself: end your answer and ask the person to choose Watch computer, then Take control, and to write to you when they are done. Links open at once, but the person approves each press of a button and all typing.",
   inputSchema: {
     type: "object",
     properties: {
@@ -1179,6 +1180,7 @@ const COMPUTER_TOOL: ToolDefinition = {
       element: { type: "integer" },
       text: { type: "string" },
       direction: { enum: ["up", "down"] },
+      from: { type: "integer", description: "For inspect: the character of the page's text to start from." },
     },
     required: ["action"],
   },
@@ -1324,10 +1326,14 @@ export class SkishesTools {
   finishTurn(run: RunContext): void {
     this.deps.computers?.finishTurn(run);
     this.placesForAnswer.delete(run.messageId);
+    this.sitesForAnswer.delete(run.messageId);
   }
 
   /** Places that the host owner opened for one answer, by the answer's message ID. */
   private readonly placesForAnswer = new Map<string, Set<string>>();
+
+  /** The sites where the person lets an answer press buttons and type without asking again. */
+  private readonly sitesForAnswer = new Map<string, Set<string>>();
 
   private hostLimits(run: RunContext, folders: { writable: readonly string[]; readable: readonly string[] }): HostLimits | null {
     const grant = this.deps.agents.get(run.agentId, run.personId)?.hostAccess;
@@ -1347,6 +1353,46 @@ export class SkishesTools {
     const agent = this.deps.agents.get(scope.agentId, scope.personId);
     return scope.personId === DEFAULT_PERSON_ID && agent?.hostAccess?.level === "ask" && agent.access.builtInTools.shell && !agent.locked &&
       scope.threadId !== undefined && !isScriptRun({ threadId: scope.threadId });
+  }
+
+  /**
+   * The browser can be signed in as the person, and a page can try to trick the agent. So the person approves
+   * what can change something on a site, and an address that could carry private data to one.
+   */
+  private async useComputer(run: RunContext, computers: ComputerService, args: ToolArguments): Promise<Record<string, unknown>> {
+    const action = readComputerAction(args);
+    if (action.action === "open") {
+      const problem = await this.webAddressProblem(run, [action.url]);
+      if (problem) throw new ToolInputError(problem);
+    }
+    const result = await computers.action(run, action);
+    const target = readComputerTarget(result.needsApproval);
+    if (!target) return result;
+    if (!this.sitesForAnswer.get(run.messageId)?.has(target.site)) {
+      const typing = action.action === "fill";
+      const decision = await this.deps.requests.requestApproval(run, {
+        toolName: COMPUTER_TOOL.name,
+        title: typing ? `Type on ${target.site}` : `Press a button on ${target.site}`,
+        summary: "This happens in the Skish's browser, as you if you signed in to the site there. Choose Watch computer to see the page.",
+        details: [
+          { label: typing ? "Field" : "Button", value: target.label || "It has no name" },
+          ...(typing ? [{ label: "Text", value: action.text }] : []),
+          ...this.outsideRow(run),
+        ],
+        always: [{
+          id: "answer",
+          label: "Allow for this answer",
+          description: `The Skish can press buttons and type on ${target.site} until this answer ends, without asking.`,
+        }],
+      });
+      if (decision.decision !== "approved") {
+        return { changed: false, decision: decision.decision, reason: decision.note ?? "The person did not allow this. Do not try it another way." };
+      }
+      if (decision.always === "answer") {
+        this.sitesForAnswer.set(run.messageId, (this.sitesForAnswer.get(run.messageId) ?? new Set()).add(target.site));
+      }
+    }
+    return computers.action(run, action, target);
   }
 
   private async requestHostAccess(run: RunContext, args: ToolArguments): Promise<Record<string, unknown>> {
@@ -1517,7 +1563,7 @@ export class SkishesTools {
         return await this.handleMcpCall(run, this.deps.mcpConnections, requestedName, args);
       }
       if (requestedName === COMPUTER_TOOL.name && this.deps.computers && !isScriptRun(run)) {
-        return success(await this.deps.computers.action(run, args));
+        return success(await this.useComputer(run, this.deps.computers, args));
       }
       if (requestedName === HOST_ACCESS_TOOL.name) return success(await this.requestHostAccess(run, args));
       const canonical = RENAMED_TOOLS[requestedName] ?? requestedName;
@@ -1670,14 +1716,30 @@ export class SkishesTools {
     run: RunContext,
     doneKey: string,
     reason: string,
-    request: { toolName: ToolName; title: string; summary: string; details: ApprovalDetailRow[] },
+    request: { toolName: ToolName; title: string; summary: string; details: ApprovalDetailRow[]; always?: ApprovalAlwaysOption[] },
   ): Promise<Record<string, unknown> | null> {
     const decision = await this.deps.requests.requestApproval(run, request);
     if (decision.decision !== "approved") {
       return { [doneKey]: false, approved: false, decision: decision.decision, reason: decision.note ?? reason };
     }
     this.requireToolAccess(run, request.toolName);
+    if (decision.always === NEW_WORK_OPTION) this.rememberNewWork(run);
     return null;
+  }
+
+  /** Whether the person lets this agent give their other agents new work without a card, in a chat that read outside content. */
+  private mayAddNewWork(run: RunContext): boolean {
+    return this.deps.agents.list(run.personId).find((agent) => agent.id === run.agentId)?.newWorkAllowed === true;
+  }
+
+  /** Saves the choice that the person made on a card, and approves the waiting cards that offered the same choice. */
+  private rememberNewWork(run: RunContext): void {
+    this.deps.agents.update(run.agentId, { newWorkAllowed: true }, run.personId);
+    this.deps.bus.publish({ type: "agents.changed" }, run.personId);
+    for (const toolName of ["fleet_save_task", "update_agent"]) {
+      this.deps.requests.approveWaiting(toolName, (other, options) =>
+        other.personId === run.personId && other.agentId === run.agentId && options.includes(NEW_WORK_OPTION));
+    }
   }
 
   private async handleMcpConnect(run: RunContext, args: ToolArguments): Promise<Record<string, unknown>> {
@@ -2248,23 +2310,43 @@ export class SkishesTools {
    * Once a conversation has read outside content, that content could make the agent put private data
    * into an address of its own making, which the site at that address then receives. So the agent may
    * open only addresses that the person wrote or that stood in something it read, such as search
-   * results. The person approves any other one.
+   * results. The person approves any other one, unless they allowed this agent to open them.
    */
   private async webAddressProblem(run: RunContext, addresses: readonly string[]): Promise<string | null> {
-    if (this.outsideReads(run).length === 0) return null;
+    if (this.mayOpenAnyAddress(run) || this.outsideReads(run).length === 0) return null;
     const unknown = addresses.filter((address) => URL.canParse(address.trim()) && !this.knownAddress(run.threadId, address));
     if (unknown.length === 0) return null;
     const advice = "Search for the page with web_search, and open an address from the results.";
     if (scheduledTaskOf(run)) {
-      return `This conversation read outside content, so a scheduled run opens only addresses that the person wrote or that it read. ${advice}`;
+      return `This conversation read outside content, so a scheduled run opens only addresses that the person wrote or that it read. ${advice} The person can allow other addresses under Tools in your settings.`;
     }
     const decision = await this.deps.requests.requestApproval(run, {
       toolName: "web_fetch",
       title: unknown.length === 1 ? "Open a web address" : `Open ${unknown.length} web addresses`,
       summary: "The agent wrote this address itself, after it read outside content. The site receives the whole address, so check that it holds nothing private.",
       details: [...unknown.map((address) => ({ label: "Address", value: address.trim() })), ...this.outsideRow(run)],
+      always: webAlwaysOptions(this.agentById(run.agentId, run.personId).name),
     });
+    if (decision.always) this.rememberWebPermission(run, decision.always);
     return decision.decision === "approved" ? null : `The person did not approve opening this address. ${decision.note ?? advice}`;
+  }
+
+  /** Whether the person lets this agent open addresses of its own making: its own choice, or theirs for all agents. */
+  private mayOpenAnyAddress(run: RunContext): boolean {
+    const own = this.deps.agents.list(run.personId).find((agent) => agent.id === run.agentId)?.webPermission;
+    return (own ?? this.deps.store.getPreferences(run.personId).webPermission) === "allow";
+  }
+
+  /** Saves the choice that the person made on a card, and approves the other cards that it covers. */
+  private rememberWebPermission(run: RunContext, always: string): void {
+    if (always === "everyone") {
+      const preferences = this.deps.store.updatePreferences({ webPermission: "allow" }, run.personId);
+      this.deps.bus.publish({ type: "preferences.changed", preferences }, run.personId);
+    }
+    // For everyone, this agent's own "ask" would keep the new choice from covering it.
+    this.deps.agents.update(run.agentId, { webPermission: always === "everyone" ? null : "allow" }, run.personId);
+    this.deps.bus.publish({ type: "agents.changed" }, run.personId);
+    this.deps.requests.approveWaiting("web_fetch", (other) => other.personId === run.personId && this.mayOpenAnyAddress(other));
   }
 
   private knownAddress(threadId: string, address: string): boolean {
@@ -3099,7 +3181,9 @@ export class SkishesTools {
     const input = parseCreateTaskArgs(args);
     const fields = this.deps.scheduler.validateCreateTask(agentId, input, Date.now(), run.personId);
 
-    const asks = run.trigger !== "chat" || this.outsideReads(run).length > 0;
+    // A script runs commands with nobody there, so it always asks.
+    const coverable = run.trigger === "chat" && agentId !== run.agentId && !fields.script;
+    const asks = run.trigger !== "chat" || (this.outsideReads(run).length > 0 && !(coverable && this.mayAddNewWork(run)));
     if (asks) {
       const refused = await this.approve(run, "created", "The person did not approve creating this scheduled task.", {
         toolName: "fleet_save_task",
@@ -3111,6 +3195,7 @@ export class SkishesTools {
           ...(input.reporting ? [{ label: "Reporting", value: input.reporting }] : []),
           ...this.outsideRow(run),
         ],
+        ...(coverable ? { always: newWorkAlwaysOptions(this.agentById(run.agentId, run.personId).name) } : {}),
       });
       if (refused) return refused;
       this.deps.scheduler.validateCreateTask(agentId, input, Date.now(), run.personId);
@@ -3137,13 +3222,16 @@ export class SkishesTools {
     }
     const next = { ...this.deps.scheduler.validateUpdateTask(taskId, patch, Date.now(), run.personId), reporting: patch.reporting };
 
-    const asks = run.trigger !== "chat" || (changesTaskWork(existing, next) && this.outsideReads(run).length > 0);
+    const coverable = run.trigger === "chat" && target.id !== run.agentId && !changesTaskScript(existing, next);
+    const asks = run.trigger !== "chat" ||
+      (changesTaskWork(existing, next) && this.outsideReads(run).length > 0 && !(coverable && this.mayAddNewWork(run)));
     if (asks) {
       const refused = await this.approve(run, "updated", "The person did not approve updating this scheduled task.", {
         toolName: "fleet_save_task",
         title: "Update scheduled task",
         summary: `Update scheduled task "${existing.name}" on ${target.name} (${target.id}).`,
         details: [{ label: "Skish", value: `${target.name} (${target.id})` }, ...describeTaskUpdate(existing, next), ...this.outsideRow(run)],
+        ...(coverable ? { always: newWorkAlwaysOptions(this.agentById(run.agentId, run.personId).name) } : {}),
       });
       if (refused) return refused;
       this.deps.scheduler.validateUpdateTask(taskId, patch, Date.now(), run.personId);
@@ -3522,7 +3610,9 @@ export class SkishesTools {
     }
     this.deps.agents.validateUpdate(targetAgentId, edit, run.personId);
 
-    const asks = run.trigger !== "chat" || widensReach(current, edit) || (edit.instructions !== undefined && this.outsideReads(run).length > 0);
+    const coverable = run.trigger === "chat" && current.id !== run.agentId && !widensReach(current, edit);
+    const asks = run.trigger !== "chat" || widensReach(current, edit) ||
+      (edit.instructions !== undefined && this.outsideReads(run).length > 0 && !(coverable && this.mayAddNewWork(run)));
     if (asks) {
       const refused = await this.approve(run, "updated", "The person did not approve updating this agent's profile.", {
         toolName,
@@ -3535,6 +3625,7 @@ export class SkishesTools {
           ...(edit.network !== undefined ? accessRows(this.accessOf(current, edit.network)).map((row) => ({ ...row, label: `${row.label} after this change` })) : []),
           ...this.outsideRow(run),
         ],
+        ...(coverable ? { always: newWorkAlwaysOptions(this.agentById(run.agentId, run.personId).name) } : {}),
       });
       if (refused) return refused;
       const latest = this.existingAgent(targetAgentId, run.personId);
@@ -4044,6 +4135,37 @@ function formatTaskModel(task: Pick<TaskFields, "harness" | "model" | "effort">)
   return parts.join(" · ");
 }
 
+/** How the person can approve a web address and stop being asked, for one agent or for all. */
+function webAlwaysOptions(name: string): ApprovalAlwaysOption[] {
+  const risk = "A web page or an email could then trick it into sending something private in an address.";
+  return [
+    {
+      id: "agent",
+      label: "Always allow",
+      description: `${name} opens any web address without asking first, also in scheduled runs. ${risk} You can change this under Tools in ${name}'s settings.`,
+    },
+    {
+      id: "everyone",
+      label: "Allow for all Skishes",
+      description: `Each of your Skishes, including ones that you make later, opens any web address without asking first, also in scheduled runs. ${risk} A Skish with its own choice keeps it. You can change this in Settings → Defaults.`,
+    },
+  ];
+}
+
+/** The option on a card for new work, which `rememberNewWork` also uses to find the other cards that it covers. */
+const NEW_WORK_OPTION = "new-work";
+
+/** How the person can approve new work for another agent and stop being asked. */
+function newWorkAlwaysOptions(name: string): ApprovalAlwaysOption[] {
+  return [{
+    id: NEW_WORK_OPTION,
+    label: "Always allow",
+    description: `In your chats, ${name} saves tasks, prompts, and instructions for your other Skishes without asking first. ` +
+      "An email or a web page that it read could then trick it into giving another Skish harmful instructions. " +
+      `Scripts and new access still ask. You can change this under Tools in ${name}'s settings.`,
+  }];
+}
+
 const USE_ONLY = "The person lets you use skills but not change them. They can change this under Tools in your settings, or make the change themselves in Settings → Skills.";
 
 /** A permission that a card can grant: for changes that reach only the agent, or for the whole library. */
@@ -4146,6 +4268,11 @@ function widensReach(current: Agent, edit: AgentEdit): boolean {
 function changesTaskWork(current: TaskFields, next: TaskFields): boolean {
   const changed = changedTaskFields(current, next) as string[];
   return changed.includes("prompt") || changed.includes("script");
+}
+
+/** Whether a change to a task gives it a new script or takes its script away. */
+function changesTaskScript(current: TaskFields, next: TaskFields): boolean {
+  return (changedTaskFields(current, next) as string[]).includes("script");
 }
 
 /** Prevents any agent from granting manage_agents to itself or to another agent. */

@@ -78,7 +78,7 @@ emoji alone on its line of an answer, or as your whole message, is large.
 **Pages.** Ask an agent to build a page you can keep, such as a budget calculator. It
 appears as a thumbnail in the agent's **Pages** tab, next to **Feed** and **Threads**.
 A page is a full app, so the agent can give it its own layout and as much detail as it needs.
-On your phone, open **All pages** to see pages across agents. Select a thumbnail to use
+On your phone, open **All pages** at the top of the list to see pages across agents. Select a thumbnail to use
 the page, or ask your agent to share the page in chat and select its preview card.
 
 Open the menu beside a page in **Pages** to **Rename** or **Delete** it. Rename changes the
@@ -131,14 +131,18 @@ defaults shown.
 | `effort` | `null` | The default reasoning level, such as `"low"` or `"high"`, or `null` for the model's default. A level that the model does not offer is ignored. |
 | `fast` | `false` | Whether to use the provider's fast mode. It costs more; see below. |
 | `followsDefaultModel` | `false` | Whether the agent uses your default model from **Settings → Models** instead of the four fields above. Skishes writes `true` for a new agent, unless you pick its own model. |
+| `contextWindow` | `null` | How many tokens the agent's model can hold, from 1,000 to 10,000,000, when the agent uses an OpenAI-compatible endpoint, such as a local model. Skishes uses it to decide when to summarize. Use `null` for the size from the endpoint's settings or its server. Other providers ignore it. It does not apply to a thread that was moved to another model. The agent's settings write it, and its own tools cannot change it. |
 | `network` | `true` | Whether commands that the agent runs can reach the network. Web search works either way. |
 | `builtInTools` | `{}` | The loop's own tools that are turned off for this agent: `{ "web": false, "shell": false, "files": false }`, each optional. `web` covers `web_search` and `web_fetch`, `shell` covers `terminal`, and `files` covers `read_file`, `write_file`, `patch`, and `search_files`. A missing key leaves that tool on. **Built-in tools** in the agent's **Tools** writes it, and only a signed-in person can change it. The agent's own tools cannot, so a model with weaker safeguards cannot turn its shell back on. An unknown key or a value other than `true` or `false` stops the agent with an error. |
 | `writableFolders` | `[]` | Extra folders that the agent may write to, as absolute paths or paths starting with `~/`. |
 | `readOnlyFolders` | `[]` | Extra folders that the agent may read but not change, written the same way. Only the host owner sets them, in this file. |
 | `hostAccess` | none | The host owner's permission for the agent to run commands directly on the host. **Settings → Access** writes it, with a `level` (`"ask"` or `"full"`), `protectSkishes`, and the `allowed` private places. By hand, `true` means full access, including Skishes' own data. The agent's tools cannot change it, and a new agent never starts with it. |
 | `taskPreauthorization` | none | The changes to its own scheduled tasks that the agent may make outside a chat without asking: `{ "pauseResume": true, "changeTime": true, "oneTime": true }`, each optional. The agent's **Tools → Scheduled tasks** writes it, and only a signed-in person can change it. See [When an agent changes its own tasks](automations.md#when-an-agent-changes-its-own-tasks). |
+| `notifications` | none | Whether the agent sends notifications to your devices. Without it, a private Skish sends none and any other agent does. The **Notifications** switch in the agent's settings writes it, and its own tools cannot change it. |
 | `skillPermission` | none | How much the agent may do with skills without asking: `"use"`, `"ask"`, `"own"`, or `"library"` (see [Skills](#skills)). Without it, the agent follows your choice in **Settings → Skills**. The agent's **Tools → Skills** writes it, and so does **Always allow** on an approval card. |
-| `locked` | none | `true` for a private Skish, whose conversations, memory, and instructions live in its encrypted `vault.bin` beside this file. Only Skishes sets it, when the person creates a private Skish, and no profile edit or tool can change it. A private Skish has no commands, file tools, or tools that reach other Skishes. See [Private Skishes](spec.md#private-skishes). |
+| `webPermission` | none | What the agent does before it opens a web address that it wrote itself, once the conversation has read outside content: `"ask"` shows a card, and `"allow"` opens it at once, also in scheduled runs. Without it, the agent follows your choice in **Settings → Defaults**. **Built-in tools** in the agent's **Tools** writes it, and so does **Always allow** on the card. |
+| `newWorkAllowed` | none | `true` lets an agent with **Manage other Skishes** save tasks, prompts, and instructions for your other agents without a card, in a chat that has read outside content. New or changed scripts, new access, new agents, its own tasks and instructions, and scheduled runs still ask. **Tools → Manage other Skishes** writes it, and so does **Always allow** on the card. The agent's own tools cannot change it. |
+| `locked` | none | `true` for a private Skish, whose conversations, memory, and instructions live in its encrypted `vault.bin` beside this file. Only Skishes sets it, when the person creates a private Skish, and no profile edit or tool can change it. A private Skish has no commands or tools that reach other Skishes. See [Private Skishes](spec.md#private-skishes). |
 | `memory` | `{ notesLimit: 2200, nudgeInterval: 1 }` | The character limit of the agent's **Skish notes** (`notes`) memory block, and how often (in person messages; `0` turns it off) Skishes reminds the agent to consider saving memory. In a voice call, the reminder also tells the agent not to say that it is saving. The **About you** (`profile`) block belongs to the person and all of their agents share it, so its limit (4,000 by default) is not here: it is one setting per person, in **About you** on the **You** page or with `skishes memory limits --profile`. An older `profileLimit` in this file is ignored. Editable on the agent's **Memory** page (open its settings, then **Memory**) or with `skishes memory limits`. |
 | `tools` | `{}` | Per-agent overrides for built-in Skishes tools (`attach_file`, `reactions`, `image_generation`, `memory`, `conversation_search`, `threads`, `scheduled_tasks`, `app_records`, `request_secret`, `ask_questions`, `integration_setup`, `self_profile`, `agent_messaging`, `manage_agents`, `gmail_read`, `gmail_write`, `calendar_read`, `calendar_write`). The `reactions` key covers `react`, which lets the agent respond to your message in the Skishes app with an emoji, sometimes in place of a short reply such as thanks. The `image_generation` key covers `image_generate`, which generates and edits images with `gpt-image-2` using the host's signed-in ChatGPT subscription and appears to models only when ChatGPT is signed in. The `scheduled_tasks` key covers `list_scheduled_tasks`, `save_scheduled_task`, which creates a task without a `taskId` and changes one with it, and `delete_scheduled_task`. Their changes apply at once in a chat with you and wait for your approval elsewhere, unless `taskPreauthorization` allows them. In a chat that read outside content, such as an email, a new task and a changed prompt or script wait too. Scripts and earlier conversations that call the older `create_scheduled_task` and `update_scheduled_task` names still reach `save_scheduled_task`, and the same holds for the `fleet_` tools. The `conversation_search` key covers two tools: `conversation_search`, which searches the agent's threads, and `read_thread`, which reads one of them. The `threads` key covers `start_thread`, which starts a new thread with you when you ask for one, sends the first message there, and gives you a link. It works only when the agent answers you in the Skishes app. The `self_profile` key covers `get_my_profile` and `update_my_profile`, which let an agent inspect and edit its own profile in chat (and propose profile edits for approval during scheduled runs). In chat, it still asks you before it turns on a tool or Internet for commands, and before it changes its instructions in a conversation that read outside content. The `agent_messaging` key covers `list_coworkers`, `start_group`, which starts a group chat when you ask for one, `suggest_group`, which offers you one, and `message_agent`, which lets an agent message your other agents directly, in one ongoing conversation with each (supporting quiet `SKISHES_NO_REPLY` replies, `deliver: "user"` to post the reply in your chat with the contacted agent, parallel calls, surfaced approval cards, proposal-only memory writes on the contacted agent, and a matching notice on the recipient agent's feed). The `manage_agents` key starts disabled; when enabled, it gives an agent cross-agent profile tools (`list_agents`, `get_agent`, `create_agent`, `update_agent`), cross-agent scheduled-task tools (`fleet_list_tasks`, `fleet_save_task`, `fleet_delete_task`), and read-only fleet audit tools (`fleet_list_threads`, `fleet_search_conversations`, `fleet_read_thread`, `fleet_usage_summary`, `fleet_get_memory`) for your other agents (excluding `writableFolders`, agent deletion, and granting `manage_agents`). The Gmail and Google Calendar tools also start disabled and need that service on the person's Google connection (see [Google Calendar](#google-calendar)). All other built-in tools start enabled. Set a key to `false` to restrict it, or use **Tools** on the agent's settings page. The rarely used tools, such as the profile, coworker, image, secret, connection, skill-editing, and agent-management tools, load on request: the model sees a one-line list of these groups and loads one when it needs it, which keeps each request smaller. |
 
@@ -191,6 +195,13 @@ scheduled run, an approval card expires at the sooner of 30 minutes or the task'
 scheduled time, and the run's report says what did not happen (see
 [Approvals in a scheduled run](automations.md#approvals-in-a-scheduled-run)).
 
+**Web addresses.** Once a conversation has read outside content, such as search results, the agent asks
+before it opens an address that you did not write and that it did not read. Such an address could carry
+something private to the site. A scheduled run skips it instead. To stop this, choose **Always allow** or
+**Allow for all Skishes** on the card. You can change it later under **Built-in tools** in the agent's
+**Tools**, or in **Settings → Defaults** for all of them. An allowed agent opens any address, so a web page
+or an email could trick it into sending something private in one.
+
 **Claude Subscription** requires Claude Code 2.1.337 or newer on the Skishes host. In
 **Settings → Providers**, press **Sign in**, sign in on the page that opens, and paste the code
 that it shows. You can also run `claude auth login` on the host as the user who runs Skishes.
@@ -223,7 +234,8 @@ An endpoint also has two optional settings under **Advanced**, which apply to ev
 - **Context window in tokens** tells Skishes how much the models can hold, so that it summarizes a
   long conversation in time. Set it when the server loads a model with less context than the model
   allows, or when the server does not report a size, as with Ollama. Leave it empty to use the size
-  that the server reports.
+  that the server reports. When the endpoint serves models of different sizes, set **Context window in
+  tokens** in a Skish's own settings instead, which wins over this one.
 - **Extra request parameters** is a JSON object that Skishes adds to every request, such as
   `{"temperature": 0.6, "top_p": 0.95}`. Servers accept different parameters. For example,
   `{"chat_template_kwargs": {"enable_thinking": false}}` turns off thinking in llama.cpp for models
@@ -238,14 +250,41 @@ first. A server that loads models on demand, such as llama-swap, can take a minu
 answer the first message, and Skishes waits for it. Skishes saves API keys on the host and uses
 them only for requests to that provider.
 
-Skishes uses Exa to search the web and read public pages. Skishes sends the search
-queries and page URLs to Exa. The tools work even when the agent's command sandbox is
-offline. The free service works without a key. To use your Exa plan's limits, save an
-API key as `exa.api_key` under **Settings → Secrets** in the host owner's account.
+Skishes searches the web and reads public pages with this computer, Exa, Firecrawl, or any mix of them. Exa and
+Firecrawl receive the search queries and page URLs of every Skish on the host, also of private ones. With this computer,
+the search engines and the websites receive them instead. The tools work even when the agent's command sandbox is
+offline. The host owner sets them up under **Settings → Web search**, after setting a password:
+
+- **This computer** is free and needs no account. Choose **Install**, and Skishes downloads and runs
+  [its own search server](deployment.md#web-search-on-this-computer), SearXNG, and reads pages itself. It needs Linux with
+  Podman.
+- **Exa** works without a key, but its free service has a low limit that the whole host shares. A
+  key gives the host the limits of your own Exa plan.
+- **Firecrawl** needs a key, or the address of your own Firecrawl server, such as
+  `http://127.0.0.1:3002`. Your own server reads only pages on the public internet, so an agent
+  cannot use it to reach your home network. See
+  [Firecrawl's guide](https://docs.firecrawl.dev/contributing/self-host). To search with your own
+  server, connect it to SearXNG (`SEARXNG_ENDPOINT`), because other search engines may block it.
+- **Ask in this order** sets which one Skishes asks first. When the first one fails, Skishes asks the
+  next. For pages, it passes on only those that the first one could not read. Skishes never contacts
+  one that you turn off there. Until you change the order, what you set up comes before Exa's free service.
+
+A card shows the last problem with an account or a server, such as a refused key, until a request
+works again. The same problem is in **Settings → Logs**, without the search or the address. The keys are in
+`auth/web-search.json`, where agents cannot name them. A key that you saved earlier as the secret `exa.api_key` moves
+there when Skishes starts.
+
+Some sites refuse programs, and then the Skish says that it could not read the page. **Reddit** is one of them. A Skish can
+still search it, for example with `site:reddit.com/r/selfhosted backups`, which finds threads with a short excerpt of
+each but not the whole discussion. To let it read whole discussions, [sign in to Reddit in its browser](#agent-computers).
 
 Attach a PNG, JPEG, WebP, or non-animated GIF in the composer to ask **ChatGPT**
 about the image itself. Each model request includes up to eight images and 20 MiB of image
-data, with newer uploads first. The original files stay in the conversation.
+data, with newer uploads first. The original files stay in the conversation. Skishes sends a
+smaller copy of an image that is too large for the provider, so you never have to shrink one.
+**Claude Subscription** has less room, because Claude Code takes at most 2 MiB for the whole
+conversation. Skishes keeps each image under 350 KB there, which leaves room for at least four large
+images in most chats. When a request is still too large, Skishes leaves out the oldest images and tells the agent.
 
 When the host is signed in to **ChatGPT**, agents that have **Image generation** enabled
 in **Tools** can create and edit images with `image_generate` using `gpt-image-2` on your
@@ -310,8 +349,22 @@ also needs network access and a model that supports tool calls.
 Ask the agent to use its computer to open a public website. When the browser starts,
 choose **Watch computer** in the conversation to follow along. You can close the view
 while the agent works. Turning Computer off stops its browser. The browser profile
-stays with the agent for future use. You can watch this version of the browser.
-Keyboard and mouse takeover are **Planned**.
+stays with the agent for future use.
+
+**To let the agent read a site that needs an account,** such as Reddit, sign in to it yourself. Choose
+**Open browser** on the Computer card, or **Take control** while you watch. Then use the page with
+your mouse and keyboard, or tap it on a phone and type in the field below it. **Back** also closes a window that a site opened.
+Choose **Give back control** when you are done.
+
+- **The agent cannot see or use the browser while you have control,** and Skishes never shows it what you typed. You also give
+  back control by closing the view, or when it has been gone for five minutes.
+- **From then on, the agent can read what your account can read.** It opens pages and links by itself, and some sites have links
+  that do something, such as signing out. It asks you before it presses a button or types, once or for the rest of the answer. After it has read a page, it
+  also asks before it opens an address of its own making.
+- **Use an account that you can afford to lose.** The browser tells sites that a program controls it, and Skishes does not hide that. A site
+  can refuse such a browser, ask you to prove that you are a person, or lock the account.
+- **Clear sign-ins** deletes the browser's sign-ins, history, and saved site data. The sign-ins are plain files on the host, also for a private
+  Skish, and backups include them only with `--include-credentials`.
 
 ## Examples
 
@@ -489,7 +542,7 @@ themselves. The agent can read files that you upload to the chat. A file that Sl
 such as one on Google Drive, is not read.
 
 Bot cards offer only **Approve** and **Reject**. **Always allow**, which lets an agent run an
-MCP tool, save memory, or change skills without asking, is in the web app, where an info icon
+MCP tool, open web addresses, save memory, or change skills without asking, is in the web app, where an info icon
 beside it shows what it would allow. The card for a new or changed skill does not hold the files, so
 it asks you to read them in Skishes first. See [Stop asking for a tool](mcp-servers.md#stop-asking-for-a-tool)
 and [Some changes can only be proposed](memory.md).
@@ -572,62 +625,75 @@ Skishes creates the `workspace/` folder the first time the agent runs. Changes t
 
 ### Private Skishes
 
-A private Skish keeps its chats, notes, and instructions in an encrypted file, and they open only
-with its own passcode. Private Skishes need sign-in, so first set a password on your You page. Without
-it, any program on the computer could read one while it is open. A private Skish starts with no
-connections, such as Gmail or MCP servers, and you turn on the ones that you want under **Tools** in its settings.
-To make one, turn on **Make this Skish private** in **New Skish** and press **Create
-private Skish**. If the Skish uses Claude Subscription, Skishes first warns you that it writes each
-conversation to temporary files on this host, outside the vault, while it answers. A short dialog
-then takes three steps:
+Your private space holds Skishes that nobody else should read. It keeps their chats, notes, and instructions
+encrypted, and one passcode opens all of them. To set it up, press the lock beside the Settings gear, or beside
+**+** on a phone. The lock shows for everyone, so it does not give away that you have a space.
+
+The space needs sign-in, so first set a password on your You page. Without it, any program on the
+computer could read the space while it is open. The setup takes three steps:
 
 1. **Passcode:** 6 characters or more, typed twice. The meter shows how strong it is. A passcode
    of 12 characters or four words is much stronger than a short one, and Skishes warns you when
    yours is weak.
 2. **Recovery key:** save it somewhere safe, such as a password manager. Skishes shows it only
-   once. It can set a new passcode for that Skish, and nothing else can.
-3. **Face ID, Touch ID, or Windows Hello,** named for your device: turn it on to open the Skish
+   once. It can set a new passcode, and nothing else can. If you lose both, nothing in the space can be recovered.
+3. **Face ID, Touch ID, or Windows Hello,** named for your device: turn it on to open the space
    without typing, or skip it. It needs HTTPS, or `localhost` on the host's own computer, and
    the step says so when the page cannot use it.
 
-Later, open the Skish's settings and press **Manage** under **Private Skish** to change its
-passcode (with the current one or the recovery key), make a new recovery key, which replaces the
-old one, add this device's unlock, or remove a passkey. When the Skish has a passkey, its lock
-screen asks for the passkey first, and **Use the passcode instead** shows the passcode box.
+**In the space,** the sidebar shows only the Skishes there, and the lock turns to the app's accent color and says
+**Lock**. On a phone, it is at the top of the list and of each Skish's pages. **+** makes a
+new private Skish. Press **Lock** to go back. That locks the space everywhere, and so does opening another Skish, or
+loading Skishes at any other page, such as in a new tab. It also locks after 5 minutes without use, after a minute
+with the page hidden, at sign-out, and when the host restarts. Each browser session unlocks it on its own.
 
-Each browser session unlocks it on its own. It locks again after 5 minutes without use, after a
-minute with the page hidden, at sign-out, when the host restarts, or when you press the lock in its
-header or choose **Lock** in its ⋯ menu in the sidebar, which locks it everywhere. While it is
-locked, that menu has **Unlock**, which opens its passcode screen. The sidebar shows only its name,
-with a closed lock on its avatar while it is locked and an open one while you have it unlocked.
-While it is locked, its pages show the passcode screen. For now, a private Skish cannot use files,
-commands, attachments, skills, or other Skishes, and it cannot have a Discord or Slack bot.
+While the space is locked, the sidebar, Search, and the lock screen name none of its Skishes. Settings and
+your You page still list them.
 
-To make a Skish that you already have private, open its settings and press **Make private** under
-**Private Skish**. This turns off its connections, and the page names them. Skishes first lists what stops it (files in its workspace, pages, a
+**To change the lock,** open the space, press the Settings gear, and choose **Lock settings**. There
+you can change the passcode (with the current one or the recovery key), make a new recovery key, which replaces the
+old one, add this device's unlock, or remove a passkey.
+**Remove the private space** moves every Skish out as plain text and deletes the passcode. If you forget the passcode, press
+**Forgot the passcode?** on the lock screen and use the recovery key.
+
+**Files:** a private Skish has its own workspace, where it can write, edit, move, and delete text files and folders, such as a journal with a file for each day. They are encrypted with
+its chats. Open its settings and press **Browse** under **Artifacts** to read, download, or delete them. A deleted
+file is gone for good. The workspace holds up to 20 MB.
+
+For now, a private Skish cannot use commands, attachments, skills, or other Skishes, and it cannot have a
+Discord or Slack bot. It starts with no connections, such as Gmail or MCP servers, and you turn on the ones that you
+want under **Tools** in its settings. If it uses Claude Subscription, Skishes warns you that it writes each
+conversation to temporary files on this host, outside the vault, while it answers.
+
+**To move in a Skish that you already have,** open its settings and press **Move in** under **Private space**. This
+turns off its connections, and the page names them. Skishes first lists what stops it (links in its workspace, pages, a
 Discord or Slack bot, or script tasks) and what other Skishes already read (its chats with them,
-its groups, and the About you entries that it saved), with a **Delete** button for each. This
-moves its chats, notes, tasks, and instructions into the vault, deletes its attachments, takes it
+its groups, and the About you entries that it saved), with a **Delete** button for each. Moving in
+encrypts its chats, notes, files, tasks, and instructions, deletes its attachments, takes it
 out of its groups, and removes its plain copy from `skishes.db` and from the update backups.
-Copies that Skishes did not make, such as Time Machine, still hold plain text. **Make <name>
-private** then opens the same three steps. **Make not private**, under **Manage** in the same place,
-removes the passcode for good. It asks for the passcode and moves everything back as plain text.
+Copies that Skishes did not make, such as Time Machine, still hold plain text. So does its home folder, where
+commands keep packages and caches, and Skishes shows its path when it has files. **Move out**, in the same place,
+moves everything back as plain text.
+
+A private Skish from before the private space, with a passcode of its own, is deleted when this version of Skishes
+first starts. Its encrypted folder goes to the trash, but its key is gone.
 
 Skishes never sends a private Skish's messages to the title model, so its threads keep the start of
 their first message as their title.
 
 Other Skishes cannot see a private Skish at all, even while you have it open: they cannot list it,
-message it, or search it. Notifications from it say only "A private Skish sent a message". In the
+message it, or search it. It sends no notifications until you turn them on in its settings, and then
+they say only "You have a new message". In the
 CLI, `skishes ask --agent <id>` and `skishes chat --agent <id>` ask for the passcode.
 
 A private Skish's scheduled tasks wait while it is locked. Turn on **Run scheduled tasks while
-locked** in its **Scheduled tasks** settings to keep it open on the host from your first unlock
+locked** in its **Scheduled tasks** settings to keep it open on the host from the space's first unlock
 until the host restarts, so that a nightly journal prompt runs on time. Each browser still needs
 the passcode. A private Skish cannot have a script task. See [Private Skishes](spec.md#private-skishes) for what the lock
 protects against.
 
 **Deleting an agent** deletes its conversations and scheduled tasks, including their saved model context, and moves its folder, with its workspace, to `~/.skishes/trash/agents/`.
-Any agent can be deleted. A private Skish must be unlocked first, and its vault goes to the trash
+Any agent can be deleted. A private Skish needs the open space first, and its vault goes to the trash
 still encrypted. Deleting a person's last agent opens the first-run walkthrough
 again.
 

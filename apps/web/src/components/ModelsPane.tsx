@@ -2,7 +2,6 @@ import type { AgentModelInput, AgentSummary } from "@skishes/protocol";
 import { useRef, useState } from "react";
 import { saveAgentModels, setDefaultModel, useDefaultModel, useHarnesses, useStore } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
-import { LockedAvatar } from "./LockedAvatar.tsx";
 import { LockedProviderTip } from "./LockedProviderNote.tsx";
 import { AgentModelPicker, ModelPickerField } from "./ModelPicker.tsx";
 
@@ -57,7 +56,7 @@ export function ModelsPane() {
               {followers.slice(0, 8).map((agent) => <AgentAvatar key={agent.id} agent={agent} size={24} state="idle" />)}
             </span>
           )}
-          <p className="field-note">{followersText(followers.length, agents.length)}</p>
+          {agents.length > 0 && <p className="field-note">{followersText(followers.length, agents.length)}</p>}
         </div>
       </section>
 
@@ -81,7 +80,7 @@ export function ModelsPane() {
             {rows.map((agent) => <SkishModel key={agent.id} agent={agent} defaultHarness={value.harness} onChanged={() => setMoved([])} />)}
           </ul>
           <p className="field-note">
-            Feeds and new threads switch from the next message. Open threads keep their model.
+            Open threads keep their model.
           </p>
         </section>
       )}
@@ -90,9 +89,7 @@ export function ModelsPane() {
 }
 
 function followersText(followers: number, all: number): string {
-  if (followers === 0) return all === 0 ? "New Skishes will use it." : "No Skish uses it yet. New ones will.";
-  if (followers === all) return all === 1 ? "Your Skish uses it, and new ones will too." : `All ${all} Skishes use it, and new ones will too.`;
-  return `${followers} of ${all} Skishes ${followers === 1 ? "uses" : "use"} it, and new ones will too.`;
+  return `Used by ${followers} of ${all} ${all === 1 ? "Skish" : "Skishes"}`;
 }
 
 function SkishModel({ agent, defaultHarness, onChanged }: { agent: AgentSummary; defaultHarness: string; onChanged: () => void }) {
@@ -111,8 +108,8 @@ function SkishModel({ agent, defaultHarness, onChanged }: { agent: AgentSummary;
 
   return (
     <li className="models-row">
-      <LockedAvatar agent={agent} size={30} state="idle" />
-      <span className="models-name">{agent.name}</span>
+      <AgentAvatar agent={agent} size={30} className="agent-avatar" state="idle" />
+      <span className="models-name">{agent.name}{agent.locked && <span className="settled-tag">Private</span>}</span>
       <LockedProviderTip agent={agent} harness={value.followsDefaultModel ? defaultHarness : value.harness} />
       <AgentModelPicker
         value={value}

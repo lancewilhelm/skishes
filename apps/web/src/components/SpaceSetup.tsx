@@ -1,54 +1,42 @@
-import type { AgentAvatar as Avatar } from "@skishes/protocol";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { accentScope } from "../accent.ts";
 import { useDialogEscape } from "../dialog-escape.ts";
 import { deviceUnlock, passkeySupport } from "../passkey.ts";
-import { addPasskey } from "../store.ts";
-import { AgentAvatar } from "./AgentAvatar.tsx";
+import { addPasskey, createPrivateSpace, useAuth } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { newPasscodeProblem, PasscodeInput } from "./PasscodeInput.tsx";
+import { PrivateNeedsSignIn } from "./PrivateNeedsSignIn.tsx";
 
 type Step = "passcode" | "recovery" | "unlock";
 type Support = Awaited<ReturnType<typeof passkeySupport>>;
 
-/** What locking returns: the private Skish and its recovery key, or an error message. */
-export type LockOutcome = { agentId: string; recoveryKey: string } | string;
-
 /**
- * The dialog that locks a Skish, from New Skish or from its **Private Skish** card, in three steps:
- * its passcode with the strength meter, its recovery key, which Skishes shows once, and this
- * device's own unlock, such as Touch ID. The Skish is locked when the first step ends, so the
- * dialog can be closed only before then or at the end.
+ * The dialog that makes the private space, in three steps: its passcode with the strength meter, its
+ * recovery key, which Skishes shows once, and this device's own unlock, such as Touch ID. The space
+ * exists when the first step ends, so the dialog can be closed only before then or at the end.
  */
-export function LockDialog(props: {
-  agent: { id: string; name: string; avatar: Avatar };
-  /** Locks the Skish with the passcode. */
-  lock: (passcode: string) => Promise<LockOutcome>;
-  /** Called before the lock with null, and after it with the Skish's ID. */
-  onClose: (agentId: string | null) => void;
-}) {
+export function SpaceSetup({ onClose }: { onClose: (made: boolean) => void }) {
+  const signInOff = useAuth()?.authRequired === false;
   const dialog = useRef<HTMLDialogElement>(null);
   const [step, setStep] = useState<Step>("passcode");
   const [passcode, setPasscode] = useState("");
   const [again, setAgain] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [locked, setLocked] = useState<{ agentId: string; recoveryKey: string } | null>(null);
+  const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [copied, setCopied] = useState(false);
   const [support, setSupport] = useState<Support | null>(null);
   const unlock = deviceUnlock();
-  const name = props.agent.name;
 
   useEffect(() => {
     dialog.current?.showModal();
     void passkeySupport().then(setSupport, () => setSupport("browser"));
   }, []);
 
-  const close = () => props.onClose(locked?.agentId ?? null);
+  const close = () => onClose(recoveryKey !== null);
 
-  // Escape closes the dialog only before the lock, so that the recovery key is always seen.
+  // Escape closes the dialog only before the space exists, so that the recovery key is always seen.
   useDialogEscape(() => {
     if (step === "passcode" && !busy) close();
   });
@@ -59,19 +47,18 @@ export function LockDialog(props: {
     if (problem) return setError(problem);
     setBusy(true);
     setError(null);
-    const outcome = await props.lock(passcode);
+    const made = await createPrivateSpace(passcode);
     setBusy(false);
-    if (typeof outcome === "string") return setError(outcome);
+    if ("error" in made) return setError(made.error);
     setAgain("");
-    setLocked(outcome);
+    setRecoveryKey(made.recoveryKey);
     setStep("recovery");
   };
 
   const addThisDevice = async () => {
-    if (!locked) return;
     setBusy(true);
     setError(null);
-    const failure = await addPasskey(locked.agentId, passcode, unlock.label);
+    const failure = await addPasskey(passcode, unlock.label);
     setBusy(false);
     if (!failure) return close();
     // A browser that does not say whether it has PRF finds out here.
@@ -79,19 +66,23 @@ export function LockDialog(props: {
     else setError(failure);
   };
 
-  // The dialog has its own form, and New Skish is a form too, so it renders at the end of the page.
   return createPortal(
     <dialog
       ref={dialog}
       className="lock-dialog"
-      {...accentScope(props.agent.avatar)}
       aria-labelledby="lock-dialog-title"
       onCancel={(event) => event.preventDefault()}
     >
       <div className="lock-dialog-head">
-        <AgentAvatar agent={props.agent} size={28} className="agent-avatar" />
-        <h2 id="lock-dialog-title">Make {name} private</h2>
+        <span className="private-space-icon"><Icon name="lock" size={16} /></span>
+        <h2 id="lock-dialog-title">Set up your private space</h2>
       </div>
+      {signInOff ? (
+        <div className="lock-dialog-body">
+          <PrivateNeedsSignIn onLeave={close} />
+          <div className="proposal-actions"><button type="button" className="button" autoFocus onClick={close}>Close</button></div>
+        </div>
+      ) : <>
       <ol className="lock-steps" aria-label="Steps">
         {(["passcode", "recovery", "unlock"] as const).map((each, index) => {
           const order = ["passcode", "recovery", "unlock"].indexOf(step);
@@ -107,8 +98,8 @@ export function LockDialog(props: {
       {step === "passcode" && (
         <form className="lock-dialog-body" onSubmit={(event) => void submit(event)}>
           <p className="field-note">
-            {name}'s chats, notes, and instructions open only with this passcode. It is separate from your account password,
-            and nobody can reset it for you.
+            Skishes in your private space are encrypted, and they stay out of sight until you unlock it. One passcode opens
+            all of them. It is separate from your account password, and nobody can reset it for you.
           </p>
           <PasscodeInput label="Passcode" value={passcode} again={again} disabled={busy} autoFocus
             onValue={(value) => { setPasscode(value); setError(null); }} onAgain={(value) => { setAgain(value); setError(null); }} />
@@ -120,13 +111,13 @@ export function LockDialog(props: {
         </form>
       )}
 
-      {step === "recovery" && locked && (
+      {step === "recovery" && recoveryKey && (
         <div className="lock-dialog-body">
           <p className="field-note">
-            Save {name}'s recovery key somewhere safe, such as a password manager. It sets a new passcode if you forget it.
-            Skishes shows it only now. If you lose both, {name}'s chats cannot be recovered.
+            Save this recovery key somewhere safe, such as a password manager. It sets a new passcode if you forget yours.
+            Skishes shows it only now. If you lose both, nothing in the space can be recovered.
           </p>
-          <code className="recovery-key" aria-label="Recovery key">{locked.recoveryKey}</code>
+          <code className="recovery-key" aria-label="Recovery key">{recoveryKey}</code>
           <label className="lock-saved">
             <input type="checkbox" checked={saved} autoFocus onChange={(event) => setSaved(event.target.checked)} />
             I saved it somewhere safe
@@ -135,7 +126,7 @@ export function LockDialog(props: {
             <button
               type="button"
               className="button proposal-btn"
-              onClick={() => void navigator.clipboard.writeText(locked.recoveryKey).then(() => setCopied(true), () => {})}
+              onClick={() => void navigator.clipboard.writeText(recoveryKey).then(() => setCopied(true), () => {})}
             >
               <Icon name={copied ? "check" : "copy"} size={15} />
               {copied ? "Copied" : "Copy"}
@@ -147,7 +138,7 @@ export function LockDialog(props: {
 
       {step === "unlock" && (
         <div className="lock-dialog-body">
-          <UnlockStep name={name} support={support} unlock={unlock} />
+          <UnlockStep support={support} unlock={unlock} />
           {error && <p className="field-note error" role="alert">{error}</p>}
           <div className="proposal-actions">
             {(support === "ready" || support === "device") && (
@@ -162,21 +153,22 @@ export function LockDialog(props: {
           </div>
         </div>
       )}
+      </>}
     </dialog>,
     document.body,
   );
 }
 
 /** The third step's words, which name this device's unlock or say why it cannot be used here. */
-function UnlockStep({ name, support, unlock }: { name: string; support: Support | null; unlock: ReturnType<typeof deviceUnlock> }) {
-  const passcodeStill = `The passcode still opens ${name} on every device. You can add another device later in ${name}'s settings.`;
+function UnlockStep({ support, unlock }: { support: Support | null; unlock: ReturnType<typeof deviceUnlock> }) {
+  const passcodeStill = "The passcode still opens it on every device. You can add another device later in the space's lock settings.";
   if (support === null) return <p className="field-note">Checking what this device can use…</p>;
   if (support === "address") {
     return (
       <>
         <p className="lock-question">Face ID and Touch ID need Skishes' HTTPS address.</p>
         <p className="field-note">
-          This page is open at {location.host}. To add one, open {name}'s settings from the HTTPS address later. The passcode
+          This page is open at {location.host}. To add one, open the space's lock settings from the HTTPS address later. The passcode
           works here now.
         </p>
       </>
@@ -185,7 +177,7 @@ function UnlockStep({ name, support, unlock }: { name: string; support: Support 
   if (support === "browser") {
     return (
       <>
-        <p className="lock-question">This browser cannot open a private Skish with a passkey.</p>
+        <p className="lock-question">This browser cannot open the private space with a passkey.</p>
         <p className="field-note">Safari, Chrome, Edge, and Firefox 135 or later can. The passcode works in every browser.</p>
       </>
     );
@@ -200,7 +192,7 @@ function UnlockStep({ name, support, unlock }: { name: string; support: Support 
   }
   return (
     <>
-      <p className="lock-question">Open {name} with {unlock.name} on {unlock.device}?</p>
+      <p className="lock-question">Open your private space with {unlock.name} on {unlock.device}?</p>
       <p className="field-note">{passcodeStill}</p>
     </>
   );

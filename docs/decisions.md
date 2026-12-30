@@ -16,11 +16,223 @@ far each person has read each thread, and shows what arrived since.**
   conversation. When something arrives while they are scrolled up, a button counts it and leads there.
 - **The row has a dot and not a number.** We compared a dot, a count, and a group of agents with news at the top.
   Counts made the agents read like an inbox, and the group moved rows out of the order that the person pinned.
-- **The host keeps the read position** (`threads.read_at`, schema 56), so reading on a phone clears the dot on a
+- **The host keeps the read position** (`threads.read_at`, schema 58), so reading on a phone clears the dot on a
   computer. Writing in a thread also reads it, from any app, and so does an answer that the CLI printed.
 - **Some threads never count.** A run or a thread between agents has a card in the feed that stands for it, until
   the person writes in it. A Discord or Slack thread has its answers there.
 - What was there before the update counts as read, so that every agent does not light up at once.
+
+## 2026-12-29. The settings can install the packages for Skish computers with the owner's password
+
+**When `sudo` needs a password, Settings → Host features asks for it, so that nobody has to open a terminal.** The install
+button could only work before on a host where `sudo` asks for nothing.
+
+- **The password is used once.** Skishes gives it to `sudo` through standard input and never saves it. `sudo -k` forgets it at
+  once, because an agent with host access could otherwise use `sudo` for some minutes.
+- **Only for the fixed list of packages.** The request holds nothing but the password, so it cannot run another command.
+- **Polkit's own window lost.** It opens only on the host's screen, so it does not help from a phone or on a server without a screen.
+
+## 2026-12-29. The person can let an agent give their other Skishes new work without asking
+
+**The card for a task, a prompt, or instructions that an agent writes for another Skish after it read outside content
+now offers Always allow, for the agent that asked.** An agent that manages the others showed ten cards in one
+afternoon, and nine of them had no way to stop the next one.
+
+- **Scripts and new access still ask.** A script runs commands with nobody there, and a new tool or network access gives a
+  Skish more reach. New Skishes ask too, because they come with tools and network access of their own.
+- **It does not cover the agent's own tasks and instructions,** so outside content cannot use the choice to
+  rewrite the agent that holds it.
+- **It covers chats only.** A scheduled run, or a turn that another agent started, asks as before.
+- **The cost:** an email or a web page could trick an allowed agent into planting instructions in another Skish. The
+  card and the settings say so, and asking stays the default. The agent's tools cannot set the choice.
+- **It has no choice for all Skishes,** because few agents manage others.
+
+## 2026-12-29. A person can sign in to sites in their Skish's browser
+
+**Take control in the live view of a Skish's browser lets the person use it with their own mouse and keyboard. The Skish can then read
+what their account can read, and asks before it presses a button or types.** Reddit led to this. It closed its feeds and its open
+API, and it shows signed-out programs a check for people.
+
+- **The person signs in, not the Skish.** The Skish never gets the password, and it cannot see the browser until it gets control back.
+  A saved password that the Skish fills in lost, because a page could trick the Skish into typing it somewhere else.
+- **Approval on every site, not only after a sign-in.** Skishes cannot tell reliably whether a site has an account signed in, and a rule
+  that depends on it would fail silently.
+- **Links are free, because Skishes opens their address instead of clicking.** Reading a site would otherwise need a card for each page.
+  A site can still have a link that does something, such as signing out. We accept that.
+- **Skishes does not hide that a program controls the browser.** Hiding it would help against some checks, but it would trick the
+  site. Reddit's sign-in page opened in this browser on 2026-12-29, sometimes after a check that the person has to answer. Nobody has yet tried reading Reddit with an account.
+- **Xvfb runs without GLX.** On a host with an NVIDIA card, its driver crashed Xvfb inside the sandbox.
+
+## 2026-12-29. Skishes can search the web and read pages from its own computer
+
+**On a Linux host, the owner can install SearXNG from Settings → Web search. Skishes runs it in Podman for searches and reads
+pages itself. Exa and Firecrawl stay as choices.**
+
+- **SearXNG and our own reader, not a Firecrawl server.** We first built an installer for Firecrawl. It needed six containers,
+  3.5 GB of disk space, and 1.2 GB of memory, and SearXNG did its searches anyway. SearXNG alone takes about 300 MB and 120 MB.
+- **A plain request first, a browser second.** Most of the 12 pages in our trial needed only a request. A page with little
+  text, or one that refuses the request, opens in the Chromium that Agent computers already use, once, with an empty profile.
+- **Two dependencies, `defuddle` and `linkedom`.** They find the main text of a page and turn it into Markdown without a browser.
+  They run in a process of their own, which Skishes can stop when a page is too much for them.
+- **Four engines: Bing, DuckDuckGo, Mojeek, and Yahoo.** SearXNG turns most engines off by default, which left only DuckDuckGo, and
+  it asked for a CAPTCHA after about four searches. With four, each of 30 searches in a row had results, although DuckDuckGo
+  and later Mojeek blocked us.
+- **Podman without administrator access, not Docker.** Membership of Docker's group is as good as root.
+- **Neither part can reach the home network.** The pod's first container replaces its routes, so that only public addresses are left,
+  and nothing starts if that fails. The reader checks each address and each redirect.
+- **A fixed version.** The image is named by digest in `searxng-pod.ts`. Only Install and Update download it, so the server
+  adds no update check of its own.
+- **It lives as long as Skishes.** It keeps no data, so each start is a new pod with a new port and secret, and a restart
+  after a crash replaces whatever is left.
+- **Reddit is still closed.** It shows our browser a check for people. Searches with `site:reddit.com` find threads with short
+  excerpts, so the error tells the Skish to do that. Skishes does not try to get past the check.
+
+## 2026-12-29. A private Skish keeps its files in its vault
+
+**A private Skish can create, read, change, and search files, such as a journal. The files are rows of its encrypted
+vault, and they are never on disk as plain text.** Until now it could not use files at all, because its file tools wrote to a folder.
+
+- **The vault already had what files need:** encryption, the lock, saving, and backups. One encrypted file for each
+  document lost, because it needs its own key handling, and its names, sizes, and dates would show in the folder.
+- **No commands.** A command needs plain files on disk. A folder in memory (tmpfs) that commands could use would work only on Linux,
+  and it can still reach the disk through swap.
+- **20 MB for each Skish.** The host encrypts the whole vault when it saves, at most once a second. On the owner's
+  computer that took about 6 ms with 1 MB of files and 55 ms with 20 MB. Years of daily writing fit in it, but photos do not.
+- **Workspace files move in and out with the Skish.** Files no longer stop a move, but a link in the workspace does.
+- **The Skish manages its own workspace.** It also has `delete_file` and `move_file`, because it has no shell for `rm` and `mv`. Other
+  Skishes do not get them. There is no trash, so deleting a folder needs `recursive`, a move never replaces anything, and
+  the workspace cannot be deleted at once.
+- **Attachments still wait.** They can be 25 MB each, so they do not belong in the vault's database.
+- **Its HTML files always open sealed,** because a page that can move its own frame could take the text along in an address.
+
+## 2026-12-27. Search on a phone is an icon in the top bar
+
+**The phone's list no longer has a bar at the bottom. Search is an icon at the top that opens a field across the top
+bar, and All pages moved up beside it.** The search field sat at the bottom of the screen, where a chat has its
+message box, and people took it for one.
+
+- **The bottom of the screen now only means "write a message".** An icon at the bottom that opened the field in place
+  lost, because the open field would still have been where the message box goes.
+- **A field at the head of the list also lost.** It was easy to notice, but it pushed the list down, scrolled out
+  of reach, and was still a text box on the first screen.
+- **The cost is a longer reach for the thumb,** and five icons in the top bar.
+- **In the private space, the lock stays beside the open field,** because it is the way out.
+
+## 2026-12-27. Web search has a second provider, and a failed search says why
+
+**The host owner sets up Exa and Firecrawl under Settings → Web search, and Skishes asks the next one when
+one fails.** Searches failed with "Exa could not complete the web request" when the host had used up Exa's free
+limit. Exa sends that limit as a successful response with an error inside, and Skishes had discarded the text.
+
+- **An error names its cause:** the limit, a refused key, no credits, or a site that the provider cannot read. When only
+  Exa's free service is left, it also tells the agent to point the person to the setting instead of trying again.
+- **Fallback is per page.** Exa can read some pages of a request and not others, so only the others go on.
+- **The order is also the list of who is contacted.** "Only Firecrawl" exists because someone with their own server may
+  not want searches to leave for Exa. Until the owner chooses, their own accounts come before the free service.
+- **Firecrawl can be the owner's own server.** That server is inside the home network, so Skishes first checks that a
+  page's address is public. Pages read through Firecrawl's service are not stored in its shared cache.
+  The open-source server has no such cache, and it refuses the option.
+- **A Firecrawl server needs SearXNG to search.** Without it, DuckDuckGo blocked every trial search, and Firecrawl reported
+  success with no results. Skishes therefore treats an empty search from an own server as a failure and asks the next provider.
+- **The keys left Settings → Secrets,** where a person had to know the name `exa.api_key` and where agents can list names.
+- **This does not reliably open Reddit.** Reddit refused Exa, plain requests, and a clean headless browser. In a trial of a
+  Firecrawl server on 2026-12-29, it answered most page loads and then blocked one.
+
+## 2026-12-27. A Skish can have its own context window, and small local models are summarized in time
+
+**A Skish that uses an endpoint has an optional context window in its settings, beside its model. Skishes also reads the size from
+llama.cpp, recognizes when llama.cpp or LM Studio runs out of context, and fits a feed's summary to the window.**
+A conversation that outgrew a llama.cpp server failed with its error, because Skishes did not know the wording.
+
+- **Empty means the default,** which is the endpoint's own setting, then the size that the server reports.
+- **The Skish's number wins,** because one endpoint can serve models of different sizes.
+- **It is only for endpoints.** The other providers' limits are not the person's to set. The field is hidden there, and a
+  number that was set earlier does nothing until the Skish goes back to an endpoint.
+- **It goes with the Skish's model.** A thread that was moved to another model uses that model's window.
+- **Only a person sets it.** The Skish's own tools cannot, because a wrong number makes it lose older messages early.
+- **Regular threads still wait for the overflow error.** A server that cuts the start of a conversation without
+  an error is not noticed there.
+
+## 2026-12-27. Settings explain themselves with labels, not descriptions
+
+**Most descriptions in Settings, on the You page, and in a Skish's settings are gone.** This replaces the
+sentence under each section's name from 2026-12-20. Nearly every control had a sentence or a paragraph under it,
+which made simple pages long and hid the few notes that matter.
+
+- **A note has to earn its place.** It stays, as one short sentence, only for a risk or a cost that the label cannot
+  show, for something that blocks the setting and how to fix it, or for a value that a person could not guess.
+- **We changed labels that relied on their description.** For example, "Compact long feeds" is now "Summarize
+  older messages for the model", and "Completed replies" is now "Answers that finish while you are away".
+- **The safeguards stay.** Saving memory without asking, always allowing web addresses, MCP tools that run without
+  asking, commands on the host, thread titles, and website icons still name their risk. The popups beside
+  **Always allow** buttons in chat did not change.
+- **Setup of the private space keeps its text,** because a lost passcode or recovery key cannot be undone.
+
+## 2026-12-25. A failed answer says why it was empty, and the person can retry it
+
+**An error under the newest answer now has a Retry button. An empty reply names what the model sent instead.**
+A local model server returned three empty replies in a row. The error said only that, and the way on was to
+type "Try again."
+
+- **Retry goes on, and does not start over.** The session keeps the person's message and every step that ran.
+  The agent gets a note that asks it to go on and not repeat a step that sends, changes, or deletes something.
+  This relies on the model, as a typed "Try again." did.
+- **The failed answer stays above the new one,** because its steps may have changed something.
+- **It is only for the newest answer in a feed, a thread, or a bot's conversation.** Groups, scheduled runs, and
+  conversations between agents have their own rules for who goes next.
+- **The error names thinking without an answer, the finish reason, and the output tokens.** Local servers send
+  thinking in `reasoning_content` or `reasoning`, which Skishes only notices and does not keep. We did not add a parser for tool calls that
+  a server leaks as text, because the right fix is in that server's template.
+
+## 2026-12-24. One private space with one lock replaces a lock on each Skish
+
+**A person's private Skishes now live in one private space. One passcode, recovery key, and set of passkeys
+opens all of them, and none of them shows until then.**
+
+- **One lock is less work and hides more.** With a lock on each Skish, the sidebar named each one, and each had its own
+  passcode and recovery key to keep. The cost is that one leaked passcode opens every private Skish of that person.
+- **The way in shows for everyone.** The lock button is there before a person has a space, so it does not
+  give away that somebody has one. The lock screen names no Skish.
+- **One control says where you are, and it is the way out.** The lock button turns to the app's accent color and says **Lock**.
+  We tried a tint over the whole app, and then a card on top of the list with a mark on each page. Both were too busy.
+  The cost is a quieter sign on a desktop, low in the corner, and one more press to open Settings while the space is open.
+  We compared a separate window, a separate page, and this swap of the sidebar, and the swap is the least to learn.
+- **Leaving locks it.** Nobody has to remember a second step. Loading the app outside the space counts as leaving, because the
+  lock would otherwise open the space again without a passcode. The cost is that a new tab locks the space in the first one.
+- **Older private Skishes are deleted, not moved over.** Skishes had two users and no private Skish that they wanted to keep, so an
+  import would have been code that nobody ran twice.
+- **Notifications are a switch on each Skish,** on by default and off for a private one. From a private Skish, one says
+  only "You have a new message", so that a locked phone does not say that a private Skish exists.
+
+## 2026-12-26. The host shrinks large images before it sends them to a model
+
+**A 5 MB screenshot made every answer in a chat fail on Claude Subscription.** Claude Code refuses a settings
+file over 2 MiB, which is how Skishes passes it the conversation. The image stayed in the history, so later
+messages without an image failed too, and the error did not give Claude Code's reason.
+
+- **The host makes the smaller copy, not the person.** It uses the image support that is built into Bun, so
+  there is no new dependency. The chat keeps the original, and the copy exists only in memory during the turn.
+- **Copies are WebP at up to 2,576 pixels for Claude.** Anthropic scales larger images down to that size itself.
+  WebP keeps transparency, which JPEG loses. An image that is small enough goes out unchanged.
+- **The oldest images make way first, and then earlier messages are summarized.** One image or a long
+  chat can no longer block a conversation. The cost is that a request with many
+  detailed images can lose the oldest ones.
+
+## 2026-12-24. The person can let an agent open any web address without asking
+
+**The card for a web address that an agent wrote itself now offers Always allow, for that agent, and Allow
+for all Skishes.** The card arrived a day earlier. In a news report it came back for one page after another,
+and a scheduled run skips such pages without asking.
+
+- **The choice covers every address, not one site.** An agent that does research opens new sites all the time,
+  so a list of sites would keep asking. The cost is that a page or an email could trick an allowed agent into
+  sending something private in an address. The card and the settings say so, and asking stays the default.
+- **It covers scheduled runs too.** They cannot show the card, so otherwise the choice would not help a report.
+- **One answer settles the cards that already wait** for the agents that it covers, because an agent often
+  opens several pages at once.
+- **It works like the choice for skills.** An agent's own `webPermission` wins over the person's, and the
+  agent's tools cannot set either one.
+
 ## 2026-12-23. An agent asks before it opens an address of its own making, and outside content keeps its mark
 
 **A security review found that a web page or an email could make an agent send private data out in a web

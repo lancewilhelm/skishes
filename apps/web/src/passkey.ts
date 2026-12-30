@@ -1,7 +1,7 @@
 import type { PasskeySummary } from "@skishes/protocol";
 
 /**
- * Passkeys that open private Skishes, such as Face ID or Touch ID. The browser's PRF extension
+ * Passkeys that open the private space, such as Face ID or Touch ID. The browser's PRF extension
  * gives a secret for each credential and salt, which the host uses in place of the passcode to
  * unwrap the person's private key. The host never stores the secret.
  */
@@ -16,7 +16,7 @@ function pageAllowsPasskeys(): boolean {
 }
 
 /**
- * Whether a passkey can open a private Skish from this page: `ready`; `address` when the page is at
+ * Whether a passkey can open the private space from this page: `ready`; `address` when the page is at
  * an IP address or over HTTP; `browser` when the browser has no WebAuthn or says that it lacks the
  * PRF extension; or `device` when the device has no built-in unlock, so only a phone or a security
  * key can be used. A browser that does not say whether it has PRF finds out when the passkey is made.
@@ -41,11 +41,11 @@ export interface DeviceUnlock {
   step: string;
   /** The device, such as "this Mac". */
   device: string;
-  /** The passkey's label in the Skish's settings. */
+  /** The passkey's label in the space's lock settings. */
   label: string;
   /** The button that adds it. */
   button: string;
-  /** The lock screen's button that opens a Skish with it. */
+  /** The lock screen's button that opens the space with it. */
   unlock: string;
 }
 
@@ -83,7 +83,7 @@ export async function createPasskey(userName: string): Promise<{ credentialId: s
   })) as PublicKeyCredential | null;
   if (!credential) throw new Error("No passkey was made.");
   const prf = (credential.getClientExtensionResults() as { prf?: { enabled?: boolean; results?: { first?: BufferSource } } }).prf;
-  if (prf?.enabled === false) throw new Error("This passkey cannot open private Skishes, because it does not support the PRF extension.");
+  if (prf?.enabled === false) throw new Error("This passkey cannot open your private space, because it does not support the PRF extension.");
   const credentialId = toBase64Url(credential.rawId);
   // Some authenticators give the secret only when the passkey is used, not when it is made.
   const secret = prf?.results?.first

@@ -67,7 +67,7 @@ export function AvatarGazeSetting() {
         className="gaze-pad"
         role="slider"
         tabIndex={0}
-        aria-label="Where Skishes look"
+        aria-label="Where resting Skishes look"
         aria-roledescription="direction pad"
         aria-valuemin={-100}
         aria-valuemax={100}
@@ -109,11 +109,7 @@ export function AvatarGazeSetting() {
         </span>
       </div>
       <div className="gaze-setting-text">
-        <strong>Where Skishes look</strong>
-        <span className="field-note">
-          Drag to choose where a resting Skish faces. It still glances around, and it turns toward a pointer that comes
-          close.
-        </span>
+        <strong>Where resting Skishes look</strong>
         <button type="button" className="button" disabled={straight} onClick={() => save({ x: 0, y: 0 })}>
           Reset to straight ahead
         </button>

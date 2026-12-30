@@ -59,7 +59,7 @@ Preconditions:
   `Shared by all of your Skishes. 1 entry, …`, and `button: Open in Settings`, and its Skish notes.
   Click `Open in Settings`: `dialog: Settings` opens on `About you`, with the entry and
   `Saved by Skish`. Add `Has a dog named Juno.` there with `Add`; it shows `Added by you`. Set
-  `About you limit (chars)` to 5000 and click `Save limit`; `$V cli memory limits --agent coach`
+  `About you limit (characters)` to 5000 and click `Save limit`; `$V cli memory limits --agent coach`
   prints `About you limit: 5000 chars (shared by all of your agents)`. With Settings open, a profile
   save from Coach appears there without a reload.
 
@@ -68,7 +68,7 @@ Preconditions:
   `krilla`, then run
   `$V cli ask --agent default 'fake message_agent {"agentId":"krilla","message":"fake memory {\"action\":\"add\",\"block\":\"notes\",\"text\":\"Rowan handles health and fitness\"}"}'`.
   Open `/a/krilla` and wait for `Memory proposal`. The `Krilla` row has
-  `image: Memory proposals to review`, and the card with `Approve`, `Edit`, `Reject`, and
+  `image: New`, and the card with `Approve`, `Edit`, `Reject`, and
   `Open thread` sits under the `Message from` notice with `button: Open the conversation with Skish`.
   Click `Approve`.
   The card and the dot go away, and `$V cli memory list --agent krilla` lists the note under

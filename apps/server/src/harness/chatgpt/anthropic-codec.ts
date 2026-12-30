@@ -191,7 +191,7 @@ export async function readAnthropicRound(events: AsyncIterable<unknown>, callbac
     throw new Error("Anthropic returned an inconsistent tool response.");
   }
   for (const item of items) callbacks.item(item);
-  return { resolvedModel, usage, calls };
+  return { resolvedModel, usage, calls, stopReason, ...(items.some((item) => item.type === "anthropic_thinking") ? { reasoned: true } : {}) };
 }
 
 export const anthropicCodec: ModelCodec = {

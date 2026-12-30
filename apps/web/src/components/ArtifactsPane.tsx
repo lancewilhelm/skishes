@@ -9,7 +9,8 @@ import { EmptyState } from "./EmptyState.tsx";
 
 export function ArtifactsPane({ agent }: { agent: AgentSummary }) {
   const data = useAgentArtifacts(agent.id);
-  const [tab, setTab] = useState<"delivered" | "workspace">("delivered");
+  // A private Skish delivers no attachments, so its workspace is all that there is to show.
+  const [tab, setTab] = useState<"delivered" | "workspace">(agent.locked ? "workspace" : "delivered");
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [workspaceReload, setWorkspaceReload] = useState(0);
@@ -41,7 +42,7 @@ export function ArtifactsPane({ agent }: { agent: AgentSummary }) {
   return (
     <div className="drawer-scroll artifacts-pane">
       <div className="artifacts-toolbar">
-        <div className="artifact-subtabs" role="tablist" aria-label="Artifact source">
+        {!agent.locked && <div className="artifact-subtabs" role="tablist" aria-label="Artifact source">
           <button
             type="button"
             role="tab"
@@ -61,7 +62,7 @@ export function ArtifactsPane({ agent }: { agent: AgentSummary }) {
           >
             Workspace
           </button>
-        </div>
+        </div>}
 
         <div className="artifacts-controls">
           <SearchField
@@ -80,10 +81,6 @@ export function ArtifactsPane({ agent }: { agent: AgentSummary }) {
 
       {tab === "delivered" ? (
         <>
-          <p className="tasks-intro">
-            Files that {agent.name} attached to its replies. Deleting a thread removes its delivered copy here while
-            keeping files inside the Skish&apos;s workspace.
-          </p>
           {filteredDelivered.length === 0 ? (
             <EmptyState size="inline">
               {delivered.length === 0 ? `No delivered artifacts from ${agent.name} yet.` : "No matching artifacts."}
@@ -97,12 +94,7 @@ export function ArtifactsPane({ agent }: { agent: AgentSummary }) {
           )}
         </>
       ) : (
-        <>
-          <p className="tasks-intro">
-            Files that {agent.name} keeps in its workspace across runs (outputs, state, notes, and scripts).
-          </p>
-          <WorkspaceBrowser agent={agent} query={query} reload={workspaceReload} onClearQuery={() => setQuery("")} />
-        </>
+        <WorkspaceBrowser agent={agent} query={query} reload={workspaceReload} onClearQuery={() => setQuery("")} />
       )}
     </div>
   );

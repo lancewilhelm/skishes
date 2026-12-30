@@ -91,38 +91,6 @@ function deleteMcpOutcomes(db: Database, threads: readonly string[]): void {
   if (kept.length !== saved.length) saveMcpOutcomes(db, kept);
 }
 
-/**
- * Copies the unanswered MCP calls of a private Skish's threads from `skishes.db`, where builds
- * before 2026-12-22 saved them, into its vault. Returns the vault's thread IDs and how many it copied.
- */
-export function copyStrayMcpOutcomes(host: Database, vault: Database, owner: Owner): { threads: string[]; copied: number } {
-  const threads = ownThreads(vault, owner);
-  const stray = mcpOutcomesOf(host, threads);
-  addMcpOutcomes(vault, stray);
-  return { threads, copied: stray.length };
-}
-
-/** Deletes what `copyStrayMcpOutcomes` copied, and clears it out of the database file. */
-export function deleteStrayMcpOutcomes(db: Database, threads: readonly string[]): void {
-  db.run("PRAGMA secure_delete = ON");
-  deleteMcpOutcomes(db, threads);
-  db.run("PRAGMA wal_checkpoint(TRUNCATE)");
-}
-
-/** Deletes a private Skish's unanswered MCP calls from an update backup, which may hold none. */
-export function scrubMcpOutcomes(path: string, threads: readonly string[]): void {
-  try {
-    const db = new Database(path, { strict: true });
-    try {
-      if (mcpOutcomesOf(db, threads).length > 0) deleteStrayMcpOutcomes(db, threads);
-    } finally {
-      db.close();
-    }
-  } catch {
-    // A backup that cannot be opened stays as it is. Opening the vault again tries once more.
-  }
-}
-
 /** Whether a database still holds any of a Skish's own rows. */
 export function hasAgentRows(db: Database, owner: Owner): boolean {
   return MOVED.some(({ table, where }) => db.query(`SELECT 1 FROM ${table} WHERE ${where} LIMIT 1`).get(owner) !== null);

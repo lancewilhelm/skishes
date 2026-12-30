@@ -42,14 +42,15 @@ const PUSH_SERVICE_DOMAINS = ["fcm.googleapis.com", "push.services.mozilla.com",
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
-const LOCKED_ALERT = "A private Skish sent a message";
+/** The alert from a private Skish, which does not say that one exists. */
+const PRIVATE_ALERT = "You have a new message";
 
 type PushNotificationKind = "scheduled" | "approval" | "reply" | "test";
 
 interface PushNotificationPayload {
   title: string;
   body: string;
-  /** The agent that the alert is about. A private Skish's alert says only that one sent a message. */
+  /** The agent that the alert is about. A private Skish's alert says only that there is a message. */
   agentId?: string;
   url: string;
   threadId?: string;
@@ -364,6 +365,9 @@ export class PushService {
     // A restored copy that is not active must not alert the devices of the host that it copies.
     if (this.options.held?.()) return { sent: 0, failed: 0, removed: 0 };
     if (kind !== "test") {
+      if (payload.agentId && this.options.agents.get(payload.agentId, personId)?.notifications === false) {
+        return { sent: 0, failed: 0, removed: 0 };
+      }
       const prefs = this.options.store.getPushPreferences(personId);
       const wanted = { scheduled: prefs.scheduled, approval: prefs.approvals, reply: prefs.replies }[kind];
       if (!wanted || (payload.threadId && this.isViewingThread(personId, payload.threadId))) {
@@ -381,7 +385,7 @@ export class PushService {
     const locked = payload.agentId !== undefined && this.options.store.isLocked(personId, payload.agentId);
     const jsonPayload = JSON.stringify({
       title: locked ? "Skishes" : truncate(payload.title, 100),
-      body: locked ? LOCKED_ALERT : truncate(payload.body, MAX_BODY_CHARS),
+      body: locked ? PRIVATE_ALERT : truncate(payload.body, MAX_BODY_CHARS),
       url: payload.url,
       ...(payload.threadId ? { threadId: payload.threadId } : {}),
       ...(payload.tag ? { tag: payload.tag } : {}),

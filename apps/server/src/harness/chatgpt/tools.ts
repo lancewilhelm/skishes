@@ -4,6 +4,8 @@ import type { Activity, BuiltInTools } from "@skishes/protocol";
 import { DEFAULT_MAX_SPILL_BYTES, type AgentShell } from "../../agent-shell.ts";
 import { readRealFile, writeRealFile } from "../../pinned-fs.ts";
 import { PatternSearch, SearchTimeout, type SearchMatch } from "../../search-worker.ts";
+import { cleanVaultPath, type VaultFiles } from "../../vault-files.ts";
+import { WorkspacePathError } from "../../workspace-files.ts";
 import { describeSkishesTool, firstLine, hostOf, namedTitle, titlesFor, truncate, type NamedTitles } from "../activities.ts";
 
 // The tools of Skishes' agent loop. The names and arguments follow Hermes Agent's core tools,
@@ -38,8 +40,31 @@ export interface ToolContext {
   tempDir?: string;
   tempMount?: string;
   signal: AbortSignal;
-  /** True for a private Skish, which may not run commands or touch files, because they would sit on disk unencrypted. */
-  filesOff?: boolean;
+  /** Where file tools work in place of the folders above. Set for a private Skish, whose files are in its vault. */
+  files?: VaultFileAccess;
+}
+
+/** What the file tools need from the place that holds the files. Paths other than `input` come from `resolve` or `walk`. */
+export interface FileAccess {
+  /** Turns a path from the model into one that the other calls take, or refuses it. */
+  resolve(input: string, mode?: "read" | "write"): string;
+  stat(path: string, input: unknown): { folder: boolean; size: number };
+  /** One line for each entry of a folder. */
+  entries(path: string): string[];
+  read(path: string, maxBytes: number): Buffer;
+  write(path: string, data: string): void;
+  /** The files under a folder. */
+  walk(folder: string): Iterable<string>;
+  /** A path as the model should see it. */
+  show(path: string): string;
+  /** What to do with a file that read_file cannot show, or nothing when there is no other way. */
+  otherwise(advice: string): string;
+}
+
+/** A private Skish's files, which it can also delete and move without a shell. */
+export interface VaultFileAccess extends FileAccess {
+  remove(path: string, folder: boolean): number;
+  move(from: string, to: string): void;
 }
 
 export interface ToolResult {
@@ -124,6 +149,30 @@ export const TOOLS = [
   },
 ] as const;
 
+/** The tools that a private Skish has as well, in place of the shell's `rm` and `mv`. */
+export const VAULT_TOOLS = [
+  {
+    type: "function",
+    name: "delete_file",
+    description: "Delete a file for good, or a folder with everything in it. There is no trash.",
+    parameters: {
+      type: "object",
+      properties: { path: { type: "string" }, recursive: { type: "boolean", description: "Needed to delete a folder." } },
+      required: ["path"],
+    },
+  },
+  {
+    type: "function",
+    name: "move_file",
+    description: "Move or rename a file or folder. Creates missing folders, and does not replace a file or folder that exists.",
+    parameters: {
+      type: "object",
+      properties: { path: { type: "string" }, new_path: { type: "string", description: "The full new path, with the name." } },
+      required: ["path", "new_path"],
+    },
+  },
+] as const;
+
 class ToolError extends Error {}
 
 /** Step titles for the loop's own tools that name one argument. */
@@ -133,6 +182,8 @@ const CALL_TITLES: Record<string, NamedTitles> = {
   read_file: ["file", "path", "Reading %", "Reading a file", "Read %", "Read a file"],
   write_file: ["file", "path", "Writing %", "Writing a file", "Wrote %", "Wrote a file"],
   patch: ["file", "path", "Editing %", "Editing a file", "Edited %", "Edited a file"],
+  delete_file: ["file", "path", "Deleting %", "Deleting a file", "Deleted %", "Deleted a file"],
+  move_file: ["file", "path", "Moving %", "Moving a file", "Moved %", "Moved a file"],
   search_files: ["search", "pattern", "Searching files for %", "Searching files", "Searched files: %", "Searched files"],
 };
 
@@ -182,13 +233,21 @@ export async function runTool(name: string, args: Record<string, unknown>, conte
         return { output: patch(args, context), failed: false };
       case "search_files":
         return { output: await searchFiles(args, context), failed: false };
+      case "delete_file":
+        return context.files ? { output: deleteFile(args, context.files), failed: false } : noTool(name);
+      case "move_file":
+        return context.files ? { output: moveFile(args, context.files), failed: false } : noTool(name);
       default:
-        return { output: `Error: there is no tool named ${name}.`, failed: true };
+        return noTool(name);
     }
   } catch (error) {
-    const message = error instanceof ToolError ? error.message : `${name} failed: ${error instanceof Error ? error.message : String(error)}`;
+    const message = error instanceof ToolError || error instanceof WorkspacePathError ? error.message : `${name} failed: ${error instanceof Error ? error.message : String(error)}`;
     return { output: `Error: ${message}`, detail: message, failed: true };
   }
+}
+
+function noTool(name: string): ToolResult {
+  return { output: `Error: there is no tool named ${name}.`, failed: true };
 }
 
 async function terminal(args: Record<string, unknown>, context: ToolContext): Promise<ToolResult> {
@@ -214,22 +273,13 @@ async function terminal(args: Record<string, unknown>, context: ToolContext): Pr
 }
 
 function readFile(args: Record<string, unknown>, context: ToolContext): string {
-  const path = resolvePath(context, requireString(args, "path"), "read");
-  const stat = statOrThrow(path, args.path);
-  if (stat.isDirectory()) {
-    const entries = readdirSync(path, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
-    if (entries.length === 0) return "(empty directory)";
-    return entries
-      .map((entry) => {
-        if (entry.isDirectory()) return `${entry.name}/`;
-        const size = entry.isFile() ? ` (${statSync(join(path, entry.name)).size} bytes)` : "";
-        return `${entry.name}${size}`;
-      })
-      .join("\n");
-  }
-  checkReadable(stat.size, args.path);
-  const bytes = readRealFile(path, MAX_READ_FILE_BYTES);
-  if (bytes.includes(0)) return `${args.path} is a binary file of ${bytes.length} bytes. Use the terminal to inspect it.`;
+  const files = filesOf(context);
+  const path = files.resolve(requireString(args, "path"), "read");
+  const stat = files.stat(path, args.path);
+  if (stat.folder) return files.entries(path).join("\n") || "(empty directory)";
+  checkReadable(files, stat.size, args.path);
+  const bytes = files.read(path, MAX_READ_FILE_BYTES);
+  if (bytes.includes(0)) return `${args.path} is a binary file of ${bytes.length} bytes.${files.otherwise("Use the terminal to inspect it.")}`;
   const lines = bytes.toString("utf8").split("\n");
   if (lines.at(-1) === "") lines.pop();
   const requested = optionalNumber(args, "offset") ?? 1;
@@ -250,42 +300,60 @@ function readFile(args: Record<string, unknown>, context: ToolContext): string {
 }
 
 function writeFile(args: Record<string, unknown>, context: ToolContext): string {
-  const path = resolvePath(context, requireString(args, "path"));
+  const files = filesOf(context);
+  const path = files.resolve(requireString(args, "path"));
   const content = requireString(args, "content");
-  writeRealFile(path, content);
-  return `Wrote ${Buffer.byteLength(content)} bytes to ${show(context, path)}.`;
+  files.write(path, content);
+  return `Wrote ${Buffer.byteLength(content)} bytes to ${files.show(path)}.`;
 }
 
 function patch(args: Record<string, unknown>, context: ToolContext): string {
-  const path = resolvePath(context, requireString(args, "path"));
+  const files = filesOf(context);
+  const path = files.resolve(requireString(args, "path"));
   const oldText = requireString(args, "old_string");
   const newText = requireString(args, "new_string");
   if (!oldText) throw new ToolError("old_string is empty. Use write_file to create a file.");
   if (oldText === newText) throw new ToolError("old_string and new_string are the same.");
-  checkReadable(statOrThrow(path, args.path).size, args.path);
-  const text = readRealFile(path, MAX_READ_FILE_BYTES).toString("utf8");
+  const stat = files.stat(path, args.path);
+  if (stat.folder) throw new ToolError(`${String(args.path)} is a folder.`);
+  checkReadable(files, stat.size, args.path);
+  const text = files.read(path, MAX_READ_FILE_BYTES).toString("utf8");
   const count = text.split(oldText).length - 1;
-  if (count === 0) throw new ToolError(`old_string is not in ${show(context, path)}. Read the file and copy the text exactly.`);
+  if (count === 0) throw new ToolError(`old_string is not in ${files.show(path)}. Read the file and copy the text exactly.`);
   if (count > 1 && args.replace_all !== true) {
-    throw new ToolError(`old_string appears ${count} times in ${show(context, path)}. Add nearby lines to make it unique, or set replace_all.`);
+    throw new ToolError(`old_string appears ${count} times in ${files.show(path)}. Add nearby lines to make it unique, or set replace_all.`);
   }
-  writeRealFile(path, text.replaceAll(oldText, () => newText));
-  return `Replaced ${count === 1 ? "1 occurrence" : `${count} occurrences`} in ${show(context, path)}.`;
+  files.write(path, text.replaceAll(oldText, () => newText));
+  return `Replaced ${count === 1 ? "1 occurrence" : `${count} occurrences`} in ${files.show(path)}.`;
+}
+
+function deleteFile(args: Record<string, unknown>, files: VaultFileAccess): string {
+  const path = files.resolve(requireString(args, "path"));
+  const count = files.remove(path, args.recursive === true);
+  return count === 1 ? `Deleted ${files.show(path)}.` : `Deleted ${files.show(path)} with ${count} files.`;
+}
+
+function moveFile(args: Record<string, unknown>, files: VaultFileAccess): string {
+  const from = files.resolve(requireString(args, "path"));
+  const to = files.resolve(requireString(args, "new_path"));
+  files.move(from, to);
+  return `Moved ${files.show(from)} to ${files.show(to)}.`;
 }
 
 async function searchFiles(args: Record<string, unknown>, context: ToolContext): Promise<string> {
   const pattern = requireString(args, "pattern");
-  const base = resolvePath(context, typeof args.path === "string" && args.path ? args.path : ".", "read");
-  const baseStat = statOrThrow(base, args.path ?? ".");
+  const files = filesOf(context);
+  const base = files.resolve(typeof args.path === "string" && args.path ? args.path : ".", "read");
+  const oneFile = !files.stat(base, args.path ?? ".").folder;
   const limit = Math.min(200, Math.max(1, optionalNumber(args, "limit") ?? 50));
   const pause = pauses(context.signal);
 
   if (args.target === "files") {
     const results: string[] = [];
     const glob = anywhere(pattern);
-    for (const file of walk(base, context)) {
+    for (const file of files.walk(base)) {
       await pause();
-      if (glob.match(relative(base, file))) results.push(show(context, file));
+      if (glob.match(relative(base, file))) results.push(files.show(file));
       if (results.length >= limit) break;
     }
     return results.length ? results.join("\n") : "No files matched.";
@@ -298,7 +366,7 @@ async function searchFiles(args: Record<string, unknown>, context: ToolContext):
     throw new ToolError(`The pattern is not a valid regular expression: ${error instanceof Error ? error.message : String(error)}`);
   }
   try {
-    return await searchContent(args, context, search, base, baseStat.isFile(), limit, pause);
+    return await searchContent(args, context, files, search, base, oneFile, limit, pause);
   } finally {
     search.close();
   }
@@ -307,6 +375,7 @@ async function searchFiles(args: Record<string, unknown>, context: ToolContext):
 async function searchContent(
   args: Record<string, unknown>,
   context: ToolContext,
+  files: FileAccess,
   search: PatternSearch,
   base: string,
   oneFile: boolean,
@@ -316,17 +385,17 @@ async function searchContent(
   const results: string[] = [];
   const only = typeof args.file_glob === "string" && args.file_glob ? anywhere(args.file_glob) : null;
   const maxFileBytes = oneFile ? DEFAULT_MAX_SPILL_BYTES : MAX_SEARCH_FILE_BYTES;
-  for (const file of oneFile ? [base] : walk(base, context)) {
+  for (const file of oneFile ? [base] : files.walk(base)) {
     await pause();
     if (only && !only.match(oneFile ? basename(file) : relative(base, file))) continue;
-    const size = statSync(file).size;
+    const { size } = files.stat(file, file);
     if (size > maxFileBytes) {
       if (oneFile) {
-        throw new ToolError(`${show(context, file)} is too large to search (${size.toLocaleString("en-US")} bytes). Use read_file with offset and limit instead.`);
+        throw new ToolError(`${files.show(file)} is too large to search (${size.toLocaleString("en-US")} bytes). Use read_file with offset and limit instead.`);
       }
       continue;
     }
-    const bytes = readRealFile(file, maxFileBytes);
+    const bytes = files.read(file, maxFileBytes);
     if (bytes.includes(0)) continue;
     let matches: SearchMatch[];
     try {
@@ -335,9 +404,9 @@ async function searchContent(
       if (context.signal.aborted) throw new ToolError("The search stopped.");
       if (!(error instanceof SearchTimeout)) throw error;
       const found = results.length ? ` It found these before that:\n${results.join("\n")}` : "";
-      throw new ToolError(`The search took too long and stopped at ${show(context, file)}. Use a pattern with fewer repeats, or search fewer files.${found}`);
+      throw new ToolError(`The search took too long and stopped at ${files.show(file)}. Use a pattern with fewer repeats, or search fewer files.${found}`);
     }
-    for (const [index, line] of matches) results.push(`${show(context, file)}:${index + 1}:${line}`);
+    for (const [index, line] of matches) results.push(`${files.show(file)}:${index + 1}:${line}`);
     if (results.length >= limit) break;
   }
   return results.length ? results.join("\n") : "No matches.";
@@ -360,8 +429,67 @@ function pauses(signal: AbortSignal): () => Promise<void> | void {
   };
 }
 
+function filesOf(context: ToolContext): FileAccess {
+  return context.files ?? {
+    resolve: (input, mode) => resolvePath(context, input, mode),
+    stat(path, input) {
+      const stat = statOrThrow(path, input);
+      return { folder: stat.isDirectory(), size: stat.size };
+    },
+    entries: (path) =>
+      readdirSync(path, { withFileTypes: true })
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((entry) => {
+          if (entry.isDirectory()) return `${entry.name}/`;
+          return entry.isFile() ? `${entry.name} (${statSync(join(path, entry.name)).size} bytes)` : entry.name;
+        }),
+    read: readRealFile,
+    write: writeRealFile,
+    walk,
+    show: (path) => show(context, path),
+    otherwise: (advice) => ` ${advice}`,
+  };
+}
+
+/**
+ * A private Skish's files for the file tools. Paths are relative to its workspace, which is only a name
+ * here. `workspace` is the folder that it had on disk, whose paths it may remember from before it was private.
+ */
+export function vaultFileAccess(files: VaultFiles, workspace: string): VaultFileAccess {
+  const under = (folder: string) => files.list().filter((file) => !folder || file.path.startsWith(`${folder}/`));
+  return {
+    resolve(input) {
+      let path = input === workspace || input.startsWith(workspace + sep) ? input.slice(workspace.length + 1) : input;
+      if (path === "/" || path === "~") path = "";
+      if (path.startsWith("~/")) path = path.slice(2);
+      if (path.startsWith("/")) throw new ToolError(`${input} is outside your files. Use a path relative to your workspace, such as journal/today.md.`);
+      return cleanVaultPath(path);
+    },
+    stat(path, input) {
+      const file = files.list().find((item) => item.path === path);
+      if (file) return { folder: false, size: file.sizeBytes };
+      if (path && under(path).length === 0) throw new ToolError(`${String(input)} does not exist.`);
+      return { folder: true, size: 0 };
+    },
+    entries: (path) =>
+      files.listFolder(path, { hidden: true, limit: Infinity }).entries
+        .map((entry) => (entry.kind === "folder" ? `${entry.name}/` : `${entry.name} (${entry.sizeBytes} bytes)`)),
+    read(path) {
+      const bytes = files.read(path);
+      if (!bytes) throw new ToolError(`${path} does not exist.`);
+      return bytes;
+    },
+    write: (path, data) => files.write(path, data),
+    remove: (path, folder) => files.remove(path, { folder }),
+    move: (from, to) => files.move(from, to),
+    walk: (folder) => under(folder).map((file) => file.path),
+    show: (path) => path || ".",
+    otherwise: () => "",
+  };
+}
+
 /** Files under a folder, without following links out of the folders that the agent can use. */
-function* walk(folder: string, context: ToolContext): Generator<string> {
+function* walk(folder: string): Generator<string> {
   let entries;
   try {
     entries = readdirSync(folder, { withFileTypes: true });
@@ -371,7 +499,7 @@ function* walk(folder: string, context: ToolContext): Generator<string> {
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     const path = join(folder, entry.name);
     if (entry.isDirectory()) {
-      if (!SKIPPED_FOLDERS.has(entry.name)) yield* walk(path, context);
+      if (!SKIPPED_FOLDERS.has(entry.name)) yield* walk(path);
     } else if (entry.isFile()) {
       yield path;
     }
@@ -457,9 +585,9 @@ function statOrThrow(path: string, input: unknown) {
   }
 }
 
-function checkReadable(size: number, input: unknown): void {
+function checkReadable(files: FileAccess, size: number, input: unknown): void {
   if (size > MAX_READ_FILE_BYTES) {
-    throw new ToolError(`${String(input)} is too large (${size.toLocaleString("en-US")} bytes). Use the terminal instead, such as with head, tail, or sed.`);
+    throw new ToolError(`${String(input)} is too large (${size.toLocaleString("en-US")} bytes).${files.otherwise("Use the terminal instead, such as with head, tail, or sed.")}`);
   }
 }
 

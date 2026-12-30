@@ -11,7 +11,7 @@ import {
   type UpdatePreferencesRequest,
   type UserPreferences,
 } from "@skishes/protocol";
-import { activityColors, type AvatarAccent } from "./accent.ts";
+import { activityColors, PALETTE_ACCENTS, type AvatarAccent } from "./accent.ts";
 import { applyFavicon, parsePalette, type Palette } from "./brand.ts";
 import { PHONE_LAYOUT } from "./hooks.ts";
 import { readStorage, writeStorage } from "./storage.ts";
@@ -197,6 +197,7 @@ function renderAccent(): void {
   root.dataset.palette = palette;
   if (accent && "light" in accent) root.style.setProperty("--accent", accent[theme]);
   else root.style.removeProperty("--accent");
+  root.style.setProperty("--private", PALETTE_ACCENTS[currentPalette ?? readCachedPreferences().palette][theme]);
   root.style.setProperty("--activity", activityColors(accent ?? { palette })[theme]);
 }
 

@@ -21,10 +21,18 @@ import type { StoredModelProvider } from "../../model-provider-settings.ts";
 import type { ApiModelProvider, AvailableModel } from "./api-provider.ts";
 import { sendSignedIn, type ChatGptAuth } from "./auth.ts";
 import { claudeModelId, type ClaudeSubscription } from "./claude-subscription.ts";
-import { EXA_TOOLS, isExaTool, type ExaWeb } from "./exa.ts";
-import { imageReference, inputWithImages, stripImageReferences } from "./images.ts";
+import { isWebTool, WEB_TOOLS, type WebSearch } from "../../web/web.ts";
+import {
+  ANTHROPIC_IMAGE_LIMITS,
+  CLAUDE_SUBSCRIPTION_IMAGE_LIMITS,
+  DEFAULT_IMAGE_LIMITS,
+  imageReference,
+  inputWithImages,
+  stripImageReferences,
+  type PreparedImages,
+} from "./images.ts";
 import { readEvents, type FunctionCall, type LoopItem as Item, type ModelCallbacks, type ModelCodec, type ModelRequest, type ModelRound, type ModelSettings } from "./model-codec.ts";
-import { describeCall, parseArguments, runTool, TOOLS, type ToolContext, type ToolResult } from "./tools.ts";
+import { describeCall, parseArguments, runTool, TOOLS, type ToolContext, type ToolResult, VAULT_TOOLS, vaultFileAccess } from "./tools.ts";
 import { LOAD_TOOLS, routeTools, unwrapUseTool, USE_TOOL, type ToolRoute } from "./tool-router.ts";
 
 // Skishes' own agent loop on ChatGPT. It follows Hermes Agent's Codex backend: the Responses
@@ -114,7 +122,7 @@ interface LoopHistory {
 
 type LoopOptions = {
   history: LoopHistory;
-  web?: ExaWeb;
+  web?: WebSearch;
   fetch?: typeof fetch;
   /** Called when a sign-in finishes, so the app can show the new status. */
   onStatusChange?: () => void;
@@ -328,10 +336,15 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         hostCommands: request.access.hostCommands,
         hostLimited: request.access.hostLimited,
       }, access, undefined, this.options.runScopes, (granted) => request.skishesTools?.hostLimits?.(granted) ?? null);
-      const target = await this.target(request.model, request.signal);
+      const target = await this.target(request.model, request.signal, request.contextWindow);
       const { modelInfo, apiModel } = target;
       const allowTools = apiModel?.tools ?? (this.options.provider?.endpoint ? target.configuration?.tools === true : true);
       const images = apiModel?.images === false || modelInfo?.input_modalities?.includes("image") === false ? undefined : request.images;
+      const imageLimits = this.options.subscription
+        ? CLAUDE_SUBSCRIPTION_IMAGE_LIMITS
+        : this.options.provider?.id === "anthropic" ? ANTHROPIC_IMAGE_LIMITS : DEFAULT_IMAGE_LIMITS;
+      const preparedImages: PreparedImages = new Map();
+      const withImages = (items: readonly unknown[]) => inputWithImages(items, images, imageLimits, preparedImages);
       let contextTokens: number | undefined;
       let contextCueShown = false;
       const hasMemoryTool = (toolsList: ReadonlyArray<{ name: string }>) =>
@@ -355,12 +368,12 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         }
       }
       const folders = shell.paths();
-      // A private Skish has no computer, because its files would sit on disk unencrypted.
-      const builtInTools = request.files === false
-        ? { ...request.access.builtInTools, shell: false, files: false }
+      // A private Skish has no commands, because they need plain files on disk. Its files are in its vault.
+      const builtInTools = request.vaultFiles
+        ? { ...request.access.builtInTools, shell: false }
         : request.access.builtInTools;
       const web = builtInTools.web ? this.options.web : undefined;
-      const loopTools = TOOLS.filter((tool) => {
+      const loopTools = [...TOOLS, ...(request.vaultFiles ? VAULT_TOOLS : [])].filter((tool) => {
         const id = builtInToolOf(tool.name);
         return id !== null && builtInTools[id];
       });
@@ -373,7 +386,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         tempDir: folders.temp,
         tempMount: this.sandbox().kind === "bubblewrap" && !folders.hostCommands ? "/tmp" : undefined,
         signal: request.signal,
-        ...(request.files === false ? { filesOff: true } : {}),
+        ...(request.vaultFiles ? { files: vaultFileAccess(request.vaultFiles, folders.workspace) } : {}),
       };
       const answer = new AnswerText(request.emit);
       // The person's steering messages join the turn between rounds, and each starts a new answer.
@@ -408,7 +421,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           model: target.model,
           instructions: [
             request.instructions,
-            ...(request.files === false ? [NO_FILES] : environment(folders, builtInTools, {
+            ...(request.vaultFiles ? [builtInTools.files ? VAULT_FILES : NO_FILES] : environment(folders, builtInTools, {
                 canAsk: request.skishesTools?.list().some((tool) => tool.name === "request_host_access") ?? false,
                 approved: folders.hostLimited ? request.skishesTools?.hostLimits?.({ writable: [], readable: [] })?.approved ?? [] : [],
               })),
@@ -416,10 +429,10 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
               "Use web_search and web_fetch for public sources, and cite the pages you used. Keep private data and local addresses out of queries and URLs.",
             ] : []),
           ].join("\n\n"),
-          input: await inputWithImages(inputItems, images),
+          input: await withImages(inputItems),
           tools: [
             ...loopTools,
-            ...(web ? EXA_TOOLS : []),
+            ...(web ? WEB_TOOLS : []),
             ...route.offered.map(({ name, description, inputSchema }) => ({
               type: "function",
               name,
@@ -483,7 +496,10 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
                     error instanceof Error &&
                     (errorCodeOf(error) === "context_length_exceeded" || isOverflowErrorMessage(error.message))
                   ? "compact_overflow"
-                  : "fail";
+                  // Claude Code reports a rejected image as text, without an HTTP status.
+                  : this.options.subscription && error instanceof Error && isImageRejection(error.message)
+                    ? "strip_images"
+                    : "fail";
             if (!emittedThisAttempt) {
               if ((action === "strip_images" || action === "strip_reasoning") && !strippedThisTurn.has(action)) {
                 const strip = action === "strip_images" ? stripImageReferences : stripReasoningItems;
@@ -495,7 +511,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
                   // Stripping images keeps every item in place, so the request keeps its position.
                   if (action === "strip_images") submittedInput = cleanedTurn.items[candidateTurn.indexOf(submittedInput)] ?? submittedInput;
                   inputItems = [...cleanedSaved.items, ...cleanedTurn.items];
-                  modelRequest.input = await inputWithImages(inputItems, images);
+                  modelRequest.input = await withImages(inputItems);
                   continue;
                 }
               } else if (action === "compact_overflow" && overflowCompactions < MAX_OVERFLOW_COMPACTIONS) {
@@ -539,7 +555,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
                         overflowCompactions++;
                         pendingCleanedHistory = { saved: [], turn: compactedTurn, compacted: true };
                         inputItems = compactedTurn;
-                        modelRequest.input = await inputWithImages(inputItems, images);
+                        modelRequest.input = await withImages(inputItems);
                         continue;
                       }
                     }
@@ -591,11 +607,11 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
               await this.sleep(this.retryDelayMs(attempt, null), request.signal);
               if (compactedInAttempt) {
                 inputItems = [...saved, ...turn];
-                modelRequest.input = await inputWithImages(inputItems, images);
+                modelRequest.input = await withImages(inputItems);
               }
               continue;
             }
-            throw new Error(`${this.label} returned an empty reply.`);
+            throw new Error(emptyReplyError(this.label, response, emptyReplies + 1));
           }
           roundItemsStart = effectiveTurnStart;
           break;
@@ -608,7 +624,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           const parallelReads = new Set([
             "read_file",
             "search_files",
-            ...(web ? EXA_TOOLS.map((tool) => tool.name) : []),
+            ...(web ? WEB_TOOLS.map((tool) => tool.name) : []),
             ...skishesTools.filter((tool) => tool.annotations?.readOnlyHint).map((tool) => tool.name),
             LOAD_TOOLS,
           ]);
@@ -719,8 +735,11 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     return answer.text.trim();
   }
 
-  /** The model that a request uses, and what Skishes knows about it from the provider. */
-  private async target(requested: string | null, signal: AbortSignal): Promise<Target> {
+  /**
+   * The model that a request uses, and what Skishes knows about it from the provider. The agent's
+   * own context window wins, because a local server can load more or less than it says.
+   */
+  private async target(requested: string | null, signal: AbortSignal, ownWindow?: number): Promise<Target> {
     const api = this.options.provider;
     const subscription = this.options.subscription;
     const configuration = api?.configuration();
@@ -734,7 +753,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     if (!model) throw new Error(`${this.label} offered no models.`);
     const modelInfo = this.models?.catalog.find((entry) => entry.slug === model);
     const apiModel = apiModels?.find(({ info }) => info.id === model);
-    const contextWindow = modelInfo?.context_window ?? apiModel?.contextWindow;
+    const contextWindow = ownWindow ?? modelInfo?.context_window ?? apiModel?.contextWindow;
     return { model, modelInfo, apiModel, configuration, codec: await api?.codec(), ...(contextWindow ? { contextWindow } : {}) };
   }
 
@@ -885,7 +904,7 @@ async function runCalls(input: {
   parallelReads: ReadonlySet<string>;
   tools: ToolContext;
   request: TurnRequest;
-  web: ExaWeb | undefined;
+  web: WebSearch | undefined;
   route: ToolRoute;
 }): Promise<{ reacted: boolean }> {
   const { turn, parallelReads, tools, request, web, route } = input;
@@ -994,7 +1013,12 @@ async function streamResponse(
       }
       case "response.completed": {
         const response = event.response as { model?: string; usage?: ResponseUsage };
-        return { resolvedModel: response.model ?? null, usage: response.usage ? toUsage(response.usage) : undefined, calls };
+        return {
+          resolvedModel: response.model ?? null,
+          usage: response.usage ? toUsage(response.usage) : undefined,
+          calls,
+          ...(turn.slice(roundStart).some((item) => item.type === "reasoning") ? { reasoned: true } : {}),
+        };
       }
       case "response.incomplete": {
         const response = event.response as {
@@ -1029,6 +1053,24 @@ async function streamResponse(
     }
   }
   throw new Error(`${label} ended the answer early.`);
+}
+
+/** Says what an answer with no text and no tool calls held instead, so that the person can tell why it failed. */
+function emptyReplyError(label: string, { stopReason, reasoned, usage }: ModelRound, tries: number): string {
+  const outputTokens = usage?.outputTokens;
+  const what = reasoned
+    ? "returned only thinking and no answer"
+    : stopReason === "tool_calls"
+      ? "said that it called a tool, but sent no tool call"
+      : outputTokens
+        ? "returned an empty reply, although the model wrote something"
+        : "returned an empty reply";
+  const details = [
+    `${tries} tries`,
+    ...(stopReason ? [`finish reason "${stopReason}"`] : []),
+    ...(outputTokens !== undefined ? [`${outputTokens} output ${outputTokens === 1 ? "token" : "tokens"}`] : []),
+  ];
+  return `${label} ${what} (${details.join(", ")}).`;
 }
 
 function roundLimitWarning(round: number, maxRounds: number): string | null {
@@ -1086,7 +1128,7 @@ export function contextFullnessCue(input: {
 }
 
 /** Runs one tool call and shows it as a step, unless it is a reaction. Returns what the model reads. */
-async function runCall(call: FunctionCall, context: ToolContext, request: TurnRequest, web?: ExaWeb, route?: ToolRoute): Promise<{ output: string; failed: boolean }> {
+async function runCall(call: FunctionCall, context: ToolContext, request: TurnRequest, web?: WebSearch, route?: ToolRoute): Promise<{ output: string; failed: boolean }> {
   const args = parseArguments(call.arguments);
   const parsedArgs = typeof args === "string" ? {} : args;
   const shown = showsAsStep(call.name);
@@ -1132,7 +1174,7 @@ async function executeTool(
   args: Record<string, unknown>,
   context: ToolContext,
   skishesTools: TurnRequest["skishesTools"],
-  web: ExaWeb | undefined,
+  web: WebSearch | undefined,
   route?: ToolRoute,
 ): Promise<ToolResult & { activity?: Partial<Activity> }> {
   if (route && name === LOAD_TOOLS) return route.load(args);
@@ -1143,12 +1185,12 @@ async function executeTool(
   // A model can name a tool that it was not offered, directly or through use_tool.
   const builtIn = builtInToolOf(name);
   if (builtIn && !context.builtInTools[builtIn]) {
-    const detail = context.filesOff
-      ? `${name} is not available in a private Skish, because its files would sit on disk unencrypted.`
+    const detail = context.files && builtIn === "shell"
+      ? `${name} is not available in a private Skish, because commands need files that are not encrypted.`
       : `${name} is turned off for this Skish.`;
     return { output: `Error: ${detail}`, detail, failed: true };
   }
-  if (web && isExaTool(name)) {
+  if (web && isWebTool(name)) {
     try {
       if (name === "web_fetch" && Array.isArray(args.urls)) {
         const problem = await skishesTools?.webAddressProblem?.(args.urls.filter((url): url is string => typeof url === "string"));
@@ -1162,7 +1204,7 @@ async function executeTool(
       return { output: `Error: ${detail}`, detail, failed: true };
     }
   }
-  const fileTool = TOOLS.some((tool) => tool.name === name);
+  const fileTool = [...TOOLS, ...VAULT_TOOLS].some((tool) => tool.name === name);
   if (!skishesTools || fileTool) return runTool(name, args, context);
   const result = await skishesTools.call(name, args);
   return result.kind === "success"
@@ -1211,8 +1253,11 @@ function answerEveryCall(turn: Item[]): Item[] {
 }
 
 /** What a private Skish is told in place of its computer. */
+const VAULT_FILES =
+  "# Your files\n\nThis Skish is private. You have a workspace of your own, where you can create, read, change, search, move, and delete text files and folders, such as a journal, and they stay encrypted with your conversations. Give paths relative to your workspace, such as `journal/2026-01-31.md`. A folder exists while a file is in it. Deleting is permanent, so delete only what the person asked you to or a file that you made and no longer need. You cannot run commands or attach files to a message. The person reads, downloads, and deletes your files in this Skish's settings, under Artifacts. If a request needs a command, say that a private Skish cannot run one.";
+/** The same, when the person turned the file tools off. */
 const NO_FILES =
-  "# No computer\n\nThis Skish is private, so you cannot run commands or read and write files. Its conversations stay encrypted on the host, and files would not. If the person asks for something that needs files or commands, say that a private Skish cannot do it.";
+  "# No computer\n\nThis Skish is private, so you cannot run commands, and its file tools are turned off. If the person asks for something that needs either, say so.";
 
 /**
  * The folders and limits of the agent's sandbox, as instructions for the model. An agent with
@@ -1332,15 +1377,18 @@ function toModelInfo(model: CatalogModel, isDefault: boolean): ModelInfo {
   };
 }
 
+function isImageRejection(text: string): boolean {
+  return /(?:input_image|image_url|media_type|image[^\n]{0,40}(?:invalid|corrupt|unsupported|too large|could not|decode|format|dimension|pixel|data|reject)|(?:invalid|unsupported|corrupt|bad)[^\n]{0,40}(?:image|base64|vision|multimodal)|does not support[^\n]{0,40}(?:image|vision|multimodal))/i.test(
+    text,
+  );
+}
+
 export function classifyHttpFailure(
   error: ProviderHttpError,
   isApiProvider: boolean,
 ): "retry" | "strip_images" | "strip_reasoning" | "compact_overflow" | "fail" {
   if (
-    (error.status === 400 || error.status === 422) &&
-    /(?:input_image|image_url|media_type|image[^\n]{0,40}(?:invalid|corrupt|unsupported|too large|could not|decode|format|dimension|pixel|data|reject)|(?:invalid|unsupported|corrupt|bad)[^\n]{0,40}(?:image|base64|vision|multimodal)|does not support[^\n]{0,40}(?:image|vision|multimodal))/i.test(
-      error.body,
-    )
+    (error.status === 400 || error.status === 422) && isImageRejection(error.body)
   ) {
     return "strip_images";
   }

@@ -88,9 +88,6 @@ export function ScheduledTasksPane({ agent, taskId }: { agent: AgentSummary; tas
   return (
     <div className="drawer-scroll tasks-pane">
       <div className="tasks-head">
-        <p className="tasks-intro">
-          Recurring or one-time runs for {agent.name}. Reports that need your attention appear in its feed.
-        </p>
         <button type="button" className="button tasks-new-btn" onClick={() => openForm("new")}>
           <Icon name="plus" size={14} />
           New task
@@ -104,9 +101,7 @@ export function ScheduledTasksPane({ agent, taskId }: { agent: AgentSummary; tas
         >
           <strong>Run scheduled tasks while locked</strong>
           <span className="field-note">
-            {agent.name} stays open on this host from your first unlock until the host restarts, so that its tasks run on
-            time. Each browser still needs your passcode, and a copy of the data folder still holds only encrypted text.
-            When this is off, its tasks wait until you unlock it.
+            After you unlock your private space, {agent.name} stays open on this host until it restarts.
           </span>
         </Switch>
       )}
@@ -433,11 +428,7 @@ function TaskForm({
                   );
                 })}
               </div>
-              <p className="field-note">
-                {weekdays.length === 0 || weekdays.length === 7
-                  ? "Runs every day at the chosen local time."
-                  : `Runs on ${weekdays.map((d) => WEEKDAYS[d]!.full).join(", ")}.`}
-              </p>
+              {weekdays.length === 0 && <p className="field-note">With no days selected, it runs every day.</p>}
             </div>
           )}
 
@@ -485,8 +476,7 @@ function TaskForm({
             maxLength={500}
           />
           <p className="field-note">
-            Command that runs inside {agent.name}'s workspace with access to <code>skishes tool</code>. Leave Prompt empty
-            to run only the script, or include a Prompt to wake the Skish only when the script prints output.
+            With a prompt too, {agent.name} wakes only when the script prints something.
           </p>
         </label>}
 
@@ -520,7 +510,6 @@ function TaskForm({
               />
               Report only when needed
             </label>
-            <p className="field-note">The Skish can finish quietly when it has nothing to report.</p>
           </div>
         )}
 
@@ -538,9 +527,6 @@ function TaskForm({
           {!useAgentDefault && (
             <ModelPickerField value={choice} onChange={(change) => setChoice((current) => ({ ...current, ...change }))} />
           )}
-          <p className="field-note model-note">
-            Scheduled tasks run on ChatGPT or Claude. Fast mode stays off unless you turn it on here.
-          </p>
           </div>
         )}
       </div>

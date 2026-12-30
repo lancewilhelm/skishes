@@ -7,7 +7,7 @@ import {
   type SpeechEngine,
 } from "@skishes/protocol";
 import { useEffect, useRef, useState } from "react";
-import { api, openSettings, saveAgentVoice } from "../store.ts";
+import { api, saveAgentVoice } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 import { errorMessage } from "../errors.ts";
 
@@ -83,14 +83,10 @@ export function AgentVoicePane({ agent }: { agent: AgentSummary }) {
 
   return (
     <div className="drawer-scroll">
-      <p className="field-note">
-        {agent.name} reads its replies in this voice during a voice call. Play a sample to hear it say its name.
-      </p>
-      {engines?.length === 0 && <p className="field-note">This host has no voices yet. The host owner can install them.</p>}
+      {engines?.length === 0 && <p className="field-note">No voices are installed. The host owner can add them in Settings → Host features.</p>}
       {missing && (
         <p className="field-note" role="status">
-          {SPEECH_ENGINES[missing]} is not installed on this host, so calls use {speechVoices(engines![0]!)[0]![1]} until you choose
-          another voice.
+          {SPEECH_ENGINES[missing]} is not installed, so calls use {speechVoices(engines![0]!)[0]![1]}.
         </p>
       )}
       <div className="voice-engines" role="radiogroup" aria-label={`${agent.name}'s voice`}>
@@ -126,13 +122,6 @@ export function AgentVoicePane({ agent }: { agent: AgentSummary }) {
         ))}
       </div>
       {error && <p className="field-note" role="alert">{error}</p>}
-      <p className="field-note">
-        Speech setup and how calls behave are in{" "}
-        <button type="button" className="link" onClick={() => openSettings({ section: "voice" })}>
-          Settings → Voice
-        </button>
-        .
-      </p>
     </div>
   );
 }

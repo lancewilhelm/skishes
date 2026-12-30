@@ -229,6 +229,21 @@ function groupRow(thread: ThreadSummary, agents: AgentSummary[]): GroupRow[] {
 }
 
 /**
+ * The agents that the sidebar, the phone roster, and Search show: those in the private space while the
+ * person is in it, and otherwise all the others. A locked space shows none, so that it gives away no names.
+ */
+export function shownAgents(agents: AgentSummary[], inPrivateSpace: boolean): AgentSummary[] {
+  return agents.filter((agent) => (inPrivateSpace ? agent.locked && agent.unlocked : !agent.locked));
+}
+
+/** Leaves out what belongs to an agent that does not show. What belongs to no known agent stays. */
+export function withoutHidden<T extends { agentId: string }>(items: T[], agents: AgentSummary[], shown: AgentSummary[]): T[] {
+  if (shown.length === agents.length) return items;
+  const hidden = new Set(agents.filter((agent) => !shown.includes(agent)).map((agent) => agent.id));
+  return items.filter((item) => !hidden.has(item.agentId));
+}
+
+/**
  * Everything the sidebar shows, derived from the thread list: the pinned agents first, then the
  * rest with the latest activity first. Agents with no activity keep their own order at the end.
  * The conversations that agents share follow all agents, with the latest activity first.
@@ -257,14 +272,10 @@ export function sidebarModel(
     const dot = strongestDot(own);
     const feed = own.find((thread) => !isListedThread(thread));
     const message = feed?.lastMessage ? previewText(feed.lastMessage.text) : "";
-    // A private Skish shows no line from its chats, even while it is open.
-    const preview = agent.locked
-      ? agent.unlocked ? "Unlocked" : "Locked"
-      : message
-        ? feed?.lastMessage?.role === "user" ? `You: ${message}` : message
-        : (own.find(isListedThread)?.title ?? "No messages yet");
-    // Nor does it list its threads' titles under its row.
-    return { agent, preview, latest, dot, pinned: pinned.has(agent.id), pinnedThreads: agent.locked ? [] : pinnedThreads(own) };
+    const preview = message
+      ? feed?.lastMessage?.role === "user" ? `You: ${message}` : message
+      : (own.find(isListedThread)?.title ?? "No messages yet");
+    return { agent, preview, latest, dot, pinned: pinned.has(agent.id), pinnedThreads: pinnedThreads(own) };
   });
   const lastActive = (row: ChatRow) => row.latest?.activeAt ?? 0;
   const byActivity = (a: ChatRow, b: ChatRow) => lastActive(b) - lastActive(a);

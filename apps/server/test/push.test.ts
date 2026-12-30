@@ -354,7 +354,7 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
     updated.close();
   });
 
-  test("says only that a private Skish sent a message, with no name and no text", async () => {
+  test("says only that there is a message from a private Skish, with no name, no text, and no word that it is private", async () => {
     const sent: CapturedPush[] = [];
     const { client } = await startSignedIn({
       harnesses: [new FakeHarness()],
@@ -365,17 +365,44 @@ describe("Slice 6b: self-hosted Web Push API, isolation, triggers, and cleanup",
     const keys = makeSubscriberKeys();
     await client.subscribePush({ endpoint: "https://fcm.googleapis.com/locked", keys: { p256dh: keys.p256dh, auth: keys.auth }, label: "Phone" });
     await client.updatePushPreferences({ replies: true });
-    const { agent: journal } = await client.createLockedAgent(
-      { name: "Journal", harness: "fake", model: null, effort: null, fast: false, instructions: "" },
-      "correct horse battery staple",
-    );
+    await client.createPrivateSpace("correct horse battery staple");
+    const journal = await client.createPrivateAgent({ name: "Journal", harness: "fake", model: null, effort: null, fast: false, instructions: "" });
+    expect(journal.notifications).toBe(false);
+    await client.updateAgent(journal.id, { notifications: true });
     const thread = await client.createThread({ agentId: journal.id });
     await client.sendMessage(thread.id, "my secret is aardvark42");
     await until(() => sent.length >= 1);
     const payload = JSON.parse(decryptAes128Gcm(sent[0]!.body, keys.ecdh, keys.authBuf)) as { title: string; body: string };
-    expect(payload).toMatchObject({ title: "Skishes", body: "A private Skish sent a message" });
+    expect(payload).toMatchObject({ title: "Skishes", body: "You have a new message" });
     expect(JSON.stringify(payload)).not.toContain("aardvark42");
     expect(JSON.stringify(payload)).not.toContain("Journal");
+  });
+
+  test("each Skish can turn its notifications off, and a private one starts with them off", async () => {
+    const sent: CapturedPush[] = [];
+    const { app, client } = await startSignedIn({
+      harnesses: [new FakeHarness()],
+      harnessOverride: "fake",
+      pushFetch: capturePushes(sent),
+      deviceKeys: new FileDeviceKeys(join(tmpdir(), `skishes-push-key-${crypto.randomUUID()}`)),
+    });
+    const keys = makeSubscriberKeys();
+    await client.subscribePush({ endpoint: "https://fcm.googleapis.com/each", keys: { p256dh: keys.p256dh, auth: keys.auth }, label: "Phone" });
+    await client.updatePushPreferences({ replies: true });
+    const model = { harness: "fake", model: null, effort: null, fast: false, instructions: "" };
+    const loud = await client.createAgent({ name: "Loud", ...model });
+    const quiet = await client.createAgent({ name: "Quiet", ...model });
+    await client.createPrivateSpace("correct horse battery staple");
+    const journal = await client.createPrivateAgent({ name: "Journal", ...model });
+    expect([loud.notifications, quiet.notifications, journal.notifications]).toEqual([true, true, false]);
+    await expect(client.updateAgent(quiet.id, { notifications: "no" as never })).rejects.toMatchObject({ status: 400 });
+    expect((await client.updateAgent(quiet.id, { notifications: false })).notifications).toBe(false);
+
+    const notify = (agentId: string) => app.push.notify("default", "reply", { title: "t", body: "b", url: "/", agentId });
+    expect((await notify(quiet.id)).sent).toBe(0);
+    expect((await notify(journal.id)).sent).toBe(0);
+    expect((await notify(loud.id)).sent).toBe(1);
+    expect(sent).toHaveLength(1);
   });
 
   test("delivers scheduled, reply, and approval pushes strictly to the owning person according to preferences", async () => {
