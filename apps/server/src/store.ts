@@ -181,9 +181,32 @@ const NOT_SUMMARY = "(card IS NULL OR json_extract(card, '$.kind') != 'summary')
 /** The most characters of a thread's latest message that a summary carries, for the sidebar preview. */
 const LAST_MESSAGE_LENGTH = 200;
 const LATEST_MESSAGE = `FROM messages m WHERE m.thread_id = t.id AND m.text != '' AND ${NOT_SUMMARY} ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1`;
+/** When a message arrived. The index messages_by_arrival uses the same expression. */
+const ARRIVED_AT = "COALESCE(m.completed_at, m.created_at)";
+/**
+ * The messages of the thread `t` that the person has not read: finished or failed answers that show
+ * something, scheduled reports, and task notices. `isNews` in the web app's unread.ts picks the same ones.
+ */
+const UNREAD_MESSAGES = `FROM messages m WHERE m.thread_id = t.id AND ${ARRIVED_AT} > COALESCE(t.read_at, 0)
+  AND CASE m.role
+    WHEN 'card' THEN json_extract(m.card, '$.kind') IN ('report', 'task-notice')
+    WHEN 'assistant' THEN m.status = 'failed' OR (m.status = 'complete'
+      AND (m.text != '' OR EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = m.id)))
+    ELSE 0 END`;
+/**
+ * Whether a thread named `t` never has unread messages. The feed's card stands for a run or an
+ * agents' thread that the person never wrote in, a bot's answers arrive on Discord or Slack, and
+ * a group that works something out is news only once it ends.
+ */
+const NEVER_UNREAD = `(t.temporary = 1 OR t.work IS NOT NULL OR t.source IN ('discord', 'slack')
+  OR (t.source IN ('schedule', 'agent') AND t.replied_at IS NULL))`;
+/** The memory proposals of the thread `t` that the person has not seen. */
+const UNSEEN_PROPOSALS = "FROM memories m WHERE m.thread_id = t.id AND m.status = 'proposed' AND m.created_at > COALESCE(t.read_at, 0)";
 /** Selects thread summaries from `threads`, named `t`: every column, and the columns that every summary adds. */
 const THREAD_SELECT = `SELECT t.*,
   (SELECT COUNT(*) FROM memories m WHERE m.thread_id = t.id AND m.status = 'proposed') AS pending_proposals,
+  (SELECT COUNT(*) ${UNSEEN_PROPOSALS}) AS unseen_proposals,
+  CASE WHEN ${NEVER_UNREAD} THEN 0 ELSE (SELECT COUNT(*) ${UNREAD_MESSAGES}) END AS unread,
   (SELECT COUNT(*) FROM pending_requests r WHERE r.thread_id = t.id AND r.status = 'pending') AS pending_requests,
   EXISTS (SELECT 1 FROM pending_requests r WHERE r.thread_id = t.id AND r.status = 'pending' AND r.kind = 'question') AS pending_question,
   (SELECT m.role ${LATEST_MESSAGE}) AS last_role,
@@ -217,6 +240,9 @@ interface ThreadRow {
   pinned_at?: number | null;
   replied_at?: number | null;
   active_at?: number | null;
+  read_at?: number | null;
+  unread?: number;
+  unseen_proposals?: number;
   session_id: string | null;
   memory_snapshot: string | null;
   status: ThreadStatus;
@@ -911,6 +937,18 @@ export class Store {
     if (version < 53) this.migrateToV53();
     if (version < 54) this.migrateToV54();
     if (version < 55) this.migrateToV55();
+    if (version < 56) this.migrateToV56();
+  }
+
+  /** Records how far the person has read each thread. What is there already counts as read. */
+  private migrateToV56(): void {
+    this.db.transaction(() => {
+      const column = this.db.query("SELECT 1 FROM pragma_table_info('threads') WHERE name = 'read_at'").get();
+      if (!column) this.db.run("ALTER TABLE threads ADD COLUMN read_at INTEGER");
+      this.db.query("UPDATE threads SET read_at = $now WHERE read_at IS NULL").run({ now: Date.now() });
+      this.db.run("CREATE INDEX IF NOT EXISTS messages_by_arrival ON messages(thread_id, COALESCE(completed_at, created_at))");
+      this.db.run("PRAGMA user_version = 56");
+    })();
   }
 
   /** Ties each device's notifications to the sign-in that turned them on. */
@@ -2370,6 +2408,27 @@ export class Store {
   }
 
   /** Removes the feed's conversation in one transaction, keeping its identity and model choices. */
+  /**
+   * Records that the person has read a thread up to `at`, and returns the threads that changed. A
+   * feed shows the memory proposals of the runs and agents' threads behind its cards, so those
+   * proposals count as seen with it.
+   */
+  markThreadRead(id: string, at = Date.now()): StoredThread[] {
+    const ids = this.db.transaction(() =>
+      this.db
+        .query(
+          `UPDATE threads AS t SET read_at = $at
+           WHERE COALESCE(t.read_at, 0) < $at AND (t.id = $id OR (
+             t.source IN ('schedule', 'agent') AND t.replied_at IS NULL AND EXISTS (SELECT 1 ${UNSEEN_PROPOSALS})
+             AND EXISTS (SELECT 1 FROM threads f WHERE f.id = $id AND f.source = 'feed' AND f.person_id = t.person_id
+               AND f.agent_id IN (t.agent_id, t.peer_agent_id))))
+           RETURNING id`,
+        )
+        .all({ id, at }) as { id: string }[],
+    )();
+    return ids.flatMap((row) => this.getThread(row.id) ?? []);
+  }
+
   clearFeed(id: string): StoredThread | null {
     return this.db.transaction(() => {
       this.db.query("DELETE FROM attachments WHERE thread_id = $id").run({ id });
@@ -5084,6 +5143,8 @@ function workFields(work: GroupWork | undefined): Pick<StoredThread, "work" | "w
 function toThread(row: ThreadRow): StoredThread {
   const pendingProposals = row.pending_proposals ?? 0;
   const pendingRequests = row.pending_requests ?? 0;
+  const unread = row.unread ?? 0;
+  const unseenProposals = row.unseen_proposals ?? 0;
   const memberIds: string[] = row.peer_agent_id ? [row.peer_agent_id, row.agent_id] : JSON.parse(row.member_ids ?? "[]");
   return {
     lastMessage: row.last_role && row.last_text
@@ -5107,7 +5168,10 @@ function toThread(row: ThreadRow): StoredThread {
     ...(row.pinned_at != null ? { pinnedAt: row.pinned_at } : {}),
     ...(row.replied_at != null ? { repliedAt: row.replied_at } : {}),
     ...(row.active_at != null ? { activeAt: row.active_at } : {}),
+    ...(row.read_at != null ? { readAt: row.read_at } : {}),
+    ...(unread > 0 ? { unread } : {}),
     ...(pendingProposals > 0 ? { pendingProposals } : {}),
+    ...(unseenProposals > 0 ? { unseenProposals } : {}),
     ...(pendingRequests > 0 ? { pendingRequests } : {}),
     ...(row.pending_question ? { pendingQuestion: true } : {}),
     ...(row.from_agent_id ? { fromAgentId: row.from_agent_id } : {}),

@@ -40,7 +40,7 @@ import {
 } from "../store.ts";
 import { sidebarUpdateControl } from "../updates.ts";
 import { openSearch } from "../message-search.ts";
-import { Icon, RowTime, StatusDotMark } from "./Icon.tsx";
+import { DOT_LABELS, Icon, RowTime, StatusDotMark } from "./Icon.tsx";
 import { GroupMark, ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
 import { FoldThreads } from "./FoldThreads.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
@@ -381,7 +381,7 @@ function ChatRowItem({
   const name = rowName(row);
   // The lock on the avatar says what a private Skish's preview would, so its name stands alone.
   const lock = isAgentRow(row) ? lockWord(row.agent) : null;
-  const label = collapsed ? (lock ? `${name}, ${lock}` : name) : undefined;
+  const label = collapsed ? [name, lock, row.dot && DOT_LABELS[row.dot].toLowerCase()].filter(Boolean).join(", ") : undefined;
   const [menuOpen, setMenuOpen] = useState(false);
   const className = `agent-row${current ? " current" : ""}${active ? " active" : ""}${menuOpen ? " menu-open" : ""}${dragging ? " dragging" : ""}${fold ? " has-threads" : ""}`;
   return (
@@ -394,21 +394,29 @@ function ChatRowItem({
         title={label}
         onClick={onOpen}
       >
-        {isAgentRow(row) ? (
-          <LockedAvatar agent={row.agent} size={37} />
-        ) : (
-          <GroupMark members={row.members} size={37} />
-        )}
+        <span className="agent-row-avatar">
+          {isAgentRow(row) ? (
+            <LockedAvatar agent={row.agent} size={37} />
+          ) : (
+            <GroupMark members={row.members} size={37} />
+          )}
+          {collapsed && <StatusDotMark dot={row.dot} />}
+        </span>
         {!collapsed && (
           <span className="agent-row-body">
             <span className="agent-row-line">
               <span className="agent-row-name">{name}</span>
-              <StatusDotMark dot={row.dot} />
+              {lock && <StatusDotMark dot={row.dot} />}
               {latest && (
                 <RowTime thread={latest} working={latest.status === "running"}>{activeTimeLabel(latest, now)}</RowTime>
               )}
             </span>
-            {!lock && <span className="agent-row-preview">{row.preview}</span>}
+            {!lock && (
+              <span className={`agent-row-line agent-row-news${row.dot ? " unread" : ""}`}>
+                <span className="agent-row-preview">{row.preview}</span>
+                <StatusDotMark dot={row.dot} />
+              </span>
+            )}
           </span>
         )}
       </button>

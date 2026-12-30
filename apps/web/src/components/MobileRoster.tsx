@@ -291,7 +291,7 @@ function RosterItem({
                   <span className="roster-text">{runningLabel(running, isAgentRow(row) ? [] : row.members)}</span>
                 </span>
               ) : (
-                <span className="roster-text roster-preview">{row.preview}</span>
+                <span className={`roster-text roster-preview${dot ? " unread" : ""}`}>{row.preview}</span>
               )}
               <StatusDotMark dot={dot} />
             </span>

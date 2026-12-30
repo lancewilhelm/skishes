@@ -106,18 +106,18 @@ describe("sidebar model", () => {
       source: "agent",
       activeAt: 50,
       updatedAt: 50,
-      pendingProposals: 1,
+      unread: 1,
       lastMessage: { role: "assistant", text: "**Yes**, it fits.", fromAgentId: "homework" },
     });
     const threads = [pair, makeThread({ id: "skishes feed", source: "feed", activeAt: 20, updatedAt: 20 })];
     // Until then, its state shows on its agent.
     expect(sidebarModel(threads, AGENTS, "travel")).toMatchObject({ groups: [] });
-    expect(sidebarModel(threads, AGENTS, "travel").agents[0]).toMatchObject({ agent: { id: "travel" }, dot: "proposals" });
+    expect(sidebarModel(threads, AGENTS, "travel").agents[0]).toMatchObject({ agent: { id: "travel" }, dot: "new" });
 
     const joined = { ...pair, repliedAt: 40 };
     const model = sidebarModel([joined, threads[1]!], AGENTS, "travel");
     expect(model.groups).toHaveLength(1);
-    expect(model.groups[0]).toMatchObject({ name: "Homework and Travel", preview: "Homework: Yes, it fits.", dot: "proposals" });
+    expect(model.groups[0]).toMatchObject({ name: "Homework and Travel", preview: "Homework: Yes, it fits.", dot: "new" });
     expect(model.agents.map(rowId)).toEqual(["skishes", "travel", "homework"]);
     expect(model.agents.find((row) => row.agent.id === "travel")).toMatchObject({ latest: null, dot: null });
     expect(model.openThreads).toEqual([]);
@@ -232,18 +232,18 @@ describe("sidebar model", () => {
     expect(sidebarModel(threads, AGENTS, "homework").threadCount).toBe(0);
   });
 
-  test("gives each agent an amber dot when any thread waits, otherwise a blue dot for proposals", () => {
+  test("gives each agent an amber dot when any thread waits, otherwise a blue dot when something is new", () => {
     const threads = [
-      makeThread({ id: "skishes proposals", pendingProposals: 1 }),
+      makeThread({ id: "skishes news", unread: 2 }),
       makeThread({ id: "skishes feed approval", source: "feed", pendingRequests: 1 }),
-      makeThread({ id: "travel proposals", agentId: "travel", pendingProposals: 3 }),
+      makeThread({ id: "travel proposals", agentId: "travel", pendingProposals: 3, unseenProposals: 1 }),
       makeThread({ id: "settled travel thread", agentId: "travel", settledAt: 1 }),
-      makeThread({ id: "homework", agentId: "homework" }),
+      makeThread({ id: "seen proposals", agentId: "homework", pendingProposals: 1 }),
     ];
     const dots = sidebarModel(threads, AGENTS, "skishes").agents.map((row) => [row.agent.id, row.dot]);
     expect(dots).toEqual([
       ["skishes", "waiting"],
-      ["travel", "proposals"],
+      ["travel", "new"],
       ["homework", null],
     ]);
   });

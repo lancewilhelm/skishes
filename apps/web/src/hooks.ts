@@ -34,6 +34,16 @@ export function usePhoneLayout(): boolean {
   return useSyncExternalStore(subscribeToPhoneLayout, isPhoneViewport, () => false);
 }
 
+function subscribeToPageVisibility(onChange: () => void): () => void {
+  document.addEventListener("visibilitychange", onChange);
+  return () => document.removeEventListener("visibilitychange", onChange);
+}
+
+/** Whether the browser shows this page, instead of another tab or app. */
+export function usePageVisible(): boolean {
+  return useSyncExternalStore(subscribeToPageVisibility, () => document.visibilityState === "visible", () => false);
+}
+
 /** The current time, refreshed on an interval so that relative labels stay current. */
 export function useNow(intervalMs: number): number {
   const [now, setNow] = useState(() => Date.now());

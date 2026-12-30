@@ -1528,6 +1528,9 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     "/api/groups": {
       POST: api(async (req, _server, ctx) => json(chat.createGroup(readGroup(await readJson(req)), ctx.person.id), 201)),
     },
+    "/api/threads/:id/read": {
+      POST: noContentApi((req, ctx) => chat.markThreadRead(req.params.id!, ctx.person.id)),
+    },
     "/api/threads/:id/continue": {
       POST: api((req, _server, ctx) => json(chat.continueGroup(req.params.id!, ctx.person.id))),
     },

@@ -120,6 +120,8 @@ async function readAnswer(
       } else if (event.type === "message.activity" && event.messageId === messageId) {
         step(event.activity);
       } else if (event.type === "message.completed" && event.message.id === messageId) {
+        // The terminal showed the answer, so the web app does not mark it as new.
+        await client.markThreadRead(threadId).catch(() => {});
         return event.message;
       }
     }

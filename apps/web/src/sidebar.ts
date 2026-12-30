@@ -4,10 +4,10 @@ import type { AgentSummary, Message, ThreadSource, ThreadSummary } from "@skishe
 const SIDEBAR_THREAD_LIMIT = 8;
 
 /**
- * The one status dot on an agent or thread row: "waiting" (amber) when a thread waits for
- * the person, otherwise "proposals" (blue) when it has memory proposals to review.
+ * The one status dot on an agent or thread row: "waiting" (amber) when a thread cannot go on without
+ * the person, otherwise "new" (blue) when it has messages or memory proposals that they have not seen.
  */
-export type StatusDot = "waiting" | "proposals" | null;
+export type StatusDot = "waiting" | "new" | null;
 
 export interface AgentRow {
   agent: AgentSummary;
@@ -81,12 +81,12 @@ function isAgentThread(thread: ThreadSummary, agentId: string): boolean {
 
 export function threadDot(thread: ThreadSummary): StatusDot {
   if ((thread.pendingRequests ?? 0) > 0) return "waiting";
-  if ((thread.pendingProposals ?? 0) > 0) return "proposals";
+  if ((thread.unread ?? 0) > 0 || (thread.unseenProposals ?? 0) > 0) return "new";
   return null;
 }
 
 /** The strongest dot among threads: amber beats blue. */
-function strongestDot(threads: ThreadSummary[]): StatusDot {
+export function strongestDot(threads: ThreadSummary[]): StatusDot {
   let dot: StatusDot = null;
   for (const thread of threads) {
     const next = threadDot(thread);
@@ -340,6 +340,14 @@ export function threadGroups(
   }
   groups.pinned = pinnedThreads(groups.pinned);
   return groups;
+}
+
+/**
+ * The dot on an agent's Threads tab, so that a dot on the agent's row leads to the thread behind it.
+ * A conversation with a row of its own shows its dot there instead.
+ */
+export function threadsTabDot(threads: ThreadSummary[], agentId: string): StatusDot {
+  return strongestDot(threads.filter((thread) => !thread.temporary && !hasOwnRow(thread) && isAgentThread(thread, agentId)));
 }
 
 /** Whether a thread's title, or the name of another agent in it, contains the query. */

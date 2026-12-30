@@ -910,6 +910,11 @@ export class SkishesClient {
     return this.request("PATCH", `/api/threads/${encodeURIComponent(id)}`, input);
   }
 
+  /** Records that the person has read everything in a thread so far. */
+  markThreadRead(id: string): Promise<void> {
+    return this.request("POST", `/api/threads/${encodeURIComponent(id)}/read`);
+  }
+
   deleteThread(id: string): Promise<void> {
     return this.request("DELETE", `/api/threads/${encodeURIComponent(id)}`);
   }

@@ -1610,7 +1610,8 @@ Inbox and the two sidebar modes.
   thread that started from a message links back to that message, and the message links
   to the thread.
 - **Sidebar.** The sidebar lists the agents, each with the latest message in its feed
-  ("You: …" when the person wrote it) and a dot when something needs the person. An agent
+  ("You: …" when the person wrote it) and a dot when something is new or waits for the person
+  (see **New messages** below). The preview is darker while the row has a dot. An agent
   whose feed is still empty shows its newest thread's title instead. The agents that are
   not pinned are listed by their latest activity, newest first. Activity is the person
   sending a message, or the agent finishing a turn, in any of the agent's threads. A
@@ -1623,6 +1624,21 @@ Inbox and the two sidebar modes.
   chats, and the conversations between two agents that the person joined, come last, after
   a line. What happens in one counts for its own row, and not for its agents' rows. The
   **+** button above the list makes a **New Skish** or a **New group**.
+- **New messages.** Each thread keeps the time up to which the person has read it (`readAt`,
+  schema 56). Answers that finished or failed, scheduled reports, task notices, and memory
+  proposals that came later are new, and they put a blue dot on the thread and its agent. The dot
+  is amber instead while an answer waits for the person, until they respond. The collapsed sidebar
+  shows the dot on the avatar, and the **Threads** tab shows one when the news is in a thread.
+  Opening a conversation reads it on every device. If it had new messages, it opens at a line
+  above the first one, such as "2 new since 8:02 AM", which stays until the person opens another
+  conversation. A message that arrives while the person is at the bottom of an open, visible
+  conversation is read at once. If they are further up, a button above the message box says
+  "1 new message" and leads to the end. Coming back to the browser tab works like opening the
+  conversation. Writing in a thread from any app also reads it, and so does an answer that the
+  CLI prints. A scheduled run or a thread between agents has no unread messages until the
+  person writes in it, because its card in the feed stands for it, and reading the feed also sees
+  its memory proposals. Discord and Slack threads have none, because their answers arrive there.
+  A temporary chat has none, and a group that works something out has none until it ends.
 - **Pinned agents.** Hovering an agent row in the sidebar shows a ⋯ button in place of the
   time. Its menu holds **Pin to top** (or **Unpin**), **All threads**, and **Skish
   settings**, and a pinned agent also gets **Move up** and **Move down**. A Skish with a
@@ -1646,8 +1662,8 @@ Inbox and the two sidebar modes.
   host keeps the pin on the thread (`pinnedAt`), so it follows the person to every device,
   and each browser keeps which agents are folded.
 - **Thread rows.** Each row shows the thread's title, its origin icon, one status dot, and
-  its time. The dot is amber when the thread waits for the person and blue when it has
-  memory proposals. A ⋯ menu holds **Pin thread** (or **Unpin thread**), **Rename**,
+  its time. The dot is amber when the thread waits for the person and blue when something in it
+  is new. A ⋯ menu holds **Pin thread** (or **Unpin thread**), **Rename**,
   **Settle**, and **Delete**. Settling stays
   for now as the way to put a finished thread away, and report cards no longer offer it. On a
   touch screen, the ⋯ button always shows, and a long press also opens the menu.
@@ -1771,7 +1787,7 @@ Inbox and the two sidebar modes.
   thread that waits for the person shows the amber dot, and so does its agent. A scheduled
   run or a message from another agent runs in a thread that the person may never
   open, so the memory proposals from that thread also show under its card in the feed. The
-  blue dot on the agent goes away once the person approves or rejects them there.
+  blue dot on the agent goes away once the person opens the feed, and the proposals wait there.
 - **Discord and Slack.** Each bot conversation stays its own thread, because the bot's
   direct message shows only the messages that were sent there. When a bot conversation
   starts a new thread, the feed gets a one-line notice that links to it. Only bot threads

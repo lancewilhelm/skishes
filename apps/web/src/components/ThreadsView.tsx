@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useLongPress, useNow } from "../hooks.ts";
 import {
   type CollapsedGroup,
+  strongestDot,
   threadDot,
   threadGroups,
   threadGroupsCount,
@@ -132,7 +133,7 @@ function CollapsibleThreads({ group, now, expanded }: { group: CollapsedGroup; n
   const { name: label, threads } = group;
   const [open, setOpen] = useState(false);
   const newest = threads[0];
-  const dot = threads.map(threadDot).find((value) => value !== null) ?? null;
+  const dot = strongestDot(threads);
   return (
     <details
       className="threads-collapsible"

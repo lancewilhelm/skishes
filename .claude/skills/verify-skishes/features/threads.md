@@ -219,7 +219,7 @@ Preconditions:
   from a page that is not the Threads tab, as the delete steps do.
 - A row's name ends with its age, such as `now`, which becomes `1m` after a minute. While a turn
   runs, it shows a timer instead, such as `4s`. A row also adds `Waiting for you` or
-  `Memory proposals to review` when it has a status dot.
+  `New` when it has a status dot.
 - A row for a thread that started on Discord or Slack, or from a scheduled task, starts with its
   origin, such as `Started on Discord`, because its origin icon is an `image` with that name.
   Threads that started in Skishes have no icon.
