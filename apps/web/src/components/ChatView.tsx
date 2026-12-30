@@ -1,12 +1,13 @@
 import { agentsAskedByAgent, canRetryAnswer, GROUP_TURN_LIMIT, seededAvatar, type AgentSummary, type MemoryEntry, type Message, type PendingRequest, type QuestionPendingRequest } from "@skishes/protocol";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type ComposerPeer, type ComposerStatus, describeComposerStatus } from "../avatar/mood.ts";
-import { usePhoneLayout } from "../hooks.ts";
+import { usePageVisible, usePhoneLayout } from "../hooks.ts";
 import { cardsWithProposals, formatElapsedVerbose, membersOf } from "../sidebar.ts";
 import {
   clearMessageTarget,
   continueGroup,
   loadEarlier,
+  markThreadRead,
   modelName,
   openConversation,
   openThread,
@@ -23,6 +24,7 @@ import { sameMessageIds, type SwitchPoint, switchPoints } from "../switches.ts";
 import { formatDayTime } from "../dates.ts";
 import { timeDividers } from "../time-dividers.ts";
 import { grownStretch, newestStretch, stretchAround, stretchBounds, type Stretch } from "../transcript.ts";
+import { firstNewMessage, type NewLine, newLineLabel } from "../unread.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { WatchComputer } from "./AgentComputer.tsx";
 import { ComposerMeta } from "./ComposerMeta.tsx";
@@ -43,6 +45,10 @@ const VoiceCall = lazyView(() => import("./VoiceCall.tsx").then((module) => modu
 const EMPTY: Message[] = [];
 /** How close to the top or bottom of what is drawn, in pixels, the reader comes before more messages show. */
 const LOAD_EARLIER_WITHIN = 600;
+/** How far below the top of the view, in pixels, the line above the new messages lands, so that some of what came before shows. */
+const NEW_LINE_TOP = 110;
+/** How long that line is held in place while the messages around it get their real heights. */
+const HOLD_NEW_LINE_MS = 500;
 
 /** The agent's feed, an open thread, or the composer for a new thread. */
 export function ChatView() {
@@ -262,6 +268,64 @@ export function Conversation({
     return () => observer.disconnect();
   }, [threadId]);
 
+  // Opening a conversation, or coming back to its tab, reads what is new in it, and a line marks
+  // where the person left off until they open another one. What arrives after that is read while
+  // they are at the bottom, or else once they scroll there.
+  const pageVisible = usePageVisible();
+  const unread = thread?.unread ?? 0;
+  const unseen = unread > 0 || (thread?.unseenProposals ?? 0) > 0;
+  const loaded = messages.length > 0;
+  const [newLine, setNewLine] = useState<NewLine | null>(null);
+  const reading = useRef<string | null>(null);
+  const goToLine = useRef(false);
+  const firstNewId = useMemo(() => firstNewMessage(messages, newLine?.threadId === threadId ? newLine : null), [messages, newLine, threadId]);
+  useLayoutEffect(() => {
+    if (!pageVisible || !threadId) {
+      reading.current = null;
+      return;
+    }
+    if (!loaded || !thread) return;
+    if (reading.current !== threadId) {
+      reading.current = threadId;
+      if (unread > 0) {
+        setNewLine({ threadId, readAt: thread.readAt, count: unread });
+        goToLine.current = !target;
+      } else if (newLine?.threadId !== threadId) setNewLine(null);
+      if (unseen) markThreadRead(threadId);
+    } else if (unseen && pinned.current) markThreadRead(threadId);
+  }, [pageVisible, threadId, loaded, unread, unseen]);
+
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el || !goToLine.current || !firstNewId) return;
+    const line = el.querySelector<HTMLElement>(".new-line");
+    if (!line) {
+      // The line is above the stretch that is drawn, so draw the messages around it first.
+      const index = messages.findIndex((message) => message.id === firstNewId);
+      setDrawn((current) => ({ ...current, stretch: stretchAround(messages, current.stretch, index) }));
+      return;
+    }
+    goToLine.current = false;
+    // Messages out of view have only an estimated height until the browser draws them, which moves
+    // the line after the first scroll. So this holds the line in place for a moment, or until the
+    // reader takes over. Only then is it clear whether the reader is at the bottom.
+    let frame = 0;
+    const until = performance.now() + HOLD_NEW_LINE_MS;
+    const stop = () => cancelAnimationFrame(frame);
+    const place = () => {
+      if (!line.isConnected) return;
+      el.scrollTop += line.getBoundingClientRect().top - el.getBoundingClientRect().top - NEW_LINE_TOP;
+      const settled = performance.now() >= until;
+      pinned.current = settled && atEnd && el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+      updateEdge(el);
+      if (!settled) frame = requestAnimationFrame(place);
+    };
+    place();
+    for (const type of ["wheel", "touchstart", "pointerdown", "keydown"] as const) {
+      el.addEventListener(type, stop, { once: true, passive: true });
+    }
+  }, [firstNewId, drawn]);
+
   // When older messages arrive above the reader, move down by their height so the view stays put.
   const firstId = messages[start]?.id;
   useLayoutEffect(() => {
@@ -309,6 +373,7 @@ export function Conversation({
   const showNewest = () => {
     pinned.current = true;
     setDrawn({ threadId, target: null, stretch: newestStretch(messages) });
+    if (unseen && threadId) markThreadRead(threadId);
   };
 
   const onScroll = () => {
@@ -321,10 +386,14 @@ export function Conversation({
       if (pinned.current) el.scrollTop = el.scrollHeight;
     } else {
       pinned.current = atEnd && el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+      if (pinned.current && unseen && threadId && pageVisible) markThreadRead(threadId);
     }
     updateEdge(el);
     showMore(el);
   };
+
+  // The messages that arrived while the reader was further up.
+  const newBelow = reading.current === threadId && !pinned.current ? unread : 0;
 
   // Approvals and proposals sit under the answer that raised them. A card holds neither.
   const messageIds = new Set(messages.filter((m) => m.role !== "card").map((m) => m.id));
@@ -388,6 +457,7 @@ export function Conversation({
               const proposals = proposalsByMessage.get(message.id) ?? [];
               return [
                 dividers.has(message.id) && <TimeDivider key={`time:${message.id}`} at={message.createdAt} />,
+                newLine && message.id === firstNewId && <NewMessagesLine key={`new:${message.id}`} line={newLine} />,
                 message === call.at(-1) && callId !== activeCallId && (
                   <VoiceTranscriptCard key={`call:${callId}`} threadId={message.threadId} callId={callId} messages={call}
                     agentName={agent?.name ?? "Skishes"}
@@ -404,6 +474,7 @@ export function Conversation({
             return [
               <Fragment key={message.id}>
                 {dividers.has(message.id) && <TimeDivider at={message.createdAt} />}
+                {newLine && message.id === firstNewId && <NewMessagesLine line={newLine} />}
                 {switches.has(message.id) && <Switch point={switches.get(message.id)!} />}
                 <MessageView
                   message={message}
@@ -458,10 +529,10 @@ export function Conversation({
           {emptyFeed && <h1>{emptyFeedName}</h1>}
           <div className="reply-status" role="status">
             {showStatus && <ReplyStatusContent agent={agent} status={composerStatus} now={currentNow} />}
-            {!atEnd && (
-              <button type="button" className="chat-pill newest-messages" onClick={showNewest}>
+            {(!atEnd || newBelow > 0) && (
+              <button type="button" className={`chat-pill newest-messages${newBelow > 0 ? " unread" : ""}`} onClick={showNewest}>
                 <Icon name="arrow-down" size={14} />
-                <span>Newest messages</span>
+                <span>{newBelow === 0 ? "Newest messages" : newBelow === 1 ? "1 new message" : `${newBelow} new messages`}</span>
               </button>
             )}
             {thread?.pausedAgentIds && !running && <PausedLine threadId={thread.id} workingOut={workingOut} />}
@@ -641,6 +712,15 @@ function TimeDivider({ at }: { at: number }) {
   return (
     <div className="time-divider" role="separator">
       <time dateTime={new Date(at).toISOString()}>{formatDayTime(at)}</time>
+    </div>
+  );
+}
+
+/** The line above the messages that arrived since the person last read the conversation. */
+function NewMessagesLine({ line }: { line: NewLine }) {
+  return (
+    <div className="new-line" role="separator">
+      <span>{newLineLabel(line)}</span>
     </div>
   );
 }

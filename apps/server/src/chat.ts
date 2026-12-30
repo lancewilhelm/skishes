@@ -1180,6 +1180,12 @@ export class ChatService {
     return this.publishThread(this.store.updateThread(group.id, { activeAt: now })!);
   }
 
+  /** Records that the person has read everything in a thread so far, and tells their other devices. */
+  markThreadRead(id: string, personId = DEFAULT_PERSON_ID): void {
+    this.visibleThread(id, personId);
+    for (const thread of this.store.markThreadRead(id)) this.publishThread(thread);
+  }
+
   /** Tells the person's open apps about a thread's new state, and returns the state. */
   private publishThread(thread: StoredThread): ThreadSummary {
     const summary = publicThread(thread);
@@ -1807,6 +1813,7 @@ export class ChatService {
     };
     this.followUps.set(threadId, [...pending, followUp]);
     this.publishFollowUps(threadId, thread.personId);
+    this.store.markThreadRead(threadId, followUp.createdAt);
     // The person's message counts as activity when they send it, even while it waits for the answer.
     const active = this.store.updateThread(threadId, { activeAt: followUp.createdAt });
     if (active) this.bus.publish({ type: "thread.upserted", thread: publicThread(active) }, thread.personId);
@@ -2220,6 +2227,8 @@ export class ChatService {
       // The person's message starts a new count, and replaces what the agents still owed.
       this.chains.set(threadId, { owed: laterIds.map((agentId) => ({ agentId, messageId: userMessage.id })), turns: 1 });
     }
+    // Whoever writes in a conversation has read it, whichever app they wrote from.
+    if (trigger === "chat") this.store.markThreadRead(threadId, askedAt);
     const updated = this.store.updateThread(threadId, {
       status: "running",
       runningSince: assistantMessage.createdAt,

@@ -112,7 +112,7 @@ describe("roster attention count", () => {
     const threads = [
       makeThread({ id: "running", agentId: "ledger", status: "running" }),
       makeThread({ id: "waiting", agentId: "margo", pendingRequests: 1 }),
-      makeThread({ id: "proposal", agentId: "rio", pendingProposals: 2 }),
+      makeThread({ id: "proposal", agentId: "rio", unseenProposals: 2 }),
     ];
     const agents = [RIO, LEDGER, MARGO, makeAgent("quiet")];
     const rows = rosterRows(sidebarModel(threads, agents, "rio").agents, threads);

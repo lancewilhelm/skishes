@@ -74,6 +74,7 @@ export const VAULT_ROUTES: VaultRoutes = {
   getThread: { by: "row", table: "threads", id: (id) => id },
   publishReport: { by: "row", table: "threads", id: (id) => id },
   updateThread: { by: "row", table: "threads", id: (id) => id },
+  markThreadRead: { by: "row", table: "threads", id: (id) => id },
   deleteThread: { by: "row", table: "threads", id: (id) => id },
   clearFeed: { by: "row", table: "threads", id: (id) => id },
   removeGroupMember: { by: "row", table: "threads", id: (id) => id },

@@ -170,12 +170,12 @@ export function ThreadOrigin({ source, size }: { source: ThreadSource; size: num
   );
 }
 
-const DOT_LABELS: Record<NonNullable<StatusDot>, string> = {
+export const DOT_LABELS: Record<NonNullable<StatusDot>, string> = {
   waiting: "Waiting for you",
-  proposals: "Memory proposals to review",
+  new: "New",
 };
 
-/** The one dot on an agent or thread row: amber when it waits for you, blue for memory proposals. */
+/** The one dot on an agent or thread row: amber when it waits for you, blue when something is new. */
 export function StatusDotMark({ dot }: { dot: StatusDot }) {
   if (!dot) return null;
   return <span className={`status-dot ${dot}`} role="img" title={DOT_LABELS[dot]} aria-label={DOT_LABELS[dot]} />;

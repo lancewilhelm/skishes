@@ -21,6 +21,9 @@ agent's last answer and the person's open threads with the agent. The header's `
   the card shows `Add reaction` and `Copy message`. A reaction shows as
   `button: Remove your reaction <emoji>` and reaches the feed's next turn.
 - `feed-failed-card` posts a card that says `This run failed.` for a run that fails for good.
+- `feed-new` shows a blue dot named `New` on the agent's row when a report or an answer arrives while
+  another conversation is open. Opening the feed clears the dot and shows a `separator` such as
+  `1 new since 8:02 AM` above the first new message.
 - `feed-sidebar` shows the agent's row, its open threads, and `All threads · N` in the sidebar.
 - `feed-bot-notice` posts `You started <title> on Discord` for a new bot thread. The
   [Discord and Slack recipe](./messaging.md) drives it.
