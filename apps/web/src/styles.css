@@ -5791,7 +5791,16 @@ dl.access-rows dd {
   list-style: none;
 }
 
-.web-order li {
+.web-combine {
+  margin-top: 10px;
+}
+
+.providers-pane .web-combine + .field-note {
+  margin-top: 8px;
+}
+
+.web-order li,
+.web-combine {
   display: flex;
   align-items: center;
   gap: 10px;

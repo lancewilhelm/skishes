@@ -1576,6 +1576,10 @@ Skishes runs every agent through its own loop. See [decisions.md](decisions.md).
    `web_search` takes `published_within`, which is `day`, `week`, or `month`. SearXNG then asks only DuckDuckGo and Yahoo
    with its `time_range`, Exa gets a first day (`startPublishedDate`, through its `web_search_advanced_exa` tool), and
    Firecrawl gets `tbs`. Engines apply it roughly, so an old page can still appear.
+   When the owner turns on **Ask all of them for recent news** (`combineNews`), a search with `published_within` goes to
+   every provider in the order at the same time. Each one gives up to `num_results` results, so the joined list can be
+   longer than that. A page that several found comes first, once, and the others take turns. One that fails does not stop
+   the rest. Searches without a time limit, and page reading, still ask one provider after the other.
    Each search result shows the day that it was published, such as `Published: 2026-12-29`, when the provider gives one,
    and `web_fetch` shows a page's published day and author under its address, from defuddle's metadata or Firecrawl's.
    Skishes leaves results on AI-written tracker and copy sites out of every provider's results: a short list that it

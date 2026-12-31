@@ -3,6 +3,20 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-31. A search for recent news can ask every provider at once
+
+**We ran the research for the same daily news report twice, once with this computer's search and once with Exa. They found
+17 and 18 stories, and only about half of them were the same.** Each missed major news that the other had. Asking the next
+provider only when the first one fails never shows that, so the owner can now turn on a search that asks all of them.
+
+- **Only searches with `published_within` do this.** Those are the ones for news, where missing a story matters. For other
+  questions, one provider's answer is usually enough, and a second one only costs time, tokens, and credits.
+- **It is off until the owner turns it on,** because it sends each search to more services and uses up each one's limit.
+- **Each provider keeps its full number of results.** Splitting the number between them would drop the stories that this is
+  meant to add. The price is a longer answer: with Exa and this computer, about 3,000 more characters.
+- **Pages that several providers found come first.** The places are joined with reciprocal rank fusion, which needs no
+  scores from the providers. Copies of one story on different sites are not joined.
+
 ## 2026-12-31. A search can be limited to the past day, week, or month
 
 **An agent that researches news can now ask for recent pages only,** with `published_within` in `web_search`. Before, it

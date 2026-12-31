@@ -1,7 +1,8 @@
 import { SETTINGS_SECTIONS, settingsPath, WEB_PROVIDER_IDS, type LocalSearch, type WebProviderId, type WebSearchSettings } from "@skishes/protocol";
 import { isBlockedUrl, SHIPPED_BLOCKED_SITES } from "./blocked-sites.ts";
+import { combineResults } from "./combine.ts";
 import { PageCache } from "./page-cache.ts";
-import { bylineText, TIME_LIMITS, WebProviderError, type TimeLimit, type WebPage, type WebProvider } from "./provider.ts";
+import { bylineText, TIME_LIMITS, WebProviderError, type TimeLimit, type WebPage, type WebProvider, type WebResult } from "./provider.ts";
 import type { WebSearchConfig } from "./settings.ts";
 
 const MAX_OUTPUT_CHARS = 40_000;
@@ -88,7 +89,10 @@ export interface WebCallOptions {
   cache?: boolean;
 }
 
-/** Searches and reads pages with the owner's providers, in order, until one can answer. */
+/**
+ * Searches and reads pages with the owner's providers, in order, until one can answer. When the owner chose so, a
+ * search for recent news asks all of them at once.
+ */
 export class WebSearch {
   private readonly problems = new Map<WebProviderId, { message: string; at: number }>();
   private readonly pages: PageCache;
@@ -112,6 +116,7 @@ export class WebSearch {
       }),
       local: this.options.local(),
       order: config.order(),
+      combineNews: config.combinesNews(),
       blockedSites: { shipped: [...SHIPPED_BLOCKED_SITES], allowed: config.allowedSites(), own: config.ownBlockedSites() },
     };
   }
@@ -135,20 +140,33 @@ export class WebSearch {
       results: boundedInteger(args.num_results, "num_results", 5, MAX_RESULTS),
       ...(args.published_within === undefined ? {} : { within: timeLimit(args.published_within) }),
     };
+    const { config } = this.options;
     const failures: string[] = [];
-    const blocked = this.options.config.blockedSites();
+    const blocked = config.blockedSites();
     let answered = false;
     let removed = 0;
-    for (const id of this.options.config.order()) {
+    const ask = async (id: WebProviderId): Promise<WebResult[]> => {
       const found = await this.attempt(id, failures, signal, (provider) => provider.search(query, signal));
-      if (!found) continue;
+      if (!found) return [];
       answered = true;
       // Filtering here, not in each provider or in SearXNG, covers every provider the same way.
       const kept = found.filter((result) => !isBlockedUrl(result.url, blocked));
       removed += found.length - kept.length;
-      if (kept.length === 0) continue;
-      const text = kept.slice(0, query.results).map((result) => result.text).join("\n\n");
-      return removed > 0 && kept.length < query.results ? `${text}\n\n${removedNote(removed)}` : text;
+      return kept.slice(0, query.results);
+    };
+    let results: WebResult[] = [];
+    if (query.within && config.combinesNews()) {
+      // Each provider keeps its full number of results, because they find different news.
+      results = combineResults(await Promise.all(config.order().map(ask)));
+    } else {
+      for (const id of config.order()) {
+        results = await ask(id);
+        if (results.length > 0) break;
+      }
+    }
+    if (results.length > 0) {
+      const text = results.map((result) => result.text).join("\n\n");
+      return removed > 0 && results.length < query.results ? `${text}\n\n${removedNote(removed)}` : text;
     }
     if (answered) return `The search found no pages${query.within ? ` from the past ${query.within}. Try a longer time or none` : ""}.${removed ? ` ${removedNote(removed)}` : ""}`;
     throw this.failed(failures);
