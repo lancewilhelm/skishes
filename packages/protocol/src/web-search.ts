@@ -39,6 +39,19 @@ export interface WebSearchSettings {
   local: LocalSearch;
   /** The providers that Skishes tries, in order. It never contacts one that is missing here. */
   order: WebProviderId[];
+  /** Sites that Skishes leaves out of every provider's search results. */
+  blockedSites: {
+    /** The AI-written trackers and copy sites that Skishes ships. */
+    shipped: string[];
+    /** The ones that the owner added. */
+    own: string[];
+  };
+}
+
+/** The changes that PUT /api/web-search takes. Leave out what stays. */
+export interface WebSearchPatch {
+  order?: WebProviderId[];
+  blockedSites?: string[];
 }
 
 export interface ConfigureWebProvider {

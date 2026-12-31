@@ -1575,6 +1575,10 @@ Skishes runs every agent through its own loop. See [decisions.md](decisions.md).
    become plain words, and a page with real prose loses link-heavy menus and copyright lines at its start and end.
    Each search result shows the day that it was published, such as `Published: 2026-12-29`, when the provider gives one,
    and `web_fetch` shows a page's published day and author under its address, from defuddle's metadata or Firecrawl's.
+   Skishes leaves results on AI-written tracker and copy sites out of every provider's results: a short list that it
+   ships, from sites seen in the 2026-12-30 search benchmark, and the owner's own list in Settings → Web search. A site
+   matches with its subdomains. When that leaves fewer results than the agent asked for, the result says how many were
+   left out.
    Image uploads go to the model as image input. The host makes a smaller WebP copy of an image
    that is too large for the provider, for that request only: over 5 MiB, or over 350 KB on Claude
    Subscription. When the host is signed in to ChatGPT,

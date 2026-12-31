@@ -164,6 +164,11 @@ export class SkishesClient {
     return this.request("PUT", "/api/web-search", { order });
   }
 
+  /** Saves the sites that the owner leaves out of search results, besides the ones that Skishes ships. */
+  setBlockedSites(blockedSites: string[]): Promise<WebSearchSettings> {
+    return this.request("PUT", "/api/web-search", { blockedSites });
+  }
+
   configureWebProvider(id: WebProviderId, input: ConfigureWebProvider): Promise<WebSearchSettings> {
     return this.request("PUT", `/api/web-search/${id}`, input);
   }

@@ -1,5 +1,6 @@
 import { WEB_PROVIDER_IDS, WEB_PROVIDER_LABELS, type WebProviderId } from "@skishes/protocol";
 import { SecretError, SecretStore } from "../secrets.ts";
+import { MAX_OWN_SITES, SHIPPED_BLOCKED_SITES, siteDomain } from "./blocked-sites.ts";
 
 interface StoredWebProvider {
   apiKey?: string;
@@ -9,6 +10,7 @@ interface StoredWebProvider {
 }
 
 const ORDER_KEY = "order";
+const BLOCKED_KEY = "blocked-sites";
 
 export function isWebProviderId(value: unknown): value is WebProviderId {
   return WEB_PROVIDER_IDS.some((id) => id === value);
@@ -75,6 +77,33 @@ export class WebSearchConfig {
     const missing = value.find((id) => !this.isReady(id));
     if (missing) throw new SecretError(400, `Set up ${WEB_PROVIDER_LABELS[missing]} first.`);
     this.records.set({ key: ORDER_KEY, value: JSON.stringify(value) });
+  }
+
+  /** The sites that the owner added to the ones that Skishes leaves out of search results. */
+  ownBlockedSites(): string[] {
+    const saved = this.records.getValue(BLOCKED_KEY);
+    return saved ? (JSON.parse(saved) as unknown[]).filter((site): site is string => typeof site === "string") : [];
+  }
+
+  /** Every site that Skishes leaves out of search results. */
+  blockedSites(): Set<string> {
+    return new Set([...SHIPPED_BLOCKED_SITES, ...this.ownBlockedSites()]);
+  }
+
+  /** Saves the owner's list. Each entry may be a domain or an address, and Skishes keeps its domain. */
+  setBlockedSites(value: unknown): void {
+    if (!Array.isArray(value) || value.length > MAX_OWN_SITES || !value.every((site) => typeof site === "string")) {
+      throw new SecretError(400, `Enter up to ${MAX_OWN_SITES} sites, as a list of domains.`);
+    }
+    const sites = new Set<string>();
+    for (const entry of value as string[]) {
+      if (!entry.trim()) continue;
+      const domain = siteDomain(entry);
+      if (!domain) throw new SecretError(400, `"${entry.trim().slice(0, 100)}" is not a domain, such as example.com.`);
+      if (!SHIPPED_BLOCKED_SITES.includes(domain)) sites.add(domain);
+    }
+    if (sites.size === 0) this.records.delete(BLOCKED_KEY);
+    else this.records.set({ key: BLOCKED_KEY, value: JSON.stringify([...sites].sort()) });
   }
 
   /** Moves the owner's `exa.api_key` from Settings → Secrets, where it was before Settings → Web search. */
