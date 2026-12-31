@@ -85,8 +85,28 @@ describe("a search for recent news with every provider", () => {
     const { config, web, urls } = setUp(local, freeLimit);
     config.setCombinesNews(true);
     expect(await urls({ published_within: "week", num_results: 1 })).toEqual(["https://l.example/1"]);
+    const output = await web.call("web_search", { query: "jukebox", published_within: "week" }, signal);
+    // The note comes first, so that a long answer cannot cut it off.
+    expect(output).toMatch(/\n\n\[Not every search service answered, so pages may be missing\. .*Exa.*\]\n\nhttps:/);
     expect(web.settings()).toMatchObject({ combineNews: true });
     expect(web.settings().providers.find(({ id }) => id === "exa")!.problem).not.toBeNull();
+  });
+
+  test("says nothing about missing services when all answered, or when the next one took over", async () => {
+    const all = setUp(local, () => exaNews("https://e.example/1"));
+    all.config.setCombinesNews(true);
+    expect(await all.web.call("web_search", { query: "jukebox", published_within: "week" }, signal)).not.toContain("Not every");
+    const inTurn = setUp(local, freeLimit);
+    expect(await inTurn.web.call("web_search", { query: "jukebox", published_within: "week" }, signal)).not.toContain("Not every");
+  });
+
+  test("an empty answer names the service that failed, also when they are asked in turn", async () => {
+    const { config, web } = setUp(async () => [], freeLimit);
+    for (const together of [false, true]) {
+      config.setCombinesNews(together);
+      const output = await web.call("web_search", { query: "jukebox", published_within: "week" }, signal);
+      expect(output).toMatch(/The search found no pages from the past week\..* \[Not every search service answered.*Exa/);
+    }
   });
 
   test("when all of them fail, the search fails with each reason", async () => {

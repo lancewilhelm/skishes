@@ -1579,7 +1579,9 @@ Skishes runs every agent through its own loop. See [decisions.md](decisions.md).
    When the owner turns on **Ask all of them for recent news** (`combineNews`), a search with `published_within` goes to
    every provider in the order at the same time. Each one gives up to `num_results` results, so the joined list can be
    longer than that. A page that several found comes first, once, and the others take turns. One that fails does not stop
-   the rest. Searches without a time limit, and page reading, still ask one provider after the other.
+   the rest, and the answer then starts with a note that names the failure, so that the agent does not take a thin answer
+   for a lack of news. A search that found nothing carries the same note whenever a provider failed. Searches without a
+   time limit, and page reading, still ask one provider after the other.
    Each search result shows the day that it was published, such as `Published: 2026-12-29`, when the provider gives one,
    and `web_fetch` shows a page's published day and author under its address, from defuddle's metadata or Firecrawl's.
    Skishes leaves results on AI-written tracker and copy sites out of every provider's results: a short list that it
