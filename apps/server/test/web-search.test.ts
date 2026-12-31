@@ -185,7 +185,8 @@ describe("a provider that cannot answer", () => {
       config,
       fetch: fakeFetch(async (request) => {
         if (request.url.startsWith("https://mcp.exa.ai/")) {
-          return Response.json(reply("# First\n\nError fetching https://two.example/: SOURCE_NOT_AVAILABLE\nError fetching https://three.example/: SOURCE_NOT_AVAILABLE"));
+          const [asked] = (await request.json() as { params: { arguments: { urls: string[] } } }).params.arguments.urls;
+          return Response.json(reply(asked === "https://one.example/" ? "# First" : `Error fetching ${asked}: SOURCE_NOT_AVAILABLE`));
         }
         const { url, storeInCache } = await request.json() as { url: string; storeInCache?: boolean };
         expect(storeInCache).toBe(false);

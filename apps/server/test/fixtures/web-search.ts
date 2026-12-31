@@ -36,6 +36,7 @@ export function fakeWeb(options: {
   isPublicHost?: (url: URL) => Promise<boolean>;
   onProblem?: (message: string) => void;
   local?: WebProvider;
+  now?: () => number;
 }): WebSearch {
   const config = options.config ?? tempConfig();
   if (options.apiKey) config.configure("exa", { apiKey: options.apiKey() });
@@ -43,7 +44,7 @@ export function fakeWeb(options: {
     config,
     local: () => ({ unavailable: null, installed: false, updateAvailable: false, hasBrowser: false, state: "stopped", reason: null }),
     providers: {
-      local: options.local ?? { id: "local", search: async () => "", read: async () => ({ text: "", unread: [] }) },
+      local: options.local ?? { id: "local", search: async () => "", read: async () => ({ pages: [], unread: [] }) },
       exa: new ExaProvider({
         apiKey: () => config.get("exa").apiKey ?? null,
         fetch: options.fetch,
@@ -56,5 +57,6 @@ export function fakeWeb(options: {
       }),
     },
     ...(options.onProblem ? { onProblem: options.onProblem } : {}),
+    ...(options.now ? { now: options.now } : {}),
   });
 }

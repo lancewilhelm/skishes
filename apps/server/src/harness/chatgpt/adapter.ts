@@ -1196,7 +1196,8 @@ async function executeTool(
         const problem = await skishesTools?.webAddressProblem?.(args.urls.filter((url): url is string => typeof url === "string"));
         if (problem) return { output: `Error: ${problem}`, detail: problem, failed: true };
       }
-      const output = await web.call(name, args, context.signal);
+      // A private Skish's pages stay out of the shared page cache.
+      const output = await web.call(name, args, context.signal, { cache: !context.files });
       skishesTools?.markOutsideContent?.("web", name, output);
       return { output, failed: false };
     } catch (error) {

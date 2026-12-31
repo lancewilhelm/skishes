@@ -1,5 +1,5 @@
 import { isPublicHost } from "../command-proxy.ts";
-import { errorText, isObject, replyChunks, WebProviderError, withTimeout, type PagesRead, type WebProvider, type WebQuery } from "./provider.ts";
+import { errorText, isObject, replyChunks, WebProviderError, withTimeout, type PagesRead, type WebPage, type WebProvider, type WebQuery } from "./provider.ts";
 
 export const FIRECRAWL_CLOUD = "https://api.firecrawl.dev";
 const SEARCH_TIMEOUT_MS = 20_000;
@@ -35,8 +35,8 @@ export class FirecrawlProvider implements WebProvider {
       .join("\n\n");
   }
 
-  async read(urls: string[], maxCharacters: number, signal: AbortSignal): Promise<PagesRead> {
-    const texts: string[] = [];
+  async read(urls: string[], _characters: number, signal: AbortSignal): Promise<PagesRead> {
+    const found: WebPage[] = [];
     const unread: PagesRead["unread"] = [];
     let accountError: WebProviderError | undefined;
     for (let start = 0; start < urls.length; start += PAGES_AT_ONCE) {
@@ -45,36 +45,44 @@ export class FirecrawlProvider implements WebProvider {
       signal.throwIfAborted();
       pages.forEach((page, index) => {
         const url = batch[index]!;
-        if (page.status === "fulfilled") {
-          texts.push(`${page.value.title ? `# ${page.value.title}\n` : ""}URL: ${url}\n\n${page.value.markdown.slice(0, maxCharacters)}`);
-        } else if (page.reason instanceof WebProviderError) {
+        if (page.status === "fulfilled") found.push(page.value);
+        else if (page.reason instanceof WebProviderError) {
           unread.push({ url, reason: page.reason.message });
           if (page.reason.account) accountError = page.reason;
         } else throw page.reason;
       });
     }
-    if (accountError && texts.length === 0) throw accountError;
-    return { text: texts.join("\n\n"), unread };
+    if (accountError && found.length === 0) throw accountError;
+    // Some pages were read, but the owner still hears of the problem, such as credits that ran out on the way.
+    return { pages: found, unread, ...(accountError ? { problem: accountError } : {}) };
   }
 
-  private async page(url: string, signal: AbortSignal): Promise<{ title: string; markdown: string }> {
+  private async page(url: string, signal: AbortSignal): Promise<WebPage> {
     const { baseUrl } = this.options.settings();
+    const isPublic = (address: string) => (this.options.isPublicHost ?? isPublicHost)(new URL(address)).catch(() => false);
     // The owner's own server can reach their home network, and a page must not lead an agent into it.
-    if (baseUrl && !(await (this.options.isPublicHost ?? isPublicHost)(new URL(url)).catch(() => false))) {
-      throw new WebProviderError("Skishes reads only pages on the public internet.");
-    }
+    if (baseUrl && !(await isPublic(url))) throw new WebProviderError("Skishes reads only pages on the public internet.");
     const data = await this.post("scrape", {
       url, formats: ["markdown"], timeout: PAGE_TIMEOUT_MS,
       // Only Firecrawl's service has a shared cache. Its open-source server refuses the option.
       ...(baseUrl ? {} : { storeInCache: false }),
     }, PAGE_TIMEOUT_MS + 5_000, signal);
     const metadata = isObject(data) && isObject(data.metadata) ? data.metadata : {};
+    // The server follows redirects itself, inside the owner's network. Firecrawl has no option to stop it, so
+    // Skishes checks where the page ended up, and refuses the text of one that is not public.
+    const address = typeof metadata.url === "string" ? metadata.url : typeof metadata.sourceURL === "string" ? metadata.sourceURL : url;
+    if (baseUrl) {
+      const landed = [...new Set([address, ...(typeof metadata.sourceURL === "string" ? [metadata.sourceURL] : [])])];
+      for (const step of landed) {
+        if (!URL.canParse(step) || !(await isPublic(step))) throw new WebProviderError("The page redirects to an address that is not on the public internet.");
+      }
+    }
     if (typeof metadata.statusCode === "number" && metadata.statusCode >= 400) {
       throw new WebProviderError(`The site answered Firecrawl with HTTP ${metadata.statusCode}.`);
     }
     const markdown = isObject(data) && typeof data.markdown === "string" ? data.markdown.trim() : "";
     if (!markdown) throw new WebProviderError("Firecrawl found no text on the page.");
-    return { title: errorText(metadata.title), markdown };
+    return { url, address: URL.canParse(address) ? address : url, title: errorText(metadata.title), text: markdown, complete: true };
   }
 
   private post(path: "search" | "scrape", body: Record<string, unknown>, timeoutMs: number, signal: AbortSignal): Promise<unknown> {

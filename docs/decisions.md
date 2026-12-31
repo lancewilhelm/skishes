@@ -22,6 +22,33 @@ far each person has read each thread, and shows what arrived since.**
   the person writes in it. A Discord or Slack thread has its answers there.
 - What was there before the update counts as read, so that every agent does not light up at once.
 
+## 2026-12-30. Web pages that are thin, long, or awkward are read better
+
+**An audit of web search and page reading found pages that counted as read when they were not, and pages that
+agents could not read past 8,000 characters.** These changes fix that. Some ideas came from comparing Skishes with another
+open-source reader, but none of its code was used.
+
+- **A stub is not a page.** A page that shows only a little text without its scripts, such as "Loading…", went to the agent
+  as if it were the page, and Exa and Firecrawl never tried it. Now it goes to the next provider, and the agent gets the
+  stub, marked as one, only when no provider reads more.
+- **The owner's own Firecrawl server must land on a public address.** The server follows redirects itself, inside the home
+  network, and Firecrawl has no option to stop it. Skishes checks the final address in the reply and refuses the text
+  when it is not public. Firecrawl's service runs outside the home network, so its replies are not checked.
+- **Agents can read on.** `web_fetch` takes `start`, and a cut page says where it was cut and how to read on. A page can
+  show up to 20,000 characters, and several pages share 36,000 characters so that every note fits in one call's 40,000.
+- **A small page cache, in memory only.** Pages stay for 15 minutes, up to 10 MB, and the least recently used page goes first.
+  Without it, reading on would fetch the page or open Chromium again. A private Skish's pages stay out of it, because
+  the cache is shared and outlives the lock of a private space. Nothing in web search was cleared at the lock before,
+  because nothing was kept.
+- **Exa reads one page per call.** Exa joins several pages into one text that Skishes cannot split safely, and the cache and
+  reading on need each page apart. The cost is more calls toward the limit of Exa's free service.
+- **The page reader tries a little harder** after a 4xx, a short Retry-After, a failed connection, or a slow site, and it reads
+  meta charsets, deflate, feeds, and web pages that are sent as plain text. It still checks every address on the way and dials
+  the address that it checked.
+- **Account problems show even when some pages were read,** such as Firecrawl credits that ran out halfway.
+- **Not changed:** malformed JSON from SearXNG already became a provider error, because every error inside a request
+  does, so the next provider already tried. Defuddle already resolved relative links and dropped skip and permalink links.
+
 ## 2026-12-29. The settings can install the packages for Skish computers with the owner's password
 
 **When `sudo` needs a password, Settings → Host features asks for it, so that nobody has to open a terminal.** The install

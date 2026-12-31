@@ -1,14 +1,16 @@
-import { gunzipSync } from "node:zlib";
+import { gunzipSync, inflateRawSync, inflateSync } from "node:zlib";
 import { isPublicHost, resolvePublicAddress } from "../command-proxy.ts";
 import { fetchPinned } from "../mcp/client.ts";
 import type { BrowserPage } from "./page-browser-worker.ts";
 import type { PageText } from "./page-text.ts";
-import { errorText, isObject, replyChunks, WebProviderError, withTimeout, type PagesRead, type WebProvider, type WebQuery } from "./provider.ts";
+import { errorText, isObject, replyChunks, WebProviderError, withTimeout, type PagesRead, type WebPage, type WebProvider, type WebQuery } from "./provider.ts";
 
 const SEARCH_TIMEOUT_MS = 20_000;
 const PAGE_TIMEOUT_MS = 12_000;
 const MAX_REPLY_BYTES = 5 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
+/** The most text that Skishes keeps of one page. A longer page counts as not read to its end. */
+const MAX_PAGE_TEXT = 1_000_000;
 /** Less text than this from a page with scripts means that the scripts write the page. */
 const THIN_TEXT = 200;
 /** Answers that some sites give to a program and not to a browser. */
@@ -17,6 +19,20 @@ const ASK_WITH_BROWSER = [202, 403, 503];
 const CHECK_TITLE = /prove your humanity|just a moment|attention required|are you (?:a )?(?:human|robot)|verify you are|access denied|captcha/i;
 const CHECK_TEXT = 2_000;
 const USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) Skishes";
+const ACCEPT = "text/html,application/xhtml+xml,text/*;q=0.9,*/*;q=0.5";
+/** Some sites refuse a request that accepts anything, and answer one that asks only for a web page. */
+const ACCEPT_HTML = "text/html,application/xhtml+xml";
+/** The longest Retry-After that Skishes waits for. A site that asks for longer counts as refusing. */
+const MAX_RETRY_AFTER_MS = 3_000;
+/** The wait before Skishes tries a connection that failed once more. */
+const RECONNECT_MS = 250;
+/** Files that Skishes does not read itself, by type. Another provider may read them. */
+const DOCUMENT_TYPES: [RegExp, string][] = [
+  [/^application\/pdf$/, "a PDF file"],
+  [/^application\/(msword|vnd\.openxmlformats-officedocument\.wordprocessingml\..*|vnd\.oasis\.opendocument\.text)$/, "a Word document"],
+  [/^application\/(vnd\.ms-excel|vnd\.openxmlformats-officedocument\.spreadsheetml\..*|vnd\.oasis\.opendocument\.spreadsheet)$/, "a spreadsheet"],
+  [/^application\/(vnd\.ms-powerpoint|vnd\.openxmlformats-officedocument\.presentationml\..*|vnd\.oasis\.opendocument\.presentation)$/, "a slide deck"],
+];
 
 interface LocalProviderOptions {
   /** The address of SearXNG. Throws a `WebProviderError` while it does not run. */
@@ -26,11 +42,14 @@ interface LocalProviderOptions {
   browser: () => ((urls: string[], signal: AbortSignal) => Promise<BrowserPage[]>) | null;
   fetch?: typeof fetch;
   /** Sends one GET request to a public address, and does not follow redirects. */
-  get?: (url: URL, signal: AbortSignal) => Promise<Response>;
+  get?: (url: URL, signal: AbortSignal, accept: string) => Promise<Response>;
   isPublicHost?: (url: URL) => Promise<boolean>;
+  /** Waits, for tests that should not. */
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+  pageTimeoutMs?: number;
 }
 
-type Attempt = { text: string } | { reason: string; tryBrowser: boolean; thin?: string };
+type Attempt = { page: WebPage } | { reason: string; tryBrowser: boolean; stub?: WebPage };
 
 /** This computer: SearXNG finds pages, and Skishes reads them itself, with Chromium for those that need a browser. */
 export class LocalProvider implements WebProvider {
@@ -59,7 +78,7 @@ export class LocalProvider implements WebProvider {
     return pages.join("\n\n");
   }
 
-  async read(urls: string[], maxCharacters: number, signal: AbortSignal): Promise<PagesRead> {
+  async read(urls: string[], _characters: number, signal: AbortSignal): Promise<PagesRead> {
     const attempts = new Map(await Promise.all(urls.map(async (url) => [url, await this.fetchPage(url, signal)] as const)));
     const browser = this.options.browser();
     const again = urls.filter((url) => {
@@ -77,44 +96,67 @@ export class LocalProvider implements WebProvider {
         if (before && "reason" in before) attempts.set(page.url, await this.browserPage(page, before, signal));
       }
     }
-    const texts: string[] = [];
+    const pages: WebPage[] = [];
     const unread: PagesRead["unread"] = [];
     for (const [url, attempt] of attempts) {
-      const text = "text" in attempt ? attempt.text : attempt.thin;
-      if (text) texts.push(text.slice(0, maxCharacters));
-      else if ("reason" in attempt) unread.push({ url, reason: attempt.reason });
+      if ("page" in attempt) pages.push(attempt.page);
+      else unread.push({ url, reason: attempt.reason, ...(attempt.stub ? { stub: attempt.stub } : {}) });
     }
-    return { text: texts.join("\n\n"), unread };
+    return { pages, unread };
   }
 
   private async fetchPage(page: string, signal: AbortSignal): Promise<Attempt> {
+    const ms = this.options.pageTimeoutMs ?? PAGE_TIMEOUT_MS;
+    const timeout = AbortSignal.timeout(ms);
     try {
-      return await withTimeout("The site", PAGE_TIMEOUT_MS, signal, async (limited): Promise<Attempt> => {
-        const { response, url } = await this.follow(new URL(page), limited);
-        const type = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() || "text/html";
-        if (!response.ok || response.status === 202) {
-          void response.body?.cancel().catch(() => {});
-          return { reason: `The site answered with HTTP ${response.status}.`, tryBrowser: ASK_WITH_BROWSER.includes(response.status) };
-        }
-        if (!/^text\/|[/+](json|xml)$/.test(type)) {
-          void response.body?.cancel().catch(() => {});
-          return { reason: `Skishes cannot read this kind of file (${errorText(type)}).`, tryBrowser: false };
-        }
-        const body = await bodyText(response, "The site");
-        if (!/html|xml/.test(type)) return { text: format(url.href, "", body) };
-        const { title, markdown } = await this.options.text(body, url.href, limited);
-        if (isCheck(title, markdown)) return { reason: CHECK_REASON, tryBrowser: true };
-        if (markdown.length >= THIN_TEXT || (markdown && !/<script/i.test(body))) return { text: format(url.href, title, markdown) };
-        return {
-          reason: "Skishes found no text on the page.", tryBrowser: true,
-          ...(markdown ? { thin: format(url.href, title, markdown) } : {}),
-        };
-      });
+      return await this.load(page, AbortSignal.any([signal, timeout]));
     } catch (error) {
       signal.throwIfAborted();
+      // A slow site may still open in a browser, which waits longer.
+      if (timeout.aborted) return { reason: `The site did not answer within ${ms / 1000} seconds.`, tryBrowser: true };
       // A site's own trouble is not a problem with this provider, so it never shows in Settings.
       return { reason: error instanceof WebProviderError ? error.message : "Skishes could not read the page.", tryBrowser: false };
     }
+  }
+
+  private async load(page: string, signal: AbortSignal): Promise<Attempt> {
+    const first = new URL(page);
+    let { response, url } = await this.follow(first, signal, ACCEPT);
+    if (response.status >= 400 && response.status < 500 && response.status !== 429) {
+      discard(response);
+      ({ response, url } = await this.follow(first, signal, ACCEPT_HTML));
+    } else if (response.status === 429 || response.status === 503) {
+      const wait = retryAfter(response.headers.get("retry-after"));
+      if (wait !== null && wait <= MAX_RETRY_AFTER_MS) {
+        discard(response);
+        await (this.options.sleep ?? sleep)(wait, signal);
+        ({ response, url } = await this.follow(first, signal, ACCEPT));
+      }
+    }
+    if (!response.ok || response.status === 202) {
+      discard(response);
+      return { reason: `The site answered with HTTP ${response.status}.`, tryBrowser: ASK_WITH_BROWSER.includes(response.status) };
+    }
+    const type = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
+    const document = DOCUMENT_TYPES.find(([pattern]) => pattern.test(type))?.[1];
+    if (document) {
+      discard(response);
+      return { reason: documentReason(document), tryBrowser: false };
+    }
+    if (type && !/^text\/|[/+](json|xml)$/.test(type)) {
+      discard(response);
+      return { reason: `Skishes cannot read this kind of file (${errorText(type)}).`, tryBrowser: false };
+    }
+    const body = await bodyText(response, "The site", !type || /html|xml/.test(type));
+    if (body.startsWith("%PDF-")) return { reason: documentReason("a PDF file"), tryBrowser: false };
+    // Some sites send a web page as plain text, or with no type at all.
+    const html = /html/.test(type) || ((!type || type === "text/plain" || /^(text|application)\/xml$/.test(type)) && looksLikeHtml(body));
+    if (!html) return { page: webPage(page, url.href, "", body) };
+    const { title, markdown } = await this.options.text(body, url.href, signal);
+    if (isCheck(title, markdown)) return { reason: CHECK_REASON, tryBrowser: true };
+    if (markdown.length >= THIN_TEXT || (markdown && !/<script/i.test(body))) return { page: webPage(page, url.href, title, markdown) };
+    if (!markdown) return { reason: "Skishes found no text on the page.", tryBrowser: true };
+    return { reason: STUB_REASON, tryBrowser: true, stub: webPage(page, url.href, title, markdown) };
   }
 
   private async browserPage(page: BrowserPage, before: Extract<Attempt, { reason: string }>, signal: AbortSignal): Promise<Attempt> {
@@ -125,44 +167,100 @@ export class LocalProvider implements WebProvider {
       return { title: "", markdown: "" };
     });
     if (isCheck(title, markdown)) return { ...before, reason: CHECK_REASON };
-    return markdown.length > (before.thin?.length ?? 0) ? { text: format(page.url, title, markdown) } : before;
+    if (markdown.length <= (before.stub?.text.length ?? 0)) return before;
+    const found = webPage(page.url, page.url, title, markdown);
+    // A page that stays this short in a browser is still only a stub, which the next provider may better.
+    return markdown.length >= THIN_TEXT ? { page: found } : { reason: STUB_REASON, tryBrowser: false, stub: found };
   }
 
   /** Follows redirects itself, so that every address on the way is checked. */
-  private async follow(url: URL, signal: AbortSignal): Promise<{ response: Response; url: URL }> {
+  private async follow(url: URL, signal: AbortSignal, accept: string): Promise<{ response: Response; url: URL }> {
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       if (!await (this.options.isPublicHost ?? isPublicHost)(url)) throw new WebProviderError("Skishes reads only pages on the public internet.");
-      const response = await (this.options.get ?? getPublic)(url, signal);
+      const response = await this.get(url, signal, accept);
       const next = response.status >= 300 && response.status < 400 ? response.headers.get("location") : null;
       if (!next) return { response, url };
-      void response.body?.cancel().catch(() => {});
+      discard(response);
       url = new URL(next, url);
       if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) break;
     }
     throw new WebProviderError("The page redirects too often, or to an address that Skishes does not open.");
   }
+
+  /** Sends one request, and once more a moment later when the connection failed. A timeout is not tried again. */
+  private async get(url: URL, signal: AbortSignal, accept: string): Promise<Response> {
+    const get = this.options.get ?? getPublic;
+    try {
+      return await get(url, signal, accept);
+    } catch (error) {
+      if (signal.aborted || error instanceof WebProviderError) throw error;
+      await (this.options.sleep ?? sleep)(RECONNECT_MS, signal);
+      return get(url, signal, accept);
+    }
+  }
 }
 
 const CHECK_REASON = "The site wants proof that a person is reading it.";
+const STUB_REASON = "Skishes found only a short stub of the page, which needs scripts to show the rest.";
+
+function documentReason(kind: string): string {
+  return `This is ${kind}, which Skishes cannot read itself.`;
+}
 
 function isCheck(title: string, text: string): boolean {
   return text.length < CHECK_TEXT && CHECK_TITLE.test(title);
 }
 
-/** Dials the address that was checked, so that a second DNS answer cannot lead into the home network. */
-async function getPublic(url: URL, signal: AbortSignal): Promise<Response> {
-  return fetchPinned(url, await resolvePublicAddress(url), {
-    method: "GET", signal, headers: { accept: "text/html,application/xhtml+xml,text/*;q=0.9,*/*;q=0.5", "accept-language": "en", "user-agent": USER_AGENT },
+function webPage(url: string, address: string, title: string, text: string): WebPage {
+  return { url, address, title, text: text.slice(0, MAX_PAGE_TEXT), complete: text.length <= MAX_PAGE_TEXT };
+}
+
+function discard(response: Response): void {
+  void response.body?.cancel().catch(() => {});
+}
+
+function looksLikeHtml(body: string): boolean {
+  return /^\s*(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*<(?:!doctype\s+html|html[\s>]|head[\s>]|body[\s>])/i.test(body.replace(/^\uFEFF/, ""));
+}
+
+/** The wait that a Retry-After header asks for, in milliseconds, or null when it has none that Skishes understands. */
+export function retryAfter(value: string | null, now = Date.now()): number | null {
+  if (!value) return null;
+  if (/^\s*\d+\s*$/.test(value)) return Number(value) * 1000;
+  const at = Date.parse(value);
+  return Number.isNaN(at) ? null : Math.max(0, at - now);
+}
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const stop = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", stop);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", stop, { once: true });
   });
 }
 
-async function bodyText(response: Response, label: string): Promise<string> {
+/** Dials the address that was checked, so that a second DNS answer cannot lead into the home network. */
+async function getPublic(url: URL, signal: AbortSignal, accept: string): Promise<Response> {
+  return fetchPinned(url, await resolvePublicAddress(url), {
+    method: "GET", signal, headers: { accept, "accept-language": "en", "user-agent": USER_AGENT },
+  });
+}
+
+/** Reads a reply as text. A web page may name its character set inside, when the reply's header does not. */
+async function bodyText(response: Response, label: string, markup = false): Promise<string> {
   const chunks: Uint8Array[] = [];
   for await (const chunk of replyChunks(response, label, MAX_REPLY_BYTES)) chunks.push(chunk);
-  let bytes: Uint8Array = Buffer.concat(chunks);
-  // Some sites compress a page although the request says not to.
-  if (bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = gunzipSync(bytes, { maxOutputLength: MAX_REPLY_BYTES });
-  const charset = /charset=["']?([\w-]+)/i.exec(response.headers.get("content-type") ?? "")?.[1] ?? "utf-8";
+  const bytes = unpack(Buffer.concat(chunks), response.headers.get("content-encoding")?.trim().toLowerCase() ?? "", label);
+  const charset = /charset=["']?([\w-]+)/i.exec(response.headers.get("content-type") ?? "")?.[1]
+    ?? (markup ? declaredCharset(bytes) : undefined)
+    ?? "utf-8";
   try {
     return new TextDecoder(charset as Bun.Encoding).decode(bytes);
   } catch {
@@ -170,8 +268,37 @@ async function bodyText(response: Response, label: string): Promise<string> {
   }
 }
 
-function format(url: string, title: string, text: string): string {
-  return `${title ? `# ${title}\n` : ""}URL: ${url}\n\n${text}`;
+/** Some sites compress a page although the request says not to, with or without saying so. */
+function unpack(bytes: Buffer, encoding: string, label: string): Buffer {
+  const limit = { maxOutputLength: MAX_REPLY_BYTES };
+  const gzip = encoding === "gzip" || encoding === "x-gzip" || (bytes[0] === 0x1f && bytes[1] === 0x8b);
+  // A zlib stream starts with 0x78 and a check number. Plain text can too, so a guess that fails keeps the bytes.
+  const zlib = bytes[0] === 0x78 && bytes.length > 1 && ((bytes[0] << 8) | bytes[1]!) % 31 === 0;
+  try {
+    if (gzip) return gunzipSync(bytes, limit);
+    if (encoding === "deflate") {
+      try {
+        return inflateSync(bytes, limit);
+      } catch (error) {
+        if (error instanceof RangeError) throw error;
+        // Some servers send raw deflate data without the zlib wrapper.
+        return inflateRawSync(bytes, limit);
+      }
+    }
+    if (zlib) return inflateSync(bytes, limit);
+  } catch (error) {
+    if (error instanceof RangeError || (error as { code?: string }).code === "ERR_BUFFER_TOO_LARGE") {
+      throw new WebProviderError(`${label}'s response was too large. Request fewer results or shorter pages.`);
+    }
+    if (gzip || encoding === "deflate") throw new WebProviderError(`${label} sent a compressed response that Skishes could not unpack.`);
+  }
+  return bytes;
+}
+
+/** The character set that a page names in a meta tag near its start. */
+function declaredCharset(bytes: Uint8Array): string | undefined {
+  const head = new TextDecoder("latin1").decode(bytes.subarray(0, 4096));
+  return /<meta[^>]+charset\s*=\s*["']?\s*([\w-]+)/i.exec(head)?.[1];
 }
 
 /** Some engines ignore `site:`. Keeps only the results that a search asked for. */

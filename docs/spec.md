@@ -1557,6 +1557,22 @@ Skishes runs every agent through its own loop. See [decisions.md](decisions.md).
    inside bubblewrap when the page needs its scripts to run. Both reach only public addresses. Skishes asks them in the owner's order
    and passes on only what the one before could not answer. It never contacts a provider that is
    not in the order. This works independently of the command sandbox's network setting.
+   A page that shows only a short stub without its scripts, such as "Loading…", counts as not read, so the next
+   provider tries it. When none reads more, the agent gets the stub, marked as only a stub. PDFs and Office files say
+   what they are and go to the next provider too. The owner's own Firecrawl server follows redirects inside the home
+   network, so Skishes refuses its text when the address that it reports for the page is not public.
+   `web_fetch` shows 3,000 characters of each page by default and up to 20,000, within the 40,000 of one call. A cut
+   page ends with a line such as `[Showing characters 0–3000 of 52140. To read on, call web_fetch with start=3000.]`,
+   and `start` reads on. The host keeps the text of the pages that agents read in memory for 15 minutes, up to 10 MB,
+   so that reading on or reading again does not fetch a page or open Chromium once more. A private Skish's pages
+   never go into this cache or come from it, so that no trace of them stays in memory once its space locks. Exa
+   reads each page with a call of its own, so that each one can be cached and continued apart.
+   The page reader asks once more for a web page only (`Accept: text/html,application/xhtml+xml`) after a 4xx other
+   than 429, waits for a Retry-After of up to 3 seconds, tries a failed connection once more after 250 ms, and opens a
+   site that did not answer within 12 seconds in Chromium. It reads the character set from a page's meta tag when the
+   reply does not name one, unpacks gzip and deflate, reads feeds and JSON as text, and finds web pages that are sent as
+   plain text or with no type. In the Markdown, a picture becomes its description, links to places on the same page
+   become plain words, and a page with real prose loses link-heavy menus and copyright lines at its start and end.
    Image uploads go to the model as image input. The host makes a smaller WebP copy of an image
    that is too large for the provider, for that request only: over 5 MiB, or over 350 KB on Claude
    Subscription. When the host is signed in to ChatGPT,

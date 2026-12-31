@@ -1,5 +1,5 @@
 import { SseParser } from "@skishes/protocol";
-import { errorText, isObject, replyChunks, WebProviderError, withTimeout, type PagesRead, type WebProvider, type WebQuery } from "./provider.ts";
+import { errorText, isObject, replyChunks, WebProviderError, withTimeout, type PagesRead, type WebPage, type WebProvider, type WebQuery } from "./provider.ts";
 
 const EXA_ENDPOINT = "https://mcp.exa.ai/mcp?tools=web_search_exa,web_fetch_exa";
 const TIMEOUT_MS = 20_000;
@@ -23,17 +23,37 @@ export class ExaProvider implements WebProvider {
     return text;
   }
 
-  async read(urls: string[], maxCharacters: number, signal: AbortSignal): Promise<PagesRead> {
-    const { text, failed } = await this.call("web_fetch_exa", { urls, maxCharacters }, signal);
+  /**
+   * Reads each page with a call of its own, because Exa joins several pages into one text that Skishes cannot
+   * split safely, and the cache and continued reading need each page apart.
+   */
+  async read(urls: string[], characters: number, signal: AbortSignal): Promise<PagesRead> {
+    const results = await Promise.allSettled(urls.map((url) => this.readOne(url, characters, signal)));
+    signal.throwIfAborted();
+    const pages: WebPage[] = [];
     const unread: PagesRead["unread"] = [];
-    // Exa names each page that it could not read on a line of its own, also when it read the others.
-    const pages = text.replace(/^Error fetching (?:URL\(s\): )?(\S+): (.+)$/gm, (line, url: string, reason: string) => {
-      if (!urls.includes(url)) return line;
-      unread.push({ url, reason: reason === "SOURCE_NOT_AVAILABLE" ? "Exa cannot read this site." : `Exa could not read it: ${errorText(reason)}.` });
-      return "";
-    }).trim();
-    if (failed && unread.length === 0) throw new WebProviderError(`Exa could not read the page. ${errorText(text)}`.trim());
-    return { text: failed ? "" : pages, unread: failed ? urls.map((url) => unread.find((page) => page.url === url) ?? { url, reason: "Exa could not read it." }) : unread };
+    let accountError: WebProviderError | undefined;
+    results.forEach((result, index) => {
+      const url = urls[index]!;
+      if (result.status === "fulfilled") pages.push(result.value);
+      else if (result.reason instanceof WebProviderError) {
+        unread.push({ url, reason: result.reason.message });
+        if (result.reason.account) accountError = result.reason;
+      } else throw result.reason;
+    });
+    if (accountError && pages.length === 0) throw accountError;
+    return { pages, unread, ...(accountError ? { problem: accountError } : {}) };
+  }
+
+  private async readOne(url: string, characters: number, signal: AbortSignal): Promise<WebPage> {
+    const { text, failed } = await this.call("web_fetch_exa", { urls: [url], maxCharacters: characters }, signal);
+    // Exa names a page that it could not read on a line of its own.
+    const error = /^Error fetching (?:URL\(s\): )?(\S+): (.+)$/m.exec(text);
+    if (error) throw new WebProviderError(error[2] === "SOURCE_NOT_AVAILABLE" ? "Exa cannot read this site." : `Exa could not read it: ${errorText(error[2])}.`);
+    if (failed) throw new WebProviderError(`Exa could not read the page. ${errorText(text)}`.trim());
+    if (!text.trim()) throw new WebProviderError("Exa found no text on the page.");
+    // Exa stops at the number of characters that it was asked for, so a full text may go on.
+    return { url, address: url, title: "", text: text.trim(), complete: text.length < characters };
   }
 
   private call(name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<{ text: string; failed: boolean }> {
