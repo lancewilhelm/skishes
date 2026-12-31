@@ -102,7 +102,7 @@ again.
 ## Give tools to an agent
 
 New connections start with no tools granted. Choose tools for each agent in its **Tools**
-tab, or ask that agent to propose a grant in chat and approve it. Each agent sees only the
+tab, where each connection is a group that you open, or ask that agent to propose a grant in chat and approve it. Each agent sees only the
 tools that you granted it, from your own connections. Another person's connection to the same
 server is theirs, with their own account and grants.
 
@@ -126,7 +126,8 @@ buttons. Hover over, or tap, the info icon beside each one to read what it would
 The card that grants tools has **Always allow** as well, which grants the tools and stops
 asking for them. In the
 agent's **Tools** tab, each granted tool has **Run without asking**, and each connection has a
-link that turns it on or off for all of its granted tools.
+link that turns it on or off for all of its granted tools. While a connection's group is
+closed, its row still says how many of its tools run without asking.
 
 An allowed tool runs with any arguments that the agent chooses, including a tool that changes
 things, such as one that sends, buys, or deletes. So allow the tools whose worst call you can

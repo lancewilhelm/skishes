@@ -15,7 +15,8 @@ Run `$V up --real --mcp` to test model tool selection with a verification sign-i
    the connection. Ask the agent to grant that tool in real mode. In fake mode, read
    the connection ID from `/api/integrations/mcp` and send
    `fake mcp mcp_grant_tools {"connectionId":"<id>","tools":["current_account"]}`.
-   Approve the grant. Confirm the tool is selected under the agent's **Tools**.
+   Approve the grant. Under the agent's **Tools**, the connection's collapsed row
+   says **1 of 1 on** and **Asks before each call**. Open it and confirm the tool is selected.
 4. Ask the agent which account is connected. In fake mode, read the tool alias from
    the connection and send `fake mcp <alias> {}`. Approve the call. The reply and
    fixture log should identify Alice, with one `tools/call` recorded. Run `$V cli threads`
@@ -75,7 +76,7 @@ Run `$V up --real --mcp` to test model tool selection with a verification sign-i
 11. **One delivery for each approval.** Start the counter server:
     `COUNTER_LOG=$SKISHES_VERIFY_RUN/evidence/mcp-client/counter.jsonl PORT=48711 bun .claude/skills/verify-skishes/scripts/mcp-counter.ts`.
     With **Allow local MCP servers** on, add `http://127.0.0.1:48711/mcp` as "Billing" and
-    grant `charge` and `drop` on the agent's **Tools** tab. In a new thread, send
+    grant `charge` and `drop` on the agent's **Tools** tab, in the **Billing** group. In a new thread, send
     `fake mcp <charge alias> {"amount":5}`. Before you approve, the log has no `tools/call`, and
     the card shows **Connection**, **Tool**, and **Arguments**. After you approve, it has exactly
     one. Send `fake mcp <drop alias> {}` and approve: the log has one `drop` call, and after
@@ -117,7 +118,7 @@ Run `$V up --real --mcp` to test model tool selection with a verification sign-i
     `mcp_grant_tools`. The grant card has **Always allow** with an info icon (`What "Always
     allow" allows`), whose popup shows the description on hover or tap. Approve normally, then
     call `pid`. The call card has **Always allow** and **Allow all Stdio tools**, each with its
-    own info popup. Click **Always allow**, then call `pid` again: the reply comes with no card. In the Skish's settings, **MCP tools** shows **Run
+    own info popup. Click **Always allow**, then call `pid` again: the reply comes with no card. In the Skish's settings, open the connection's group under **MCP tools**. It shows **Run
     without asking** checked under `pid`. Clearing it and **Run both without asking** change
     `GET /api/agents/default/mcp`'s `alwaysAllowed`. For memory, run a scheduled task whose prompt
     ends with `fake memory {...}`, open **Memory** from the Skish's settings, check the info

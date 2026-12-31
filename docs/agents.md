@@ -186,8 +186,9 @@ a fresh conversation. You can still open earlier scheduled runs from the **Threa
 | `openai`, `anthropic`, `openrouter` | OpenAI API, Anthropic API, OpenRouter | **Settings → Providers** |
 | `local`, `endpoint-…` | An OpenAI-compatible endpoint, shown under its name | **Settings → Providers** |
 
-The **Tools** tab controls what Skishes can use on this agent's behalf. Its **Built-in tools**
-section has a switch for web search, shell commands, and workspace files. Turn them off for an
+The **Tools** tab controls what Skishes can use on this agent's behalf. Its groups start collapsed,
+and each one shows how many of its tools are on. Open a group to change them. The **Built-in tools**
+group has a switch for web search, shell commands, and workspace files. Turn them off for an
 agent on a model that you trust less, such as a small local model, and the model never sees them
 and cannot call them. To change them, set a password on your profile and sign in. When a tool needs
 approval or private input, Skishes shows a card in the conversation and waits for you. In a

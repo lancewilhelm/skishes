@@ -3,6 +3,17 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-31. Tool groups on a Skish's settings page start collapsed
+
+**The Tools card showed every tool at once, so one large MCP server could make the page very long.** Each group is now
+one row that opens: Skishes tools, Integrations, Built-in tools, and each MCP connection.
+
+- **A closed row says how many of its tools are on,** such as "5 of 12 on".
+- **A closed MCP row also says whether its tools ask first,** such as "2 of 5 run without asking". Otherwise, collapsing a
+  server would hide the choice that matters most.
+- **The page does not remember which groups were open.** Remembering them would let it grow long again.
+- **Skishes tools stays one group.** Splitting it would add more rows to the closed page, which is the one people see most.
+
 ## 2026-12-31. A search for recent news can ask every provider at once
 
 **We ran the research for the same daily news report twice, once with this computer's search and once with Exa. They found

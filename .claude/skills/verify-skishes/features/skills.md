@@ -8,7 +8,7 @@ own, or manage the library. A change that the scan finds dangerous always shows 
 
 Preconditions: fake mode, `$V cli memory limits --agent default --nudge 0`, and two skills in
 **Settings → Skills**, such as `socratic-tutor` and `meal-plan`, that are off for every agent.
-Turn on **Manage other Skishes** in the agent's **Tools**, and pick a model under
+Turn on **Manage other Skishes** in the agent's **Tools** (**Skishes tools** group), and pick a model under
 **Settings → Models**.
 
 1. In the agent's feed, send `fake mcp create_agent {"name":"Theo","instructions":"Teach."}`.
