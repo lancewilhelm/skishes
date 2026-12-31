@@ -3,7 +3,7 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
-## 2026-12-31. Tool groups on a Skish's settings page start collapsed
+## 2026-12-31. Tool and voice groups on a Skish's settings page start collapsed
 
 **The Tools card showed every tool at once, so one large MCP server could make the page very long.** Each group is now
 one row that opens: Skishes tools, Integrations, Built-in tools, and each MCP connection.
@@ -13,6 +13,8 @@ one row that opens: Skishes tools, Integrations, Built-in tools, and each MCP co
   server would hide the choice that matters most.
 - **The page does not remember which groups were open.** Remembering them would let it grow long again.
 - **Skishes tools stays one group.** Splitting it would add more rows to the closed page, which is the one people see most.
+- **The Voice card works the same way,** with a row for each installed voice model. The row names the chosen voice, or says
+  how many voices the model has when the choice is in another one.
 
 ## 2026-12-31. A search for recent news can ask every provider at once
 

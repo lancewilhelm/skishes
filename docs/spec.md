@@ -705,7 +705,8 @@ through the host's proxy, with the person's local-network grants.
     the host allows, which links to Settings → Access). **Tools** has a row for each group:
     Skishes tools, Integrations, Built-in tools, and each MCP connection. Every group starts
     collapsed. Its row shows how many of its tools are on, and for an MCP connection, whether
-    the granted tools ask before each call.
+    the granted tools ask before each call. **Voice** has a collapsed row for each installed
+    voice model, which shows the chosen voice.
   - **What the Skish keeps** on the right: summaries of **Memory** (the first notes and any
     waiting proposals), **Scheduled tasks**, and **Artifacts**, each with a link to its full
     page (`/a/:id/settings/memory`, `tasks`, or `artifacts`), and a **Danger zone** with

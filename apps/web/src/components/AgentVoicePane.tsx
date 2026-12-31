@@ -9,6 +9,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { api, saveAgentVoice } from "../store.ts";
 import { Icon } from "./Icon.tsx";
+import { SettingsGroup } from "./SettingsGroup.tsx";
 import { errorMessage } from "../errors.ts";
 
 /** Picks the voice that reads this agent's replies in a voice call. It saves on selection. */
@@ -82,19 +83,20 @@ export function AgentVoicePane({ agent }: { agent: AgentSummary }) {
   }
 
   return (
-    <div className="drawer-scroll">
+    <div className="settings-groups" role="radiogroup" aria-label={`${agent.name}'s voice`}>
       {engines?.length === 0 && <p className="field-note">No voices are installed. The host owner can add them in Settings → Host features.</p>}
       {missing && (
         <p className="field-note" role="status">
           {SPEECH_ENGINES[missing]} is not installed, so calls use {speechVoices(engines![0]!)[0]![1]}.
         </p>
       )}
-      <div className="voice-engines" role="radiogroup" aria-label={`${agent.name}'s voice`}>
-        {engines?.map((engine) => (
-          <div key={engine} className="voice-engine">
-            {engines.length > 1 && <h4>{SPEECH_ENGINES[engine]}</h4>}
+      {engines?.map((engine) => {
+        const voices = speechVoices(engine);
+        const chosen = voices.find(([id]) => id === agent.voice)?.[1];
+        return (
+          <SettingsGroup key={engine} name={SPEECH_ENGINES[engine]} value={chosen ?? `${voices.length} voices`}>
             <div className={`voice-options ${engine}`}>
-              {speechVoices(engine).map(([id, name]) => (
+              {voices.map(([id, name]) => (
                 <div key={id} className={`voice-option${agent.voice === id ? " selected" : ""}`}>
                   <button
                     type="button"
@@ -118,9 +120,9 @@ export function AgentVoicePane({ agent }: { agent: AgentSummary }) {
                 </div>
               ))}
             </div>
-          </div>
-        ))}
-      </div>
+          </SettingsGroup>
+        );
+      })}
       {error && <p className="field-note" role="alert">{error}</p>}
     </div>
   );

@@ -386,7 +386,7 @@ host. Make sure that the Skishes service can find `uv` on its `PATH`.
    Skishes downloads the Python packages and models, and then tests transcription and playback.
    If setup fails, check `speech/setup.log` in the Skishes data folder and select **Retry setup**.
 3. Open Skishes on localhost or over HTTPS. Select an agent's name in the header and
-   open **Voice**. Play a sample of any voice and select the one that you want.
+   find **Voice**. Open a voice model, play a sample of any voice, and select the one that you want.
    Each agent has its own voice.
 4. Under **During a call**, choose **Speak to interrupt** or **Tap to interrupt**.
    Tap to interrupt suits a speakerphone in a noisy room. **Spoken progress
