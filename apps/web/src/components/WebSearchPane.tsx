@@ -51,6 +51,7 @@ export function WebSearchPane() {
       {settings.providers.filter((provider) => provider.ready).length > 1 && (
         <WebSearchOrder settings={settings} canEdit={canEdit} onChange={(order) => void choose(order)} />
       )}
+      <BlockedSites settings={settings} canEdit={canEdit} onSaved={setSettings} />
       {error && <p className="field-note error" role="alert">{error}</p>}
     </div>
   );
@@ -162,6 +163,77 @@ function LocalCard({ provider, settings, canEdit, onSaved }: {
           )}
         </div>
       )}
+    </section>
+  );
+}
+
+/** The sites that Skishes leaves out of search results: the ones that it ships, and the owner's own. */
+function BlockedSites({ settings, canEdit, onSaved }: {
+  settings: WebSearchSettings;
+  canEdit: boolean;
+  onSaved: (settings: WebSearchSettings) => void;
+}) {
+  const saved = settings.blockedSites.own.join("\n");
+  const [text, setText] = useState(saved);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  useEffect(() => setText(saved), [saved]);
+  const { shipped, allowed } = settings.blockedSites;
+  const allow = async (site: string, on: boolean) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      onSaved(await api.setAllowedSites(on ? [...allowed, site] : allowed.filter((other) => other !== site)));
+    } catch (failure) {
+      setError(errorMessage(failure, "Skishes could not save the sites."));
+    }
+    setBusy(false);
+  };
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    try {
+      onSaved(await api.setBlockedSites(text.split(/[\s,]+/).filter(Boolean)));
+    } catch (failure) {
+      setError(errorMessage(failure, "Skishes could not save the sites."));
+    }
+    setBusy(false);
+  };
+  return (
+    <section aria-labelledby="blocked-sites-heading">
+      <h4 id="blocked-sites-heading" className="settings-group-heading">Sites to leave out</h4>
+      <p className="field-note">
+        Skishes leaves these sites and their subdomains out of every search. It already leaves out{" "}
+        {shipped.length - allowed.length} sites that write news with AI or copy it from others.
+      </p>
+      <details className="field-note blocked-sites">
+        <summary>Choose which of these sites to leave out</summary>
+        {shipped.map((site) => (
+          <label key={site}>
+            <input
+              type="checkbox" checked={!allowed.includes(site)} disabled={!canEdit || busy}
+              onChange={(event) => void allow(site, !event.target.checked)}
+            />
+            {site}
+          </label>
+        ))}
+      </details>
+      <form className="fields" onSubmit={(event) => void submit(event)}>
+        <label className="field">
+          <span>Your own sites, one per line</span>
+          <textarea
+            rows={4} spellCheck={false} placeholder="example.com" disabled={!canEdit}
+            value={text} onChange={(event) => setText(event.target.value)}
+          />
+        </label>
+        {error && <p className="field-note error" role="alert">{error}</p>}
+        {canEdit && (
+          <div className="provider-actions">
+            <button type="submit" className="button" disabled={busy || text === saved}>Save sites</button>
+          </div>
+        )}
+      </form>
     </section>
   );
 }

@@ -1,6 +1,7 @@
 import { Defuddle } from "defuddle/node";
 import { parseHTML } from "linkedom";
 import { join } from "node:path";
+import { errorText, plainDate } from "./provider.ts";
 
 // A page's HTML comes from a stranger, and a strange enough page can keep the parser busy for minutes. So the
 // parser runs in a process of its own, which Skishes can end. It never runs a page's scripts.
@@ -8,6 +9,9 @@ import { join } from "node:path";
 export interface PageText {
   title: string;
   markdown: string;
+  /** The day that the page says it was published, such as "2026-12-29". */
+  published?: string;
+  author?: string;
 }
 
 const TIMEOUT_MS = 10_000;
@@ -34,9 +38,13 @@ export async function extractText(html: string, url: string): Promise<PageText> 
   if (!document.documentElement) return { title: "", markdown: "" };
   // useAsync would let the library ask other services about some pages.
   const page = await Defuddle(document, url, { markdown: true, useAsync: false });
+  const published = plainDate(page.published);
+  const author = errorText(page.author).slice(0, 120);
   return {
     title: page.title?.trim() ?? "",
     markdown: cleanMarkdown(page.content),
+    ...(published ? { published } : {}),
+    ...(author ? { author } : {}),
   };
 }
 

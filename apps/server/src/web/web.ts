@@ -1,6 +1,7 @@
 import { SETTINGS_SECTIONS, settingsPath, WEB_PROVIDER_IDS, type LocalSearch, type WebProviderId, type WebSearchSettings } from "@skishes/protocol";
+import { isBlockedUrl, SHIPPED_BLOCKED_SITES } from "./blocked-sites.ts";
 import { PageCache } from "./page-cache.ts";
-import { WebProviderError, type WebPage, type WebProvider } from "./provider.ts";
+import { bylineText, WebProviderError, type WebPage, type WebProvider } from "./provider.ts";
 import type { WebSearchConfig } from "./settings.ts";
 
 const MAX_OUTPUT_CHARS = 40_000;
@@ -106,6 +107,7 @@ export class WebSearch {
       }),
       local: this.options.local(),
       order: config.order(),
+      blockedSites: { shipped: [...SHIPPED_BLOCKED_SITES], allowed: config.allowedSites(), own: config.ownBlockedSites() },
     };
   }
 
@@ -128,13 +130,21 @@ export class WebSearch {
       results: boundedInteger(args.num_results, "num_results", 5, MAX_RESULTS),
     };
     const failures: string[] = [];
+    const blocked = this.options.config.blockedSites();
     let answered = false;
+    let removed = 0;
     for (const id of this.options.config.order()) {
-      const text = await this.attempt(id, failures, signal, (provider) => provider.search(query, signal));
-      if (text) return text;
-      answered ||= text !== null;
+      const found = await this.attempt(id, failures, signal, (provider) => provider.search(query, signal));
+      if (!found) continue;
+      answered = true;
+      // Filtering here, not in each provider or in SearXNG, covers every provider the same way.
+      const kept = found.filter((result) => !isBlockedUrl(result.url, blocked));
+      removed += found.length - kept.length;
+      if (kept.length === 0) continue;
+      const text = kept.slice(0, query.results).map((result) => result.text).join("\n\n");
+      return removed > 0 && kept.length < query.results ? `${text}\n\n${removedNote(removed)}` : text;
     }
-    if (answered) return "The search found no pages.";
+    if (answered) return `The search found no pages.${removed ? ` ${removedNote(removed)}` : ""}`;
     throw this.failed(failures);
   }
 
@@ -224,6 +234,10 @@ export class WebSearch {
   }
 }
 
+function removedNote(removed: number): string {
+  return `[Skishes left out ${removed} ${removed === 1 ? "result" : "results"} from sites that the host owner leaves out of searches. Search with other words to find more.]`;
+}
+
 /** Reddit refuses most programs, but search engines still show parts of its threads. */
 function redditAdvice(url: string): string {
   const { hostname, pathname } = new URL(url);
@@ -249,7 +263,8 @@ function boundedInteger(value: unknown, field: string, fallback: number, limit: 
 
 /** A page's title and address, the part of its text that was asked for, and a note when there is more. */
 function pageBlock(page: WebPage, start: number, maxCharacters: number): string {
-  const header = `${page.title ? `# ${page.title}\n` : ""}URL: ${page.address}\n\n`;
+  const byline = bylineText(page);
+  const header = `${page.title ? `# ${page.title}\n` : ""}URL: ${page.address}\n${byline ? `${byline}\n` : ""}\n`;
   const total = page.text.length;
   const text = page.text.slice(start, start + maxCharacters);
   const end = start + text.length;

@@ -98,7 +98,7 @@ test("a search keeps to the site that it names, and says when the engines block 
       return Response.json(reply);
     }),
   });
-  const search = (query: string) => provider.search({ query, objective: "", results: 5 }, signal);
+  const search = async (query: string) => (await provider.search({ query, objective: "", results: 5 }, signal)).map((result) => result.text).join("\n\n");
   expect(await search("site:forum.example/r/music jukebox")).toBe("Title: Thread\nURL: https://www.forum.example/r/music/1\nYes.");
   expect((await search("jukebox")).match(/^URL: /gm)).toHaveLength(3);
   reply = { results: [], unresponsive_engines: [["bing", "CAPTCHA"]] };

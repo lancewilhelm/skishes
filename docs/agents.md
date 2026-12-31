@@ -269,6 +269,14 @@ offline. The host owner sets them up under **Settings → Web search**, after se
   next. For pages, it passes on only those that the first one could not read. Skishes never contacts
   one that you turn off there. Until you change the order, what you set up comes before Exa's free service.
 
+- **Sites to leave out** lists the sites that Skishes removes from every search, with their subdomains. Skishes ships
+  a short list of sites that write news with AI or copy it from others, and you can add your own, one domain per line,
+  or allow a shipped one.
+  When this leaves fewer results than the agent asked for, the agent hears how many were left out.
+
+Search results show the day that each page was published when the provider gives it, and a page that an agent reads
+starts with its published day and author when the page names them.
+
 A card shows the last problem with an account or a server, such as a refused key, until a request
 works again. The same problem is in **Settings → Logs**, without the search or the address. The keys are in
 `auth/web-search.json`, where agents cannot name them. A key that you saved earlier as the secret `exa.api_key` moves
