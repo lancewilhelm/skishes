@@ -13,7 +13,7 @@ section or with `skishes memory`. Both surfaces show the same entries.
 - `memory-web-edit-delete` edits or deletes an entry with `Edit memory` and `Delete memory`.
 - `memory-proposals` approves or rejects changes that an agent proposed. The card appears in the
   conversation that raised the proposal, and that thread's row and its agent's row in the sidebar
-  show a blue dot named `Memory proposals to review`. A proposal from a message that another
+  show a blue dot named `New` until the person opens that conversation. A proposal from a message that another
   agent sent also shows under the `Message from <agent>` notice in the recipient's feed.
 - `memory-shared-profile` shows one agent's About you save in Settings → About you, live, with
   `Saved by <agent>` or `Added by you` under each entry. Each agent's Memory section shows only its
@@ -68,7 +68,7 @@ Preconditions:
   `krilla`, then run
   `$V cli ask --agent default 'fake message_agent {"agentId":"krilla","message":"fake memory {\"action\":\"add\",\"block\":\"notes\",\"text\":\"Rowan handles health and fitness\"}"}'`.
   Open `/a/krilla` and wait for `Memory proposal`. The `Krilla` row has
-  `image: Memory proposals to review`, and the card with `Approve`, `Edit`, `Reject`, and
+  `image: New`, and the card with `Approve`, `Edit`, `Reject`, and
   `Open thread` sits under the `Message from` notice with `button: Open the conversation with Skish`.
   Click `Approve`.
   The card and the dot go away, and `$V cli memory list --agent krilla` lists the note under

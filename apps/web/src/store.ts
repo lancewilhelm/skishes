@@ -99,6 +99,7 @@ import {
   visibleConversationId,
 } from "./mobile.ts";
 import { type UpdateInstallState, updateConfirmRequest } from "./updates.ts";
+import { withLatestRead } from "./unread.ts";
 import { type AgentSettingsSection, conversationId, feedView, pathForView, type View, viewFromPath } from "./view.ts";
 import { useSyncExternalStore } from "react";
 import { avatarAccent } from "./accent.ts";
@@ -594,7 +595,8 @@ function rememberAgent(agentId: string): void {
 }
 
 function upsertThread(threads: ThreadSummary[], thread: ThreadSummary): ThreadSummary[] {
-  return newestFirst([thread, ...threads.filter((item) => item.id !== thread.id)]);
+  const known = threads.find((item) => item.id === thread.id);
+  return newestFirst([withLatestRead(known, thread), ...threads.filter((item) => item !== known)]);
 }
 
 function report(error: unknown): void {
@@ -864,7 +866,8 @@ async function loadThreads(): Promise<void> {
     const feeds = new Set(Object.values(current.feeds));
     const open = openTemporaryChat(current.view);
     const kept = current.threads.filter((thread) => (feeds.has(thread.id) || thread.id === open) && !listed.has(thread.id));
-    return { threads: newestFirst([...threads, ...kept]) };
+    const known = new Map(current.threads.map((thread) => [thread.id, thread]));
+    return { threads: newestFirst([...threads.map((thread) => withLatestRead(known.get(thread.id), thread)), ...kept]) };
   });
 }
 
@@ -2499,6 +2502,18 @@ export async function renameThread(id: string, title: string): Promise<void> {
   set((current) => ({
     threads: current.threads.map((thread) => (thread.id === id ? { ...thread, title: updated.title } : thread)),
   }));
+}
+
+/**
+ * Records that the person has read a thread. Its mark goes away at once, and the host clears it on
+ * the person's other devices. A failure only leaves the mark for the next time, so it shows no error.
+ */
+export function markThreadRead(id: string): void {
+  set((current) => ({
+    threads: current.threads.map((thread) =>
+      thread.id === id ? { ...thread, unread: undefined, unseenProposals: undefined } : thread),
+  }));
+  void api.markThreadRead(id).catch(() => {});
 }
 
 /** Settles a thread, which also unpins it, or moves it back to open. */

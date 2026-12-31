@@ -26,10 +26,10 @@ import { PagesView } from "./PagesView.tsx";
 import { AuthScreen } from "./AuthScreen.tsx";
 import { ChatView } from "./ChatView.tsx";
 import { ConfirmDialog } from "./ConfirmDialog.tsx";
-import { Icon } from "./Icon.tsx";
+import { Icon, StatusDotMark } from "./Icon.tsx";
 import { MemberStack, ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
-import { canPinThread, membersOf } from "../sidebar.ts";
+import { canPinThread, membersOf, threadsTabDot } from "../sidebar.ts";
 import { MobileApp } from "./MobileRoster.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { SearchDialog } from "./SearchDialog.tsx";
@@ -175,6 +175,7 @@ function ViewTabs({ label, agentId, selected }: {
   const barRef = useRef<HTMLDivElement>(null);
   const highlightRef = useRef<HTMLDivElement>(null);
   const placedRef = useRef(false);
+  const threadsDot = useStore((s) => threadsTabDot(s.threads, agentId));
 
   useLayoutEffect(() => {
     const bar = barRef.current;
@@ -227,6 +228,7 @@ function ViewTabs({ label, agentId, selected }: {
           onClick={() => openAgent(agentId, { kind: tab.kind })}
         >
           {tab.label}
+          {tab.kind === "threads" && selected !== "threads" && <StatusDotMark dot={threadsDot} />}
         </button>
       ))}
       <div className="view-tabs-highlight" aria-hidden="true" ref={highlightRef}>

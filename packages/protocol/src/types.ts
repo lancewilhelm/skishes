@@ -63,8 +63,22 @@ export interface ThreadSummary {
    * sidebar orders the agents by it.
    */
   activeAt?: number;
+  /**
+   * Unix time in milliseconds up to which the person has read this thread, on any of their
+   * devices. Unset while they have never read it or written in it.
+   */
+  readAt?: number;
+  /**
+   * How many answers, scheduled reports, and task notices arrived after `readAt`. Unset when none
+   * did. A scheduled run or a thread between agents counts only after the person wrote in it,
+   * because the feed's card stands for it until then. A Discord or Slack thread never counts,
+   * because its answers arrive there.
+   */
+  unread?: number;
   /** Number of pending memory proposals attached to this thread. */
   pendingProposals?: number;
+  /** How many of the pending memory proposals were made after `readAt`. Unset when none were. */
+  unseenProposals?: number;
   /** Number of pending approvals, secret requests, or questions waiting on the person. */
   pendingRequests?: number;
   /** True if a question is waiting for an answer, even in an unopened thread. */

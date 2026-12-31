@@ -2,7 +2,7 @@ import type { AgentSummary, ThreadSummary } from "@skishes/protocol";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { accentScope } from "../accent.ts";
 import { readMobileHistoryState } from "../mobile.ts";
-import { hasOwnRow, threadGroups } from "../sidebar.ts";
+import { hasOwnRow, type StatusDot, threadGroups, threadsTabDot } from "../sidebar.ts";
 import {
   effortName,
   modelName,
@@ -15,7 +15,7 @@ import {
 } from "../store.ts";
 import { type AgentSettingsSection, agentSettingsTitle, type Page, type View } from "../view.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
-import { Icon, type IconName } from "./Icon.tsx";
+import { Icon, type IconName, StatusDotMark } from "./Icon.tsx";
 import { ThreadMark, useThreadTitle } from "./ThreadMark.tsx";
 import { ThreadActions } from "./ThreadActions.tsx";
 import { HeaderCallSlot } from "./HeaderCallSlot.ts";
@@ -308,6 +308,7 @@ function AgentSheet({
     const { pinned, open } = threadGroups(s.threads, agent.id);
     return pinned.length + open.length;
   });
+  const threadsDot = useStore((s) => threadsTabDot(s.threads, agent.id));
   const appCount = useStore((s) => s.apps[agent.id]?.length ?? null);
   const model = useStore((s) => modelName(s.models, agent.harness, agent.model)) ?? agent.model;
   const toolsOn = Object.values(agent.tools).filter(Boolean).length;
@@ -361,6 +362,7 @@ function AgentSheet({
             icon="list"
             label="Threads"
             value={`${openThreads} open`}
+            dot={threadsDot}
             active={page === "threads"}
             onClick={go(() => openAgent(agent.id, { kind: "threads" }))}
           />
@@ -395,12 +397,14 @@ function SheetRow({
   icon,
   label,
   value,
+  dot = null,
   active,
   onClick,
 }: {
   icon: IconName;
   label: string;
   value?: string;
+  dot?: StatusDot;
   active: boolean;
   onClick: () => void;
 }) {
@@ -408,6 +412,7 @@ function SheetRow({
     <button type="button" className="agent-sheet-row" aria-current={active ? "page" : undefined} onClick={onClick}>
       <Icon name={icon} size={19} />
       <span className="agent-sheet-row-label">{label}</span>
+      <StatusDotMark dot={dot} />
       {value !== undefined && <span className="agent-sheet-row-value">{value}</span>}
       <Icon name={active ? "check" : "chevron"} size={16} />
     </button>

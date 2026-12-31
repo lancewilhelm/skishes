@@ -3,6 +3,25 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-30. A blue dot marks everything new, and a line shows where the person left off
+
+**A scheduled report changed only an agent's preview and time, so it was easy to miss. Skishes now keeps how
+far each person has read each thread, and shows what arrived since.**
+
+- **There are two dots.** Blue means that something is new: an answer, a scheduled report, a task notice, or a
+  memory proposal. Amber means that an agent cannot go on without the person, and it wins over blue. Memory
+  proposals no longer have a dot of their own. Theirs goes away once the person has seen them, not once they
+  decide, because a proposal blocks nothing. An amber dot stays until the person answers.
+- **The feed opens at a line, such as "2 new since 8:02 AM".** The line stays until the person opens another
+  conversation. When something arrives while they are scrolled up, a button counts it and leads there.
+- **The row has a dot and not a number.** We compared a dot, a count, and a group of agents with news at the top.
+  Counts made the agents read like an inbox, and the group moved rows out of the order that the person pinned.
+- **The host keeps the read position** (`threads.read_at`, schema 58), so reading on a phone clears the dot on a
+  computer. Writing in a thread also reads it, from any app, and so does an answer that the CLI printed.
+- **Some threads never count.** A run or a thread between agents has a card in the feed that stands for it, until
+  the person writes in it. A Discord or Slack thread has its answers there.
+- What was there before the update counts as read, so that every agent does not light up at once.
+
 ## 2026-12-30. Web pages that are thin, long, or awkward are read better
 
 **An audit of web search and page reading found pages that counted as read when they were not, and pages that
