@@ -3,6 +3,30 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-31. Web search shows dates and leaves out spam sites
+
+**On 2026-12-30 we benchmarked web search for an agent that researches news: 8 runs over 4 SearXNG engine sets, and 5
+HTML readers judged blind.** The engines and the reader were not the limit. Pages that refused Skishes, AI-written spam
+in the results, and missing dates were. This change covers the last two.
+
+- **More engines did not help, so the engines stay as they are.** A news set, a science set, and a wide set gave no
+  measurable gain over the default set, and Bing News fails with a parsing error whenever a time range is set. Do not
+  repeat this test without a new reason.
+- **defuddle stays.** It tied for the best of the five readers.
+- **Dates and authors are shown.** A search result shows `Published: 2026-12-29` when SearXNG or Firecrawl gives a date,
+  and Exa already writes its own. `web_fetch` puts a line such as `Published: 2026-12-28 | Author: Ada Byline` under the
+  address, from defuddle's `published` and `author`, or from Firecrawl's page metadata.
+- **A date is shown only when the text names a year, a month, and a day, and the day stays as written.** A lenient parser
+  turned "2026" into 2025-12-31 and "Dec 29" into 2001-12-29, and time zones moved some dates by a day. For a daily
+  brief, a wrong date that looks exact is worse than none.
+- **Spam sites are left out in Skishes, not in SearXNG,** so that the filter covers Exa and Firecrawl too. It works on
+  separate results before they are cut to the number that the agent asked for, so that spam does not use up that number.
+  A site matches with its subdomains, so `news.startrise.io` goes too, but `notndaa.ai` does not. When fewer results are
+  left than the agent asked for, the result says how many were left out.
+- **The shipped list is short on purpose, and the owner can allow each site on it.** It holds only sites that copy news
+  or write it with AI, and that the benchmark's agents named as such. Leaderboards, release trackers, search tools, and
+  news sites with a political side do not belong on it.
+
 ## 2026-12-30. A blue dot marks everything new, and a line shows where the person left off
 
 **A scheduled report changed only an agent's preview and time, so it was easy to miss. Skishes now keeps how

@@ -1,5 +1,5 @@
 import { isPublicHost } from "../command-proxy.ts";
-import { errorText, isObject, plainDate, replyChunks, WebProviderError, withTimeout, type PagesRead, type WebPage, type WebProvider, type WebQuery } from "./provider.ts";
+import { errorText, isObject, plainDate, replyChunks, WebProviderError, withTimeout, type PagesRead, type WebPage, type WebProvider, type WebQuery, type WebResult } from "./provider.ts";
 
 export const FIRECRAWL_CLOUD = "https://api.firecrawl.dev";
 const SEARCH_TIMEOUT_MS = 20_000;
@@ -21,7 +21,7 @@ export class FirecrawlProvider implements WebProvider {
 
   constructor(private readonly options: FirecrawlOptions) {}
 
-  async search({ query, results }: WebQuery, signal: AbortSignal): Promise<string> {
+  async search({ query, results }: WebQuery, signal: AbortSignal): Promise<WebResult[]> {
     const data = await this.post("search", { query, limit: results, timeout: SEARCH_TIMEOUT_MS - 2_000 }, SEARCH_TIMEOUT_MS, signal);
     const found = isObject(data) && Array.isArray(data.web) ? data.web : [];
     // A Firecrawl server reports success with no results when its search engine blocks it.
@@ -30,14 +30,13 @@ export class FirecrawlProvider implements WebProvider {
     }
     return found
       .flatMap((item: unknown) => isObject(item) && typeof item.url === "string"
-        ? [[
+        ? [{ url: item.url, text: [
           `Title: ${errorText(item.title)}`,
           `URL: ${item.url}`,
           ...(plainDate(item.date) ? [`Published: ${plainDate(item.date)}`] : []),
           ...(typeof item.description === "string" ? [item.description.trim()] : []),
-        ].join("\n")]
-        : [])
-      .join("\n\n");
+        ].join("\n") }]
+        : []);
   }
 
   async read(urls: string[], _characters: number, signal: AbortSignal): Promise<PagesRead> {

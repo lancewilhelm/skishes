@@ -270,7 +270,8 @@ offline. The host owner sets them up under **Settings → Web search**, after se
   one that you turn off there. Until you change the order, what you set up comes before Exa's free service.
 
 - **Sites to leave out** lists the sites that Skishes removes from every search, with their subdomains. Skishes ships
-  a short list of sites that write news with AI or copy it from others, and you can add your own, one domain per line.
+  a short list of sites that write news with AI or copy it from others, and you can add your own, one domain per line,
+  or allow a shipped one.
   When this leaves fewer results than the agent asked for, the agent hears how many were left out.
 
 Search results show the day that each page was published when the provider gives it, and a page that an agent reads

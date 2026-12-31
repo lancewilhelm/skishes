@@ -6,6 +6,12 @@ export interface WebQuery {
   results: number;
 }
 
+/** One search result: its address, and what the agent sees of it. */
+export interface WebResult {
+  url: string;
+  text: string;
+}
+
 /** One page that a provider read. */
 export interface WebPage {
   /** The address that was asked for, which the cache and the results use. */
@@ -21,23 +27,31 @@ export interface WebPage {
   author?: string;
 }
 
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?";
+const YEAR_FIRST = /(?<!\d)(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?!\d)/;
+const DAY_FIRST = new RegExp(`(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?[\\s-]+${MONTH},?[\\s-]+(\\d{4})(?!\\d)`, "i");
+const MONTH_FIRST = new RegExp(`\\b${MONTH}\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{4})(?!\\d)`, "i");
+
 /**
- * A date that a page or a search engine gave, as a plain day such as "2026-12-29", or "" when it gave none that
- * Skishes understands. A date and time keeps the day that it names, so that a time zone cannot move it.
+ * A date that a page or a search engine gave, as a plain day such as "2026-12-29". It keeps the day as written, so
+ * that no time zone moves it. Returns "" unless the text names a year, a month, and a day that exist, because a wrong
+ * date that looks exact is worse than none.
  */
 export function plainDate(value: unknown): string {
-  if (typeof value !== "string" && typeof value !== "number") return "";
-  const text = String(value).trim();
-  const day = /^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/.exec(text);
-  let date = day ? new Date(Date.UTC(Number(day[1]), Number(day[2]) - 1, Number(day[3]))) : new Date(typeof value === "number" ? value : text);
-  if (Number.isNaN(date.getTime())) return "";
-  // Words such as "December 29, 2026" parse as midnight here, so the day is the one in this computer's time zone.
-  if (!day && typeof value === "string") date = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-  const year = date.getUTCFullYear();
+  if (typeof value !== "string") return "";
+  const text = value.slice(0, 200);
+  const yearFirst = YEAR_FIRST.exec(text);
+  const dayFirst = DAY_FIRST.exec(text);
+  const monthFirst = MONTH_FIRST.exec(text);
+  const month = (name: string) => MONTHS.indexOf(name.slice(0, 3).toLowerCase()) + 1;
+  const [year, monthNumber, day] = yearFirst ? [Number(yearFirst[1]), Number(yearFirst[2]), Number(yearFirst[3])]
+    : dayFirst ? [Number(dayFirst[3]), month(dayFirst[2]!), Number(dayFirst[1])]
+      : monthFirst ? [Number(monthFirst[3]), month(monthFirst[1]!), Number(monthFirst[2])] : [0, 0, 0];
   if (year < 1990 || year > 2100) return "";
-  const iso = date.toISOString().slice(0, 10);
-  // A day that does not exist, such as February 30, rolls over in Date. It is not a date that the page gave.
-  return day && iso !== `${day[1]}-${day[2]}-${day[3]}` ? "" : iso;
+  const date = new Date(Date.UTC(year, monthNumber - 1, day));
+  // A day that does not exist, such as February 30, rolls over in Date.
+  return date.getUTCMonth() === monthNumber - 1 && date.getUTCDate() === day ? date.toISOString().slice(0, 10) : "";
 }
 
 /** A page's publishing day and author on one line, or "" when it names neither. */
@@ -58,8 +72,8 @@ export interface PagesRead {
 
 export interface WebProvider {
   readonly id: WebProviderId;
-  /** Returns the results as text, or "" when it found nothing. */
-  search(query: WebQuery, signal: AbortSignal): Promise<string>;
+  /** Returns everything that it found, best first. The caller leaves out blocked sites and keeps `results` of the rest. */
+  search(query: WebQuery, signal: AbortSignal): Promise<WebResult[]>;
   /** Reads pages. `characters` is how much of each page the caller needs, from its start. */
   read(urls: string[], characters: number, signal: AbortSignal): Promise<PagesRead>;
 }

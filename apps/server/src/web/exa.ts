@@ -1,5 +1,5 @@
 import { SseParser } from "@skishes/protocol";
-import { errorText, isObject, replyChunks, WebProviderError, withTimeout, type PagesRead, type WebPage, type WebProvider, type WebQuery } from "./provider.ts";
+import { errorText, isObject, replyChunks, WebProviderError, withTimeout, type PagesRead, type WebPage, type WebProvider, type WebQuery, type WebResult } from "./provider.ts";
 
 const EXA_ENDPOINT = "https://mcp.exa.ai/mcp?tools=web_search_exa,web_fetch_exa";
 const TIMEOUT_MS = 20_000;
@@ -17,10 +17,10 @@ export class ExaProvider implements WebProvider {
 
   constructor(private readonly options: ExaOptions = {}) {}
 
-  async search({ query, objective, results }: WebQuery, signal: AbortSignal): Promise<string> {
+  async search({ query, objective, results }: WebQuery, signal: AbortSignal): Promise<WebResult[]> {
     const { text, failed } = await this.call("web_search_exa", { query, objective, numResults: results }, signal);
     if (failed) throw new WebProviderError(`Exa could not complete the search. ${errorText(text)}`.trim());
-    return text;
+    return exaResults(text);
   }
 
   /**
@@ -83,6 +83,19 @@ export class ExaProvider implements WebProvider {
       return { text: apiKey ? text.replaceAll(apiKey, "[redacted]") : text, failed };
     });
   }
+}
+
+/**
+ * Exa sends its results as one text. Each starts with a "Title:" line and a "URL:" line right after it. An excerpt can
+ * hold a line that starts with "Title:" too, so only the two together start a new result. A text without any, such as
+ * a message that it found nothing, stays as it is.
+ */
+function exaResults(text: string): WebResult[] {
+  const results = text.split(/^(?=Title: .*\r?\nURL: \S)/m).flatMap((block) => {
+    const url = /^Title: .*\r?\nURL: (\S+)/.exec(block)?.[1];
+    return url ? [{ url, text: block.replace(/\s+(?:---\s*)?$/, "") }] : [];
+  });
+  return results.length || !text.trim() ? results : [{ url: "", text: text.trim() }];
 }
 
 function limitError(hasKey: boolean): WebProviderError {

@@ -1,5 +1,5 @@
 import { SETTINGS_SECTIONS, settingsPath, WEB_PROVIDER_IDS, type LocalSearch, type WebProviderId, type WebSearchSettings } from "@skishes/protocol";
-import { SHIPPED_BLOCKED_SITES, withoutBlockedSites } from "./blocked-sites.ts";
+import { isBlockedUrl, SHIPPED_BLOCKED_SITES } from "./blocked-sites.ts";
 import { PageCache } from "./page-cache.ts";
 import { bylineText, WebProviderError, type WebPage, type WebProvider } from "./provider.ts";
 import type { WebSearchConfig } from "./settings.ts";
@@ -107,7 +107,7 @@ export class WebSearch {
       }),
       local: this.options.local(),
       order: config.order(),
-      blockedSites: { shipped: [...SHIPPED_BLOCKED_SITES], own: config.ownBlockedSites() },
+      blockedSites: { shipped: [...SHIPPED_BLOCKED_SITES], allowed: config.allowedSites(), own: config.ownBlockedSites() },
     };
   }
 
@@ -134,14 +134,15 @@ export class WebSearch {
     let answered = false;
     let removed = 0;
     for (const id of this.options.config.order()) {
-      const text = await this.attempt(id, failures, signal, (provider) => provider.search(query, signal));
-      answered ||= text !== null;
-      if (!text) continue;
+      const found = await this.attempt(id, failures, signal, (provider) => provider.search(query, signal));
+      if (!found) continue;
+      answered = true;
       // Filtering here, not in each provider or in SearXNG, covers every provider the same way.
-      const found = withoutBlockedSites(text, blocked);
-      removed += found.removed;
-      if (!found.text.trim()) continue;
-      return found.removed > 0 && found.kept < query.results ? `${found.text}\n\n${removedNote(found.removed)}` : found.text;
+      const kept = found.filter((result) => !isBlockedUrl(result.url, blocked));
+      removed += found.length - kept.length;
+      if (kept.length === 0) continue;
+      const text = kept.slice(0, query.results).map((result) => result.text).join("\n\n");
+      return removed > 0 && kept.length < query.results ? `${text}\n\n${removedNote(removed)}` : text;
     }
     if (answered) return `The search found no pages.${removed ? ` ${removedNote(removed)}` : ""}`;
     throw this.failed(failures);
@@ -234,7 +235,7 @@ export class WebSearch {
 }
 
 function removedNote(removed: number): string {
-  return `[Skishes left out ${removed} ${removed === 1 ? "result" : "results"} from sites on the host's list of AI-written trackers and copy sites. Search with other words to find more.]`;
+  return `[Skishes left out ${removed} ${removed === 1 ? "result" : "results"} from sites that the host owner leaves out of searches. Search with other words to find more.]`;
 }
 
 /** Reddit refuses most programs, but search engines still show parts of its threads. */

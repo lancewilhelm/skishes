@@ -4,28 +4,21 @@
 /**
  * The list that Skishes ships. Each site was seen in the 2026-12-30 search benchmark, where the agents judged it
  * AI-written or a copy of other sites without authors or sources. Add a site here only with such evidence. The
- * owner adds their own in Settings → Web search.
+ * owner adds their own, and allows a shipped one, in Settings → Web search.
  */
 export const SHIPPED_BLOCKED_SITES: readonly string[] = [
   "aibriefs.news",
-  "ainnect.com",
   "aitoolsrecap.com",
   "approps.ai",
   "civicsproject.org",
-  "envantermedya.com",
   "europesays.com",
   "govconfeed.com",
-  "havoptic.com",
   "headsupai.io",
-  "lmmarketcap.com",
   "ndaa.ai",
   "readmagazine.com",
-  "samsearch.co",
   "settlementinsight.com",
   "shutdowntracker.com",
   "startrise.io",
-  "therepublicanstar.com",
-  "usmilitaryarchive.com",
 ];
 
 /** Keeps the saved list within the size of one record in the settings file. */
@@ -53,21 +46,4 @@ export function isBlockedUrl(url: string, sites: ReadonlySet<string>): boolean {
     if (sites.has(labels.slice(start).join("."))) return true;
   }
   return false;
-}
-
-/**
- * Leaves the results on blocked sites out of a provider's text. Every provider writes each result as a block
- * that starts with a "Title:" line and has a "URL:" line, so the blocks can be told apart.
- */
-export function withoutBlockedSites(text: string, sites: ReadonlySet<string>): { text: string; kept: number; removed: number } {
-  if (sites.size === 0 || !text) return { text, kept: 0, removed: 0 };
-  const blocks = text.split(/\n+(?=Title: )/);
-  let removed = 0;
-  const kept = blocks.filter((block) => {
-    const url = /^URL: (\S+)/m.exec(block)?.[1];
-    if (!url || !isBlockedUrl(url, sites)) return true;
-    removed++;
-    return false;
-  });
-  return { text: kept.join("\n\n"), kept: kept.filter((block) => /^URL: /m.test(block)).length, removed };
 }

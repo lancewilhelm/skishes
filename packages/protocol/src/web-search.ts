@@ -43,6 +43,8 @@ export interface WebSearchSettings {
   blockedSites: {
     /** The AI-written trackers and copy sites that Skishes ships. */
     shipped: string[];
+    /** The shipped ones that the owner wants in search results after all. */
+    allowed: string[];
     /** The ones that the owner added. */
     own: string[];
   };
@@ -52,6 +54,8 @@ export interface WebSearchSettings {
 export interface WebSearchPatch {
   order?: WebProviderId[];
   blockedSites?: string[];
+  /** Shipped sites only. */
+  allowedSites?: string[];
 }
 
 export interface ConfigureWebProvider {

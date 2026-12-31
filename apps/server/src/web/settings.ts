@@ -11,6 +11,9 @@ interface StoredWebProvider {
 
 const ORDER_KEY = "order";
 const BLOCKED_KEY = "blocked-sites";
+const ALLOWED_KEY = "allowed-sites";
+/** One record in the settings file holds less than 16 KB. */
+const MAX_SITES_BYTES = 16_000;
 
 export function isWebProviderId(value: unknown): value is WebProviderId {
   return WEB_PROVIDER_IDS.some((id) => id === value);
@@ -81,13 +84,18 @@ export class WebSearchConfig {
 
   /** The sites that the owner added to the ones that Skishes leaves out of search results. */
   ownBlockedSites(): string[] {
-    const saved = this.records.getValue(BLOCKED_KEY);
-    return saved ? (JSON.parse(saved) as unknown[]).filter((site): site is string => typeof site === "string") : [];
+    return this.sites(BLOCKED_KEY);
+  }
+
+  /** The sites that Skishes ships as left out, and that the owner allows. */
+  allowedSites(): string[] {
+    return this.sites(ALLOWED_KEY).filter((site) => SHIPPED_BLOCKED_SITES.includes(site));
   }
 
   /** Every site that Skishes leaves out of search results. */
   blockedSites(): Set<string> {
-    return new Set([...SHIPPED_BLOCKED_SITES, ...this.ownBlockedSites()]);
+    const allowed = this.allowedSites();
+    return new Set([...SHIPPED_BLOCKED_SITES.filter((site) => !allowed.includes(site)), ...this.ownBlockedSites()]);
   }
 
   /** Saves the owner's list. Each entry may be a domain or an address, and Skishes keeps its domain. */
@@ -102,8 +110,27 @@ export class WebSearchConfig {
       if (!domain) throw new SecretError(400, `"${entry.trim().slice(0, 100)}" is not a domain, such as example.com.`);
       if (!SHIPPED_BLOCKED_SITES.includes(domain)) sites.add(domain);
     }
-    if (sites.size === 0) this.records.delete(BLOCKED_KEY);
-    else this.records.set({ key: BLOCKED_KEY, value: JSON.stringify([...sites].sort()) });
+    this.saveSites(BLOCKED_KEY, sites);
+  }
+
+  /** Saves which of the sites that Skishes ships the owner wants in search results after all. */
+  setAllowedSites(value: unknown): void {
+    if (!Array.isArray(value) || !value.every((site) => SHIPPED_BLOCKED_SITES.includes(site))) {
+      throw new SecretError(400, "Allow only sites that Skishes leaves out by itself.");
+    }
+    this.saveSites(ALLOWED_KEY, new Set(value as string[]));
+  }
+
+  private sites(key: string): string[] {
+    const saved = this.records.getValue(key);
+    return saved ? (JSON.parse(saved) as unknown[]).filter((site): site is string => typeof site === "string") : [];
+  }
+
+  private saveSites(key: string, sites: ReadonlySet<string>): void {
+    const value = JSON.stringify([...sites].sort());
+    if (value.length > MAX_SITES_BYTES) throw new SecretError(400, "The list of sites is too long. Remove some of them.");
+    if (sites.size === 0) this.records.delete(key);
+    else this.records.set({ key, value });
   }
 
   /** Moves the owner's `exa.api_key` from Settings → Secrets, where it was before Settings → Web search. */

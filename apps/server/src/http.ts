@@ -1514,9 +1514,12 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       PUT: api(async (req, _server, ctx) => {
         const body = await readJson(req);
         ownerForProviders(ctx, "web search");
-        if (body.order === undefined && body.blockedSites === undefined) throw new ChatError(400, "Send order or blockedSites.");
+        if (body.order === undefined && body.blockedSites === undefined && body.allowedSites === undefined) {
+          throw new ChatError(400, "Send order, blockedSites, or allowedSites.");
+        }
         if (body.order !== undefined) options.webConfig.setOrder(body.order);
         if (body.blockedSites !== undefined) options.webConfig.setBlockedSites(body.blockedSites);
+        if (body.allowedSites !== undefined) options.webConfig.setAllowedSites(body.allowedSites);
         return json(options.webSearch.settings());
       }),
     },

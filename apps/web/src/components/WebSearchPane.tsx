@@ -178,6 +178,17 @@ function BlockedSites({ settings, canEdit, onSaved }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   useEffect(() => setText(saved), [saved]);
+  const { shipped, allowed } = settings.blockedSites;
+  const allow = async (site: string, on: boolean) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      onSaved(await api.setAllowedSites(on ? [...allowed, site] : allowed.filter((other) => other !== site)));
+    } catch (failure) {
+      setError(errorMessage(failure, "Skishes could not save the sites."));
+    }
+    setBusy(false);
+  };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
@@ -194,11 +205,19 @@ function BlockedSites({ settings, canEdit, onSaved }: {
       <h4 id="blocked-sites-heading" className="settings-group-heading">Sites to leave out</h4>
       <p className="field-note">
         Skishes leaves these sites and their subdomains out of every search. It already leaves out{" "}
-        {settings.blockedSites.shipped.length} sites that write news with AI or copy it from others.
+        {shipped.length - allowed.length} sites that write news with AI or copy it from others.
       </p>
-      <details className="field-note">
-        <summary>Show the sites that Skishes leaves out</summary>
-        <p>{settings.blockedSites.shipped.join(", ")}</p>
+      <details className="field-note blocked-sites">
+        <summary>Choose which of these sites to leave out</summary>
+        {shipped.map((site) => (
+          <label key={site}>
+            <input
+              type="checkbox" checked={!allowed.includes(site)} disabled={!canEdit || busy}
+              onChange={(event) => void allow(site, !event.target.checked)}
+            />
+            {site}
+          </label>
+        ))}
       </details>
       <form className="fields" onSubmit={(event) => void submit(event)}>
         <label className="field">

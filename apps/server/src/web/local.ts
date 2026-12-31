@@ -3,7 +3,7 @@ import { isPublicHost, resolvePublicAddress } from "../command-proxy.ts";
 import { fetchPinned } from "../mcp/client.ts";
 import type { BrowserPage } from "./page-browser-worker.ts";
 import type { PageText } from "./page-text.ts";
-import { errorText, isObject, plainDate, replyChunks, WebProviderError, withTimeout, type PagesRead, type WebPage, type WebProvider, type WebQuery } from "./provider.ts";
+import { errorText, isObject, plainDate, replyChunks, WebProviderError, withTimeout, type PagesRead, type WebPage, type WebProvider, type WebQuery, type WebResult } from "./provider.ts";
 
 const SEARCH_TIMEOUT_MS = 20_000;
 const PAGE_TIMEOUT_MS = 12_000;
@@ -57,7 +57,7 @@ export class LocalProvider implements WebProvider {
 
   constructor(private readonly options: LocalProviderOptions) {}
 
-  async search({ query, results }: WebQuery, signal: AbortSignal): Promise<string> {
+  async search({ query }: WebQuery, signal: AbortSignal): Promise<WebResult[]> {
     const reply = await withTimeout("SearXNG", SEARCH_TIMEOUT_MS, signal, async (limited) => {
       const address = new URL("/search", this.options.searxng());
       address.search = new URLSearchParams({ q: query, format: "json" }).toString();
@@ -69,18 +69,17 @@ export class LocalProvider implements WebProvider {
     const onSite = siteFilter(query);
     const pages = found
       .flatMap((item: unknown) => isObject(item) && typeof item.url === "string" && onSite(item.url)
-        ? [[
+        ? [{ url: item.url, text: [
           `Title: ${errorText(item.title)}`,
           `URL: ${item.url}`,
           ...(plainDate(item.publishedDate) ? [`Published: ${plainDate(item.publishedDate)}`] : []),
           ...(errorText(item.content) ? [errorText(item.content)] : []),
-        ].join("\n")]
-        : [])
-      .slice(0, results);
+        ].join("\n") }]
+        : []);
     if (pages.length === 0 && isObject(reply) && Array.isArray(reply.unresponsive_engines) && reply.unresponsive_engines.length > 0) {
       throw new WebProviderError("The search engines found nothing, and some of them are blocking this computer for now.");
     }
-    return pages.join("\n\n");
+    return pages;
   }
 
   async read(urls: string[], _characters: number, signal: AbortSignal): Promise<PagesRead> {

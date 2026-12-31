@@ -44,7 +44,7 @@ export function fakeWeb(options: {
     config,
     local: () => ({ unavailable: null, installed: false, updateAvailable: false, hasBrowser: false, state: "stopped", reason: null }),
     providers: {
-      local: options.local ?? { id: "local", search: async () => "", read: async () => ({ pages: [], unread: [] }) },
+      local: options.local ?? { id: "local", search: async () => [], read: async () => ({ pages: [], unread: [] }) },
       exa: new ExaProvider({
         apiKey: () => config.get("exa").apiKey ?? null,
         fetch: options.fetch,
