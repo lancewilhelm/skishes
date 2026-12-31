@@ -14,6 +14,9 @@ put dates into the query, and evergreen pages still filled the results.
   host, the next provider is asked, as with any search.
 - **Exa's plain search tool takes no date, so a limited search uses `web_search_advanced_exa`** on the same server. It
   answers in JSON, which Skishes turns into the same text as other results. Exa's limit counts whole days.
+- **The date that an engine goes by is not always the day of publishing.** In the live check, two articles from July 2025
+  came back as days old, and Exa dated copies of older news as new. So the tool's description tells the agent to check
+  the page's own date.
 - **There is no "year" and no custom range,** because nobody has needed them yet.
 
 ## 2026-12-31. Web search shows dates and leaves out spam sites
