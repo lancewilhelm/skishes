@@ -2,11 +2,14 @@ import { expect, test } from "bun:test";
 import { LocalProvider } from "../src/web/local.ts";
 import type { BrowserPage } from "../src/web/page-browser-worker.ts";
 import { pageText } from "../src/web/page-text.ts";
+import type { PagesRead } from "../src/web/provider.ts";
 import { fakeFetch } from "./fixtures/web-search.ts";
 
 const signal = new AbortController().signal;
 const story = "The jukebox plays a record when someone drops a coin. ".repeat(8);
 const html = (body: string, title = "Jukeboxes") => `<!doctype html><html><head><title>${title}</title></head><body>${body}</body></html>`;
+/** The pages' text as the tool shows it, without the window notes. */
+const textOf = ({ pages }: PagesRead) => pages.map((page) => `${page.title ? `# ${page.title}\n` : ""}URL: ${page.address}\n\n${page.text}`).join("\n\n");
 const answer = (body: string, status = 200, headers: Record<string, string> = { "content-type": "text/html" }) => new Response(body, { status, headers });
 
 function reader(pages: Record<string, () => Response>, opened: Record<string, BrowserPage> | null = {}) {
@@ -33,7 +36,9 @@ test("a plain page is read without a browser, and its menus and pictures are lef
     "https://a.example/": () => answer(html(`<nav><a href="/x">Menu entry</a></nav><article><h1>Jukeboxes</h1><p>${story}</p><img src="/i.png" alt="Pic"></article><script>1</script>`)),
     "https://a.example/notes.txt": () => answer("plain notes", 200, { "content-type": "text/plain" }),
   });
-  const { text, unread } = await provider.read(["https://a.example/", "https://a.example/notes.txt"], 3_000, signal);
+  const read = await provider.read(["https://a.example/", "https://a.example/notes.txt"], 3_000, signal);
+  const { unread } = read;
+  const text = textOf(read);
   expect(unread).toEqual([]);
   expect(text).toContain("# Jukeboxes\nURL: https://a.example/\n\n");
   expect(text).toContain("drops a coin");
@@ -53,7 +58,9 @@ test("a page that scripts write, or that refuses a program, opens in the browser
     "https://app.example/": { url: "https://app.example/", status: 200, html: html(`<article><p>${story}</p></article>`) },
     "https://shy.example/": { url: "https://shy.example/", status: 200, html: html(`<p>Please solve this puzzle.</p>`, "Prove your humanity") },
   });
-  const { text, unread } = await provider.read(urls, 3_000, signal);
+  const read = await provider.read(urls, 3_000, signal);
+  const { unread } = read;
+  const text = textOf(read);
   expect(inBrowser).toEqual(["https://app.example/", "https://shy.example/"]);
   expect(text).toContain("drops a coin");
   expect(unread).toEqual([
@@ -69,8 +76,8 @@ test("a redirect cannot lead into the home network", async () => {
     "https://a.example/": () => answer("", 302, { location: "http://192.168.1.1/admin" }),
     "https://b.example/": () => answer("", 302, { location: "file:///etc/passwd" }),
   });
-  const { text, unread } = await provider.read(["https://a.example/", "https://b.example/"], 3_000, signal);
-  expect(text).toBe("");
+  const { pages, unread } = await provider.read(["https://a.example/", "https://b.example/"], 3_000, signal);
+  expect(pages).toEqual([]);
   expect(unread.map((page) => page.reason)).toEqual([
     "Skishes reads only pages on the public internet.",
     "The page redirects too often, or to an address that Skishes does not open.",

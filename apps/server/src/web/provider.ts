@@ -6,18 +6,35 @@ export interface WebQuery {
   results: number;
 }
 
-export interface PagesRead {
-  /** The text of the pages that the provider could read. */
+/** One page that a provider read. */
+export interface WebPage {
+  /** The address that was asked for, which the cache and the results use. */
+  url: string;
+  /** The address that the text came from, after redirects. */
+  address: string;
+  title: string;
   text: string;
-  /** The pages that it could not read, which the next provider can try. */
-  unread: { url: string; reason: string }[];
+  /** False when the provider stopped before the end of the page, so more of it may exist. */
+  complete: boolean;
+}
+
+export interface PagesRead {
+  pages: WebPage[];
+  /**
+   * The pages that it could not read, which the next provider can try. A stub is the little text that a page
+   * showed without its scripts, which is better than nothing when no other provider reads more.
+   */
+  unread: { url: string; reason: string; stub?: WebPage }[];
+  /** A problem with the owner's account or server that did not stop every page. */
+  problem?: WebProviderError;
 }
 
 export interface WebProvider {
   readonly id: WebProviderId;
   /** Returns the results as text, or "" when it found nothing. */
   search(query: WebQuery, signal: AbortSignal): Promise<string>;
-  read(urls: string[], maxCharacters: number, signal: AbortSignal): Promise<PagesRead>;
+  /** Reads pages. `characters` is how much of each page the caller needs, from its start. */
+  read(urls: string[], characters: number, signal: AbortSignal): Promise<PagesRead>;
 }
 
 /** A provider could not answer. The next one can still try. */
