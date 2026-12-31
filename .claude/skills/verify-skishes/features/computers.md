@@ -5,7 +5,7 @@ bubblewrap, Chromium, and Xvfb in `/usr/bin`. `apps/server/test/computers.test.t
 journeys after changing `apps/server/src/computers/worker.ts` or `AgentComputer.tsx`. They contact real websites. Use practice
 sites such as `quotes.toscrape.com/login`, which takes any name and password, and never a real account.
 
-1. Set a password, turn on **Skish computers** in Settings → Host features, and turn on **Computer** in the Skish's **Tools**.
+1. Set a password, turn on **Skish computers** in Settings → Host features, and turn on **Computer** in the Skish's **Tools**, in the **Skishes tools** group.
 2. Choose **Open browser**. Enter the practice site's address, click into the page, type a name, press Tab, type a password, and press Enter. The
    field below the picture hides what you type while the password field has the focus. The site shows **Logout**.
 3. Search the run's `logs/` and `home/` for the password, except the `computer/` folder. Nothing may match.

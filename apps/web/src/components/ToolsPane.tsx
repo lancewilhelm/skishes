@@ -8,7 +8,7 @@ import {
   type SkishesToolDefinition,
   type SkishesToolId,
 } from "@skishes/protocol";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   loadIntegrations,
   loadMcpGrants,
@@ -27,9 +27,36 @@ import {
 } from "../store.ts";
 
 import { ComputerPermission } from "./AgentComputer.tsx";
+import { Icon } from "./Icon.tsx";
 import { AgentSkillPermission } from "./SkillPermissionChoice.tsx";
 import { NewWorkPermission } from "./NewWorkPermission.tsx";
 import { AgentWebPermission } from "./WebPermissionChoice.tsx";
+
+/** A group of tools that stays collapsed until the person opens it. The row says how many tools are on. */
+function ToolGroup({ name, note, on, total, children }: {
+  name: string;
+  note?: string | null;
+  /** Null while the choices load. */
+  on: number | null;
+  total: number;
+  children: ReactNode;
+}) {
+  return (
+    <details className="tool-group">
+      <summary>
+        <span className="tool-group-name">
+          {name}
+          {note && <span className="tool-group-note">{note}</span>}
+        </span>
+        <span className="tool-group-count">
+          {total === 0 ? "No tools" : on === null ? null : on === 0 ? "None on" : `${on} of ${total} on`}
+        </span>
+        <Icon name="chevron" size={16} />
+      </summary>
+      <div className="tool-group-body">{children}</div>
+    </details>
+  );
+}
 
 export function ToolsPane({ agent }: { agent: AgentSummary }) {
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -71,7 +98,10 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
     setBusyId(null);
   };
 
-  const renderToolCard = (tool: SkishesToolDefinition) => {
+  const countOn = (tools: SkishesToolDefinition[]) =>
+    tools.filter((tool) => agent.tools[tool.id] ?? tool.defaultEnabled).length;
+
+  const renderTool = (tool: SkishesToolDefinition) => {
     const enabled = agent.tools[tool.id] ?? tool.defaultEnabled;
     const isDefault = enabled === tool.defaultEnabled;
     const missingService =
@@ -79,9 +109,9 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
         ? GOOGLE_SERVICES.find((service) => service.id === tool.integration)?.name
         : null;
     return (
-      <article key={tool.id} className={`tool-card${enabled ? "" : " disabled"}`}>
-        <div className="tool-card-top">
-          <div className="tool-card-title">
+      <article key={tool.id} className="tool-row">
+        <div className="tool-row-top">
+          <div className="tool-row-title">
             <h4>
               {tool.name}
               {!isDefault && <span className="proposal-pill subtle">{enabled ? "Custom" : "Restricted"}</span>}
@@ -133,88 +163,81 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
   };
 
   return (
-    <div className="drawer-scroll tools-pane">
-      <section className="tools-section">
-        <div className="tools-head">
-          <h3 className="tools-section-title">Skishes tools</h3>
-          {hasCustom && (
-            <button
-              type="button"
-              className="button proposal-btn"
-              disabled={busyId !== null}
-              onClick={() => void resetDefaults()}
-            >
-              Reset defaults
-            </button>
-          )}
-        </div>
+    <div className="tools-pane">
+      {/* Computer has its own switch, which is not in the catalog. */}
+      <ToolGroup
+        name="Skishes tools"
+        on={countOn(coreTools) + (agent.computerEnabled ? 1 : 0)}
+        total={coreTools.length + 1}
+      >
+        {hasCustom && (
+          <button
+            type="button"
+            className="button proposal-btn tool-group-reset"
+            disabled={busyId !== null}
+            onClick={() => void resetDefaults()}
+          >
+            Reset defaults
+          </button>
+        )}
+        {coreTools.map(renderTool)}
+        <ComputerPermission key={agent.id} agent={agent} />
+      </ToolGroup>
 
-        <div className="tool-list">
-          {coreTools.map(renderToolCard)}
-          <ComputerPermission key={agent.id} agent={agent} />
-        </div>
-      </section>
+      <ToolGroup
+        name="Integrations"
+        note={google && (google.connected ? `Google: ${google.email ?? "Connected"}` : "Google is not connected")}
+        on={countOn(integrationTools)}
+        total={integrationTools.length}
+      >
+        {google && !google.connected && (
+          <p className="field-note"><button type="button" className="link" onClick={() => openSettings({ section: "google" })}>Connect Google</button></p>
+        )}
+        {integrationTools.map(renderTool)}
+      </ToolGroup>
 
-      <section className="tools-section">
-        <div className="tools-head">
-          <h3 className="tools-section-title">Integrations</h3>
-          {google?.connected && <span className="status ok">Google: {google.email ?? "Connected"}</span>}
-          {google && !google.connected && (
-            <p className="field-note"><button type="button" className="link" onClick={() => openSettings({ section: "google" })}>Connect Google</button></p>
-          )}
-        </div>
-
-        <div className="tool-list">{integrationTools.map(renderToolCard)}</div>
-      </section>
-
-      <McpToolAccess agentId={agent.id} />
-
-      <section className="tools-section">
-        <h3 className="tools-section-title">Built-in tools</h3>
-
-        <div className="tool-list">
-          {builtIn.map((cap) => {
-            const enabled = cap.status !== "off";
-            return (
-              <article key={cap.id} className={`tool-card${enabled ? "" : " disabled"}`}>
-                <div className="tool-card-top">
-                  <div className="tool-card-title">
-                    <h4>
-                      {cap.name}
-                      {!enabled && <span className="proposal-pill subtle">Restricted</span>}
-                    </h4>
-                    <p className="tool-card-desc">{cap.description}</p>
-                  </div>
-                  <div className="tool-card-controls">
-                    {enabled && <span className={`tool-status ${cap.status}`}>{cap.statusLabel}</span>}
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={enabled}
-                      aria-label={enabled ? `Disable ${cap.name}` : `Enable ${cap.name}`}
-                      className="task-switch"
-                      disabled={!canChangeBuiltIn || busyId !== null}
-                      onClick={() => void toggleBuiltIn(cap.id, !enabled)}
-                    >
-                      <span className={`toggle${enabled ? " on" : ""}`} aria-hidden="true" />
-                    </button>
-                  </div>
+      <ToolGroup name="Built-in tools" on={builtIn.filter((cap) => cap.status !== "off").length} total={builtIn.length}>
+        {builtIn.map((cap) => {
+          const enabled = cap.status !== "off";
+          return (
+            <article key={cap.id} className="tool-row">
+              <div className="tool-row-top">
+                <div className="tool-row-title">
+                  <h4>
+                    {cap.name}
+                    {!enabled && <span className="proposal-pill subtle">Restricted</span>}
+                  </h4>
+                  <p className="tool-card-desc">{cap.description}</p>
                 </div>
+                <div className="tool-row-controls">
+                  {enabled && <span className={`tool-status ${cap.status}`}>{cap.statusLabel}</span>}
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={enabled}
+                    aria-label={enabled ? `Disable ${cap.name}` : `Enable ${cap.name}`}
+                    className="task-switch"
+                    disabled={!canChangeBuiltIn || busyId !== null}
+                    onClick={() => void toggleBuiltIn(cap.id, !enabled)}
+                  >
+                    <span className={`toggle${enabled ? " on" : ""}`} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
 
-                {cap.names && cap.names.length > 0 && (
-                  <div className="tool-chips">
-                    {cap.names.map((name) => (
-                      <code key={name} className="tool-chip">
-                        {name}
-                      </code>
-                    ))}
-                  </div>
-                )}
-                {cap.id === "web" && enabled && <AgentWebPermission agent={agent} />}
-              </article>
-            );
-          })}
-        </div>
+              {cap.names && cap.names.length > 0 && (
+                <div className="tool-chips">
+                  {cap.names.map((name) => (
+                    <code key={name} className="tool-chip">
+                      {name}
+                    </code>
+                  ))}
+                </div>
+              )}
+              {cap.id === "web" && enabled && <AgentWebPermission agent={agent} />}
+            </article>
+          );
+        })}
 
         {auth && !auth.authRequired && (
           <p className="field-note">
@@ -225,7 +248,9 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
             to turn these on or off here.
           </p>
         )}
-      </section>
+      </ToolGroup>
+
+      <McpToolAccess agentId={agent.id} />
     </div>
   );
 }
@@ -295,91 +320,94 @@ function McpToolAccess({ agentId }: { agentId: string }) {
   }
 
   return (
-    <section className="tools-section">
-      <div>
-        <h3 className="tools-section-title">MCP tools</h3>
-        {!canUseMcp && <p className="tasks-intro">MCP access is paused. Your grants are saved.</p>}
+    <>
+      <div className="tools-label">
+        <h4>MCP tools</h4>
+        {!canUseMcp && <p className="field-note">MCP access is paused. Your grants are saved.</p>}
         {canUseMcp && settings.connections.length === 0 && (
           <p className="field-note"><button type="button" className="link" onClick={() => openSettings({ section: "mcp" })}>Connect an MCP server</button></p>
         )}
+        {error && <p className="field-note error" role="alert">{error}</p>}
       </div>
 
-      {error && <p className="field-note error" role="alert">{error}</p>}
-
-      {settings.connections.length > 0 && (
-        <div className="tool-list">
-          {settings.connections.map((connection) => {
-            const grant = grants?.find((item) => item.connectionId === connection.id);
-            const selected = grant?.tools ?? [];
-            const always = grant?.alwaysAllowed ?? [];
-            const disabled = !canUseMcp || !grants || saving;
-            return (
-              <article key={connection.id} className="tool-card">
-                <div className="tool-card-title">
-                  <h4 className="mcp-wrap">{connection.name}</h4>
-                </div>
-                {selected.length > 0 && (
-                  <p className="tool-card-desc">
-                    {always.length > 0
-                      ? `Runs ${always.length === selected.length ? "every granted tool" : `${always.length} of ${selected.length} granted tools`} without asking, including any that change things.`
-                      : "Asks before each call."}{" "}
-                    {always.length < selected.length && (
-                      <button type="button" className="link" disabled={disabled} onClick={() => void changeGrant(connection.id, selected, selected)}>
-                        Run {selected.length === 2 ? "both" : `all ${selected.length}`} without asking
-                      </button>
-                    )}
-                    {always.length > 0 && always.length === selected.length && (
-                      <button type="button" className="link" disabled={disabled} onClick={() => void changeGrant(connection.id, selected, [])}>
-                        Ask before each call
-                      </button>
-                    )}
-                  </p>
+      {settings.connections.map((connection) => {
+        const grant = grants?.find((item) => item.connectionId === connection.id);
+        const selected = grant?.tools ?? [];
+        const always = grant?.alwaysAllowed ?? [];
+        const disabled = !canUseMcp || !grants || saving;
+        // A closed group still says when tools run without the person's approval.
+        const approval =
+          selected.length === 0 ? null
+          : always.length === 0 ? "Asks before each call"
+          : always.length === selected.length ? "Runs without asking"
+          : `${always.length} of ${selected.length} run without asking`;
+        return (
+          <ToolGroup
+            key={connection.id}
+            name={connection.name}
+            note={approval}
+            on={grants ? selected.length : null}
+            total={connection.tools.length}
+          >
+            {selected.length > 0 && (
+              <p className="tool-card-desc">
+                {always.length > 0 &&
+                  `Runs ${always.length === selected.length ? "every granted tool" : `${always.length} of ${selected.length} granted tools`} without asking, including any that change things. `}
+                {always.length < selected.length && (
+                  <button type="button" className="link" disabled={disabled} onClick={() => void changeGrant(connection.id, selected, selected)}>
+                    Run {selected.length === 2 ? "both" : `all ${selected.length}`} without asking
+                  </button>
                 )}
-                {connection.tools.length === 0 && <p className="tool-card-desc">This server has no tools available.</p>}
-                {connection.tools.map((tool) => (
-                  <div key={tool.name} className="mcp-tool-row">
-                    <label className="integration-check mcp-tool-check">
-                      <input
-                        type="checkbox"
-                        checked={selected.includes(tool.name)}
-                        disabled={disabled}
-                        aria-label={`Allow ${tool.name} from ${connection.name}`}
-                        onChange={(event) => {
-                          const next = event.target.checked
-                            ? [...selected, tool.name]
-                            : selected.filter((name) => name !== tool.name);
-                          void changeGrant(connection.id, next);
-                        }}
-                      />
-                      <span className="mcp-wrap">
-                        <span className="integration-service-name">{tool.name}</span>
-                        {tool.description && <span className="tool-card-desc mcp-tool-description">{tool.description}</span>}
-                      </span>
-                    </label>
-                    {selected.includes(tool.name) && (
-                      <label className="integration-check mcp-tool-always">
-                        <input
-                          type="checkbox"
-                          checked={always.includes(tool.name)}
-                          disabled={disabled}
-                          aria-label={`Run ${tool.name} from ${connection.name} without asking`}
-                          onChange={(event) => {
-                            const next = event.target.checked
-                              ? [...always, tool.name]
-                              : always.filter((name) => name !== tool.name);
-                            void changeGrant(connection.id, selected, next);
-                          }}
-                        />
-                        <span>Run without asking</span>
-                      </label>
-                    )}
-                  </div>
-                ))}
-              </article>
-            );
-          })}
-        </div>
-      )}
-    </section>
+                {always.length > 0 && always.length === selected.length && (
+                  <button type="button" className="link" disabled={disabled} onClick={() => void changeGrant(connection.id, selected, [])}>
+                    Ask before each call
+                  </button>
+                )}
+              </p>
+            )}
+            {connection.tools.length === 0 && <p className="tool-card-desc">This server has no tools available.</p>}
+            {connection.tools.map((tool) => (
+              <div key={tool.name} className="mcp-tool-row">
+                <label className="integration-check mcp-tool-check">
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(tool.name)}
+                    disabled={disabled}
+                    aria-label={`Allow ${tool.name} from ${connection.name}`}
+                    onChange={(event) => {
+                      const next = event.target.checked
+                        ? [...selected, tool.name]
+                        : selected.filter((name) => name !== tool.name);
+                      void changeGrant(connection.id, next);
+                    }}
+                  />
+                  <span className="mcp-wrap">
+                    <span className="integration-service-name">{tool.name}</span>
+                    {tool.description && <span className="tool-card-desc mcp-tool-description">{tool.description}</span>}
+                  </span>
+                </label>
+                {selected.includes(tool.name) && (
+                  <label className="integration-check mcp-tool-always">
+                    <input
+                      type="checkbox"
+                      checked={always.includes(tool.name)}
+                      disabled={disabled}
+                      aria-label={`Run ${tool.name} from ${connection.name} without asking`}
+                      onChange={(event) => {
+                        const next = event.target.checked
+                          ? [...always, tool.name]
+                          : always.filter((name) => name !== tool.name);
+                        void changeGrant(connection.id, selected, next);
+                      }}
+                    />
+                    <span>Run without asking</span>
+                  </label>
+                )}
+              </div>
+            ))}
+          </ToolGroup>
+        );
+      })}
+    </>
   );
 }

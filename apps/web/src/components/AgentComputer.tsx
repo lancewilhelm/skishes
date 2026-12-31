@@ -45,7 +45,7 @@ export function ComputerPermission({ agent }: { agent: AgentSummary }) {
   }
 
   return (
-    <article className="tool-card">
+    <article className="tool-row">
       <Switch on={enabled} disabled={busy || (!enabled && !status?.available)} label="Computer" onChange={() => void change(() => api.setAgentComputer(agent.id, !enabled))}>
           <h4>Computer</h4>
           <p className="tool-card-desc">Browses public websites in its own browser, which you can watch and sign in to sites with. Asks before it presses a button or types.</p>

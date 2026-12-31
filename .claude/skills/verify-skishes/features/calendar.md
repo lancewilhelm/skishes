@@ -23,7 +23,7 @@ person approves. Disconnecting Google stops Calendar for every agent.
   OAuth client form, `Connect Gmail`, `Connect Google Calendar` or `Add Google Calendar`,
   `Reconnect`, `Disconnect`, and a "Used by" line for each service.
 - The Tools card on an agent's settings page (`Skish settings` in its header), under
-  Integrations, with the `Google Calendar (read)` and `Google Calendar (propose changes)` switches.
+  Integrations (a collapsed group, so click its row first), with the `Google Calendar (read)` and `Google Calendar (propose changes)` switches.
 - A new thread from the Threads tab or `skishes ask`. A proposed change shows an approval
   card in the thread, with `Approve` and `Reject` buttons. While the card waits, the thread's row
   and the agent's row in the sidebar show an amber dot named `Waiting for you`.
