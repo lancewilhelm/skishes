@@ -1,7 +1,7 @@
 import { SETTINGS_SECTIONS, settingsPath, WEB_PROVIDER_IDS, type LocalSearch, type WebProviderId, type WebSearchSettings } from "@skishes/protocol";
 import { isBlockedUrl, SHIPPED_BLOCKED_SITES } from "./blocked-sites.ts";
 import { PageCache } from "./page-cache.ts";
-import { bylineText, WebProviderError, type WebPage, type WebProvider } from "./provider.ts";
+import { bylineText, TIME_LIMITS, WebProviderError, type TimeLimit, type WebPage, type WebProvider } from "./provider.ts";
 import type { WebSearchConfig } from "./settings.ts";
 
 const MAX_OUTPUT_CHARS = 40_000;
@@ -27,6 +27,11 @@ export const WEB_TOOLS = [
         query: { type: "string", maxLength: MAX_QUERY_CHARS, description: "What you want to find on the public web." },
         objective: { type: "string", maxLength: MAX_QUERY_CHARS, description: "Which sources and details to prioritize." },
         num_results: { type: "integer", minimum: 1, maximum: MAX_RESULTS },
+        published_within: {
+          type: "string",
+          enum: TIME_LIMITS,
+          description: "Only pages from the past day, week, or month. Use it for news, instead of a date in the query. Search engines apply it roughly, so check a page's own date. Leave it out for anything that is not recent.",
+        },
       },
       required: ["query"],
       additionalProperties: false,
@@ -128,6 +133,7 @@ export class WebSearch {
         ? "Find reliable sources and extract details that answer the search query."
         : requiredText(args.objective, "objective", MAX_QUERY_CHARS),
       results: boundedInteger(args.num_results, "num_results", 5, MAX_RESULTS),
+      ...(args.published_within === undefined ? {} : { within: timeLimit(args.published_within) }),
     };
     const failures: string[] = [];
     const blocked = this.options.config.blockedSites();
@@ -144,7 +150,7 @@ export class WebSearch {
       const text = kept.slice(0, query.results).map((result) => result.text).join("\n\n");
       return removed > 0 && kept.length < query.results ? `${text}\n\n${removedNote(removed)}` : text;
     }
-    if (answered) return `The search found no pages.${removed ? ` ${removedNote(removed)}` : ""}`;
+    if (answered) return `The search found no pages${query.within ? ` from the past ${query.within}. Try a longer time or none` : ""}.${removed ? ` ${removedNote(removed)}` : ""}`;
     throw this.failed(failures);
   }
 
@@ -232,6 +238,12 @@ export class WebSearch {
       : "";
     return new WebError(`${failures.join(" ") || "No web search provider answered."}${advice}`);
   }
+}
+
+function timeLimit(value: unknown): TimeLimit {
+  const limit = TIME_LIMITS.find((known) => known === value);
+  if (!limit) throw new WebError('published_within must be "day", "week", or "month".');
+  return limit;
 }
 
 function removedNote(removed: number): string {

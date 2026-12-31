@@ -1573,6 +1573,9 @@ Skishes runs every agent through its own loop. See [decisions.md](decisions.md).
    reply does not name one, unpacks gzip and deflate, reads feeds and JSON as text, and finds web pages that are sent as
    plain text or with no type. In the Markdown, a picture becomes its description, links to places on the same page
    become plain words, and a page with real prose loses link-heavy menus and copyright lines at its start and end.
+   `web_search` takes `published_within`, which is `day`, `week`, or `month`. SearXNG then asks only DuckDuckGo and Yahoo
+   with its `time_range`, Exa gets a first day (`startPublishedDate`, through its `web_search_advanced_exa` tool), and
+   Firecrawl gets `tbs`. Engines apply it roughly, so an old page can still appear.
    Each search result shows the day that it was published, such as `Published: 2026-12-29`, when the provider gives one,
    and `web_fetch` shows a page's published day and author under its address, from defuddle's metadata or Firecrawl's.
    Skishes leaves results on AI-written tracker and copy sites out of every provider's results: a short list that it

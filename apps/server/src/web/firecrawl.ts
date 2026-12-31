@@ -1,5 +1,5 @@
 import { isPublicHost } from "../command-proxy.ts";
-import { errorText, isObject, plainDate, replyChunks, WebProviderError, withTimeout, type PagesRead, type WebPage, type WebProvider, type WebQuery, type WebResult } from "./provider.ts";
+import { errorText, isObject, plainDate, replyChunks, WebProviderError, withTimeout, type PagesRead, type TimeLimit, type WebPage, type WebProvider, type WebQuery, type WebResult } from "./provider.ts";
 
 export const FIRECRAWL_CLOUD = "https://api.firecrawl.dev";
 const SEARCH_TIMEOUT_MS = 20_000;
@@ -8,6 +8,8 @@ const PAGE_TIMEOUT_MS = 30_000;
 const MAX_REPLY_BYTES = 5 * 1024 * 1024;
 /** The free plan runs two browsers at once. */
 const PAGES_AT_ONCE = 2;
+
+const TIME_FILTERS: Record<TimeLimit, string> = { day: "qdr:d", week: "qdr:w", month: "qdr:m" };
 
 interface FirecrawlOptions {
   settings: () => { apiKey?: string | undefined; baseUrl?: string | undefined };
@@ -21,8 +23,10 @@ export class FirecrawlProvider implements WebProvider {
 
   constructor(private readonly options: FirecrawlOptions) {}
 
-  async search({ query, results }: WebQuery, signal: AbortSignal): Promise<WebResult[]> {
-    const data = await this.post("search", { query, limit: results, timeout: SEARCH_TIMEOUT_MS - 2_000 }, SEARCH_TIMEOUT_MS, signal);
+  async search({ query, results, within }: WebQuery, signal: AbortSignal): Promise<WebResult[]> {
+    const data = await this.post("search", {
+      query, limit: results, timeout: SEARCH_TIMEOUT_MS - 2_000, ...(within ? { tbs: TIME_FILTERS[within] } : {}),
+    }, SEARCH_TIMEOUT_MS, signal);
     const found = isObject(data) && Array.isArray(data.web) ? data.web : [];
     // A Firecrawl server reports success with no results when its search engine blocks it.
     if (found.length === 0 && this.options.settings().baseUrl) {
