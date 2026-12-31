@@ -16,6 +16,8 @@ provider only when the first one fails never shows that, so the owner can now tu
   meant to add. The price is a longer answer: with Exa and this computer, about 3,000 more characters.
 - **Pages that several providers found come first.** The places are joined with reciprocal rank fusion, which needs no
   scores from the providers. Copies of one story on different sites are not joined.
+- **The agent hears when a service did not answer.** In a trial of the joined search, 5 of 21 searches seemed to have only
+  this computer's results, most likely because of Exa's free limit. The agent could not know that, and it blamed the topic.
 
 ## 2026-12-31. A search can be limited to the past day, week, or month
 

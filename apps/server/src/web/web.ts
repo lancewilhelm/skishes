@@ -155,7 +155,8 @@ export class WebSearch {
       return kept.slice(0, query.results);
     };
     let results: WebResult[] = [];
-    if (query.within && config.combinesNews()) {
+    const combined = Boolean(query.within) && config.combinesNews();
+    if (combined) {
       // Each provider keeps its full number of results, because they find different news.
       results = combineResults(await Promise.all(config.order().map(ask)));
     } else {
@@ -165,10 +166,12 @@ export class WebSearch {
       }
     }
     if (results.length > 0) {
-      const text = results.map((result) => result.text).join("\n\n");
+      // When one provider takes over from another, its answer is whole. A joined answer without one of them is not.
+      const missing = combined && failures.length > 0 ? `${unansweredNote(failures)}\n\n` : "";
+      const text = `${missing}${results.map((result) => result.text).join("\n\n")}`;
       return removed > 0 && results.length < query.results ? `${text}\n\n${removedNote(removed)}` : text;
     }
-    if (answered) return `The search found no pages${query.within ? ` from the past ${query.within}. Try a longer time or none` : ""}.${removed ? ` ${removedNote(removed)}` : ""}`;
+    if (answered) return `The search found no pages${query.within ? ` from the past ${query.within}. Try a longer time or none` : ""}.${removed ? ` ${removedNote(removed)}` : ""}${failures.length ? ` ${unansweredNote(failures)}` : ""}`;
     throw this.failed(failures);
   }
 
@@ -262,6 +265,11 @@ function timeLimit(value: unknown): TimeLimit {
   const limit = TIME_LIMITS.find((known) => known === value);
   if (!limit) throw new WebError('published_within must be "day", "week", or "month".');
   return limit;
+}
+
+/** Tells the agent that a thin or empty answer may come from a provider that failed, and not from a lack of pages. */
+function unansweredNote(failures: string[]): string {
+  return `[Not every search service answered, so pages may be missing. ${failures.join(" ")} If this search matters, try it once more later, or say that the results may be incomplete.]`;
 }
 
 function removedNote(removed: number): string {

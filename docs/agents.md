@@ -271,7 +271,8 @@ offline. The host owner sets them up under **Settings → Web search**, after se
 - **Ask all of them for recent news** appears when at least two are on, and it is off at first. With it on, a search that a
   Skish limits to the past day, week, or month goes to all of them at once, and Skishes joins the results, because each
   one finds different news. Every such search counts against the limit or the credits of each service, and each service
-  sees it. Other searches still follow the order.
+  sees it. When one of them does not answer, the Skish hears that pages may be missing. Other searches still follow the
+  order.
 - **Sites to leave out** lists the sites that Skishes removes from every search, with their subdomains. Skishes ships
   a short list of sites that write news with AI or copy it from others, and you can add your own, one domain per line,
   or allow a shipped one.
