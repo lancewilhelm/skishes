@@ -10,6 +10,7 @@ interface StoredWebProvider {
 }
 
 const ORDER_KEY = "order";
+const COMBINE_KEY = "combine-news";
 const BLOCKED_KEY = "blocked-sites";
 const ALLOWED_KEY = "allowed-sites";
 /** One record in the settings file holds less than 16 KB. */
@@ -80,6 +81,17 @@ export class WebSearchConfig {
     const missing = value.find((id) => !this.isReady(id));
     if (missing) throw new SecretError(400, `Set up ${WEB_PROVIDER_LABELS[missing]} first.`);
     this.records.set({ key: ORDER_KEY, value: JSON.stringify(value) });
+  }
+
+  /** Whether a search for recent news asks every provider in the order at once. */
+  combinesNews(): boolean {
+    return this.records.getValue(COMBINE_KEY) !== null;
+  }
+
+  setCombinesNews(value: unknown): void {
+    if (typeof value !== "boolean") throw new SecretError(400, "combineNews must be true or false.");
+    if (value) this.records.set({ key: COMBINE_KEY, value: "true" });
+    else this.records.delete(COMBINE_KEY);
   }
 
   /** The sites that the owner added to the ones that Skishes leaves out of search results. */

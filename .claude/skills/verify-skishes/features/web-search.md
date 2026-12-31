@@ -15,7 +15,8 @@ and websites, so use harmless searches.
    `max_characters: 2000`. It ends with `[Showing characters 0–2000 of …. To read on, call web_fetch with start=2000.]`,
    and a second call with `start: 2000` returns the next part at once, from the page cache, without opening Chromium. A
    page that stays a stub, even in Chromium, goes to the next provider, or comes back marked as only a stub.
-   Search for some news with `published_within: "week"`. Nearly all results are from that week.
+   Search for some news with `published_within: "week"`. Nearly all results are from that week. Turn on **Ask all of them for
+   recent news** and repeat it. The results come from this computer and Exa together, and no address appears twice.
 4. Check the engines. Send about 30 different searches, 4 seconds apart, to the server's `/search?q=<words>&format=json`.
    Every one must return results, and `unresponsive_engines` names the engines that blocked it. At least two must still work.
 5. Check that the pod cannot reach the home network. From the host, find an address and port that answers, such as the router's.

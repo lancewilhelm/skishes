@@ -39,6 +39,8 @@ export interface WebSearchSettings {
   local: LocalSearch;
   /** The providers that Skishes tries, in order. It never contacts one that is missing here. */
   order: WebProviderId[];
+  /** Whether a search for recent pages asks every provider in `order` at once and joins their results. */
+  combineNews: boolean;
   /** Sites that Skishes leaves out of every provider's search results. */
   blockedSites: {
     /** The AI-written trackers and copy sites that Skishes ships. */
@@ -53,6 +55,7 @@ export interface WebSearchSettings {
 /** The changes that PUT /api/web-search takes. Leave out what stays. */
 export interface WebSearchPatch {
   order?: WebProviderId[];
+  combineNews?: boolean;
   blockedSites?: string[];
   /** Shipped sites only. */
   allowedSites?: string[];

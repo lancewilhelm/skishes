@@ -33,12 +33,12 @@ export function WebSearchPane() {
   if (!settings) return error ? <p className="field-note error" role="alert">{error}</p> : <Loading />;
 
   const canEdit = Boolean(auth?.authRequired);
-  const choose = async (order: WebProviderId[]) => {
+  const save = async (request: Promise<WebSearchSettings>, problem: string) => {
     setError(undefined);
     try {
-      setSettings(await api.setWebSearchOrder(order));
+      setSettings(await request);
     } catch (failure) {
-      setError(errorMessage(failure, "Skishes could not save the order."));
+      setError(errorMessage(failure, problem));
     }
   };
 
@@ -49,7 +49,11 @@ export function WebSearchPane() {
         ? <LocalCard key="local" provider={provider} settings={settings} canEdit={canEdit} onSaved={setSettings} />
         : <WebProviderCard key={provider.id} provider={{ ...provider, id: provider.id }} canEdit={canEdit} onSaved={setSettings} />)}
       {settings.providers.filter((provider) => provider.ready).length > 1 && (
-        <WebSearchOrder settings={settings} canEdit={canEdit} onChange={(order) => void choose(order)} />
+        <WebSearchOrder
+          settings={settings} canEdit={canEdit}
+          onChange={(order) => void save(api.setWebSearchOrder(order), "Skishes could not save the order.")}
+          onCombine={(on) => void save(api.setCombineNews(on), "Skishes could not save the choice.")}
+        />
       )}
       <BlockedSites settings={settings} canEdit={canEdit} onSaved={setSettings} />
       {error && <p className="field-note error" role="alert">{error}</p>}
@@ -58,12 +62,13 @@ export function WebSearchPane() {
 }
 
 /** The providers in the order that Skishes asks them. Skishes never contacts one that is off. */
-function WebSearchOrder({ settings, canEdit, onChange }: {
+function WebSearchOrder({ settings, canEdit, onChange, onCombine }: {
   settings: WebSearchSettings;
   canEdit: boolean;
   onChange: (order: WebProviderId[]) => void;
+  onCombine: (on: boolean) => void;
 }) {
-  const { order } = settings;
+  const { order, combineNews } = settings;
   const off = settings.providers.filter((provider) => provider.ready && !order.includes(provider.id)).map((provider) => provider.id);
   return (
     <section aria-labelledby="web-order-heading">
@@ -94,6 +99,23 @@ function WebSearchOrder({ settings, canEdit, onChange }: {
           );
         })}
       </ol>
+      {order.length > 1 && (
+        <>
+          <div className="web-order web-combine">
+            <span className="web-order-name" id="web-combine-label">Ask all of them for recent news</span>
+            <button
+              type="button" role="switch" aria-checked={combineNews} aria-labelledby="web-combine-label"
+              aria-describedby="web-combine-note" className="task-switch" disabled={!canEdit} onClick={() => onCombine(!combineNews)}
+            >
+              <span className={`toggle${combineNews ? " on" : ""}`} aria-hidden="true" />
+            </button>
+          </div>
+          <p id="web-combine-note" className="field-note">
+            Services find different news. When a Skish searches the past day, week, or month, each service gets the search,
+            and Skishes joins the results. Each search counts against the limit of every service.
+          </p>
+        </>
+      )}
     </section>
   );
 }
