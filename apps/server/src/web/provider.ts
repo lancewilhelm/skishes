@@ -16,6 +16,33 @@ export interface WebPage {
   text: string;
   /** False when the provider stopped before the end of the page, so more of it may exist. */
   complete: boolean;
+  /** The day that the page says it was published, such as "2026-12-29". */
+  published?: string;
+  author?: string;
+}
+
+/**
+ * A date that a page or a search engine gave, as a plain day such as "2026-12-29", or "" when it gave none that
+ * Skishes understands. A date and time keeps the day that it names, so that a time zone cannot move it.
+ */
+export function plainDate(value: unknown): string {
+  if (typeof value !== "string" && typeof value !== "number") return "";
+  const text = String(value).trim();
+  const day = /^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/.exec(text);
+  let date = day ? new Date(Date.UTC(Number(day[1]), Number(day[2]) - 1, Number(day[3]))) : new Date(typeof value === "number" ? value : text);
+  if (Number.isNaN(date.getTime())) return "";
+  // Words such as "December 29, 2026" parse as midnight here, so the day is the one in this computer's time zone.
+  if (!day && typeof value === "string") date = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const year = date.getUTCFullYear();
+  if (year < 1990 || year > 2100) return "";
+  const iso = date.toISOString().slice(0, 10);
+  // A day that does not exist, such as February 30, rolls over in Date. It is not a date that the page gave.
+  return day && iso !== `${day[1]}-${day[2]}-${day[3]}` ? "" : iso;
+}
+
+/** A page's publishing day and author on one line, or "" when it names neither. */
+export function bylineText(page: { published?: string | undefined; author?: string | undefined }): string {
+  return [page.published ? `Published: ${page.published}` : "", page.author ? `Author: ${page.author}` : ""].filter(Boolean).join(" | ");
 }
 
 export interface PagesRead {

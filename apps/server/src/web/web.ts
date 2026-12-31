@@ -1,6 +1,6 @@
 import { SETTINGS_SECTIONS, settingsPath, WEB_PROVIDER_IDS, type LocalSearch, type WebProviderId, type WebSearchSettings } from "@skishes/protocol";
 import { PageCache } from "./page-cache.ts";
-import { WebProviderError, type WebPage, type WebProvider } from "./provider.ts";
+import { bylineText, WebProviderError, type WebPage, type WebProvider } from "./provider.ts";
 import type { WebSearchConfig } from "./settings.ts";
 
 const MAX_OUTPUT_CHARS = 40_000;
@@ -249,7 +249,8 @@ function boundedInteger(value: unknown, field: string, fallback: number, limit: 
 
 /** A page's title and address, the part of its text that was asked for, and a note when there is more. */
 function pageBlock(page: WebPage, start: number, maxCharacters: number): string {
-  const header = `${page.title ? `# ${page.title}\n` : ""}URL: ${page.address}\n\n`;
+  const byline = bylineText(page);
+  const header = `${page.title ? `# ${page.title}\n` : ""}URL: ${page.address}\n${byline ? `${byline}\n` : ""}\n`;
   const total = page.text.length;
   const text = page.text.slice(start, start + maxCharacters);
   const end = start + text.length;

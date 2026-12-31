@@ -3,7 +3,7 @@ import { isPublicHost, resolvePublicAddress } from "../command-proxy.ts";
 import { fetchPinned } from "../mcp/client.ts";
 import type { BrowserPage } from "./page-browser-worker.ts";
 import type { PageText } from "./page-text.ts";
-import { errorText, isObject, replyChunks, WebProviderError, withTimeout, type PagesRead, type WebPage, type WebProvider, type WebQuery } from "./provider.ts";
+import { errorText, isObject, plainDate, replyChunks, WebProviderError, withTimeout, type PagesRead, type WebPage, type WebProvider, type WebQuery } from "./provider.ts";
 
 const SEARCH_TIMEOUT_MS = 20_000;
 const PAGE_TIMEOUT_MS = 12_000;
@@ -69,7 +69,12 @@ export class LocalProvider implements WebProvider {
     const onSite = siteFilter(query);
     const pages = found
       .flatMap((item: unknown) => isObject(item) && typeof item.url === "string" && onSite(item.url)
-        ? [[`Title: ${errorText(item.title)}`, `URL: ${item.url}`, ...(errorText(item.content) ? [errorText(item.content)] : [])].join("\n")]
+        ? [[
+          `Title: ${errorText(item.title)}`,
+          `URL: ${item.url}`,
+          ...(plainDate(item.publishedDate) ? [`Published: ${plainDate(item.publishedDate)}`] : []),
+          ...(errorText(item.content) ? [errorText(item.content)] : []),
+        ].join("\n")]
         : [])
       .slice(0, results);
     if (pages.length === 0 && isObject(reply) && Array.isArray(reply.unresponsive_engines) && reply.unresponsive_engines.length > 0) {
@@ -151,24 +156,26 @@ export class LocalProvider implements WebProvider {
     if (body.startsWith("%PDF-")) return { reason: documentReason("a PDF file"), tryBrowser: false };
     // Some sites send a web page as plain text, or with no type at all.
     const html = /html/.test(type) || ((!type || type === "text/plain" || /^(text|application)\/xml$/.test(type)) && looksLikeHtml(body));
-    if (!html) return { page: webPage(page, url.href, "", body) };
-    const { title, markdown } = await this.options.text(body, url.href, signal);
+    if (!html) return { page: webPage(page, url.href, { title: "", markdown: body }) };
+    const text = await this.options.text(body, url.href, signal);
+    const { title, markdown } = text;
     if (isCheck(title, markdown)) return { reason: CHECK_REASON, tryBrowser: true };
-    if (markdown.length >= THIN_TEXT || (markdown && !/<script/i.test(body))) return { page: webPage(page, url.href, title, markdown) };
+    if (markdown.length >= THIN_TEXT || (markdown && !/<script/i.test(body))) return { page: webPage(page, url.href, text) };
     if (!markdown) return { reason: "Skishes found no text on the page.", tryBrowser: true };
-    return { reason: STUB_REASON, tryBrowser: true, stub: webPage(page, url.href, title, markdown) };
+    return { reason: STUB_REASON, tryBrowser: true, stub: webPage(page, url.href, text) };
   }
 
   private async browserPage(page: BrowserPage, before: Extract<Attempt, { reason: string }>, signal: AbortSignal): Promise<Attempt> {
     if ("error" in page) return before;
     if (page.status >= 400) return { ...before, reason: `The site answered with HTTP ${page.status}, also in a browser.` };
-    const { title, markdown } = await this.options.text(page.html, page.url, signal).catch(() => {
+    const text: PageText = await this.options.text(page.html, page.url, signal).catch(() => {
       signal.throwIfAborted();
       return { title: "", markdown: "" };
     });
+    const { title, markdown } = text;
     if (isCheck(title, markdown)) return { ...before, reason: CHECK_REASON };
     if (markdown.length <= (before.stub?.text.length ?? 0)) return before;
-    const found = webPage(page.url, page.url, title, markdown);
+    const found = webPage(page.url, page.url, text);
     // A page that stays this short in a browser is still only a stub, which the next provider may better.
     return markdown.length >= THIN_TEXT ? { page: found } : { reason: STUB_REASON, tryBrowser: false, stub: found };
   }
@@ -211,8 +218,11 @@ function isCheck(title: string, text: string): boolean {
   return text.length < CHECK_TEXT && CHECK_TITLE.test(title);
 }
 
-function webPage(url: string, address: string, title: string, text: string): WebPage {
-  return { url, address, title, text: text.slice(0, MAX_PAGE_TEXT), complete: text.length <= MAX_PAGE_TEXT };
+function webPage(url: string, address: string, { title, markdown, published, author }: PageText): WebPage {
+  return {
+    url, address, title, text: markdown.slice(0, MAX_PAGE_TEXT), complete: markdown.length <= MAX_PAGE_TEXT,
+    ...(published ? { published } : {}), ...(author ? { author } : {}),
+  };
 }
 
 function discard(response: Response): void {

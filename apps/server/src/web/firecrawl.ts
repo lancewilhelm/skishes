@@ -1,5 +1,5 @@
 import { isPublicHost } from "../command-proxy.ts";
-import { errorText, isObject, replyChunks, WebProviderError, withTimeout, type PagesRead, type WebPage, type WebProvider, type WebQuery } from "./provider.ts";
+import { errorText, isObject, plainDate, replyChunks, WebProviderError, withTimeout, type PagesRead, type WebPage, type WebProvider, type WebQuery } from "./provider.ts";
 
 export const FIRECRAWL_CLOUD = "https://api.firecrawl.dev";
 const SEARCH_TIMEOUT_MS = 20_000;
@@ -30,7 +30,12 @@ export class FirecrawlProvider implements WebProvider {
     }
     return found
       .flatMap((item: unknown) => isObject(item) && typeof item.url === "string"
-        ? [[`Title: ${errorText(item.title)}`, `URL: ${item.url}`, ...(typeof item.description === "string" ? [item.description.trim()] : [])].join("\n")]
+        ? [[
+          `Title: ${errorText(item.title)}`,
+          `URL: ${item.url}`,
+          ...(plainDate(item.date) ? [`Published: ${plainDate(item.date)}`] : []),
+          ...(typeof item.description === "string" ? [item.description.trim()] : []),
+        ].join("\n")]
         : [])
       .join("\n\n");
   }
@@ -82,7 +87,13 @@ export class FirecrawlProvider implements WebProvider {
     }
     const markdown = isObject(data) && typeof data.markdown === "string" ? data.markdown.trim() : "";
     if (!markdown) throw new WebProviderError("Firecrawl found no text on the page.");
-    return { url, address: URL.canParse(address) ? address : url, title: errorText(metadata.title), text: markdown, complete: true };
+    // Firecrawl names a page's meta tags as they are, so the date has more than one possible name.
+    const published = plainDate(metadata.publishedTime ?? metadata["article:published_time"] ?? metadata.datePublished ?? metadata.dcDate);
+    const author = errorText(Array.isArray(metadata.author) ? metadata.author[0] : metadata.author).slice(0, 120);
+    return {
+      url, address: URL.canParse(address) ? address : url, title: errorText(metadata.title), text: markdown, complete: true,
+      ...(published ? { published } : {}), ...(author ? { author } : {}),
+    };
   }
 
   private post(path: "search" | "scrape", body: Record<string, unknown>, timeoutMs: number, signal: AbortSignal): Promise<unknown> {

@@ -1573,6 +1573,8 @@ Skishes runs every agent through its own loop. See [decisions.md](decisions.md).
    reply does not name one, unpacks gzip and deflate, reads feeds and JSON as text, and finds web pages that are sent as
    plain text or with no type. In the Markdown, a picture becomes its description, links to places on the same page
    become plain words, and a page with real prose loses link-heavy menus and copyright lines at its start and end.
+   Each search result shows the day that it was published, such as `Published: 2026-12-29`, when the provider gives one,
+   and `web_fetch` shows a page's published day and author under its address, from defuddle's metadata or Firecrawl's.
    Image uploads go to the model as image input. The host makes a smaller WebP copy of an image
    that is too large for the provider, for that request only: over 5 MiB, or over 350 KB on Claude
    Subscription. When the host is signed in to ChatGPT,
