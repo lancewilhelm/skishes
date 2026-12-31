@@ -1,9 +1,15 @@
 import type { WebProviderId } from "@skishes/protocol";
 
+/** How far back a search may go. */
+export const TIME_LIMITS = ["day", "week", "month"] as const;
+export type TimeLimit = (typeof TIME_LIMITS)[number];
+
 export interface WebQuery {
   query: string;
   objective: string;
   results: number;
+  /** Only pages published in the past day, week, or month, as far as the provider can tell. */
+  within?: TimeLimit;
 }
 
 /** One search result: its address, and what the agent sees of it. */

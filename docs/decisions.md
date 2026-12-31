@@ -3,6 +3,22 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2026-12-31. A search can be limited to the past day, week, or month
+
+**An agent that researches news can now ask for recent pages only,** with `published_within` in `web_search`. Before, it
+put dates into the query, and evergreen pages still filled the results.
+
+- **On this computer, a limited search asks only DuckDuckGo and Yahoo.** We sent six searches with each limit to the four
+  engines. With a limit, nearly every result from those two whose date we could see was recent. Bing has no time limit in
+  SearXNG, and most of Mojeek's results showed no date, with several old ones among the rest. When both engines block the
+  host, the next provider is asked, as with any search.
+- **Exa's plain search tool takes no date, so a limited search uses `web_search_advanced_exa`** on the same server. It
+  answers in JSON, which Skishes turns into the same text as other results. Exa's limit counts whole days.
+- **The date that an engine goes by is not always the day of publishing.** In the live check, two articles from July 2025
+  came back as days old, and Exa dated copies of older news as new. So the tool's description tells the agent to check
+  the page's own date.
+- **There is no "year" and no custom range,** because nobody has needed them yet.
+
 ## 2026-12-31. Web search shows dates and leaves out spam sites
 
 **On 2026-12-30 we benchmarked web search for an agent that researches news: 8 runs over 4 SearXNG engine sets, and 5

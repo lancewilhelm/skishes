@@ -6,6 +6,8 @@ import type { PageText } from "./page-text.ts";
 import { errorText, isObject, plainDate, replyChunks, WebProviderError, withTimeout, type PagesRead, type WebPage, type WebProvider, type WebQuery, type WebResult } from "./provider.ts";
 
 const SEARCH_TIMEOUT_MS = 20_000;
+/** The engines that keep to a time limit. Bing has none, and Mojeek returned old pages in our test on 2026-12-31. */
+const DATED_ENGINES = "duckduckgo,yahoo";
 const PAGE_TIMEOUT_MS = 12_000;
 const MAX_REPLY_BYTES = 5 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
@@ -57,10 +59,12 @@ export class LocalProvider implements WebProvider {
 
   constructor(private readonly options: LocalProviderOptions) {}
 
-  async search({ query }: WebQuery, signal: AbortSignal): Promise<WebResult[]> {
+  async search({ query, within }: WebQuery, signal: AbortSignal): Promise<WebResult[]> {
     const reply = await withTimeout("SearXNG", SEARCH_TIMEOUT_MS, signal, async (limited) => {
       const address = new URL("/search", this.options.searxng());
-      address.search = new URLSearchParams({ q: query, format: "json" }).toString();
+      address.search = new URLSearchParams({
+        q: query, format: "json", ...(within ? { time_range: within, engines: DATED_ENGINES } : {}),
+      }).toString();
       const response = await (this.options.fetch ?? fetch)(address, { redirect: "error", signal: limited });
       if (!response.ok) throw new WebProviderError(`SearXNG returned HTTP ${response.status}.`, true);
       return JSON.parse(await bodyText(response, "SearXNG")) as unknown;

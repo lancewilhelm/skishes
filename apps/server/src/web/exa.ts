@@ -1,7 +1,12 @@
 import { SseParser } from "@skishes/protocol";
-import { errorText, isObject, replyChunks, WebProviderError, withTimeout, type PagesRead, type WebPage, type WebProvider, type WebQuery, type WebResult } from "./provider.ts";
+import { errorText, isObject, plainDate, replyChunks, WebProviderError, withTimeout, type PagesRead, type TimeLimit, type WebPage, type WebProvider, type WebQuery, type WebResult } from "./provider.ts";
 
 const EXA_ENDPOINT = "https://mcp.exa.ai/mcp?tools=web_search_exa,web_fetch_exa";
+/** Only this tool takes a date. It answers in JSON instead of text. */
+const EXA_DATED_ENDPOINT = "https://mcp.exa.ai/mcp?tools=web_search_advanced_exa";
+const DAYS: Record<TimeLimit, number> = { day: 1, week: 7, month: 31 };
+/** About as much of each page as Exa's plain search returns. */
+const HIGHLIGHT_CHARS = 2_500;
 const TIMEOUT_MS = 20_000;
 const MAX_REPLY_BYTES = 256 * 1024;
 
@@ -17,10 +22,34 @@ export class ExaProvider implements WebProvider {
 
   constructor(private readonly options: ExaOptions = {}) {}
 
-  async search({ query, objective, results }: WebQuery, signal: AbortSignal): Promise<WebResult[]> {
+  async search({ query, objective, results, within }: WebQuery, signal: AbortSignal): Promise<WebResult[]> {
+    if (within) return this.searchSince(new Date(Date.now() - DAYS[within] * 86_400_000), { query, objective, results }, signal);
     const { text, failed } = await this.call("web_search_exa", { query, objective, numResults: results }, signal);
     if (failed) throw new WebProviderError(`Exa could not complete the search. ${errorText(text)}`.trim());
     return exaResults(text);
+  }
+
+  private async searchSince(since: Date, { query, objective, results }: WebQuery, signal: AbortSignal): Promise<WebResult[]> {
+    const { text, failed } = await this.call("web_search_advanced_exa", {
+      query, objective, numResults: results, startPublishedDate: since.toISOString().slice(0, 10),
+      enableHighlights: true, highlightsMaxCharacters: HIGHLIGHT_CHARS,
+    }, signal, EXA_DATED_ENDPOINT);
+    if (failed) throw new WebProviderError(`Exa could not complete the search. ${errorText(text)}`.trim());
+    let reply: unknown;
+    try {
+      reply = JSON.parse(text);
+    } catch {
+      throw new WebProviderError("Exa's answer to a search with a time limit could not be read.");
+    }
+    if (!isObject(reply) || !Array.isArray(reply.results)) throw new WebProviderError("Exa's answer to a search with a time limit could not be read.");
+    return reply.results.flatMap((item: unknown) => isObject(item) && typeof item.url === "string"
+      ? [{ url: item.url, text: [
+        `Title: ${errorText(item.title)}`,
+        `URL: ${item.url}`,
+        ...(plainDate(item.publishedDate) ? [`Published: ${plainDate(item.publishedDate)}`] : []),
+        ...(Array.isArray(item.highlights) ? item.highlights.filter((part) => typeof part === "string") : []),
+      ].join("\n") }]
+      : []);
   }
 
   /**
@@ -56,10 +85,10 @@ export class ExaProvider implements WebProvider {
     return { url, address: url, title: "", text: text.trim(), complete: text.length < characters };
   }
 
-  private call(name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<{ text: string; failed: boolean }> {
+  private call(name: string, args: Record<string, unknown>, signal: AbortSignal, endpoint = EXA_ENDPOINT): Promise<{ text: string; failed: boolean }> {
     return withTimeout("Exa", TIMEOUT_MS, signal, async (limited) => {
       const apiKey = this.options.testEndpoint ? null : this.options.apiKey?.()?.trim();
-      const response = await (this.options.fetch ?? fetch)(this.options.testEndpoint ?? EXA_ENDPOINT, {
+      const response = await (this.options.fetch ?? fetch)(this.options.testEndpoint ?? endpoint, {
         method: "POST",
         redirect: "error",
         headers: {

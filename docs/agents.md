@@ -277,6 +277,9 @@ offline. The host owner sets them up under **Settings → Web search**, after se
 Search results show the day that each page was published when the provider gives it, and a page that an agent reads
 starts with its published day and author when the page names them.
 
+A Skish can limit a search to the past day, week, or month, which helps with news. This works with all three services.
+On this computer, such a search asks only DuckDuckGo and Yahoo, because the other engines do not keep to a time.
+
 A card shows the last problem with an account or a server, such as a refused key, until a request
 works again. The same problem is in **Settings → Logs**, without the search or the address. The keys are in
 `auth/web-search.json`, where agents cannot name them. A key that you saved earlier as the secret `exa.api_key` moves
