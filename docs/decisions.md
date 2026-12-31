@@ -15,10 +15,13 @@ in the results, and missing dates were. This change covers the last two.
 - **defuddle stays.** It tied for the best of the five readers.
 - **Dates and authors are shown.** A search result shows `Published: 2026-12-29` when SearXNG or Firecrawl gives a date,
   and Exa already writes its own. `web_fetch` puts a line such as `Published: 2026-12-28 | Author: Ada Byline` under the
-  address, from defuddle's `published` and `author`, or from Firecrawl's page metadata.
+  address, from defuddle's `published` and `author`, or from Firecrawl's page metadata. In the live check, none of
+  Bing's, DuckDuckGo's, Mojeek's, or Yahoo's results had a date of its own, so with SearXNG the date mostly comes from
+  reading the page.
 - **A date is shown only when the text names a year, a month, and a day, and the day stays as written.** A lenient parser
   turned "2026" into 2025-12-31 and "Dec 29" into 2001-12-29, and time zones moved some dates by a day. For a daily
-  brief, a wrong date that looks exact is worse than none.
+  brief, a wrong date that looks exact is worse than none. A page that gives its time in UTC shows the UTC day, so an
+  evening story from the United States can show the next day.
 - **Spam sites are left out in Skishes, not in SearXNG,** so that the filter covers Exa and Firecrawl too. It works on
   separate results before they are cut to the number that the agent asked for, so that spam does not use up that number.
   A site matches with its subdomains, so `news.startrise.io` goes too, but `notndaa.ai` does not. When fewer results are
