@@ -8,7 +8,7 @@ import {
   type SkishesToolDefinition,
   type SkishesToolId,
 } from "@skishes/protocol";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import {
   loadIntegrations,
   loadMcpGrants,
@@ -27,35 +27,16 @@ import {
 } from "../store.ts";
 
 import { ComputerPermission } from "./AgentComputer.tsx";
-import { Icon } from "./Icon.tsx";
 import { AgentSkillPermission } from "./SkillPermissionChoice.tsx";
 import { NewWorkPermission } from "./NewWorkPermission.tsx";
+import { SettingsGroup } from "./SettingsGroup.tsx";
 import { AgentWebPermission } from "./WebPermissionChoice.tsx";
 
-/** A group of tools that stays collapsed until the person opens it. The row says how many tools are on. */
-function ToolGroup({ name, note, on, total, children }: {
-  name: string;
-  note?: string | null;
-  /** Null while the choices load. */
-  on: number | null;
-  total: number;
-  children: ReactNode;
-}) {
-  return (
-    <details className="tool-group">
-      <summary>
-        <span className="tool-group-name">
-          {name}
-          {note && <span className="tool-group-note">{note}</span>}
-        </span>
-        <span className="tool-group-count">
-          {total === 0 ? "No tools" : on === null ? null : on === 0 ? "None on" : `${on} of ${total} on`}
-        </span>
-        <Icon name="chevron" size={16} />
-      </summary>
-      <div className="tool-group-body">{children}</div>
-    </details>
-  );
+/** Says how many of a group's tools are on. `on` is null while the choices load. */
+function toolCount(on: number | null, total: number): string | null {
+  if (total === 0) return "No tools";
+  if (on === null) return null;
+  return on === 0 ? "None on" : `${on} of ${total} on`;
 }
 
 export function ToolsPane({ agent }: { agent: AgentSummary }) {
@@ -163,17 +144,16 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
   };
 
   return (
-    <div className="tools-pane">
+    <div className="settings-groups">
       {/* Computer has its own switch, which is not in the catalog. */}
-      <ToolGroup
+      <SettingsGroup
         name="Skishes tools"
-        on={countOn(coreTools) + (agent.computerEnabled ? 1 : 0)}
-        total={coreTools.length + 1}
+        value={toolCount(countOn(coreTools) + (agent.computerEnabled ? 1 : 0), coreTools.length + 1)}
       >
         {hasCustom && (
           <button
             type="button"
-            className="button proposal-btn tool-group-reset"
+            className="button proposal-btn tools-reset"
             disabled={busyId !== null}
             onClick={() => void resetDefaults()}
           >
@@ -182,21 +162,20 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
         )}
         {coreTools.map(renderTool)}
         <ComputerPermission key={agent.id} agent={agent} />
-      </ToolGroup>
+      </SettingsGroup>
 
-      <ToolGroup
+      <SettingsGroup
         name="Integrations"
         note={google && (google.connected ? `Google: ${google.email ?? "Connected"}` : "Google is not connected")}
-        on={countOn(integrationTools)}
-        total={integrationTools.length}
+        value={toolCount(countOn(integrationTools), integrationTools.length)}
       >
         {google && !google.connected && (
           <p className="field-note"><button type="button" className="link" onClick={() => openSettings({ section: "google" })}>Connect Google</button></p>
         )}
         {integrationTools.map(renderTool)}
-      </ToolGroup>
+      </SettingsGroup>
 
-      <ToolGroup name="Built-in tools" on={builtIn.filter((cap) => cap.status !== "off").length} total={builtIn.length}>
+      <SettingsGroup name="Built-in tools" value={toolCount(builtIn.filter((cap) => cap.status !== "off").length, builtIn.length)}>
         {builtIn.map((cap) => {
           const enabled = cap.status !== "off";
           return (
@@ -248,7 +227,7 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
             to turn these on or off here.
           </p>
         )}
-      </ToolGroup>
+      </SettingsGroup>
 
       <McpToolAccess agentId={agent.id} />
     </div>
@@ -321,7 +300,7 @@ function McpToolAccess({ agentId }: { agentId: string }) {
 
   return (
     <>
-      <div className="tools-label">
+      <div className="settings-groups-label">
         <h4>MCP tools</h4>
         {!canUseMcp && <p className="field-note">MCP access is paused. Your grants are saved.</p>}
         {canUseMcp && settings.connections.length === 0 && (
@@ -342,12 +321,11 @@ function McpToolAccess({ agentId }: { agentId: string }) {
           : always.length === selected.length ? "Runs without asking"
           : `${always.length} of ${selected.length} run without asking`;
         return (
-          <ToolGroup
+          <SettingsGroup
             key={connection.id}
             name={connection.name}
             note={approval}
-            on={grants ? selected.length : null}
-            total={connection.tools.length}
+            value={toolCount(grants ? selected.length : null, connection.tools.length)}
           >
             {selected.length > 0 && (
               <p className="tool-card-desc">
@@ -405,7 +383,7 @@ function McpToolAccess({ agentId }: { agentId: string }) {
                 )}
               </div>
             ))}
-          </ToolGroup>
+          </SettingsGroup>
         );
       })}
     </>

@@ -6424,19 +6424,13 @@ dl.access-rows dd {
   gap: 8px;
 }
 
+.settings-group-body > .voice-options {
+  padding: 2px 0 8px;
+}
+
 /* Caramel's names include a tone, so they need wider columns. */
 .voice-options.caramel {
   grid-template-columns: repeat(auto-fill, minmax(184px, 1fr));
-}
-
-.voice-engines {
-  display: grid;
-  gap: 18px;
-}
-
-.voice-engine > h4 {
-  margin: 0 0 8px;
-  font-size: 13px;
 }
 
 .speech-engine {
@@ -7175,62 +7169,71 @@ dl.access-rows dd {
 /* Agent Tools pane */
 
 /* The groups run edge to edge in their card, as its other rows do. */
-.tools-pane {
+.settings-groups {
   margin-top: 6px;
 }
 
-.tools-label {
+.settings-groups > .field-note {
+  margin: 0;
+  padding: 0 16px 12px;
+}
+
+.settings-groups > .settings-group ~ .field-note {
+  padding-top: 12px;
+}
+
+.settings-groups-label {
   padding: 14px 16px 10px;
   border-top: 1px solid var(--line);
 }
 
-.tools-label h4 {
+.settings-groups-label h4 {
   margin: 0;
   font-size: 13px;
   font-weight: 600;
   color: var(--muted);
 }
 
-.tools-label .field-note {
+.settings-groups-label .field-note {
   margin: 4px 0 0;
 }
 
-.tool-group {
+.settings-group {
   border-top: 1px solid var(--line);
 }
 
-.tool-group > summary {
+.settings-group > summary {
   display: flex;
   align-items: center;
   gap: 10px;
   min-height: 48px;
   padding: 10px 16px;
   /* The custom property inherits through the browser's internal summary slot. */
-  border-radius: var(--tool-group-radius, 0);
+  border-radius: var(--settings-group-radius, 0);
   list-style: none;
   cursor: pointer;
 }
 
-.tool-group:last-child:not([open]) {
-  --tool-group-radius: 0 0 13px 13px;
+.settings-group:last-child:not([open]) {
+  --settings-group-radius: 0 0 13px 13px;
 }
 
-.tool-group > summary::-webkit-details-marker {
+.settings-group > summary::-webkit-details-marker {
   display: none;
 }
 
 @media (hover: hover) {
-  .tool-group > summary:hover {
+  .settings-group > summary:hover {
     background: var(--hover);
   }
 }
 
-.tool-group > summary:focus-visible {
+.settings-group > summary:focus-visible {
   outline: 2px solid var(--link);
   outline-offset: -2px;
 }
 
-.tool-group-name {
+.settings-group-name {
   flex: 1;
   min-width: 0;
   font-size: 14px;
@@ -7238,34 +7241,34 @@ dl.access-rows dd {
   overflow-wrap: anywhere;
 }
 
-.tool-group-note {
+.settings-group-note {
   display: block;
   font-size: 12.5px;
   font-weight: 400;
   color: var(--muted);
 }
 
-.tool-group-count {
+.settings-group-value {
   flex-shrink: 0;
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
 
-.tool-group > summary > svg {
+.settings-group > summary > svg {
   flex-shrink: 0;
   color: var(--muted);
 }
 
-.tool-group[open] > summary > svg {
+.settings-group[open] > summary > svg {
   transform: rotate(90deg);
 }
 
-.tool-group-body {
+.settings-group-body {
   padding: 0 16px 8px;
 }
 
-.tool-group-body > :is(.field-note, .tool-card-desc, .tool-group-reset) {
+.settings-group-body > :is(.field-note, .tool-card-desc, .tools-reset) {
   margin: 0 0 10px;
 }
 
