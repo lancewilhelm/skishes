@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { chatCodec, createChatCodec } from "../src/harness/chatgpt/chat-codec.ts";
+import { OMITTED_DOCUMENT_NOTE } from "../src/harness/chatgpt/documents.ts";
 import type { LoopItem, ModelRequest } from "../src/harness/chatgpt/model-codec.ts";
 
 const request: ModelRequest = {
@@ -35,6 +36,16 @@ function collector() {
 }
 
 describe("Chat Completions codec", () => {
+  test("encodes a PDF as a file part only for a server that takes documents", () => {
+    const input = [{ type: "message", role: "user", content: [{ type: "input_file", filename: "lease.pdf", file_data: "data:application/pdf;base64,JVBERi0=" }] }];
+    expect(createChatCodec({ allowDocuments: true }).encode({ ...request, input }).messages).toContainEqual({
+      role: "user", content: [{ type: "file", file: { filename: "lease.pdf", file_data: "data:application/pdf;base64,JVBERi0=" } }],
+    });
+    expect(chatCodec.encode({ ...request, input }).messages).toContainEqual({
+      role: "user", content: [{ type: "text", text: OMITTED_DOCUMENT_NOTE }],
+    });
+  });
+
   test("encodes images, assistant tool calls, outputs, and optional tools", () => {
     const body = chatCodec.encode({ ...request, input: [
       { type: "message", role: "user", content: [{ type: "input_text", text: "Look" }, { type: "input_image", image_url: "data:image/png;base64,aA==" }] },

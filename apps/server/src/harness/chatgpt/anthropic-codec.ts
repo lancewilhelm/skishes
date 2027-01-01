@@ -68,6 +68,14 @@ export function encodeAnthropic(input: ModelRequest, settings: ModelSettings = {
           const match = /^data:(image\/(?:jpeg|png|gif|webp));base64,([A-Za-z0-9+/=]+)$/i.exec(part.image_url);
           if (!match) throw new Error("Anthropic requires a supported base64 image data URL.");
           blocks.push({ type: "image", source: { type: "base64", media_type: match[1]!.toLowerCase(), data: match[2] } });
+        } else if (part.type === "input_file" && typeof part.file_data === "string") {
+          const match = /^data:application\/pdf;base64,([A-Za-z0-9+/=]+)$/.exec(part.file_data);
+          if (!match) throw new Error("Anthropic requires a base64 PDF data URL.");
+          blocks.push({
+            type: "document",
+            source: { type: "base64", media_type: "application/pdf", data: match[1] },
+            ...(typeof part.filename === "string" && part.filename ? { title: part.filename } : {}),
+          });
         }
       }
       append(item.role, blocks);

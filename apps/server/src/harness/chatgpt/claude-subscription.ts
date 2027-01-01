@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { HarnessInfo, LoginStart, ModelInfo, ProviderUsage, UsageWindow } from "@skishes/protocol";
 import { isOverflowErrorMessage } from "../../compaction.ts";
 import { encodeAnthropic, readAnthropicRound } from "./anthropic-codec.ts";
+import { OMITTED_DOCUMENT_NOTE } from "./documents.ts";
 import { OMITTED_IMAGE_NOTE } from "./images.ts";
 import type { LoopItem, ModelCallbacks, ModelRequest, ModelRound, ModelSettings } from "./model-codec.ts";
 
@@ -273,13 +274,18 @@ export class ClaudeSubscription {
 }
 
 /**
- * The settings file that carries the conversation. When it is too large, the oldest images make way first.
- * The newest image stays, and the loop then summarizes earlier messages, as for a full context window.
+ * The settings file that carries the conversation. When it is too large, the oldest images and PDFs make
+ * way first, and the newest PDF goes last, because its copy in the workspace stays readable. The newest
+ * image stays, and the loop then summarizes earlier messages, as for a full context window.
  */
 function requestSettings(input: ModelRequest): string {
   const { messages, tools } = encodeAnthropic(input);
-  const images = messages.flatMap(({ content }) =>
-    content.flatMap((block, index) => block.type === "image" ? [{ content, index }] : []));
+  const attachments = messages.flatMap(({ content }) =>
+    content.flatMap((block, index) => block.type === "image" || block.type === "document" ? [{ content, index, type: block.type }] : []));
+  const newestImage = attachments.findLast(({ type }) => type === "image");
+  const newestDocument = attachments.findLast(({ type }) => type === "document");
+  const removable = attachments.filter((entry) => entry !== newestImage && entry !== newestDocument);
+  if (newestDocument) removable.push(newestDocument);
   for (;;) {
     markForCache(messages.at(-1)?.content ?? []);
     const settings = JSON.stringify({
@@ -287,10 +293,10 @@ function requestSettings(input: ModelRequest): string {
       env: { CLAUDE_CODE_EXTRA_BODY: JSON.stringify({ messages, tools: tools ?? [] }) },
     });
     if (Buffer.byteLength(settings) <= MAX_SETTINGS_BYTES) return settings;
-    const oldest = images.length > 1 ? images.shift() : undefined;
+    const oldest = removable.shift();
     // The loop recognizes "prompt is too long" as a full context window.
     if (!oldest) throw new Error("The prompt is too long. Claude Code takes at most 2 MiB of conversation.");
-    oldest.content[oldest.index] = { type: "text", text: OMITTED_IMAGE_NOTE };
+    oldest.content[oldest.index] = { type: "text", text: oldest.type === "document" ? OMITTED_DOCUMENT_NOTE : OMITTED_IMAGE_NOTE };
   }
 }
 

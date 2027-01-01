@@ -23,6 +23,15 @@ import { sendSignedIn, type ChatGptAuth } from "./auth.ts";
 import { claudeModelId, type ClaudeSubscription } from "./claude-subscription.ts";
 import { isWebTool, WEB_TOOLS, type WebSearch } from "../../web/web.ts";
 import {
+  CLAUDE_SUBSCRIPTION_DOCUMENT_LIMITS,
+  DEFAULT_DOCUMENT_LIMITS,
+  documentReference,
+  hasDocuments,
+  inputWithDocuments,
+  stripDocumentReferences,
+  type PreparedDocuments,
+} from "./documents.ts";
+import {
   ANTHROPIC_IMAGE_LIMITS,
   CLAUDE_SUBSCRIPTION_IMAGE_LIMITS,
   DEFAULT_IMAGE_LIMITS,
@@ -320,6 +329,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         { type: "input_text", text },
         ...(request.sentAt ? [{ type: "input_text", text: request.sentAt }] : []),
         ...(request.images?.ids.map(imageReference) ?? []),
+        ...(request.documents?.ids.map(documentReference) ?? []),
       ],
     };
     let turn: Item[] = [submittedInput];
@@ -345,7 +355,13 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
         ? CLAUDE_SUBSCRIPTION_IMAGE_LIMITS
         : this.options.provider?.id === "anthropic" ? ANTHROPIC_IMAGE_LIMITS : DEFAULT_IMAGE_LIMITS;
       const preparedImages: PreparedImages = new Map();
-      const withImages = (items: readonly unknown[]) => inputWithImages(items, images, imageLimits, preparedImages);
+      const allowDocuments = apiModel?.documents ?? (!this.options.provider?.endpoint && this.options.provider?.id !== "openrouter");
+      // OpenAI's models read a PDF's pages as images too, so a model without image input gets no PDFs.
+      const documents = !allowDocuments || modelInfo?.input_modalities?.includes("image") === false ? undefined : request.documents;
+      const documentLimits = this.options.subscription ? CLAUDE_SUBSCRIPTION_DOCUMENT_LIMITS : DEFAULT_DOCUMENT_LIMITS;
+      const preparedDocuments: PreparedDocuments = new Map();
+      const resolveInput = async (items: readonly unknown[]) =>
+        inputWithDocuments(await inputWithImages(items, images, imageLimits, preparedImages), documents, documentLimits, preparedDocuments);
       let contextTokens: number | undefined;
       let contextCueShown = false;
       const hasMemoryTool = (toolsList: ReadonlyArray<{ name: string }>) =>
@@ -402,13 +418,14 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
             { type: "input_text", text: message.input },
             ...(message.sentAt ? [{ type: "input_text", text: message.sentAt }] : []),
             ...message.imageIds.map(imageReference),
+            ...(message.documentIds?.map(documentReference) ?? []),
           ],
         }));
       };
       const maxRounds = this.maxRounds;
       let continuations = 0;
       let continuingText = false;
-      const strippedThisTurn = new Set<"strip_turn_images" | "strip_images" | "strip_reasoning">();
+      const strippedThisTurn = new Set<"strip_turn_images" | "strip_images" | "strip_turn_documents" | "strip_documents" | "strip_reasoning">();
       let overflowCompactions = 0;
       let reactedThisTurn = false;
       let emptyReplies = 0;
@@ -430,7 +447,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
               "Use web_search and web_fetch for public sources, and cite the pages you used. Keep private data and local addresses out of queries and public URLs.",
             ] : []),
           ].join("\n\n"),
-          input: await withImages(inputItems),
+          input: await resolveInput(inputItems),
           tools: [
             ...loopTools,
             ...(web ? WEB_TOOLS : []),
@@ -488,6 +505,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           } catch (error) {
             const candidateSaved: unknown[] = pendingCleanedHistory ? pendingCleanedHistory.saved : saved;
             const candidateTurn: Item[] = pendingCleanedHistory ? pendingCleanedHistory.turn : turn;
+            const alreadyCompacted: boolean = pendingCleanedHistory ? pendingCleanedHistory.compacted === true : false;
             const emittedThisAttempt =
               roundTextEmitted || startedCalls.length > 0 || answer.text.length !== attemptAnswerStart;
             const action =
@@ -497,29 +515,50 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
                     error instanceof Error &&
                     (errorCodeOf(error) === "context_length_exceeded" || isOverflowErrorMessage(error.message))
                   ? "compact_overflow"
-                  // Claude Code reports a rejected image as text, without an HTTP status.
-                  : this.options.subscription && error instanceof Error && isImageRejection(error.message)
-                    ? "strip_images"
+                  // Claude Code reports a rejected image or PDF as text, without an HTTP status.
+                  : this.options.subscription && error instanceof Error
+                    ? attachmentRejection(error.message) ?? "fail"
                     : "fail";
             if (!emittedThisAttempt) {
-              if ((action === "strip_images" || action === "strip_reasoning") && !strippedThisTurn.has(action)) {
-                const strip = action === "strip_images" ? stripImageReferences : stripReasoningItems;
+              const attempts: Array<"strip_images" | "strip_documents" | "strip_reasoning"> = [];
+              if (action === "strip_images" || action === "strip_reasoning") attempts.push(action);
+              // A long PDF can fill the context window by itself, and a summary of the earlier messages does not
+              // shorten it. A complaint about base64 or a media type can also mean the PDF.
+              if (
+                (action === "strip_documents" || action === "strip_images" || action === "compact_overflow") &&
+                hasDocuments(modelRequest.input)
+              ) attempts.push("strip_documents");
+              let stripped = false;
+              for (const attempt of attempts) {
+                if (strippedThisTurn.has(attempt)) continue;
+                const strip = attempt === "strip_images"
+                  ? stripImageReferences
+                  : attempt === "strip_documents" ? stripDocumentReferences : stripReasoningItems;
                 const cleanedTurn = strip(candidateTurn);
-                // The rejected image is most likely a new one, so the first retry keeps the images of earlier
-                // turns. They go only when that retry is rejected too, or when this turn has no images.
-                const turnOnly = action === "strip_images" && !strippedThisTurn.has("strip_turn_images") && cleanedTurn.removed > 0;
+                // The rejected attachment is most likely a new one, so the first retry keeps the attachments of
+                // earlier turns. They go only when that retry is rejected too, or when this turn has none.
+                const turnStage = attempt === "strip_images"
+                  ? "strip_turn_images"
+                  : attempt === "strip_documents" ? "strip_turn_documents" : null;
+                const turnOnly = turnStage !== null && !strippedThisTurn.has(turnStage) && cleanedTurn.removed > 0;
                 const cleanedSaved = turnOnly ? { items: candidateSaved, removed: 0 } : strip(candidateSaved);
-                if (cleanedSaved.removed + cleanedTurn.removed > 0) {
-                  // Each stage runs at most once in a turn, so the retries always end.
-                  strippedThisTurn.add(turnOnly ? "strip_turn_images" : action);
-                  pendingCleanedHistory = { saved: cleanedSaved.items, turn: cleanedTurn.items };
-                  // Stripping images keeps every item in place, so the request keeps its position.
-                  if (action === "strip_images") submittedInput = cleanedTurn.items[candidateTurn.indexOf(submittedInput)] ?? submittedInput;
-                  inputItems = [...cleanedSaved.items, ...cleanedTurn.items];
-                  modelRequest.input = await withImages(inputItems);
-                  continue;
-                }
-              } else if (action === "compact_overflow" && overflowCompactions < MAX_OVERFLOW_COMPACTIONS) {
+                if (cleanedSaved.removed + cleanedTurn.removed === 0) continue;
+                // Each stage runs at most once in a turn, so the retries always end.
+                strippedThisTurn.add(turnOnly ? turnStage : attempt);
+                pendingCleanedHistory = {
+                  saved: cleanedSaved.items,
+                  turn: cleanedTurn.items,
+                  ...(alreadyCompacted ? { compacted: true } : {}),
+                };
+                // Stripping attachments keeps every item in place, so the request keeps its position.
+                if (turnStage) submittedInput = cleanedTurn.items[candidateTurn.indexOf(submittedInput)] ?? submittedInput;
+                inputItems = [...cleanedSaved.items, ...cleanedTurn.items];
+                modelRequest.input = await resolveInput(inputItems);
+                stripped = true;
+                break;
+              }
+              if (stripped) continue;
+              if (action === "compact_overflow" && overflowCompactions < MAX_OVERFLOW_COMPACTIONS) {
                 const candidateAll: unknown[] = [...candidateSaved, ...candidateTurn];
                 const beforeTokens = estimateItemsTokens(candidateAll);
                 const split = splitHistoryForCompaction(candidateAll, {
@@ -560,7 +599,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
                         overflowCompactions++;
                         pendingCleanedHistory = { saved: [], turn: compactedTurn, compacted: true };
                         inputItems = compactedTurn;
-                        modelRequest.input = await withImages(inputItems);
+                        modelRequest.input = await resolveInput(inputItems);
                         continue;
                       }
                     }
@@ -612,7 +651,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
               await this.sleep(this.retryDelayMs(attempt, null), request.signal);
               if (compactedInAttempt) {
                 inputItems = [...saved, ...turn];
-                modelRequest.input = await withImages(inputItems);
+                modelRequest.input = await resolveInput(inputItems);
               }
               continue;
             }
@@ -1392,15 +1431,26 @@ function isImageRejection(text: string): boolean {
   );
 }
 
+/** Whether an error says that the provider cannot take a PDF, such as one that is damaged or has too many pages. */
+function isDocumentRejection(text: string): boolean {
+  return /(?:input_file|file_data|application\/pdf|\bpdfs?\b|\bdocument\.source\b|\b(?:documents?|files?)\b[^\n]{0,40}(?:invalid|corrupt|unsupported|not supported|too large|could not|decode|format|reject|password|encrypted)|(?:invalid|unsupported|corrupt|bad|could not process|does not support|not support)[^\n]{0,40}\b(?:documents?|files?)\b)/i.test(
+    text,
+  );
+}
+
+function attachmentRejection(text: string): "strip_images" | "strip_documents" | null {
+  // Some errors about a PDF also mention a media type or base64, so a clear sign of a PDF decides first.
+  if (/input_file|file_data|application\/pdf|\bpdfs?\b|\bdocument\.source\b/i.test(text)) return "strip_documents";
+  if (isImageRejection(text)) return "strip_images";
+  return isDocumentRejection(text) ? "strip_documents" : null;
+}
+
 export function classifyHttpFailure(
   error: ProviderHttpError,
   isApiProvider: boolean,
-): "retry" | "strip_images" | "strip_reasoning" | "compact_overflow" | "fail" {
-  if (
-    (error.status === 400 || error.status === 422) && isImageRejection(error.body)
-  ) {
-    return "strip_images";
-  }
+): "retry" | "strip_images" | "strip_documents" | "strip_reasoning" | "compact_overflow" | "fail" {
+  const rejected = error.status === 400 || error.status === 422 ? attachmentRejection(error.body) : null;
+  if (rejected && !(rejected === "strip_documents" && isOverflowErrorMessage(error.body))) return rejected;
   if (
     error.status === 400 &&
     !/reasoning[._](?:effort|summary)|(?:unsupported|unknown)\s+parameter[^\n]{0,30}reasoning|does not support[^\n]{0,30}reasoning/i.test(

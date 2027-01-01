@@ -1,4 +1,5 @@
 import { SseParser, type TokenUsage } from "@skishes/protocol";
+import { OMITTED_DOCUMENT_NOTE } from "./documents.ts";
 import type { FunctionCall, LoopItem, ModelCodec, ModelRequest, ModelRound } from "./model-codec.ts";
 
 type JsonObject = Record<string, unknown>;
@@ -29,7 +30,14 @@ function markCacheBreakpoint(message: ChatMessage): void {
   }
 }
 
-function encode(input: ModelRequest, options?: { anthropicCache?: boolean }): Record<string, unknown> {
+interface ChatCodecOptions {
+  /** Whether to mark cache breakpoints for Anthropic models. */
+  anthropicCache?: boolean;
+  /** Whether the server takes PDFs as `file` parts. Without it, a PDF becomes a note. */
+  allowDocuments?: boolean;
+}
+
+function encode(input: ModelRequest, options?: ChatCodecOptions): Record<string, unknown> {
   const messages: ChatMessage[] = [{ role: "system", content: input.instructions }];
   for (const raw of input.input) {
     const item = object(raw);
@@ -42,6 +50,11 @@ function encode(input: ModelRequest, options?: { anthropicCache?: boolean }): Re
         }
         if (part?.type === "input_image" && typeof part.image_url === "string") {
           return [{ type: "image_url", image_url: { url: part.image_url } }];
+        }
+        if (part?.type === "input_file" && typeof part.file_data === "string") {
+          return options?.allowDocuments
+            ? [{ type: "file", file: { filename: part.filename, file_data: part.file_data } }]
+            : [{ type: "text", text: OMITTED_DOCUMENT_NOTE }];
         }
         return [];
       });
@@ -238,7 +251,7 @@ async function read(response: Response, callbacks: Parameters<ModelCodec["read"]
   };
 }
 
-export function createChatCodec(options?: { anthropicCache?: boolean }): ModelCodec {
+export function createChatCodec(options?: ChatCodecOptions): ModelCodec {
   return {
     encode: (input) => encode(input, options),
     read,
