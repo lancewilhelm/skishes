@@ -86,8 +86,8 @@ describe("compaction helpers", () => {
         ],
       },
       { type: "reasoning", id: "r1", encrypted_content: "opaque-secret-blob", summary: [] },
-      { type: "function_call", call_id: "c1", name: "terminal", arguments: `{"command":"${"a".repeat(800)}"}` },
-      { type: "function_call_output", call_id: "c1", output: "line\n".repeat(1_000) },
+      { type: "function_call", call_id: "c1", name: "terminal", arguments: `{"command":"${"a".repeat(2_000)}"}` },
+      { type: "function_call_output", call_id: "c1", output: `First line\n${"line\n".repeat(1_000)}Error: the disk is full` },
       { type: "message", role: "assistant", content: [{ type: "output_text", text: "Found the root cause." }] },
     ];
 
@@ -100,6 +100,8 @@ describe("compaction helpers", () => {
     expect(prompt!).toContain('<tool-call name="terminal">');
     expect(prompt!).toContain("<tool-result>");
     expect(prompt!).toContain("… [truncated]");
+    expect(prompt!).toContain("<tool-result>First line\n");
+    expect(prompt!).toContain("Error: the disk is full</tool-result>");
     expect(prompt!).toContain("Found the root cause.");
     expect(prompt!).not.toContain("opaque-secret-blob");
 
@@ -110,6 +112,25 @@ describe("compaction helpers", () => {
         { type: "message", role: "user", content: [{ type: "input_text", text: "Visible" }] },
       ]),
     ).toBeNull();
+  });
+
+  test("summaryPartsFromLoopItems keeps the start and the end of a long tool output", () => {
+    const resultOf = (output: string) => summaryPartsFromLoopItems([{ type: "function_call_output", call_id: "c1", output }])!.flat().join("\n");
+    const whole = "w".repeat(4_000);
+    expect(resultOf(whole)).toBe(`<tool-result>${whole}</tool-result>`);
+
+    const head = "h".repeat(2_400);
+    const tail = "t".repeat(1_600);
+    expect(resultOf(`${head}${"m".repeat(5_000)}${tail}`)).toBe(
+      `<tool-result>${head}\n[... 5000 chars omitted ...]\n${tail}</tool-result>`,
+    );
+    // Cuts inside an emoji leave no half of it behind.
+    expect(resultOf(`x${"😀".repeat(4_000)}y`).isWellFormed()).toBe(true);
+
+    const args = "a".repeat(1_600);
+    const call = (text: string) => summaryPartsFromLoopItems([{ type: "function_call", call_id: "c1", name: "terminal", arguments: text }])!.flat().join("\n");
+    expect(call(args)).toBe(`<tool-call name="terminal">${args}</tool-call>`);
+    expect(call(`${args}b`)).toBe(`<tool-call name="terminal">${args}… [truncated]</tool-call>`);
   });
 
   test("summaryInput includes condensed non-reasoning tool steps alongside message text", () => {

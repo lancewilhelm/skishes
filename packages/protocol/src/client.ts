@@ -15,6 +15,7 @@ import type {
   MoveInResult,
   PrivateSpaceStatus,
   HostAccessChange,
+  MissingFolder,
   HostAccessEntry,
   ApiErrorBody,
   AppSource,
@@ -371,6 +372,11 @@ export class SkishesClient {
   /** Changes how much of the host one agent's commands can reach. The host owner only. */
   setHostAccess(personId: string, agentId: string, change: HostAccessChange): Promise<HostAccessEntry> {
     return this.request("PUT", `/api/host-access/${encodeURIComponent(personId)}/${encodeURIComponent(agentId)}`, change);
+  }
+
+  /** Takes a folder that is not on the host out of one agent's folder grants. The host owner only. */
+  removeMissingFolder(personId: string, agentId: string, folder: MissingFolder): Promise<void> {
+    return this.request("DELETE", `/api/host-access/${encodeURIComponent(personId)}/${encodeURIComponent(agentId)}/missing-folders`, folder);
   }
 
   /** The private places that the host owner allowed for all of their agents that ask. */

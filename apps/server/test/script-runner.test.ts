@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:net";
 import { AgentShell } from "../src/agent-shell.ts";
-import { lanAuthority, startCommandProxy } from "../src/command-proxy.ts";
+import { dialAddress, lanAuthority, startCommandProxy } from "../src/command-proxy.ts";
 import { bubblewrapCommand, bubblewrapShellCommand } from "../src/linux-script-runner.ts";
 import { macSandboxCommand } from "../src/mac-script-runner.ts";
 import { resolveScriptRunner, startConfinedScript, type ConfinedPaths } from "../src/script-runner.ts";
@@ -126,6 +126,36 @@ test("LAN grants are exact private destinations", () => {
   expect(lanAuthority("[fd00::12]:443")).toBe("[fd00::12]:443");
   for (const value of ["127.0.0.1:4280", "169.254.169.254:80", "example.com:443", "192.168.0.0/16", "[::ffff:192.168.1.2]:80"]) {
     expect(() => lanAuthority(value)).toThrow();
+  }
+});
+
+test("a Tailscale address is blocked until a grant names its exact IP and port", async () => {
+  const dial = (authority: string, lan: string[]) => {
+    const url = new URL(`https://${authority}`);
+    return dialAddress(url, Number(url.port || 443), lan);
+  };
+  const denied = "outside this agent's access";
+  const granted = lanAuthority("100.101.102.103:8080");
+  expect(granted).toBe("100.101.102.103:8080");
+  for (const outside of ["100.63.255.255:80", "100.128.0.0:80", "100.64.0.0/10"]) expect(() => lanAuthority(outside)).toThrow();
+
+  await expect(dial(granted, [])).rejects.toThrow(denied);
+  expect(await dial(granted, [granted])).toBe("100.101.102.103");
+  await expect(dial("100.101.102.103:8081", [granted])).rejects.toThrow(denied);
+  await expect(dial("100.101.102.104:8080", [granted])).rejects.toThrow(denied);
+
+  // No grant opens a reserved range or one of this computer's own addresses.
+  const own = Object.values(networkInterfaces()).flatMap((entries) => entries ?? []).filter((entry) => entry.family === "IPv4");
+  for (const address of ["127.0.0.1", "169.254.169.254", "198.18.0.1", ...own.map((entry) => entry.address)]) {
+    await expect(dial(`${address}:8080`, [`${address}:8080`])).rejects.toThrow(denied);
+  }
+
+  const proxy = await startCommandProxy(null, []);
+  try {
+    const response = await fetch(`http://${granted}/`, { proxy: `http://127.0.0.1:${proxy.port}` });
+    expect(response.status).toBe(403);
+  } finally {
+    proxy.close();
   }
 });
 

@@ -613,9 +613,20 @@ export interface Viewer {
   vaults: ReadonlySet<string>;
 }
 
-/** The key of a conversation's calls of one MCP tool, for the calls whose outcome is unknown. */
-export function mcpOutcomeKey(personId: string, threadId: string, tool: string): string {
-  return `${personId}:${threadId}:${tool}`;
+/**
+ * The key of a conversation's calls of one MCP tool, for the calls whose outcome is unknown. A
+ * scheduled run also names its task, because each run has a new thread.
+ */
+export function mcpOutcomeKey(personId: string, threadId: string, tool: string, taskId?: string | null): string {
+  return `${personId}:${threadId}:${tool}${taskId ? `:${taskId}` : ""}`;
+}
+
+/** Whether two `mcpOutcomeKey`s cover the same calls: one conversation's, or those of all runs of one task. */
+function sameMcpCalls(a: string, b: string): boolean {
+  if (a === b) return true;
+  const [personA, , toolA, taskA] = a.split(":");
+  const [personB, , toolB, taskB] = b.split(":");
+  return taskA !== undefined && taskA === taskB && personA === personB && toolA === toolB;
 }
 
 /** The conversation that a `mcpOutcomeKey` names. */
@@ -4284,24 +4295,25 @@ export class Store {
 
   /**
    * The arguments of an MCP call whose outcome is unknown, so that the next approval of the same
-   * tool in the same conversation warns that it may have run. Saved, so a restart keeps the warning.
+   * tool in the same conversation, or in any run of the same task, warns that it may have run.
+   * Saved, so a restart keeps the warning.
    * The key comes from `mcpOutcomeKey`. A private Skish's calls are saved in its vault.
    */
   mcpUnknownOutcome(key: string): { args: string } | null {
-    const entry = this.mcpUnknownOutcomes().find(([saved]) => saved === key);
+    const entry = this.mcpUnknownOutcomes().find(([saved]) => sameMcpCalls(saved, key));
     return entry ? { args: entry[1] } : null;
   }
 
   /** Remembers an MCP call whose outcome is unknown. Only the newest `max` are kept. */
   rememberMcpUnknownOutcome(key: string, args: string, max: number): void {
-    const kept = this.mcpUnknownOutcomes().filter(([saved]) => saved !== key);
+    const kept = this.mcpUnknownOutcomes().filter(([saved]) => !sameMcpCalls(saved, key));
     kept.push([key, args]);
     this.saveHostSetting(MCP_UNKNOWN_OUTCOMES, kept.slice(-max));
   }
 
   forgetMcpUnknownOutcome(key: string): void {
     const saved = this.mcpUnknownOutcomes();
-    const kept = saved.filter(([entry]) => entry !== key);
+    const kept = saved.filter(([entry]) => !sameMcpCalls(entry, key));
     if (kept.length !== saved.length) this.saveHostSetting(MCP_UNKNOWN_OUTCOMES, kept);
   }
 

@@ -129,13 +129,14 @@ const MAX_STREAM_BYTES = 64 * 1024 * 1024;
 const MAX_ATTACHMENTS = 8;
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 const MAX_ATTACHMENTS_BYTES = 20 * 1024 * 1024;
-const MAX_TOOL_RESULT_BYTES = 64 * 1024;
+const MAX_TOOL_RESULT_BYTES = 256 * 1024;
 const MAX_TOOL_DESCRIPTION_CHARS = 2_000;
-const MAX_CATALOG_TOOLS = 128;
-const MAX_TOOL_PAGES = 8;
+export const MAX_CATALOG_TOOLS = 512;
+/** Lets a server that lists 16 tools on a page reach the limit on tools. */
+const MAX_TOOL_PAGES = 32;
 /** Skishes hashes, saves, and reads tool definitions again and again, in the process that everyone shares. */
 const MAX_TOOL_SCHEMA_BYTES = 64 * 1024;
-const MAX_CATALOG_BYTES = 512 * 1024;
+const MAX_CATALOG_BYTES = 2 * 1024 * 1024;
 const MAX_OAUTH_RESPONSE_BYTES = 256 * 1024;
 
 /**
@@ -648,6 +649,8 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number; q
 
   async function call(target: McpConnectionTarget, name: string, args: Record<string, unknown>,
     inputSchema?: Record<string, unknown>, callOptions?: McpCallOptions): Promise<McpToolOutput> {
+    // The HTTP transport also checks its whole request, but a command server's input has no other limit.
+    if (Buffer.byteLength(JSON.stringify(args)) > MAX_REQUEST_BYTES) throw new McpClientError("The MCP request is too large to send.", 400);
     // Passing the approved definition enables modern parameter headers and prevents the SDK from
     // automatically refreshing a changed definition and retrying the call.
     const definition = specTypeSchemas.Tool["~standard"].validate({ name, inputSchema: inputSchema ?? { type: "object" } });

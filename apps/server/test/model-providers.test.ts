@@ -311,6 +311,22 @@ test("Claude Subscription goes on without an image that Claude Code cannot read"
   expect(JSON.stringify(chat.items())).toContain("an attached image was removed");
 });
 
+test("Claude Subscription stops Claude Code only when its output stalls", async () => {
+  const { store, workspace: cwd } = tempStore();
+  const idleTimeout = 2_000;
+  const run = async (mode: string) => {
+    const started = performance.now();
+    const loop = new ChatGptLoopAdapter({ history: store, subscription: new ClaudeSubscription([...claudeFixture, mode], idleTimeout) });
+    const outcome = await loop.runTurn(turnRequest({ input: "Hi", cwd }));
+    return { outcome, elapsed: performance.now() - started };
+  };
+  const [active, stalled] = await Promise.all([run("slow-stream"), run("stall")]);
+  // The answer takes longer than the timeout, but no gap in it does.
+  expect(active.outcome).toMatchObject({ status: "completed" });
+  expect(active.elapsed).toBeGreaterThan(idleTimeout);
+  expect(stalled.outcome).toMatchObject({ status: "failed", error: "Claude Code took too long to answer." });
+}, 20_000);
+
 test("Claude Subscription requires a Claude account sign-in", async () => {
   const subscription = new ClaudeSubscription([...claudeFixture, "api-key"]);
   expect(await subscription.status()).toMatchObject({ ready: false, signedIn: false });
@@ -400,7 +416,7 @@ test("a host owner adds, renames, and removes OpenAI-compatible endpoints throug
   await expect(api.addModelEndpoint({ baseUrl: first.baseUrl })).rejects.toMatchObject({ status: 400 });
   const one = await api.addModelEndpoint(input);
   expect(one.id).toMatch(/^endpoint-[a-z0-9]+$/);
-  expect(one.configuration).toEqual({ name: "Workstation", baseUrl: first.baseUrl, hasKey: true, tools: false });
+  expect(one.configuration).toEqual({ name: "Workstation", baseUrl: first.baseUrl, hasKey: true, tools: false, images: false });
   await expect(api.addModelEndpoint({ name: "workstation", baseUrl: second.baseUrl })).rejects.toMatchObject({ status: 400 });
   const two = await api.addModelEndpoint({ name: "Groq-like", baseUrl: second.baseUrl, tools: true });
   expect(existsSync(paths.secrets)).toBe(false);
@@ -425,7 +441,7 @@ test("a host owner adds, renames, and removes OpenAI-compatible endpoints throug
   expect((await api.getThread(thread.id)).messages[1]).toMatchObject({ harness: one.id, text: "First endpoint replied.", status: "complete" });
 
   // A rename shows at once, and the key stays while the address stays.
-  expect(await api.configureModelProvider(one.id, { name: "GPU box" })).toEqual({ name: "GPU box", baseUrl: first.baseUrl, hasKey: true, tools: false });
+  expect(await api.configureModelProvider(one.id, { name: "GPU box" })).toEqual({ name: "GPU box", baseUrl: first.baseUrl, hasKey: true, tools: false, images: false });
   expect((await api.listHarnesses()).find((harness) => harness.id === one.id)?.label).toBe("GPU box");
   await expect(api.clearModelProvider(one.id)).rejects.toMatchObject({ status: 400 });
   await expect(api.configureModelProvider("openai", { name: "Mine", apiKey: "fixture" })).rejects.toMatchObject({ status: 400 });
@@ -489,6 +505,41 @@ test("an endpoint adds its extra parameters to each request, and its context win
   expect(await window()).toBe(8_000);
 });
 
+test("an endpoint sends images only when its settings say that its models accept them", async () => {
+  const { root, store, settings, workspace } = tempStore();
+  const id = settings.addEndpoint({ name: "Workstation", baseUrl: "http://127.0.0.1:9/v1", model: "unlisted" });
+  writeFileSync(join(root, "photo"), noisePng(20, 20));
+  const posted: string[] = [];
+  const provider = new ApiModelProvider(id, settings, (async (input, init) => {
+    if (String(input).endsWith("/models")) return Response.json({ data: [{ id: "listed" }] });
+    posted.push(String(init?.body));
+    return chatStream("Ready.");
+  }) as typeof fetch);
+  const images = async () => (await provider.models(provider.configuration())).map((model) => [model.info.id, model.images]);
+  // "typed" is in neither the server's list nor the endpoint's settings.
+  const sendsImage = async (model: string) => {
+    const loop = new ChatGptLoopAdapter({ provider, history: store });
+    expect(await loop.runTurn(turnRequest({
+      input: "Look.", cwd: workspace, model,
+      images: { ids: ["photo"], file: () => ({ path: join(root, "photo"), mimeType: "image/png" }) },
+    }))).toMatchObject({ status: "completed" });
+    return posted.at(-1)!.includes("data:image/png;base64,");
+  };
+
+  expect(await images()).toEqual([["unlisted", false], ["listed", false]]);
+  for (const model of ["unlisted", "listed", "typed"]) expect(await sendsImage(model)).toBe(false);
+
+  expect(settings.configure(id, { images: true })).toMatchObject({ images: true, tools: false });
+  expect(await images()).toEqual([["unlisted", true], ["listed", true]]);
+  for (const model of ["unlisted", "listed", "typed"]) expect(await sendsImage(model)).toBe(true);
+
+  // Other edits keep the setting.
+  expect(settings.configure(id, { name: "GPU box" })).toMatchObject({ images: true });
+  expect(settings.configure(id, { images: false })).toMatchObject({ images: false });
+  expect(() => settings.configure(id, { images: "yes" })).toThrow("Image support");
+  expect(() => settings.configure("openai", { apiKey: "fixture", images: true })).toThrow("Image support");
+});
+
 test("an agent's own context window wins over the size that llama.cpp loaded", async () => {
   const { store, settings, workspace } = tempStore();
   const id = settings.addEndpoint({ name: "Workstation", baseUrl: "http://127.0.0.1:9/v1" });
@@ -522,7 +573,7 @@ test("an endpoint refuses parameters that Skishes sets itself, and settings of t
     expect(() => settings.configure(id, { contextWindow })).toThrow("whole number of tokens");
   }
   expect(() => settings.configure("openai", { apiKey: "fixture", parameters: { temperature: 1 } })).toThrow("Only endpoints");
-  expect(settings.describe(id)).toEqual({ name: "Workstation", baseUrl: "http://127.0.0.1:9/v1", hasKey: false, tools: false });
+  expect(settings.describe(id)).toEqual({ name: "Workstation", baseUrl: "http://127.0.0.1:9/v1", hasKey: false, tools: false, images: false });
 });
 
 test("a saved Local model becomes the first endpoint and keeps its ID, agents, and sessions", async () => {

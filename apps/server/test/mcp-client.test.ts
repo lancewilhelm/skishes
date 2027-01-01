@@ -182,15 +182,20 @@ test("reports tool and authentication errors without using the server's HTTP bod
 
 test("bounds remote response size and tool output size", async () => {
   const oversizedResponse = serveFixture({ override: () => new Response("x".repeat(24 * 1024 * 1024 + 1)) });
-  const oversizedOutput = serveFixture({ override: (_request, method, id) => method === "tools/call"
-    ? Response.json({ jsonrpc: "2.0", id, result: { resultType: "complete", content: [{ type: "text", text: "x".repeat(65536) }] } })
+  const answering = (length: number) => serveFixture({ override: (_request, method, id) => method === "tools/call"
+    ? Response.json({ jsonrpc: "2.0", id, result: { resultType: "complete", content: [{ type: "text", text: "x".repeat(length) }] } })
     : undefined,
   });
+  const oversizedOutput = answering(256 * 1024);
+  const largeOutput = answering(250 * 1024);
   try {
     await expect(oversizedResponse.transport.list(target)).rejects.toMatchObject({ message: "The MCP server response is too large." });
     await expect(oversizedOutput.transport.call(target, "account", {})).rejects.toMatchObject({ message: "The MCP tool result is too large to show." });
+    expect(JSON.stringify(await largeOutput.transport.call(target, "account", {})).length).toBeGreaterThan(250 * 1024);
+    // Arguments stop at the size of one request, before anything reaches the server.
+    await expect(largeOutput.transport.call(target, "account", { text: "x".repeat(128 * 1024) })).rejects.toMatchObject({ message: "The MCP request is too large to send." });
   } finally {
-    await Promise.all([oversizedResponse.close(), oversizedOutput.close()]);
+    await Promise.all([oversizedResponse.close(), oversizedOutput.close(), largeOutput.close()]);
   }
 });
 
@@ -545,15 +550,20 @@ test("a modern server's input request reaches the call that asked, and the call 
   }
 });
 
-test("refuses a server whose tool definitions are too large", async () => {
+test("accepts a broad server's tools and refuses definitions that are too many or too large", async () => {
   const schema = (bytes: number) => ({ type: "object", description: "x".repeat(bytes) });
-  const catalogOf = async (sizes: number[]) => {
+  const catalogOf = async (sizes: number[], pageSize = sizes.length) => {
     const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
-      const message = await request.json().catch(() => null) as { id?: number; method: string } | null;
+      const message = await request.json().catch(() => null) as { id?: number; method: string; params?: { cursor?: string } } | null;
       if (message?.id === undefined) return new Response(null, { status: 202 });
+      const from = Number(message.params?.cursor ?? 0);
+      const next = from + pageSize;
       const result = message.method === "initialize"
         ? { protocolVersion: "2025-11-25", serverInfo: { name: "big", version: "1" }, capabilities: { tools: {} } }
-        : message.method === "tools/list" ? { tools: sizes.map((size, n) => ({ name: `tool_${n}`, inputSchema: schema(size) })) } : null;
+        : message.method === "tools/list" ? {
+          tools: sizes.slice(from, next).map((size, n) => ({ name: `tool_${from + n}`, inputSchema: schema(size) })),
+          ...(next < sizes.length ? { nextCursor: String(next) } : {}),
+        } : null;
       return Response.json(result ? { jsonrpc: "2.0", id: message.id, result } : { jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "Unknown" } });
     } });
     try {
@@ -563,7 +573,9 @@ test("refuses a server whose tool definitions are too large", async () => {
       server.stop(true);
     }
   };
-  expect(await catalogOf(Array(8).fill(60_000))).toBe(8);
+  expect(await catalogOf(Array(512).fill(3_000), 16)).toBe(512);
+  await expect(catalogOf(Array(513).fill(10))).rejects.toThrow("too many tools");
+  expect(await catalogOf(Array(34).fill(60_000))).toBe(34);
   await expect(catalogOf([1_000, 70_000])).rejects.toThrow("tool tool_1 describes its input with more than 64 KB");
-  await expect(catalogOf(Array(10).fill(60_000))).rejects.toThrow("more than 512 KB");
+  await expect(catalogOf(Array(36).fill(60_000))).rejects.toThrow("more than 2048 KB");
 });

@@ -359,8 +359,26 @@ describe("script limits", () => {
     expect(growth).toBeLessThan(64 * 1024 * 1024);
     const input = codex.requests[0]!.input;
     expect(input).toContain("… [truncated]");
-    expect(input.length).toBeLessThan(33_000);
+    expect(input.length).toBeGreaterThan(128_000);
+    expect(input.length).toBeLessThan(129_000);
   }, 30_000);
+
+  test("a script may run for five minutes by default and pass on 128,000 bytes whole", async () => {
+    const { app, client, codex } = startSchedulerApp();
+    expect(app.scheduler["scriptTimeoutMs"]).toBe(300_000);
+    const task = await client.createScheduledTask("default", {
+      name: "Long report",
+      script: "head -c 127999 /dev/zero | tr '\\0' a; echo",
+      prompt: "Summarize",
+      schedule,
+    });
+    await client.runScheduledTask(task.id);
+    await app.scheduler.idle();
+
+    const input = codex.requests[0]!.input;
+    expect(input).toContain("a".repeat(127_999));
+    expect(input).not.toContain("… [truncated]");
+  });
 
   test("a run that fails to start its summary can run again", async () => {
     const { client, workspace, paths } = startSchedulerApp();

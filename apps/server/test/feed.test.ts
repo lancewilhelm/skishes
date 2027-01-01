@@ -555,20 +555,46 @@ describe("compaction", () => {
     expect(model.requests.at(-1)!.contextWindow).toBeUndefined();
   });
 
-  test("a summary that fails still starts a fresh session from the recent messages", async () => {
+  test.each([
+    ["fails", () => new Error("The model is unavailable.")],
+    ["is empty", () => " "],
+  ])("a summary that %s posts no card and keeps the session, and a later turn tries again", async (_, completion) => {
     const ctx = start();
     const { app, client, model } = ctx;
     await client.updateCompactionSettings({ fallbackTokens: 4_000 });
     const { thread: feed } = await client.getFeed("default");
     await warmUp(ctx, feed.id);
-    model.completion = () => new Error("The model is unavailable.");
+    const before = app.store.getThread(feed.id)!;
+    expect(before.sessionId).not.toBeNull();
+    const working = model.completion;
+    model.completion = completion;
     model.contextTokens = 5_000;
     await client.sendMessage(feed.id, "Book the dentist");
     await app.chat.idle();
 
-    const card = (await client.getFeed("default")).messages.at(-1)!;
-    expect(card).toMatchObject({ role: "card", card: { kind: "summary" }, text: "" });
-    model.contextTokens = undefined;
+    expect(model.completions).toHaveLength(1);
+    expect((await client.getFeed("default")).messages.some((message) => message.role === "card")).toBe(false);
+    expect(app.store.getThread(feed.id)).toMatchObject({ sessionId: before.sessionId, memorySnapshot: before.memorySnapshot });
+    expect(model.deleted).toEqual([]);
+
+    model.completion = working;
+    await client.sendMessage(feed.id, "Did you book it?");
+    await app.chat.idle();
+    expect(model.requests.at(-1)!.sessionId).toBe(before.sessionId);
+    expect((await client.getFeed("default")).messages.at(-1)).toMatchObject({ role: "card", card: { kind: "summary" } });
+    expect(model.completions.at(-1)!.input).toContain("Book the dentist");
+    expect(app.store.getThread(feed.id)!.sessionId).toBeNull();
+    expect(model.deleted).toEqual([before.sessionId!]);
+  });
+
+  test("a harness that cannot summarize starts a fresh session from the recent messages", async () => {
+    const { app, client, model } = start();
+    const { thread: feed } = await client.getFeed("default");
+    await client.sendMessage(feed.id, "Book the dentist");
+    await app.chat.idle();
+    (model as { complete?: unknown }).complete = undefined;
+    expect(await client.compactThread(feed.id)).toMatchObject({ role: "card", card: { kind: "summary" }, text: "" });
+
     await client.sendMessage(feed.id, "Did you book it?");
     await app.chat.idle();
     const next = model.requests.at(-1)!;
@@ -578,7 +604,7 @@ describe("compaction", () => {
     expect(next.input).toContain("Book the dentist");
   });
 
-  test("a long stretch is summarized in parts, oldest first, and a failed part keeps the summary so far", async () => {
+  test("a long stretch is summarized in parts, oldest first, and a failed part changes nothing", async () => {
     const { app, client, model } = start();
     const { thread: feed } = await client.getFeed("default");
     // Three 70,000-character notes do not fit in one 200,000-character summary request.
@@ -596,12 +622,25 @@ describe("compaction", () => {
     expect(model.completions.at(-1)!.input).toContain(`<earlier-summary>\nSummary ${calls - 1}`);
     expect(card.text).toBe(`Summary ${calls} (merged)`);
 
-    // When the next summary fails, the card keeps the earlier summary instead of starting empty.
-    await client.sendMessage(feed.id, "One more note");
-    await app.chat.idle();
-    model.completion = () => new Error("The model is unavailable.");
-    const failed = await client.compactThread(feed.id);
-    expect(failed.text).toBe(card.text);
+    // When a later part fails, the person gets an error, and the part that finished is not posted.
+    for (let i = 3; i < 6; i++) {
+      await client.sendMessage(feed.id, `Note ${i}: ${"n".repeat(70_000)}`);
+      await app.chat.idle();
+    }
+    const { sessionId } = app.store.getThread(feed.id)!;
+    expect(sessionId).not.toBeNull();
+    const deleted = model.deleted.length;
+    let parts = 0;
+    model.completion = () => (++parts === 1 ? "Only the first part" : new Error("The model is unavailable."));
+    await expect(client.compactThread(feed.id)).rejects.toMatchObject({
+      status: 502,
+      message: "Skishes could not summarize the feed, so it stays as it was. Try again later.",
+    });
+    expect(parts).toBe(2);
+    const cards = (await client.getFeed("default")).messages.filter((message) => message.role === "card");
+    expect(cards.map((message) => message.text)).toEqual([card.text]);
+    expect(app.store.getThread(feed.id)!.sessionId).toBe(sessionId);
+    expect(model.deleted).toHaveLength(deleted);
   });
 
   test("summarizes a feed on request, and a later summary builds on the earlier one", async () => {

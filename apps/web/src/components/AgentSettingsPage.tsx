@@ -38,6 +38,7 @@ import { ArtifactsPane } from "./ArtifactsPane.tsx";
 import { AvatarEditor } from "./AvatarEditor.tsx";
 import { ConnectionsPane } from "./ConnectionsPane.tsx";
 import { ContextWindowField } from "./ContextWindowField.tsx";
+import { MissingFolders } from "./HostAccessPane.tsx";
 import { MemoryPane } from "./MemoryPane.tsx";
 import { AgentModelPicker } from "./ModelPicker.tsx";
 import { LockedProviderNote } from "./LockedProviderNote.tsx";
@@ -341,6 +342,7 @@ function AccessSummary({ agent, isOwner }: { agent: AgentSummary; isOwner: boole
           </div>
         ))}
       </dl>
+      <MissingFolders agentId={agent.id} agentName={agent.name} folders={agent.missingFolders} />
       {isOwner && (
         <p className="field-note"><button type="button" className="link" onClick={() => openSettings({ section: "access" })}>Change host access</button></p>
       )}

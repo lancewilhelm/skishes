@@ -14,6 +14,7 @@ import type { EventBus } from "../bus.ts";
 import type { McpOAuthCredentials, SecretStore } from "../secrets.ts";
 import { DEFAULT_PERSON_ID, type Store } from "../store.ts";
 import {
+  MAX_CATALOG_TOOLS,
   McpAuthRequiredError,
   McpClientError,
   validateMcpEndpoint,
@@ -204,17 +205,36 @@ export class McpConnections {
     return this.options.held?.() === true;
   }
 
+  /**
+   * Whether the agent may call its granted tools in this turn: one that the person started in the app
+   * or through their own Discord or Slack bot, or a scheduled run. A scheduled script has no thread,
+   * so it gets no MCP tools.
+   */
   available(scope: ChatScope): boolean {
-    if (scope.trigger !== "chat" || !scope.threadId || this.held() || !this.hostEnabled() || !this.personEnabled(scope.personId)) return false;
+    if ((scope.trigger !== "chat" && scope.trigger !== "schedule") || !scope.threadId || this.held() || !this.hostEnabled() || !this.personEnabled(scope.personId)) return false;
     const thread = this.store.getThread(scope.threadId);
     if (!thread || thread.personId !== scope.personId) return false;
     // In a conversation that several agents share, any of them can answer the person.
     if (thread.memberIds) return thread.memberIds.includes(scope.agentId);
-    return thread.agentId === scope.agentId && (thread.source === "feed" || thread.source === "chat");
+    if (thread.agentId !== scope.agentId) return false;
+    // Each scheduled run has a thread of its own.
+    if (thread.source === "schedule") return scope.trigger === "schedule";
+    return thread.source === "feed" || thread.source === "chat" || thread.source === "discord" || thread.source === "slack";
   }
 
-  requireChat(scope: ChatScope): void {
+  /** Whether the agent may propose servers and grants here. Only a chat in the app can, because the person has to be there. */
+  setupAvailable(scope: ChatScope): boolean {
+    if (scope.trigger !== "chat" || !this.available(scope)) return false;
+    const source = this.store.getThread(scope.threadId!)?.source;
+    return source !== "discord" && source !== "slack";
+  }
+
+  requireAvailable(scope: ChatScope): void {
     if (!this.available(scope)) throw new McpClientError("MCP is unavailable in this conversation.", 403);
+  }
+
+  requireSetup(scope: ChatScope): void {
+    if (!this.setupAvailable(scope)) throw new McpClientError("MCP servers and their tools can be set up only in a chat in the app.", 403);
   }
 
   /**
@@ -435,7 +455,7 @@ export class McpConnections {
   }
 
   proposeGrants(run: RunContext, id: string, names: string[]) {
-    this.requireChat(run);
+    this.requireSetup(run);
     const connection = this.connection(run.personId, id);
     const tools = selectTools(connection, names);
     return { connection, tools };
@@ -443,7 +463,7 @@ export class McpConnections {
 
   /** Saves the grants that the person approved. With `alwaysAllow`, these tools no longer ask first. */
   approveGrants(run: RunContext, proposal: ReturnType<McpConnections["proposeGrants"]>, alwaysAllow = false): McpGrant[] {
-    this.requireChat(run);
+    this.requireSetup(run);
     this.requireCurrent(run.personId, proposal.connection);
     const always = alwaysAllow ? new Set(proposal.tools.map((tool) => tool.name)) : undefined;
     this.store.db.transaction(() => this.saveGrants(run.personId, run.agentId, proposal.connection.id, proposal.tools, always))();
@@ -456,7 +476,7 @@ export class McpConnections {
    * definition that the person saw on the card, so a tool that changed since keeps asking.
    */
   alwaysAllow(run: RunContext, connectionId: string, tools: ReadonlyArray<Pick<Tool, "name" | "fingerprint">>): void {
-    this.requireChat(run);
+    this.requireAvailable(run);
     const update = this.store.db.query(`UPDATE mcp_grants SET always_allow = 1
       WHERE person_id = ? AND agent_id = ? AND connection_id = ? AND tool_name = ? AND fingerprint = ?`);
     this.store.db.transaction(() => {
@@ -480,7 +500,7 @@ export class McpConnections {
   }
 
   prepareCall(run: RunContext, alias: string) {
-    this.requireChat(run);
+    this.requireAvailable(run);
     const allowed = this.allowedTools(run.personId, run.agentId).find(({ tool }) => tool.alias === alias);
     if (!allowed) throw new McpClientError("That MCP tool is unavailable to this agent.", 403);
     return allowed;
@@ -697,8 +717,8 @@ export function readMcpConnection(input: { name: unknown; endpoint: unknown }, a
 }
 
 export function readMcpToolNames(raw: unknown): string[] {
-  if (!Array.isArray(raw) || raw.length > 128 || !raw.every((name): name is string => typeof name === "string")) {
-    throw new McpClientError("Provide a list of up to 128 MCP tool names.", 400);
+  if (!Array.isArray(raw) || raw.length > MAX_CATALOG_TOOLS || !raw.every((name): name is string => typeof name === "string")) {
+    throw new McpClientError(`Provide a list of up to ${MAX_CATALOG_TOOLS} MCP tool names.`, 400);
   }
   return raw;
 }

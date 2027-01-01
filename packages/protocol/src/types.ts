@@ -976,6 +976,8 @@ export interface HostAccessEntry {
   agentName: string;
   avatar: AgentAvatar;
   access: EffectiveAccess;
+  /** Granted folders that are not on the host now. Missing when there are none. */
+  missingFolders?: MissingFolder[];
 }
 
 /** A person's private space: the lock that all of their private Skishes share, without any secret. */
@@ -1027,6 +1029,13 @@ export interface MoveInResult {
   backupsCleaned: number;
   /** Update backups that Skishes could not clean, by folder name. */
   backupsFailed: string[];
+}
+
+/** A folder that the host owner granted in agent.json, but that is not on the host now, such as one on a drive that is not connected. */
+export interface MissingFolder {
+  /** The folder as agent.json names it. */
+  path: string;
+  access: "writable" | "read-only";
 }
 
 export interface AgentSummary {
@@ -1086,6 +1095,8 @@ export interface AgentSummary {
   writableFolders: string[];
   /** Read-only folders, which the host owner edits in agent.json. */
   readOnlyFolders: string[];
+  /** Granted folders that are not on the host now. The two lists above leave them out. Missing when there are none. */
+  missingFolders?: MissingFolder[];
   /** Where the agent's commands run and what they can reach. */
   access: EffectiveAccess;
   /** The voice that reads this agent's replies in a local voice call. */
@@ -1190,6 +1201,8 @@ export interface ModelProviderConfiguration {
   baseUrl?: string;
   model?: string;
   tools?: boolean;
+  /** Whether an endpoint's models accept images. */
+  images?: boolean;
   /** The context window in tokens that the host owner gave for an endpoint's models. */
   contextWindow?: number;
   /** Fields that Skishes adds to each request to an endpoint, such as `temperature`. */
@@ -1216,6 +1229,8 @@ export interface ConfigureModelProvider {
   baseUrl?: string;
   model?: string;
   tools?: boolean;
+  /** Only for endpoints. Whether the models accept images, which is off unless it is set. */
+  images?: boolean;
   /** Only for endpoints. Null goes back to the window that the server reports. */
   contextWindow?: number | null;
   /** Only for endpoints. Null or an empty object removes the saved parameters. */

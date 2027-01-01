@@ -11,6 +11,8 @@ export interface StoredModelProvider {
   baseUrl?: string;
   model?: string;
   tools?: boolean;
+  /** Whether an endpoint's models accept images. */
+  images?: boolean;
   /** The context window in tokens for an endpoint's models, which wins over what the server reports. */
   contextWindow?: number;
   /** Extra fields for each request to an endpoint. */
@@ -53,7 +55,7 @@ export class ModelProviderSettings {
   }
 
   describe(id: string): ModelProviderConfiguration {
-    const { apiKey, name, baseUrl, model, tools, contextWindow, parameters } = this.get(id);
+    const { apiKey, name, baseUrl, model, tools, images, contextWindow, parameters } = this.get(id);
     const endpointName = isEndpointId(id) ? name ?? LEGACY_ENDPOINT_NAME : undefined;
     return {
       hasKey: Boolean(apiKey),
@@ -61,6 +63,7 @@ export class ModelProviderSettings {
       ...(baseUrl === undefined ? {} : { baseUrl }),
       ...(model === undefined ? {} : { model }),
       ...(tools === undefined ? {} : { tools }),
+      ...(images === undefined ? {} : { images }),
       ...(contextWindow === undefined ? {} : { contextWindow }),
       ...(parameters === undefined ? {} : { parameters }),
     };
@@ -84,6 +87,9 @@ export class ModelProviderSettings {
     if (input.tools !== undefined && (!endpoint || typeof input.tools !== "boolean")) {
       throw new ModelProviderInputError("Tool support can be configured for endpoints.");
     }
+    if (input.images !== undefined && (!endpoint || typeof input.images !== "boolean")) {
+      throw new ModelProviderInputError("Image support can be configured for endpoints.");
+    }
     if (input.baseUrl !== undefined && !endpoint) throw new ModelProviderInputError("Only endpoints use a custom base URL.");
     if (input.name !== undefined && !endpoint) throw new ModelProviderInputError("Only endpoints have a name.");
     if (!endpoint && (input.contextWindow !== undefined || input.parameters !== undefined)) {
@@ -99,7 +105,10 @@ export class ModelProviderSettings {
     if (apiKey && !/^[\x21-\x7e]+$/.test(apiKey)) throw new ModelProviderInputError("An API key must contain printable characters with no spaces.");
     const next: StoredModelProvider = {
       ...(apiKey ? { apiKey } : {}), ...(name ? { name } : {}), ...(baseUrl ? { baseUrl } : {}), ...(model ? { model } : {}),
-      ...(endpoint ? { tools: input.tools === true || (input.tools === undefined && current.tools === true) } : {}),
+      ...(endpoint ? {
+        tools: input.tools === true || (input.tools === undefined && current.tools === true),
+        images: input.images === true || (input.images === undefined && current.images === true),
+      } : {}),
       ...(contextWindow === undefined ? {} : { contextWindow }),
       ...(parameters === undefined ? {} : { parameters }),
     };
