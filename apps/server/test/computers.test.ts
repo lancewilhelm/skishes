@@ -216,6 +216,7 @@ test("an agent lists downloads and copies one into its workspace, but never a li
   writeFileSync(join(folder, "video.mp4.crdownload"), "part");
   writeFileSync(join(home, "secret.txt"), "secret");
   symlinkSync(join(home, "secret.txt"), join(folder, "link.txt"));
+  symlinkSync(join(home, "secret.txt"), join(folder, "link.crdownload"));
   writeFileSync(join(folder, "large.bin"), "");
   truncateSync(join(folder, "large.bin"), 25 * 1024 * 1024 + 1);
   const [list] = await run({ action: "downloads" });
@@ -240,8 +241,18 @@ test("an agent lists downloads and copies one into its workspace, but never a li
 
   // A link in place of the folder leads nowhere.
   renameSync(folder, `${folder}-old`);
+  writeFileSync(join(home, "outside.crdownload"), "");
   symlinkSync(home, folder);
-  expect(await run({ action: "downloads" }, save("secret.txt"))).toMatchObject([{ kind: "error" }, { kind: "error" }]);
+  const refusal = { kind: "error", message: "The downloads folder is not a real folder." };
+  const swapped = [{ action: "downloads" }, save("secret.txt")];
+  expect(await run(...swapped)).toMatchObject([refusal, refusal]);
+  // Nor does one in place of the folder above it.
+  const elsewhere = join(home, "elsewhere");
+  mkdirSync(join(elsewhere, "downloads"), { recursive: true });
+  writeFileSync(join(elsewhere, "downloads/secret.txt"), "secret");
+  renameSync(join(agentDir, "computer"), join(agentDir, "computer-old"));
+  symlinkSync(elsewhere, join(agentDir, "computer"));
+  expect(await run(...swapped)).toMatchObject([refusal, refusal]);
   expect(computer.actions()).toEqual([]);
 });
 
@@ -257,10 +268,10 @@ test("macOS uses an installed Chrome or Chromium, and says how to get one", () =
   expect(macSetup({ SKISHES_CHROMIUM_BIN: "/gone" }, only(chrome))).toMatchObject({ reason: expect.stringContaining("SKISHES_CHROMIUM_BIN") });
 });
 
-test("the macOS browser profile opens only its folders, its app, and two loopback ports", () => {
+test("the macOS browser profile opens only its folders, its app, and the proxy's port", () => {
   const paths = {
     chromium: "/Users/x/Apps/Chromium.app/Contents/MacOS/Chromium", profile: "/Users/x/.skishes/a/computer", control: "/private/tmp/skishes-1/computer-1",
-    runtime: "/Users/x/.bun/bin/bun", userHome: "/Users/x", skishesHome: "/Users/x/.skishes", proxyPort: 4001, devtoolsPort: 4002,
+    runtime: "/Users/x/.bun/bin/bun", userHome: "/Users/x", skishesHome: "/Users/x/.skishes", proxyPort: 4001,
   };
   const command = macBrowserCommand(paths, [paths.runtime, "worker.js"]);
   expect(command[0]).toBe("/usr/bin/sandbox-exec");
@@ -278,18 +289,17 @@ test("the macOS browser profile opens only its folders, its app, and two loopbac
   expect(lines.filter((line) => line.startsWith("(allow network"))).toEqual([
     '(allow network-bind network-inbound (local unix-socket (subpath (param "CONTROL"))))',
     '(allow network-outbound (remote unix-socket (subpath (param "CONTROL"))))',
-    '(allow network-outbound (remote tcp "localhost:4001") (remote tcp "localhost:4002"))',
-    '(allow network-bind network-inbound (local tcp "localhost:4002"))',
+    '(allow network-outbound (remote tcp "localhost:4001"))',
   ]);
   const opens = [...profile].filter((char) => char === "(").length;
   expect([...profile].filter((char) => char === ")").length).toBe(opens);
 });
 
-test("a worker on macOS gets its paths and ports as arguments", () => {
-  const args = { chromium: "/c", home: "/h", control: "/x", proxyPort: 1, devtoolsPort: 2 };
+test("a worker on macOS gets its paths and port as arguments", () => {
+  const args = { chromium: "/c", home: "/h", control: "/x", proxyPort: 1 };
   expect(readMacArgs([...writeMacArgs(args), "https://a.example/"])).toEqual({ ...args, rest: ["https://a.example/"] });
   expect(readMacArgs(["/usr/bin/Xvfb", "/usr/bin/chromium"])).toBeNull();
-  expect(() => readMacArgs(["--mac", "/c", "/h", "/x", "0", "2"])).toThrow();
+  expect(() => readMacArgs(["--mac", "/c", "/h", "/x", "0"])).toThrow();
 });
 
 test("screenshot and download actions are read, and a filename cannot leave the folder", () => {

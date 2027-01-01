@@ -1,4 +1,4 @@
-import { closeSync, constants as fs, fstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, constants as fs, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { constants as os } from "node:os";
 import { basename, dirname, sep } from "node:path";
 import { macNative } from "./mac-native.ts";
@@ -82,21 +82,62 @@ export function openReal(path: string, flags: number, mode = 0o666): number {
 
 /** Opens a regular file to read it. A named pipe fails at once instead of holding up the host until something writes to it. */
 export function openRealFile(path: string): number {
-  const fd = openReal(path, fs.O_RDONLY | fs.O_NONBLOCK);
+  return regularFile(openReal(path, fs.O_RDONLY | fs.O_NONBLOCK), basename(path));
+}
+
+/** Like `openRealFile`, for a file in an open folder. */
+export function openFileAt(dirfd: number, name: string): number {
+  return regularFile(openAt(dirfd, name, fs.O_RDONLY | fs.O_NONBLOCK | fs.O_NOFOLLOW), name);
+}
+
+function regularFile(fd: number, name: string): number {
   if (fstatSync(fd).isFile()) return fd;
   closeSync(fd);
-  throw new Error(`"${basename(path)}" is not a regular file.`);
+  throw new Error(`"${name}" is not a regular file.`);
+}
+
+/**
+ * The names in an open folder. macOS has no path for an open folder, so there this lists `path`, and refuses it when
+ * it is not the open folder any more. A name only means something after a call such as `openFileAt` found it in the folder.
+ */
+export function namesIn(dirfd: number, path: string): string[] {
+  if (process.platform === "linux") return readdirSync(`/proc/self/fd/${dirfd}`);
+  const names = readdirSync(path);
+  const open = fstatSync(dirfd);
+  const now = lstatSync(path);
+  if (now.dev !== open.dev || now.ino !== open.ino) throw new Error(`"${basename(path)}" is not the same folder any more.`);
+  return names;
 }
 
 /** Reads a whole file, or refuses one that is larger than `maxBytes`, because the host reads it into memory at once. */
 export function readRealFile(path: string, maxBytes: number): Buffer {
-  const fd = openRealFile(path);
+  return readAndClose(openRealFile(path), basename(path), maxBytes);
+}
+
+/** Like `readRealFile`, for a file in an open folder. */
+export function readFileAt(dirfd: number, name: string, maxBytes: number): Buffer {
+  return readAndClose(openFileAt(dirfd, name), name, maxBytes);
+}
+
+/** The least that one read asks for, when the file has no more than its size said. */
+const READ_BYTES = 64 * 1024;
+
+function readAndClose(fd: number, name: string, maxBytes: number): Buffer {
+  const tooLarge = (bytes: string) => new Error(`"${name}" is too large to read (${bytes} bytes, and the limit is ${maxBytes.toLocaleString("en-US")}).`);
   try {
     const { size } = fstatSync(fd);
-    if (size > maxBytes) {
-      throw new Error(`"${basename(path)}" is too large to read (${size.toLocaleString("en-US")} bytes, and the limit is ${maxBytes.toLocaleString("en-US")}).`);
+    if (size > maxBytes) throw tooLarge(size.toLocaleString("en-US"));
+    const chunks: Buffer[] = [];
+    let total = 0;
+    // The file can grow while this reads it, so its size is only a hint. One byte more than the limit is enough to refuse it.
+    for (;;) {
+      const chunk = Buffer.allocUnsafeSlow(Math.min(size > total ? size - total : READ_BYTES, maxBytes - total) + 1);
+      const count = readSync(fd, chunk, 0, chunk.length, null);
+      if (count === 0) return chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks, total);
+      total += count;
+      if (total > maxBytes) throw tooLarge(`more than ${maxBytes.toLocaleString("en-US")}`);
+      chunks.push(chunk.subarray(0, count));
     }
-    return readFileSync(fd);
   } finally {
     closeSync(fd);
   }

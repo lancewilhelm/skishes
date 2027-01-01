@@ -1,4 +1,4 @@
-import { closeSync, existsSync, fstatSync, mkdirSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentComputer, ComputerInputResult, ComputerLab } from "@skishes/protocol";
 import type { Agent, Agents } from "../agents.ts";
@@ -6,7 +6,7 @@ import { startCommandProxy } from "../command-proxy.ts";
 import { makeHostTemp } from "../host-temp.ts";
 import { bubblewrapComputerCommand } from "../linux-script-runner.ts";
 import type { RunContext } from "../mcp/tokens.ts";
-import { openRealFile, readRealFile } from "../pinned-fs.ts";
+import { namesIn, openFileAt, openReal, readFileAt } from "../pinned-fs.ts";
 import { bundle } from "../script-runner.ts";
 import type { Store } from "../store.ts";
 import { PARTIAL_DOWNLOAD, readComputerAction, readComputerInput, readDownloadName, type ComputerTarget } from "./actions.ts";
@@ -164,37 +164,55 @@ export class ComputerService {
     return agent;
   }
 
-  /** The browser's downloads folder, or null before its first download. The person's control covers it too. */
-  private downloadsFolder(run: RunContext): string | null {
+  /**
+   * Reads the browser's downloads folder while Skishes holds it open, or returns null before its first download.
+   * The browser can write its folders, so a link in place of one could lead Skishes to the host's files. The
+   * person's control covers the folder too.
+   */
+  private inDownloads<T>(run: RunContext, read: (folder: number, path: string) => T): T | null {
     const agent = this.usable(run);
     run.signal?.throwIfAborted();
     if (this.matches(agent) && this.active?.control) throw new ComputerError(409, CONTROLLED);
-    // The browser can write its folders, so a link in place of one could lead Skishes to the host's files.
-    const folder = join(realpathSync(agent.dir), "computer", "downloads");
-    if (!existsSync(folder)) return null;
-    if (realpathSync(folder) !== folder) throw new ComputerError(409, "The downloads folder is not a real folder.");
-    return folder;
+    const path = join(realpathSync(agent.dir), "computer", "downloads");
+    let folder: number;
+    try {
+      folder = openReal(path, constants.O_RDONLY | constants.O_DIRECTORY);
+    } catch (error) {
+      const { code } = error as NodeJS.ErrnoException;
+      if (code === "ENOENT") return null;
+      if (code === "ELOOP" || code === "ENOTDIR") throw new ComputerError(409, "The downloads folder is not a real folder.");
+      throw error;
+    }
+    try {
+      return read(folder, path);
+    } finally {
+      closeSync(folder);
+    }
   }
 
   /** Lists the newest complete downloads. It works without the browser. */
   private downloads(run: RunContext): Record<string, unknown> {
-    const folder = this.downloadsFolder(run);
-    const names = folder ? readdirSync(folder) : [];
-    const files = names.slice(0, MAX_CHECKED_DOWNLOADS).flatMap((filename) => {
-      try {
-        readDownloadName(filename);
-        const fd = openRealFile(join(folder!, filename));
+    const found = this.inDownloads(run, (folder, path) => {
+      /** Null for a link, a folder, a file that is gone, or a name that `readDownload` refuses. */
+      const describe = (filename: string) => {
+        let fd: number | undefined;
         try {
+          if (!filename.endsWith(PARTIAL_DOWNLOAD)) readDownloadName(filename);
+          fd = openFileAt(folder, filename);
           const { size, mtimeMs } = fstatSync(fd);
-          return [{ filename, bytes: size, mtimeMs }];
+          return { filename, bytes: size, mtimeMs };
+        } catch {
+          return null;
         } finally {
-          closeSync(fd);
+          if (fd !== undefined) closeSync(fd);
         }
-      } catch {
-        return []; // A link, a folder, or a file that is not complete.
-      }
-    }).sort((a, b) => b.mtimeMs - a.mtimeMs);
-    const unfinished = names.filter((name) => name.endsWith(PARTIAL_DOWNLOAD)).length;
+      };
+      const names = namesIn(folder, path);
+      const list = (partial: boolean) => names.filter((name) => name.endsWith(PARTIAL_DOWNLOAD) === partial)
+        .slice(0, MAX_CHECKED_DOWNLOADS).flatMap((name) => describe(name) ?? []);
+      return { files: list(false).sort((a, b) => b.mtimeMs - a.mtimeMs), unfinished: list(true).length };
+    });
+    const { files, unfinished } = found ?? { files: [], unfinished: 0 };
     return {
       downloads: files.slice(0, MAX_LISTED_DOWNLOADS).map(({ filename, bytes }) => ({ filename, bytes })),
       ...(files.length > MAX_LISTED_DOWNLOADS ? { totalDownloads: files.length } : {}),
@@ -205,16 +223,15 @@ export class ComputerService {
   /** Reads one complete download for the agent's workspace. */
   readDownload(run: RunContext, filename: string): Buffer {
     const name = readDownloadName(filename);
-    const folder = this.downloadsFolder(run);
     try {
-      if (!folder) throw Object.assign(new Error(), { code: "ENOENT" });
-      return readRealFile(join(folder, name), MAX_DOWNLOAD_BYTES);
+      const bytes = this.inDownloads(run, (folder) => readFileAt(folder, name, MAX_DOWNLOAD_BYTES));
+      if (bytes) return bytes;
     } catch (error) {
       const { code } = error as NodeJS.ErrnoException;
-      if (code === "ENOENT") throw new ComputerError(404, "There is no such download. Use a filename from downloads.");
       if (code === "ELOOP") throw new ComputerError(409, "This download is a link, not a file.");
-      throw error;
+      if (code !== "ENOENT") throw error;
     }
+    throw new ComputerError(404, "There is no such download. Use a filename from downloads.");
   }
 
   finishTurn(run: RunContext): void {

@@ -171,11 +171,9 @@ export interface MacBrowserPaths {
   skishesHome: string;
   /** The loopback port of the proxy, the browser's only way to the network. */
   proxyPort: number;
-  /** The loopback port where the browser takes commands from its worker. */
-  devtoolsPort: number;
 }
 
-/** The command that runs a browser and its worker under Apple's sandbox. */
+/** The command that runs a browser and its worker under Apple's sandbox. The worker controls the browser through a pipe, so no port is open. */
 export function macBrowserCommand(paths: MacBrowserPaths, command: string[]): string[] {
   const chromiumReal = realPath(paths.chromium);
   const params: Record<string, string> = {
@@ -193,8 +191,7 @@ export function macBrowserCommand(paths: MacBrowserPaths, command: string[]): st
   const policy =
     BROWSER_PROFILE +
     (app ? `(allow file-read* file-map-executable (subpath (param "APP")))\n` : "") +
-    `(allow network-outbound (remote tcp "localhost:${paths.proxyPort}") (remote tcp "localhost:${paths.devtoolsPort}"))\n` +
-    `(allow network-bind network-inbound (local tcp "localhost:${paths.devtoolsPort}"))\n` +
+    `(allow network-outbound (remote tcp "localhost:${paths.proxyPort}"))\n` +
     NO_APPS_RULES +
     keepInPlace(['(param "PROFILE")', '(param "CONTROL")']);
   return ["/usr/bin/sandbox-exec", ...Object.entries(params).flatMap(([key, value]) => ["-D", `${key}=${value}`]), "-p", policy, ...command];
