@@ -30,7 +30,9 @@ export function formatScheduleSummary(schedule: TaskSchedule): string {
     }
     case "interval": {
       const mins = schedule.everyMinutes;
+      if (mins === 1) return "Every minute";
       if (mins === 60) return "Every hour";
+      if (mins > 1440 && mins % 1440 === 0) return `Every ${mins / 1440} days`;
       if (mins % 60 === 0) return `Every ${mins / 60} hours`;
       return `Every ${mins} minutes`;
     }

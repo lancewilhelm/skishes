@@ -31,6 +31,8 @@ import {
 const TICK_MS = 15_000;
 /** Missed recurring runs older than this grace window advance to the next future slot on startup. */
 const MISSED_GRACE_MS = 5 * 60_000;
+/** A one-time task has no later slot, so a run missed by up to this long still runs after startup. */
+const ONCE_MISSED_GRACE_MS = 24 * 60 * 60_000;
 const MAX_TASK_NAME = 80;
 const MAX_TASK_SCRIPT = 2_000;
 const SCRIPT_TIMEOUT_MS = 300_000;
@@ -148,7 +150,10 @@ export class Scheduler {
     }
   }
 
-  /** Advances stale recurring schedules after downtime so waking a computer does not flood runs. */
+  /**
+   * Advances stale recurring schedules after downtime so waking a computer does not flood runs.
+   * A one-time task stays due for 24 hours, so the next tick runs it, and is turned off after that.
+   */
   reconcileOnStart(now = Date.now()): void {
     for (const task of this.store.listAllScheduledTasks()) {
       if (!task.enabled) continue;
@@ -157,8 +162,8 @@ export class Scheduler {
         this.store.updateScheduledTask(task.id, { nextRunAt: computeNextRunAt(task.schedule, now) });
         continue;
       }
-      if (at >= now - MISSED_GRACE_MS) continue;
       const once = task.schedule.type === "once";
+      if (at >= now - (once ? ONCE_MISSED_GRACE_MS : MISSED_GRACE_MS)) continue;
       const notice = this.store.db.transaction(() => {
         const claimed = this.store.claimScheduledOccurrence(task.id, at, {
           enabled: !once, nextRunAt: computeNextRunAt(task.schedule, now),

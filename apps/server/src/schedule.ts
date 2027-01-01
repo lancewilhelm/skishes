@@ -1,8 +1,8 @@
 import { parseTimeOfDay, type TaskSchedule } from "@skishes/protocol";
 import { ChatError } from "./chat.ts";
 
-const MIN_INTERVAL_MINUTES = 5;
-const MAX_INTERVAL_MINUTES = 10_080; // 7 days
+const MIN_INTERVAL_MINUTES = 1;
+const MAX_INTERVAL_MINUTES = 43_200; // 30 days
 
 /** Validates and normalizes a raw schedule object from an API request or database row. */
 export function validateSchedule(raw: unknown): TaskSchedule {

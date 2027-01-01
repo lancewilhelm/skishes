@@ -72,6 +72,7 @@ function createFakeGoogle() {
     const eventsPath = "/calendar/v3/calendars/primary/events";
     if (url.pathname === eventsPath && method === "GET") {
       return Response.json({
+        ...(url.searchParams.get("maxResults") === "1" && !url.searchParams.has("pageToken") ? { nextPageToken: "page-2" } : {}),
         items: [
           {
             id: "evt-1",
@@ -256,6 +257,21 @@ describe("Google Calendar (slice 7)", () => {
     expect(listCall.searchParams.get("q")).toBe("dentist");
     expect(listCall.searchParams.get("timeMin")).toBe("2026-12-08T00:00:00-05:00");
     expect(listCall.searchParams.get("singleEvents")).toBe("true");
+
+    expect(events).not.toHaveProperty("nextPageToken");
+
+    // The first page returns its time range, because the default one starts at the time of the call.
+    const first = (await callTool(reader.request, "calendar_list_events", { maxResults: 1 })).data;
+    expect(first.nextPageToken).toBe("page-2");
+    const second = (await callTool(reader.request, "calendar_list_events", {
+      maxResults: 1, timeMin: first.timeMin, timeMax: first.timeMax, pageToken: first.nextPageToken,
+    })).data;
+    expect(second).not.toHaveProperty("nextPageToken");
+    const [firstCall, secondCall] = google.calendarCalls().filter((c) => c.url.includes("/events?")).slice(-2).map((c) => new URL(c.url).searchParams);
+    expect(firstCall!.has("pageToken")).toBe(false);
+    expect(secondCall!.get("pageToken")).toBe("page-2");
+    expect(secondCall!.get("timeMin")).toBe(firstCall!.get("timeMin"));
+    expect(secondCall!.get("timeMax")).toBe(firstCall!.get("timeMax"));
 
     const one = (await callTool(reader.request, "calendar_get_event", { eventId: "evt-1" })).data;
     expect(one._untrustedExternalContent).toContain("prompt injection");

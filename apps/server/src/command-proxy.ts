@@ -104,7 +104,8 @@ function forwardedHeaders(headers: IncomingHttpHeaders): IncomingHttpHeaders {
   return Object.fromEntries(Object.entries(headers).filter(([name]) => !stripped.has(name)));
 }
 
-const IDLE_TIMEOUT_MS = 60_000;
+/** Long enough for a slow local model or an export to send its first byte. */
+const IDLE_TIMEOUT_MS = 300_000;
 
 function listen(server: Server, address: { path: string } | { host: string; port: number }): Promise<void> {
   return new Promise((resolve, reject) => {

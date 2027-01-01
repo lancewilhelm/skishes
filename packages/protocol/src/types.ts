@@ -1546,7 +1546,7 @@ export type TaskSchedule =
     }
   | {
       type: "interval";
-      /** Minutes between runs (5 to 10080). */
+      /** Minutes between runs (1 to 43200, which is 30 days). */
       everyMinutes: number;
     }
   | {

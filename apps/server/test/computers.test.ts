@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SkishesClient, type ApprovalPendingRequest } from "@skishes/protocol";
-import { readComputerInput } from "../src/computers/actions.ts";
+import { readComputerAction, readComputerInput } from "../src/computers/actions.ts";
 import { PasswordNeeded, runAsRoot } from "../src/computers/install.ts";
 import type { ComputerHost, DesktopProcess } from "../src/computers/service.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
@@ -61,10 +61,12 @@ test("only the host owner changes Labs, and agents are scoped to the signed-in p
 /** A browser with one button on example.com, which records what reached it. */
 function fakeComputer() {
   const sent: Array<{ path: string; body: any }> = [];
+  const lans: Array<readonly string[]> = [];
   let stops = 0;
   const host: ComputerHost = {
     programs: () => ({ bwrap: "bwrap", chromium: "chromium", xvfb: "Xvfb" }),
-    async start(): Promise<DesktopProcess> {
+    async start(_agent, _programs, _signal, lan): Promise<DesktopProcess> {
+      lans.push(lan);
       const closed = Promise.withResolvers<number>();
       return {
         closed: closed.promise,
@@ -74,13 +76,13 @@ function fakeComputer() {
           sent.push({ path, body });
           if (path === "/input") return Response.json({ url: "https://example.com/", password: true });
           if (path === "/frame") return new Response("picture");
-          if (["click", "fill"].includes(body.action.action) && !body.approved) return Response.json({ needsApproval: { site: "example.com", label: "Send" } });
+          if (["click", "fill", "key"].includes(body.action.action) && !body.approved) return Response.json({ needsApproval: { site: "example.com", label: "Send" } });
           return Response.json(body.action.action === "inspect" ? { text: "Page text" } : { changed: true });
         },
       };
     },
   };
-  return { host, sent, stops: () => stops, actions: () => sent.filter(({ path }) => path === "/action").map(({ body }) => body) };
+  return { host, sent, lans, stops: () => stops, actions: () => sent.filter(({ path }) => path === "/action").map(({ body }) => body) };
 }
 
 type Call = NonNullable<TurnRequest["skishesTools"]>["call"];
@@ -143,6 +145,57 @@ test("an agent presses a button or types only after the person approves it", asy
   const next = await ask((call) => call("computer", { action: "click", element: 1 }));
   await client.rejectPendingRequest((await card(next)).id);
   await app.chat.idle();
+});
+
+test("an agent presses a key only after the person approves it, and lists tabs without asking", async () => {
+  const { app, client, computer, ask, card } = await computerApp();
+  const results: unknown[] = [];
+  const threadId = await ask(async (call) => {
+    results.push(await call("computer", { action: "tabs" }));
+    results.push(await call("computer", { action: "select_tab", tab: 2 }));
+    results.push(await call("computer", { action: "key", key: "Tab", shift: true }));
+    results.push(await call("computer", { action: "key", key: "Enter" }));
+  });
+  const first = await card(threadId);
+  expect(first.title).toBe("Press a key on example.com");
+  expect(JSON.stringify(first)).toContain("Shift+Tab");
+  await client.rejectPendingRequest(first.id);
+  await client.approvePendingRequest((await card(threadId)).id);
+  await app.chat.idle();
+  expect(results).toMatchObject([{ kind: "success" }, { kind: "success" }, { data: { changed: false } }, { data: { changed: true } }]);
+  expect(computer.actions().filter(({ approved }) => approved).map(({ action }) => action)).toEqual([{ action: "key", key: "Enter", shift: false }]);
+});
+
+test("a browser gets the person's local network grants, and starts again when they change", async () => {
+  const { app, home, computer, ask } = await computerApp();
+  const grants = join(home, "people/default/command-access.json");
+  const inspect = async () => {
+    await ask((call) => call("computer", { action: "inspect" }));
+    await app.chat.idle();
+  };
+  await inspect();
+  writeFileSync(grants, JSON.stringify({ lan: ["192.168.1.20:8080"] }));
+  await inspect();
+  await inspect();
+  // A broken file grants nothing.
+  writeFileSync(grants, JSON.stringify({ lan: ["example.com:80"] }));
+  await inspect();
+  expect(computer.lans).toEqual([[], ["192.168.1.20:8080"], []]);
+  expect(computer.stops()).toBe(2);
+});
+
+test("an action is read with its defaults, and a wrong one is refused", () => {
+  expect(readComputerAction({ action: "inspect" })).toEqual({ action: "inspect", from: 0, controlsFrom: 0 });
+  expect(readComputerAction({ action: "inspect", from: 8_000, controlsFrom: 60 })).toEqual({ action: "inspect", from: 8_000, controlsFrom: 60 });
+  expect(readComputerAction({ action: "fill", element: 75, text: "Germany" })).toEqual({ action: "fill", element: 75, text: "Germany" });
+  expect(readComputerAction({ action: "key", key: "Escape" })).toEqual({ action: "key", key: "Escape", shift: false });
+  expect(readComputerAction({ action: "key", key: "Tab", shift: true })).toEqual({ action: "key", key: "Tab", shift: true });
+  expect(readComputerAction({ action: "tabs" })).toEqual({ action: "tabs" });
+  expect(readComputerAction({ action: "select_tab", tab: 2 })).toEqual({ action: "select_tab", tab: 2 });
+  for (const bad of [
+    { action: "inspect", controlsFrom: -1 }, { action: "inspect", controlsFrom: "60" }, { action: "fill", element: 1 }, { action: "click", element: 0 },
+    { action: "key" }, { action: "key", key: "F12" }, { action: "key", key: "Tab", shift: "yes" }, { action: "select_tab" }, { action: "select_tab", tab: 0 }, { action: "close" },
+  ]) expect(() => readComputerAction(bad)).toThrow();
 });
 
 test("after reading a page, an agent asks before it opens an address of its own making", async () => {

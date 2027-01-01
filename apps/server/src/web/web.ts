@@ -145,25 +145,34 @@ export class WebSearch {
     const blocked = config.blockedSites();
     let answered = false;
     let removed = 0;
-    const ask = async (id: WebProviderId): Promise<WebResult[]> => {
+    const ask = async (id: WebProviderId): Promise<{ kept: WebResult[]; lost: WebResult[] }> => {
       const found = await this.attempt(id, failures, signal, (provider) => provider.search(query, signal));
-      if (!found) return [];
+      if (!found) return { kept: [], lost: [] };
       answered = true;
       // Filtering here, not in each provider or in SearXNG, covers every provider the same way.
       const kept = found.filter((result) => !isBlockedUrl(result.url, blocked));
-      removed += found.length - kept.length;
-      return kept.slice(0, query.results);
+      return { kept: kept.slice(0, query.results), lost: found.filter((result) => isBlockedUrl(result.url, blocked)) };
     };
     let results: WebResult[] = [];
     const combined = Boolean(query.within) && config.combinesNews();
     if (combined) {
       // Each provider keeps its full number of results, because they find different news.
-      results = combineResults(await Promise.all(config.order().map(ask)));
+      const answers = await Promise.all(config.order().map(ask));
+      results = combineResults(answers.map(({ kept }) => kept));
+      removed = answers.reduce((sum, { lost }) => sum + lost.length, 0);
     } else {
+      const left: WebResult[] = [];
       for (const id of config.order()) {
-        results = await ask(id);
-        if (results.length > 0) break;
+        const { kept, lost } = await ask(id);
+        // One list keeps its order when it is joined, so the later provider only adds pages that are missing.
+        results = results.length > 0 ? combineResults([[...results, ...kept]]).slice(0, query.results) : kept;
+        left.push(...lost);
+        // A thin answer that lost nothing is all there is. Only one that lost pages to the blocked sites is filled up
+        // from the next provider, because its searches may cost money.
+        if (results.length >= query.results || (kept.length > 0 && lost.length === 0)) break;
       }
+      // Two providers often find the same spam, which counts once.
+      removed = combineResults([left]).length;
     }
     if (results.length > 0) {
       // When one provider takes over from another, its answer is whole. A joined answer without one of them is not.

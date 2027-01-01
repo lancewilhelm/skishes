@@ -2,6 +2,7 @@ import { gunzipSync, inflateRawSync, inflateSync } from "node:zlib";
 import { isPublicHost, resolvePublicAddress } from "../command-proxy.ts";
 import { fetchPinned } from "../mcp/client.ts";
 import type { BrowserPage } from "./page-browser-worker.ts";
+import { isPlaceholderText, needsScripts } from "./page-shell.ts";
 import type { PageText } from "./page-text.ts";
 import { errorText, isObject, plainDate, replyChunks, WebProviderError, withTimeout, type PagesRead, type WebPage, type WebProvider, type WebQuery, type WebResult } from "./provider.ts";
 
@@ -163,7 +164,8 @@ export class LocalProvider implements WebProvider {
     const text = await this.options.text(body, url.href, signal);
     const { title, markdown } = text;
     if (isCheck(title, markdown)) return { reason: CHECK_REASON, tryBrowser: true };
-    if (markdown.length >= THIN_TEXT || (markdown && !/<script/i.test(body))) return { page: webPage(page, url.href, text) };
+    // A menu or a notice can make a page that scripts write look long enough.
+    if (markdown && !needsScripts(body, markdown) && (markdown.length >= THIN_TEXT || !/<script/i.test(body))) return { page: webPage(page, url.href, text) };
     if (!markdown) return { reason: "Skishes found no text on the page.", tryBrowser: true };
     return { reason: STUB_REASON, tryBrowser: true, stub: webPage(page, url.href, text) };
   }
@@ -177,10 +179,12 @@ export class LocalProvider implements WebProvider {
     });
     const { title, markdown } = text;
     if (isCheck(title, markdown)) return { ...before, reason: CHECK_REASON };
-    if (markdown.length <= (before.stub?.text.length ?? 0)) return before;
     const found = webPage(page.url, page.url, text);
-    // A page that stays this short in a browser is still only a stub, which the next provider may better.
-    return markdown.length >= THIN_TEXT ? { page: found } : { reason: STUB_REASON, tryBrowser: false, stub: found };
+    // The real page counts even when it is shorter than the menu or the notice that stood there before.
+    if (markdown.length >= THIN_TEXT && !isPlaceholderText(markdown)) return { page: found };
+    if (markdown.length <= (before.stub?.text.length ?? 0)) return before;
+    // A page that stays this short in a browser, or still only loads, is a stub, which the next provider may better.
+    return { reason: STUB_REASON, tryBrowser: false, stub: found };
   }
 
   /** Follows redirects itself, so that every address on the way is checked. */

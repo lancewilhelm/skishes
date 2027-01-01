@@ -490,7 +490,7 @@ const SHORT_DESCRIPTION = 160;
 /**
  * The part of an agent's instructions that lists its skills. Only valid skills that are turned
  * on for the agent and that the model may pick appear. When the list is over budget, the
- * descriptions get shorter first, and then skills drop off the end.
+ * descriptions get shorter first, and then the skills at the end are listed by name only.
  */
 export function skillsInstructions(skills: readonly SkillSummary[], canChange = true): string {
   const listed = skills.filter((skill) => !skill.problem && skill.modelInvocable);
@@ -517,13 +517,24 @@ export function skillsInstructions(skills: readonly SkillSummary[], canChange = 
     });
   let lines = render(null);
   if (lines.join("\n").length > CATALOG_BUDGET) lines = render(SHORT_DESCRIPTION);
-  let omitted = 0;
-  while (lines.length > 1 && lines.join("\n").length > CATALOG_BUDGET) {
+  // The names of the skills that do not fit count toward the budget too.
+  let note: string[] = [];
+  while (lines.length > 1 && [...lines, ...note].join("\n").length > CATALOG_BUDGET) {
     lines.pop();
-    omitted++;
+    note = [omittedSkillsNote(listed.slice(lines.length).map((skill) => skill.name))];
   }
-  const note = omitted ? [`(${omitted} more skill${omitted === 1 ? " is" : "s are"} on but left out of this list to save space. skill_view loads any of them by name.)`] : [];
+  // With a very large library, even the names do not all fit. Say how many are missing.
+  const names = listed.slice(lines.length).map((skill) => skill.name);
+  let unnamed = 0;
+  while (names.length > 1 && [...lines, ...note].join("\n").length > CATALOG_BUDGET) {
+    names.pop();
+    note = [omittedSkillsNote(names, ++unnamed)];
+  }
   return [...guidance, "<available_skills>", ...lines, "</available_skills>", ...note].join("\n");
+}
+
+function omittedSkillsNote(names: readonly string[], unnamed = 0): string {
+  return `More skills available (load by name): ${names.join(", ")}${unnamed ? `, and ${unnamed} more that the person can name` : ""}`;
 }
 
 /** The text that Skishes adds before a message that invokes skills, with each skill's instructions. */

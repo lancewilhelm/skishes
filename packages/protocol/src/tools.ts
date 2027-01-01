@@ -193,8 +193,8 @@ export const SKISHES_TOOL_CATALOG: readonly SkishesToolDefinition[] = [
   {
     id: "gmail_read",
     name: "Gmail (read)",
-    description: "Searches and reads your mail.",
-    mcpTools: ["gmail_search", "gmail_get_message", "gmail_get_thread", "gmail_list_labels"],
+    description: "Searches and reads your mail, and saves its attachments.",
+    mcpTools: ["gmail_search", "gmail_get_message", "gmail_get_thread", "gmail_download_attachment", "gmail_list_labels"],
     defaultEnabled: false,
     integration: "gmail",
   },

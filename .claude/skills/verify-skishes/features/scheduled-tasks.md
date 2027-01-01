@@ -38,7 +38,7 @@ Preconditions:
 
 - Baseline state, with `$V doctor` passing and the browser open at `/`.
 - The `default` agent has no scheduled tasks.
-- Allow about 7 minutes. The shortest schedule is every 5 minutes, and the first retry waits
+- Allow a few minutes. The shortest schedule is every 1 minute (this recipe uses 5 minutes), and the first retry waits
   1 minute.
 
 - **Open the form.** Run `$V browser click --role button --name "Edit Skishes"`, then

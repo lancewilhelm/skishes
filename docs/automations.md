@@ -7,7 +7,7 @@ post a report to the agent's feed only when something actually needs attention.
 ## Three kinds of scheduled tasks
 
 Every scheduled task uses one of three time schedules: **Daily / Weekly** (local time of
-day, optionally limited to specific weekdays), **Every N…** (every 5 minutes up to 7 days),
+day, optionally limited to specific weekdays), **Every N…** (every 1 minute up to 30 days),
 or **One time** (a single local date and time).
 
 What happens when the schedule fires depends on whether you fill in **Workspace script**,
@@ -138,10 +138,11 @@ the recovery. Browser notifications and connected bots follow your existing
 delivery settings. To silence these notices for one task, edit it and clear
 **Tell me when this task fails or recovers**. Its normal reports still arrive.
 
-When Skishes starts, it skips scheduled times that are more than five minutes
-overdue. A recurring task shows one **Missed** entry with the first skipped time
-and the number of missed checks. A missed one-time task turns off and sends a
-notice if enabled. Use **Run now** if you still want it to run.
+When Skishes starts, it skips recurring scheduled times that are more than five minutes
+overdue, and skips one-time tasks that are more than 24 hours overdue (a one-time reminder
+less than 24 hours late still runs on the next tick). A recurring task shows one **Missed**
+entry with the first skipped time and the number of missed checks. A missed one-time task
+turns off and sends a notice if enabled. Use **Run now** if you still want it to run.
 
 ### When a summary fails
 

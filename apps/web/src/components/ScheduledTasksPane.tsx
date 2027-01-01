@@ -36,6 +36,11 @@ const SCHEDULE_TYPES: { id: TaskSchedule["type"]; label: string }[] = [
   { id: "once", label: "One time" },
 ];
 
+const UNIT_MINUTES = { minutes: 1, hours: 60, days: 1_440 };
+type IntervalUnit = keyof typeof UNIT_MINUTES;
+/** 30 days, the longest interval that the server accepts. */
+const MAX_INTERVAL_MINUTES = 43_200;
+
 const WEEKDAYS: Array<{ id: number; short: string; full: string }> = [
   { id: 0, short: "S", full: "Sunday" },
   { id: 1, short: "M", full: "Monday" },
@@ -301,10 +306,11 @@ function TaskForm({
   );
 
   const initialMinutes = task?.schedule.type === "interval" ? task.schedule.everyMinutes : 60;
-  const initialUnit: "minutes" | "hours" = initialMinutes >= 60 && initialMinutes % 60 === 0 ? "hours" : "minutes";
-  const [intervalUnit, setIntervalUnit] = useState<"minutes" | "hours">(initialUnit);
+  const initialUnit: IntervalUnit =
+    initialMinutes % UNIT_MINUTES.days === 0 ? "days" : initialMinutes % UNIT_MINUTES.hours === 0 ? "hours" : "minutes";
+  const [intervalUnit, setIntervalUnit] = useState<IntervalUnit>(initialUnit);
   const [intervalCount, setIntervalCount] = useState(
-    String(initialUnit === "hours" ? initialMinutes / 60 : initialMinutes),
+    String(initialMinutes / UNIT_MINUTES[initialUnit]),
   );
   const [runAtLocal, setRunAtLocal] = useState(() =>
     toLocalDateTimeInput(task?.schedule.type === "once" ? task.schedule.runAt : Date.now() + 60 * 60_000),
@@ -337,7 +343,7 @@ function TaskForm({
     if (scheduleType === "interval") {
       const parsed = Number(intervalCount);
       if (!Number.isFinite(parsed) || parsed <= 0) return null;
-      const everyMinutes = Math.round(intervalUnit === "hours" ? parsed * 60 : parsed);
+      const everyMinutes = Math.round(parsed * UNIT_MINUTES[intervalUnit]);
       return { type: "interval", everyMinutes };
     }
     const ms = new Date(runAtLocal).getTime();
@@ -437,8 +443,8 @@ function TaskForm({
               <span className="interval-label">Every</span>
               <input
                 type="number"
-                min={intervalUnit === "minutes" ? 5 : 1}
-                max={intervalUnit === "minutes" ? 10080 : 168}
+                min={1}
+                max={MAX_INTERVAL_MINUTES / UNIT_MINUTES[intervalUnit]}
                 value={intervalCount}
                 onChange={(e) => setIntervalCount(e.target.value)}
                 aria-label="Interval count"
@@ -446,11 +452,12 @@ function TaskForm({
               />
               <select
                 value={intervalUnit}
-                onChange={(e) => setIntervalUnit(e.target.value as "minutes" | "hours")}
+                onChange={(e) => setIntervalUnit(e.target.value as IntervalUnit)}
                 aria-label="Interval unit"
               >
                 <option value="minutes">minutes</option>
                 <option value="hours">hours</option>
+                <option value="days">days</option>
               </select>
             </div>
           )}

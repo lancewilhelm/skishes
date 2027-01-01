@@ -49,15 +49,15 @@ const MODELS_TIMEOUT_MS = 10_000;
 /** ChatGPT's service tier for fast mode. */
 const FAST_TIER = "priority";
 /** A turn stops after this many requests, in case the model keeps calling tools. */
-const MAX_ROUNDS = 60;
-const MAX_CONTINUATIONS = 3;
+const MAX_ROUNDS = 120;
+const MAX_CONTINUATIONS = 6;
 const MAX_PARALLEL_READS = 4;
 const MAX_REQUEST_RETRIES = 3;
 const MAX_EMPTY_RETRIES = 2;
 const MAX_OVERFLOW_COMPACTIONS = 2;
 const DEFAULT_RETRY_BASE_MS = 500;
 const MAX_BACKOFF_MS = 10_000;
-const MAX_RETRY_AFTER_MS = 30_000;
+const MAX_RETRY_AFTER_MS = 60_000;
 
 const NON_RETRYABLE_CODES = new Set([
   "insufficient_quota",
@@ -785,6 +785,8 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
     const body = codec ? codec.encode(modelRequest, {
       ...offeredSettings(apiModel?.info, options),
       ...(apiModel?.adaptiveThinking ? { adaptiveThinking: true } : {}),
+      ...(apiModel?.budgetThinking ? { budgetThinking: true } : {}),
+      ...(apiModel?.budgetOnlyEffort ? { budgetOnlyEffort: true } : {}),
     }) : {
       ...responsesRequest,
       ...(modelRequest.tools.length ? {

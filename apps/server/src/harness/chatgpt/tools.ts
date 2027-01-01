@@ -13,7 +13,7 @@ import { describeSkishesTool, firstLine, hostOf, namedTitle, titlesFor, truncate
 // tools run in Skishes' process, inside the same folders.
 
 const DEFAULT_TIMEOUT_S = 180;
-const MAX_TIMEOUT_S = 600;
+const MAX_TIMEOUT_S = 1_800;
 const READ_LINES = 500;
 const MAX_READ_LINES = 2000;
 const MAX_READ_CHARS = 100_000;

@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { startCommandRelay } from "../command-relay.ts";
 import { cdp, waitFor } from "../computers/cdp.ts";
+import { isPlaceholderText, SHELL_TEXT } from "./page-shell.ts";
 
 const PROFILE = "/home/skishes/chromium";
 const PROXY_PORT = 3128;
@@ -36,6 +37,14 @@ export async function runPageBrowser([chromium, ...urls]: string[]): Promise<num
   }
 }
 
+/** What a page shows at one moment. `text` is its start, which is all of it when the page is short. */
+export interface PageMoment { ready: boolean; length: number; text: string; status: number }
+
+/** Whether a page shows its real content, and as much of it as a moment ago. */
+export function isSettled(now: PageMoment, lastLength: number): boolean {
+  return now.ready && now.length === lastLength && now.length > 200 && now.status < 400 && !isPlaceholderText(now.text);
+}
+
 async function open(port: number, url: string): Promise<{ status: number; html: string }> {
   const signal = AbortSignal.timeout(PAGE_MS + 3_000);
   const created = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT", signal })).json() as { id: string };
@@ -47,17 +56,21 @@ async function open(port: number, url: string): Promise<{ status: number; html: 
   const { errorText } = await cdp(endpoint, "Page.navigate", { url }, signal);
   if (errorText) throw new Error("Chromium could not open the page.");
   // A page is done when its text has stopped growing. A page that checks its visitor first answers with an error or
-  // with almost no text, and then loads the real one, so those get the whole time.
+  // with almost no text, and then loads the real one. A page that scripts write may first show only "Loading…" or a
+  // request to turn scripts on. Those get the whole time.
   const until = Date.now() + PAGE_MS;
   let last = -1;
   let status = 0;
   while (Date.now() < until) {
     await Bun.sleep(400);
-    const now = await evaluate(`({ ready: document.readyState === "complete", length: document.body?.innerText.length ?? 0,
-      status: performance.getEntriesByType("navigation")[0]?.responseStatus ?? 0 })`).catch(() => null) as { ready: boolean; length: number; status: number } | null;
+    const now = await evaluate(`(() => {
+      const text = document.body?.innerText ?? "";
+      return { ready: document.readyState === "complete", length: text.length, text: text.slice(0, ${SHELL_TEXT}),
+        status: performance.getEntriesByType("navigation")[0]?.responseStatus ?? 0 };
+    })()`).catch(() => null) as PageMoment | null;
     if (!now) continue; // The page is loading another one.
     status = now.status;
-    if (now.ready && now.length === last && now.length > 200 && status < 400) break;
+    if (isSettled(now, last)) break;
     last = now.length;
   }
   const html = await evaluate(`document.documentElement.outerHTML.slice(0, ${MAX_HTML})`);

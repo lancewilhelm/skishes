@@ -568,7 +568,7 @@ describe("Memory changes after outside content", () => {
   });
 
   test("counts email, calendar events, web pages, and MCP results as outside content, and not the person's own chats or other agents", () => {
-    expect(["gmail_search", "gmail_get_message", "gmail_get_thread"].map(outsideContentOf)).toEqual(["email", "email", "email"]);
+    expect(["gmail_search", "gmail_get_message", "gmail_get_thread", "gmail_download_attachment"].map(outsideContentOf)).toEqual(["email", "email", "email", "email"]);
     expect(["calendar_list_events", "calendar_get_event"].map(outsideContentOf)).toEqual(["calendar", "calendar"]);
     expect(outsideContentOf("computer")).toBe("web");
     expect(outsideContentOf("mcp_remote_notion_search")).toBe("mcp");
