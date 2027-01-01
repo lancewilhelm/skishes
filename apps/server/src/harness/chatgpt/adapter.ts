@@ -427,7 +427,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
                 approved: folders.hostLimited ? request.skishesTools?.hostLimits?.({ writable: [], readable: [] })?.approved ?? [] : [],
               })),
             ...(web ? [
-              "Use web_search and web_fetch for public sources, and cite the pages you used. Keep private data and local addresses out of queries and URLs.",
+              "Use web_search and web_fetch for public sources, and cite the pages you used. Keep private data and local addresses out of queries and public URLs.",
             ] : []),
           ].join("\n\n"),
           input: await withImages(inputItems),
@@ -1150,7 +1150,7 @@ async function runCall(call: FunctionCall, context: ToolContext, request: TurnRe
   if (shown) request.emit({ type: "activity", activity: step });
   const result = typeof args === "string"
     ? { output: `Error: ${args}`, detail: args, failed: true }
-    : await executeTool(call.name, args, context, request.skishesTools, web, route);
+    : await executeTool(call.name, args, context, request.skishesTools, web, request.personId, route);
   if (shown) {
     const finishedDelegation = result.activity?.delegation;
     const delegation = finishedDelegation ? { ...step.delegation, ...finishedDelegation } : step.delegation;
@@ -1182,6 +1182,7 @@ async function executeTool(
   context: ToolContext,
   skishesTools: TurnRequest["skishesTools"],
   web: WebSearch | undefined,
+  personId: string | undefined,
   route?: ToolRoute,
 ): Promise<ToolResult & { activity?: Partial<Activity> }> {
   if (route && name === LOAD_TOOLS) return route.load(args);
@@ -1204,7 +1205,7 @@ async function executeTool(
         if (problem) return { output: `Error: ${problem}`, detail: problem, failed: true };
       }
       // A private Skish's pages stay out of the shared page cache.
-      const output = await web.call(name, args, context.signal, { cache: !context.files });
+      const output = await web.call(name, args, context.signal, { cache: !context.files, ...(personId ? { personId } : {}) });
       skishesTools?.markOutsideContent?.("web", name, output);
       return { output, failed: false };
     } catch (error) {

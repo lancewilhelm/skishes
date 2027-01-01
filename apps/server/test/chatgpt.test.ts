@@ -1522,6 +1522,30 @@ describe("Skishes' agent loop tools", () => {
     expect(marked).toEqual([["web", "web_search", expect.stringContaining("Title: Library hours\nURL: https://library.example/hours")]]);
   });
 
+  test("reads a local address only with the grants of the person whose turn it is", async () => {
+    const asked: string[] = [];
+    const web = fakeWeb({
+      fetch: Object.assign(async () => Response.json({}, { status: 500 }), { preconnect: fetch.preconnect }),
+      lanForPerson: (personId) => {
+        asked.push(personId);
+        return personId === "sam" ? ["10.77.0.5:8123"] : [];
+      },
+      local: {
+        id: "local",
+        search: async () => [],
+        read: async (urls) => ({ pages: urls.map((url) => ({ url, address: url, title: "", text: "Porch light: on", complete: true, lan: true as const })), unread: [] }),
+      },
+    });
+    const { adapter, calls } = setup(
+      { "/backend-api/codex/responses": (_body, n) => sse(n === 1 ? callTool("web_fetch", { urls: ["http://10.77.0.5:8123/"] }) : answer("Done.")) },
+      undefined,
+      { sleep: async () => {}, web },
+    );
+    expect(await adapter.runTurn(turn({ personId: "sam" }).request)).toMatchObject({ status: "completed" });
+    expect(asked).toEqual(["sam"]);
+    expect(JSON.stringify(calls[1])).toContain("Porch light: on");
+  });
+
   test("opens a web address only when Skishes finds no problem with it", async () => {
     let fetched = 0;
     const web = fakeWeb({ fetch: Object.assign(async () => {

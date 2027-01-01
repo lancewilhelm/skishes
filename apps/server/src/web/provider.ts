@@ -31,6 +31,8 @@ export interface WebPage {
   /** The day that the page says it was published, such as "2026-12-29". */
   published?: string;
   author?: string;
+  /** Set when a granted local address was asked for this page, which must then stay out of the shared page cache. */
+  lan?: true;
 }
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -80,8 +82,11 @@ export interface WebProvider {
   readonly id: WebProviderId;
   /** Returns everything that it found, best first. The caller leaves out blocked sites and keeps `results` of the rest. */
   search(query: WebQuery, signal: AbortSignal): Promise<WebResult[]>;
-  /** Reads pages. `characters` is how much of each page the caller needs, from its start. */
-  read(urls: string[], characters: number, signal: AbortSignal): Promise<PagesRead>;
+  /**
+   * Reads pages. `characters` is how much of each page the caller needs, from its start. `lan` is the person's
+   * granted private addresses, which only this computer gets and may read.
+   */
+  read(urls: string[], characters: number, signal: AbortSignal, lan?: readonly string[]): Promise<PagesRead>;
 }
 
 /** A provider could not answer. The next one can still try. */

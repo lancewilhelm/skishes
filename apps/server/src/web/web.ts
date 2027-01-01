@@ -1,6 +1,7 @@
 import { SETTINGS_SECTIONS, settingsPath, WEB_PROVIDER_IDS, type LocalSearch, type WebProviderId, type WebSearchSettings } from "@skishes/protocol";
 import { isBlockedUrl, SHIPPED_BLOCKED_SITES } from "./blocked-sites.ts";
 import { combineResults } from "./combine.ts";
+import { isLanGrant } from "./local.ts";
 import { PageCache } from "./page-cache.ts";
 import { bylineText, TIME_LIMITS, WebProviderError, type TimeLimit, type WebPage, type WebProvider, type WebResult } from "./provider.ts";
 import type { WebSearchConfig } from "./settings.ts";
@@ -42,7 +43,7 @@ export const WEB_TOOLS = [
   {
     type: "function",
     name: "web_fetch",
-    description: "Read the text of public web pages. Use URLs from search results or URLs supplied by the person, exactly as written. Once you have read outside content, any other URL needs the person's approval.",
+    description: "Read the text of public web pages, or of a local address that the person's network grants name. Use URLs from search results or URLs supplied by the person, exactly as written. Once you have read outside content, any other URL needs the person's approval.",
     parameters: {
       type: "object",
       properties: {
@@ -51,7 +52,7 @@ export const WEB_TOOLS = [
           items: { type: "string" },
           minItems: 1,
           maxItems: MAX_URLS,
-          description: "Public HTTP or HTTPS page URLs.",
+          description: "HTTP or HTTPS page URLs.",
         },
         max_characters: { type: "integer", minimum: 1, maximum: MAX_PAGE_CHARS, description: `Character limit per page. The default is ${DEFAULT_PAGE_CHARS}.` },
         start: { type: "integer", minimum: 0, description: "Where to start in each page's text, in characters. Use the number that a cut page names to read on." },
@@ -76,6 +77,8 @@ interface WebSearchOptions {
   config: WebSearchConfig;
   providers: Record<WebProviderId, WebProvider>;
   local: () => LocalSearch;
+  /** The private addresses, each an IP and a port, that a person granted. Without it, only public pages are read. */
+  lanForPerson?: (personId: string) => readonly string[];
   /** Hears of a new problem with a provider's account or server. */
   onProblem?: (message: string) => void;
   now?: () => number;
@@ -87,6 +90,8 @@ export interface WebCallOptions {
    * that no trace of them stays in memory once its space locks.
    */
   cache?: boolean;
+  /** Whose grants for local addresses apply. Without it, only public pages are read. */
+  personId?: string;
 }
 
 /**
@@ -103,7 +108,7 @@ export class WebSearch {
 
   async call(name: WebToolName, args: Record<string, unknown>, signal: AbortSignal, options: WebCallOptions = {}): Promise<string> {
     signal.throwIfAborted();
-    const content = name === "web_search" ? await this.search(args, signal) : await this.read(args, signal, options.cache ?? true);
+    const content = name === "web_search" ? await this.search(args, signal) : await this.read(args, signal, options);
     return `${UNTRUSTED_WEB_NOTICE}\n\n${content.slice(0, MAX_OUTPUT_CHARS)}${content.length > MAX_OUTPUT_CHARS ? "\n[Web content truncated.]" : ""}`;
   }
 
@@ -184,7 +189,7 @@ export class WebSearch {
     throw this.failed(failures);
   }
 
-  private async read(args: Record<string, unknown>, signal: AbortSignal, cache: boolean): Promise<string> {
+  private async read(args: Record<string, unknown>, signal: AbortSignal, { cache = true, personId }: WebCallOptions): Promise<string> {
     if (!Array.isArray(args.urls) || args.urls.length < 1 || args.urls.length > MAX_URLS) {
       throw new WebError(`Provide between 1 and ${MAX_URLS} public page URLs.`);
     }
@@ -197,31 +202,36 @@ export class WebSearch {
     const start = args.start === undefined ? 0 : boundedInteger(args.start, "start", 0, Number.MAX_SAFE_INTEGER, 0);
     const characters = start + maxCharacters;
     const found = new Map<string, WebPage>();
+    const lan = personId ? this.options.lanForPerson?.(personId) ?? [] : [];
+    const local = urls.filter((url) => isLanGrant(new URL(url), lan));
+    const open = urls.filter((url) => !local.includes(url));
     if (cache) {
-      for (const url of urls) {
+      for (const url of open) {
         const page = this.pages.get(url, characters);
         if (page) found.set(url, page);
       }
     }
-    let waiting = urls.filter((url) => !found.has(url));
     const failures: string[] = [];
     const reasons = new Map<string, string[]>();
     const stubs = new Map<string, WebPage>();
-    for (const id of this.options.config.order()) {
-      if (waiting.length === 0) break;
-      const pages = await this.attempt(id, failures, signal, (provider) => provider.read(waiting, characters, signal));
+    // A granted local address never goes to another service. This computer reads it, also when the owner's order
+    // leaves it out, because that needs no search engine.
+    const rounds: [WebProviderId, string[]][] = [["local", local], ...this.options.config.order().map((id): [WebProviderId, string[]] => [id, open])];
+    for (const [id, asked] of rounds) {
+      const waiting = asked.filter((url) => !found.has(url));
+      if (waiting.length === 0) continue;
+      const pages = await this.attempt(id, failures, signal, (provider) => provider.read(waiting, characters, signal, id === "local" ? lan : []));
       if (!pages) continue;
       if (pages.problem) this.report(id, pages.problem);
       for (const page of pages.pages) {
         if (!waiting.includes(page.url)) continue;
         found.set(page.url, page);
-        if (cache) this.pages.set(page);
+        if (cache && !page.lan) this.pages.set(page);
       }
       for (const { url, reason, stub } of pages.unread) {
         reasons.set(url, [...(reasons.get(url) ?? []), reason]);
         if (stub && stub.text.length > (stubs.get(url)?.text.length ?? 0)) stubs.set(url, stub);
       }
-      waiting = waiting.filter((url) => !found.has(url));
     }
     const texts: string[] = [];
     const unread: string[] = [];
@@ -234,7 +244,7 @@ export class WebSearch {
       } else if (reasons.has(url)) unread.push(`Could not read ${url}: ${reasons.get(url)!.join(" ")}${redditAdvice(url)}`);
     }
     if (texts.length === 0) throw this.failed([...unread, ...failures]);
-    return [...texts, ...unread, ...(waiting.length ? failures : [])].join("\n\n");
+    return [...texts, ...unread, ...(urls.some((url) => !found.has(url)) ? failures : [])].join("\n\n");
   }
 
   /** Asks one provider. Returns null when it failed, so that the next one can try. */

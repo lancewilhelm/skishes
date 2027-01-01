@@ -257,13 +257,21 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
       local: new LocalProvider({
         searxng: () => localSearch.url(),
         text: pageText,
-        browser: () => hasPageBrowser() ? (urls, signal) => pageBrowser.open(urls, signal) : null,
+        browser: () => hasPageBrowser() ? (urls, signal, lan) => pageBrowser.open(urls, signal, lan) : null,
       }),
       exa: new ExaProvider({
         apiKey: () => webConfig.get("exa").apiKey ?? null,
         ...(options.exaTestEndpoint ? { testEndpoint: options.exaTestEndpoint } : {}),
       }),
       firecrawl: new FirecrawlProvider({ settings: () => webConfig.get("firecrawl") }),
+    },
+    lanForPerson: (personId) => {
+      try {
+        return readCommandAccess(paths.people, personId)?.lan ?? [];
+      } catch {
+        // A broken file grants nothing. Commands report the problem when they read it.
+        return [];
+      }
     },
     onProblem: (message) => log.record("warn", "web search", message),
   });
