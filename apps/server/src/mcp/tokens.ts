@@ -3,8 +3,8 @@ import { LEGACY } from "../legacy.ts";
 import { join } from "node:path";
 import { DEFAULT_PERSON_ID } from "../store.ts";
 
-/** How the currently active turn was started. */
-export type RunTrigger = "chat" | "schedule" | "agent";
+/** How the currently active turn was started. In a "check-in", the agent comes back to a chat on its own. */
+export type RunTrigger = "chat" | "schedule" | "agent" | "check-in";
 
 /** Prefix for thread IDs used by background script runs (no conversation thread open). */
 const SCRIPT_THREAD_PREFIX = "script:";

@@ -1871,6 +1871,13 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return json(chat.answerGroupSuggestion(req.params.id!, req.params.messageId!, start, ctx.person.id));
       }),
     },
+    "/api/threads/:id/messages/:messageId/check-in": {
+      POST: api(async (req, _server, ctx) => {
+        const { active } = await readJson(req);
+        if (typeof active !== "boolean") throw new ChatError(400, "Set active to true or false.");
+        return json(chat.setCheckIn(req.params.id!, req.params.messageId!, active, ctx.person.id));
+      }),
+    },
     "/api/site-icons/:domain": {
       GET: api(async (req, _server, ctx) => {
         // The setting decides whether Skishes contacts a site, so the host checks it too.

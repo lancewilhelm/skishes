@@ -103,7 +103,7 @@ describe("schema 56", () => {
   });
 });
 
-describe("schema 59", () => {
+describe("schema 60", () => {
   test("adds the shared channel mark to an older database, and keeps the mark", () => {
     const path = join(tempHome(), "skishes.db");
     const base = { agentId: "default", title: "Bot", harness: "fake", model: null, effort: null, fast: false, source: "discord" as const };
@@ -112,7 +112,7 @@ describe("schema 59", () => {
     before.close();
     const db = new Database(path);
     db.run("ALTER TABLE threads DROP COLUMN shared_channel");
-    db.run("PRAGMA user_version = 58");
+    db.run("PRAGMA user_version = 59");
     db.close();
     const store = new Store(path);
     expect(store.isSharedChannelThread(old.id)).toBe(false);

@@ -452,6 +452,20 @@ const SKISHES_TOOLS = [
     }),
   },
   {
+    name: "check_in",
+    description:
+      "Plan to come back to this conversation on your own, when the person left something open that you would ask about later. At that time, you read the conversation again and write only if there is still something to ask. " +
+      "A conversation waits for one check-in, so a new one replaces it. Set cancel to true, and nothing else, when the person already answered what you planned to ask. " +
+      "Skip it for small talk, a finished topic, something that they only mention, or a person who seems to want to be left alone. " +
+      "It is not a reminder: use save_scheduled_task for something that must arrive. Skishes shows the plan under your answer, so do not mention it.",
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    inputSchema: objectSchema([], {
+      at: { type: "string", description: 'When to come back, as an ISO-8601 date-time with its offset, such as "2026-11-27T21:00:00-05:00". From 10 minutes to 7 days ahead.' },
+      note: { type: "string", description: 'What you would ask, in one short sentence. The person can read it. Example: "Ask how sitting felt this afternoon."' },
+      cancel: { type: "boolean", description: "True drops the check-in that this conversation waits for." },
+    }),
+  },
+  {
     name: "skill_view",
     description:
       "Load one of your skills: its SKILL.md instructions, its folder, and its other files. Load a skill before you act when the person names it or the task matches its description, then follow it. Pass file_path to read one of the skill's other files, such as references/notes.md.",
@@ -1620,6 +1634,8 @@ export class SkishesTools {
       if (!isMcpToolEnabled(name, agent.tools)) return false;
       if (temporary && TEMPORARY_CHAT_BLOCKED_TOOLS.has(name)) return false;
       if (sharedChannel && SHARED_CHANNEL_BLOCKED_TOOLS.has(name)) return false;
+      if (scope.trigger === "check-in" && !CHECK_IN_TOOLS.has(name)) return false;
+      if (name === "check_in" && this.deps.chat.checkInProblem(scope)) return false;
       if (name === "image_generate" && !imageGenReady) return false;
       if ((name === "mcp_connect" || name === "mcp_add_server" || name === "mcp_grant_tools") && !mcp?.setupAvailable(scope)) return false;
       if ((name === "start_group" || name === "suggest_group") && this.deps.chat.groupProblem(scope, name === "suggest_group")) return false;
@@ -1627,6 +1643,7 @@ export class SkishesTools {
       if (name === "ask_questions" && scope.trigger !== undefined && scope.trigger !== "chat") return false;
       return true;
     });
+    if (scope.trigger === "check-in") return tools;
     if (scope.threadId && !isScriptRun({ threadId: scope.threadId }) && this.deps.computers?.canUse(agent)) {
       tools.push(COMPUTER_TOOL);
     }
@@ -1679,6 +1696,9 @@ export class SkishesTools {
 
   private async dispatch(run: RunContext, requestedName: string, args: ToolArguments): Promise<ToolResult> {
     try {
+      if (run.trigger === "check-in" && !CHECK_IN_TOOLS.has(RENAMED_TOOLS[requestedName] ?? requestedName)) {
+        throw new ToolInputError(`The tool "${requestedName}" is off in a check-in, which only reads and writes one message. Suggest it to the person instead.`);
+      }
       if (requestedName.startsWith(MCP_TOOL_PREFIX) && this.deps.mcpConnections) {
         return await this.handleMcpCall(run, this.deps.mcpConnections, requestedName, args);
       }
@@ -1762,6 +1782,8 @@ export class SkishesTools {
           return this.handleStartThread(run, args);
         case "start_group":
           return this.handleStartGroup(run, args);
+        case "check_in":
+          return this.handleCheckIn(run, args);
         case "suggest_group":
           return this.handleSuggestGroup(run, args);
         case "list_agents":
@@ -3248,6 +3270,20 @@ export class SkishesTools {
     return { goal, members: members.map(({ id, name, avatar }) => ({ id, name, avatar })) };
   }
 
+  private handleCheckIn(run: RunContext, args: Record<string, unknown>): ToolResult {
+    const problem = this.deps.chat.checkInProblem(run);
+    if (problem) throw new ToolInputError(problem);
+    if (optionalBoolean(args.cancel, "cancel")) {
+      const dropped = this.deps.chat.dropCheckIn(run.threadId);
+      return success({ cancelled: dropped }, { kind: "tool", title: dropped ? "Dropped a check-in" : "Had no check-in to drop" });
+    }
+    const at = Date.parse(requireString(args.at, "Provide the time to come back, as an ISO-8601 date-time."));
+    if (!Number.isFinite(at)) throw new ToolInputError(`"${String(args.at)}" is not a valid date and time.`);
+    const note = requireString(args.note, "Provide what you would ask, in one short sentence.").replace(/\s+/g, " ");
+    this.deps.chat.planCheckIn(run.threadId, run.messageId, { at, note });
+    return success({ planned: true, note: "Skishes shows the plan under this answer. Do not mention it." }, { kind: "tool", title: "Planned a check-in" });
+  }
+
   private handleSuggestGroup(run: RunContext, args: Record<string, unknown>): ToolResult {
     const { goal, members } = this.groupPlan(run, args, true);
     if (this.deps.store.getMessage(run.messageId)?.voiceCallId) throw new ToolInputError("The person cannot see a suggestion during a voice call.");
@@ -4321,6 +4357,7 @@ const TEMPORARY_CHAT_BLOCKED_TOOLS: ReadonlySet<string> = new Set([
   "start_thread",
   "start_group",
   "suggest_group",
+  "check_in",
 ]);
 
 /**
@@ -4335,6 +4372,9 @@ const SHARED_CHANNEL_BLOCKED_TOOLS: ReadonlySet<string> = new Set([
   "fleet_read_thread",
 ]);
 
+/** What an agent can use in a check-in, where it only reads and then decides whether to write. */
+const CHECK_IN_TOOLS: ReadonlySet<string> = new Set(SKISHES_TOOLS.filter((tool) => "annotations" in tool && tool.annotations.readOnlyHint).map((tool) => tool.name));
+
 const SCRIPT_BLOCKED_TOOLS = new Set([
   "skill_manage",
   "attach_file",
@@ -4346,6 +4386,7 @@ const SCRIPT_BLOCKED_TOOLS = new Set([
   "start_thread",
   "start_group",
   "suggest_group",
+  "check_in",
   "create_agent",
   "update_agent",
   "fleet_save_task",

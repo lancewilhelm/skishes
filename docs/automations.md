@@ -169,6 +169,32 @@ saved output and retries the summary instead of the script:
   records missed times in the same way as after downtime (see
   [Restoring](deployment.md#restoring)).
 
+## Check-ins
+
+A check-in is quieter than a scheduled task. When you leave something open in a chat, such as "I'll
+see how it feels and tell you tonight", a Skish can plan to come back to it. A faint line under its
+answer says so, such as **May check in around 9 PM**. Press the line to read what the Skish plans to ask,
+or choose **Don't check in**.
+
+At that time, the Skish reads the conversation again. If there is still something to ask, it writes
+an ordinary message, and you get a notification as for any other reply. If you already answered, it
+says nothing, and the line goes away.
+
+- A conversation waits for one check-in at a time, from 10 minutes to 7 days ahead. A new one replaces it.
+- A check-in never interrupts. It waits until the conversation has been still for 5 minutes, and if
+  you write while it runs, the Skish answers you instead.
+- If you do not reply to a check-in, the Skish does not ask again.
+- During a check-in, the Skish can only read. It cannot run commands, change anything, or ask for approval.
+- If the model fails, Skishes tries again 10 minutes later, up to three attempts, and shows no error in the chat.
+  The host's log has the error. A check-in that is more than 24 hours late, such as
+  after the host was off, does not run.
+- A private Skish's check-in waits until its vault is open.
+- Check-ins work in an agent's feed and threads. Groups, temporary chats, Discord, and Slack have none.
+
+They are on by default. To stop them for one Skish, turn off **Check-ins** under **Tools** in its
+settings, which also drops the ones that it planned. For something that must arrive, such as
+"remind me at 6", ask for a one-time scheduled task.
+
 ## Calling Skishes tools from scripts (`skishes tool`)
 
 Use `skishes tool` to call integrations. Skishes supplies the integration credentials on the

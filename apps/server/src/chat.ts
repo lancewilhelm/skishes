@@ -5,6 +5,7 @@ import type {
   AgentReplyDelivery,
   Attachment,
   CreateGroupRequest,
+  CheckIn,
   GroupSuggestion,
   GroupWorkMark,
   FollowUpMode,
@@ -76,6 +77,31 @@ const TEMPORARY_CHAT_INSTRUCTIONS =
   "This is a temporary chat. Skishes deletes it when the person leaves it, and nothing from it is saved. " +
   "Here you cannot save memory, schedule tasks, message other agents, or start threads or groups. " +
   "If the person asks for one of those, say that it needs a normal chat. Files that you write in your workspace stay there.";
+
+/** A check-in waits until the conversation has been still for this long, so that it never interrupts one. */
+const CHECK_IN_PAUSE_MS = 5 * 60_000;
+const CHECK_IN_MIN_MS = 10 * 60_000;
+const CHECK_IN_MAX_MS = 7 * 24 * 60 * 60_000;
+/** A check-in that the host missed by more than this, such as while it was off, never runs. */
+const CHECK_IN_LATE_MS = 24 * 60 * 60_000;
+const CHECK_IN_RETRY_MS = 10 * 60_000;
+const CHECK_IN_MAX_FAILURES = 3;
+const MAX_CHECK_IN_NOTE = 200;
+
+/** What the agent reads when it comes back to a conversation, in place of a message from the person. */
+function checkInNote({ note, at }: CheckIn): string {
+  return (
+    `[Skishes: this is a check-in that you planned for ${hostTime(at)}, not a message from the person. You planned this: "${note}" ` +
+    "That time has come. Look at what the person wrote after you planned it. If they have not answered it, ask them now: write one short, natural message, " +
+    "as if you just thought of it, and do not mention this note, a schedule, or that you planned it. " +
+    `Only if they already answered it, or wrote something that makes the question pointless or unkind, return exactly ${NO_SCHEDULED_REPORT} as your final answer, and they see nothing.]`
+  );
+}
+
+/** Reminds the agent in the person's next message of a check-in that the conversation waits for. */
+function waitingCheckInNote({ note, at }: CheckIn): string {
+  return `[Skishes: you plan to check in here at ${hostTime(at)}: "${note}" If this message settles it, call check_in with cancel set to true. Otherwise leave it, and do not mention it.]`;
+}
 
 /** The title of every temporary chat. Skishes does not name it after the conversation. */
 export const TEMPORARY_CHAT_TITLE = "Temporary chat";
@@ -245,6 +271,8 @@ const HANDOFF_LENGTH = 40_000;
 const GROUP_RESULT_LENGTH = 10_000;
 
 interface RunningTurn {
+  /** The turn is a check-in, which the person does not see and their own message ends. */
+  checkIn?: boolean;
   controller: AbortController;
   done: Promise<void>;
   /** Start a new session after this turn, because the harness or its settings changed. */
@@ -721,6 +749,88 @@ export class ChatService {
     const updated = this.store.setGroupSuggestion(messageId, answered)!;
     this.bus.publish({ type: "message.suggestion", threadId, messageId, suggestion: answered }, personId);
     return updated;
+  }
+
+  /** Why an agent cannot plan a check-in here, or undefined when it can. Only an answer to the person in a chat of their own can. */
+  checkInProblem(run: Partial<Pick<RunContext, "threadId" | "trigger" | "surfaceThreadId">>): string | undefined {
+    const thread = run.threadId ? this.store.getThread(run.threadId) : null;
+    return run.surfaceThreadId || thread?.memberIds || thread?.temporary || thread?.sharedChannel || (run.trigger && !answersInApp(thread?.source ?? "chat", run.trigger))
+      ? "A check-in can be planned only in an answer to the person, in their own chat with you in the Skishes app."
+      : undefined;
+  }
+
+  /** Plans a check-in with an answer, in place of the one that the conversation waits for. */
+  planCheckIn(threadId: string, messageId: string, { at, note }: Pick<CheckIn, "at" | "note">, now = Date.now()): void {
+    if (at < now + CHECK_IN_MIN_MS || at > now + CHECK_IN_MAX_MS) {
+      throw new ChatError(400, `Choose a time from 10 minutes to 7 days from now. It is ${hostTime(now)} now.`);
+    }
+    if (note.length > MAX_CHECK_IN_NOTE) throw new ChatError(400, `Keep the note under ${MAX_CHECK_IN_NOTE} characters.`);
+    this.dropCheckIn(threadId);
+    this.saveCheckIn(threadId, messageId, { at, note, status: "waiting" });
+  }
+
+  /** Drops the check-in that a conversation waits for. Returns whether there was one. */
+  dropCheckIn(threadId: string): boolean {
+    const planned = this.store.waitingCheckIn(threadId);
+    if (!planned?.checkIn) return false;
+    this.saveCheckIn(threadId, planned.id, { ...planned.checkIn, status: "done" });
+    return true;
+  }
+
+  /** Cancels the check-in under an answer for the person, or brings it back. */
+  setCheckIn(threadId: string, messageId: string, active: boolean, personId = DEFAULT_PERSON_ID): Message {
+    this.visibleThread(threadId, personId);
+    const message = this.store.getMessage(messageId);
+    const checkIn = message?.threadId === threadId ? message.checkIn : undefined;
+    if (!message || !checkIn) throw new ChatError(404, "That message has no check-in.");
+    if (checkIn.status === (active ? "waiting" : "cancelled")) return message;
+    if (checkIn.status === "done" || (active && checkIn.at <= Date.now())) throw new ChatError(409, "That check-in is already over.");
+    const { resolvedAt: _resolvedAt, ...plan } = checkIn;
+    if (active) this.dropCheckIn(threadId);
+    // The agent may be reading the conversation for it right now.
+    else if (this.running.get(threadId)?.checkIn) this.running.get(threadId)!.controller.abort();
+    return this.saveCheckIn(threadId, messageId, active ? { ...plan, status: "waiting" } : { ...plan, status: "cancelled", resolvedAt: Date.now() });
+  }
+
+  private saveCheckIn(threadId: string, messageId: string, checkIn: CheckIn): Message {
+    const updated = this.store.setCheckIn(messageId, checkIn)!;
+    const thread = this.store.getThread(threadId);
+    if (thread) this.bus.publish({ type: "message.check-in", threadId, messageId, checkIn }, thread.personId);
+    return updated;
+  }
+
+  /**
+   * Starts the check-ins that are due. One waits while its conversation is busy, and one in a
+   * private Skish waits until its vault is open. The person sees nothing until the agent writes.
+   */
+  startDueCheckIns(now = Date.now()): void {
+    for (const { id, threadId, checkIn } of this.store.listDueCheckIns(now)) {
+      const thread = this.store.getThread(threadId);
+      if (!thread || !checkIn) continue;
+      if (this.running.has(threadId) || this.compacting.has(threadId) || this.clearingFeeds.has(threadId)) continue;
+      if ((thread.activeAt ?? 0) > now - CHECK_IN_PAUSE_MS) continue;
+      try {
+        if (now - checkIn.at > CHECK_IN_LATE_MS || !this.loadAgent(thread.agentId, thread.personId)?.tools.check_ins) {
+          this.saveCheckIn(threadId, id, { ...checkIn, status: "done" });
+          continue;
+        }
+        this.send(threadId, checkInNote(checkIn), [], { trigger: "check-in", personId: thread.personId, checkIn: { messageId: id, ...checkIn } });
+      } catch (error) {
+        this.checkInFailed(threadId, id);
+        const detail = error instanceof Error ? error.message : String(error);
+        this.logFor(threadId, () => this.log?.record("error", "turn", `Skishes could not start a check-in: ${detail}`, { thread: threadId, person: thread.personId }));
+      }
+    }
+  }
+
+  /** Tries a failed check-in again later, a few times. The person hears nothing about it. */
+  private checkInFailed(threadId: string, messageId: string): void {
+    const checkIn = this.store.getMessage(messageId)?.checkIn;
+    if (checkIn?.status !== "waiting") return;
+    const failures = (checkIn.failures ?? 0) + 1;
+    this.saveCheckIn(threadId, messageId, failures < CHECK_IN_MAX_FAILURES
+      ? { ...checkIn, failures, at: Date.now() + CHECK_IN_RETRY_MS }
+      : { ...checkIn, failures, status: "done" });
   }
 
   /** Looks up an attachment's metadata, its path on disk, and the agent that wrote it or owns its thread. */
@@ -1822,6 +1932,8 @@ export class ChatService {
       ...(workItOut ? { workItOut } : {}),
     };
     this.followUps.set(threadId, [...pending, followUp]);
+    // The person wrote first, so their message is answered instead. The check-in goes on waiting.
+    if (this.running.get(threadId)?.checkIn) this.running.get(threadId)!.controller.abort();
     this.publishFollowUps(threadId, thread.personId);
     this.store.markThreadRead(threadId, followUp.createdAt);
     // The person's message counts as activity when they send it, even while it waits for the answer.
@@ -1971,6 +2083,8 @@ export class ChatService {
       next?: { message: Message; agentId: string; closing?: boolean };
       /** The person's saved message whose answer failed. The turn's text is then Skishes' note, and no message is added. */
       retry?: Message;
+      /** The check-in that this turn is for, and the answer that planned it. The turn's text is Skishes' note, and no message is added. */
+      checkIn?: CheckIn & { messageId: string };
       /** Makes the message a goal that the group works out without the person. */
       work?: { reportThreadId?: string; /** The agent that gives the goal for the person. */ fromAgentId?: string };
       /** The agent that started the thread for the person and wrote this first message. */
@@ -2054,7 +2168,7 @@ export class ChatService {
     if (options.voiceCallId) promptText = `${VOICE_CALL_NOTE}\n\n${promptText}`;
     // The agent hears about the person's new reactions with their next message. Read them before it is saved.
     // A retry saves no message, so it leaves them for the next one.
-    const reactions = shared || options.retry ? [] : this.store.reactionsSinceLastMessage(threadId);
+    const reactions = shared || options.retry || options.checkIn ? [] : this.store.reactionsSinceLastMessage(threadId);
     if (reactions.length) {
       const list = reactions
         .map(({ emoji, text, card }) => {
@@ -2071,9 +2185,16 @@ export class ChatService {
 
     const results = shared ? [] : this.store.groupResultsSinceLastAnswer(threadId);
     // A group that already finished is in the note about its result.
-    const suggestions = shared || options.retry ? [] : this.store.groupSuggestionsSinceLastMessage(threadId)
+    const suggestions = shared || options.retry || options.checkIn ? [] : this.store.groupSuggestionsSinceLastMessage(threadId)
       .filter((suggestion) => !suggestion.threadId || !results.some((result) => result.work?.threadId === suggestion.threadId));
     if (suggestions.length) promptText = `${suggestions.map(groupSuggestionNote).join("\n")}\n\n${promptText}`;
+
+    if (trigger === "chat" && !options.retry && agent.tools.check_ins && !this.checkInProblem({ threadId, trigger })) {
+      const waiting = this.store.waitingCheckIn(threadId)?.checkIn;
+      const cancelled = waiting ? null : this.store.checkInCancelledSinceLastMessage(threadId);
+      if (waiting) promptText = `${waitingCheckInNote(waiting)}\n\n${promptText}`;
+      else if (cancelled) promptText = `[Skishes: the person cancelled the check-in that you planned: "${cancelled.note}" Do not plan it again.]\n\n${promptText}`;
+    }
 
     // Periodic memory reminder every N person messages in a chat thread. In a voice call, the
     // agent would otherwise announce each save aloud, so the call's reminder asks for a quiet one.
@@ -2119,7 +2240,7 @@ export class ChatService {
       copied.push(...cards.flatMap((message) => copiedCard(this.store, message)));
       const newest = cards.slice(-FEED_CARD_LIMIT);
       overflowFeedCards = cards.slice(0, Math.max(0, cards.length - FEED_CARD_LIMIT));
-      promptText = `${feedContext(this.store, agent, thread, newest, overflowFeedCards.length)}\n\n${promptText}`;
+      promptText = `${feedContext(this.store, agent, thread, newest, overflowFeedCards.length, !options.checkIn)}\n\n${promptText}`;
       const shown = new Set(newest.map((card) => card.id));
       const all = history;
       history = (function* () {
@@ -2145,14 +2266,14 @@ export class ChatService {
           ? { by: "mention", callerName: speakerName(this.memberNames(thread), mentionedBy) }
           : { by: "person", together: options.next !== undefined || laterIds.length > 0, messageId: options.next?.message.id });
     }
-    const userMessage = options.next?.message ?? options.retry ?? this.store.addUserMessage(threadId, text, pendingAttachments, {
+    const userMessage = options.next?.message ?? options.retry ?? (options.checkIn && this.store.latestMessage(threadId, "user")) ?? this.store.addUserMessage(threadId, text, pendingAttachments, {
       ...(options.voiceCallId ? { voiceCallId: options.voiceCallId } : {}),
       ...(options.delegation ? { fromAgentId: options.delegation.callerAgentId } : {}),
       ...(options.work?.fromAgentId ? { fromAgentId: options.work.fromAgentId } : {}),
       ...(options.openedBy ? { fromAgentId: options.openedBy } : {}),
       ...(options.work ? { work: { kind: "goal" } } : {}),
     });
-    const askedAt = options.retry ? Date.now() : userMessage.createdAt;
+    const askedAt = options.retry || options.checkIn ? Date.now() : userMessage.createdAt;
     const outsideContent = this.carryOutsideReads(threadId, copied);
 
     // Freeze the agent's memory block on the first turn so instructions stay stable during the thread.
@@ -2226,6 +2347,7 @@ export class ChatService {
       harness: choice.harness,
       model: choice.model,
       voiceCallId: options.voiceCallId,
+      hidden: options.checkIn !== undefined,
       ...(shared ? { fromAgentId: agent.id } : {}),
     });
     if (shared && options.next) {
@@ -2240,7 +2362,8 @@ export class ChatService {
     }
     // Whoever writes in a conversation has read it, whichever app they wrote from.
     if (trigger === "chat") this.store.markThreadRead(threadId, askedAt);
-    const updated = this.store.updateThread(threadId, {
+    // Nothing shows that a check-in runs, because the agent may have nothing to say.
+    const updated = options.checkIn ? thread : this.store.updateThread(threadId, {
       status: "running",
       runningSince: assistantMessage.createdAt,
       settledAt: null,
@@ -2258,7 +2381,7 @@ export class ChatService {
       ...(isFirst && !thread.titleEdited && !thread.temporary && thread.title === "New chat"
         ? { title: excerpt(text || pendingAttachments[0]!.name, TITLE_LENGTH) } : {}),
     })!;
-    if (!thread.reportDraft) {
+    if (!thread.reportDraft && !options.checkIn) {
       if (!options.next && !options.retry) this.bus.publish({ type: "message.created", message: userMessage }, thread.personId);
       this.bus.publish({ type: "message.created", message: assistantMessage }, thread.personId);
       this.bus.publish({ type: "thread.upserted", thread: publicThread(updated) }, thread.personId);
@@ -2292,7 +2415,8 @@ export class ChatService {
       harnessId: choice.harness,
       cwd: agent.workspace,
       ...(agent.locked ? { vaultFiles: new VaultFiles(this.store, { personId: thread.personId, agentId: agent.id }) } : {}),
-      access: agent.access,
+      // A check-in only reads, so it gets no commands and cannot change files.
+      access: options.checkIn ? { ...agent.access, builtInTools: { ...agent.access.builtInTools, shell: false, files: false } } : agent.access,
       instructions: [
         base.text,
         ...(thread.reportDraft ? [SCHEDULED_REPORT_INSTRUCTIONS] : []),
@@ -2313,6 +2437,7 @@ export class ChatService {
       ].join("\n\n"),
       instructionParts: base.parts,
       reportDraft: thread.reportDraft,
+      ...(options.checkIn ? { checkInFrom: options.checkIn.messageId } : {}),
       feed: thread.source === "feed",
       ...(compaction?.enabled ? { compaction } : {}),
       ...(previousContextTokens !== undefined ? { previousContextTokens } : {}),
@@ -2337,6 +2462,8 @@ export class ChatService {
       appNote:
         trigger === "schedule"
           ? (thread.taskId && this.store.getScheduledTask(thread.taskId)?.name) || "Scheduled task"
+          : options.checkIn
+            ? "Check-in"
           : options.delegation
             ? `From ${options.delegation.callerAgentName}`
             : mentionedBy
@@ -2375,7 +2502,7 @@ export class ChatService {
         this.sendNextFollowUp(threadId);
       })
       .catch((error: unknown) => this.logFor(threadId, () => console.error(`The answer in thread ${threadId} failed:`, error)));
-    this.running.set(threadId, { controller, done });
+    this.running.set(threadId, { controller, done, ...(options.checkIn ? { checkIn: true } : {}) });
     // The title model may be another provider, so a private Skish's messages never go to it.
     if (isFirst && !shared && !agent.locked && !thread.reportDraft && !thread.temporary && !thread.titleEdited && wantsModelTitle(thread.source)) {
       const from = options.delegation?.callerAgentName ?? TITLE_INPUT_FROM_PERSON;
@@ -2471,6 +2598,8 @@ export class ChatService {
     instructions: string;
     instructionParts: InstructionParts;
     reportDraft: boolean;
+    /** The answer that planned the check-in that this turn is for. */
+    checkInFrom?: string;
     /** Whether the thread is the agent's feed, which Skishes compacts when its context fills up. */
     feed: boolean;
     compaction?: CompactionSettings;
@@ -2507,9 +2636,11 @@ export class ChatService {
     let lastSave = Date.now();
     let live = { text, activities, reportDraft: input.reportDraft, reacted: false };
     this.live.set(message.id, live);
+    /** Whether the person must not see the answer while it is written. */
+    const held = input.reportDraft || input.checkInFrom !== undefined;
 
     const save = () => {
-      if (input.reportDraft) return;
+      if (held) return;
       this.store.updateMessage(message.id, { text, activities });
       lastSave = Date.now();
     };
@@ -2533,19 +2664,19 @@ export class ChatService {
           if (firstTokenAt === null && event.text.length > 0) firstTokenAt = Date.now();
           text += event.text;
           live.text = text;
-          if (!input.reportDraft) this.bus.publish({ type: "message.delta", threadId, messageId: message.id, text: event.text }, personId);
+          if (!held) this.bus.publish({ type: "message.delta", threadId, messageId: message.id, text: event.text }, personId);
           if (Date.now() - lastSave > SAVE_INTERVAL_MS) save();
           return;
         case "text.set":
           if (firstTokenAt === null && event.text.length > 0) firstTokenAt = Date.now();
           text = event.text;
           live.text = text;
-          if (!input.reportDraft) this.bus.publish({ type: "message.text", threadId, messageId: message.id, text }, personId);
+          if (!held) this.bus.publish({ type: "message.text", threadId, messageId: message.id, text }, personId);
           return;
         case "activity": {
           if (firstActivityAt === null) firstActivityAt = Date.now();
           const activity = mergeActivity(activities, event.activity);
-          if (!input.reportDraft) this.bus.publish({ type: "message.activity", threadId, messageId: message.id, activity }, personId);
+          if (!held) this.bus.publish({ type: "message.activity", threadId, messageId: message.id, activity }, personId);
           save();
           return;
         }
@@ -2731,6 +2862,13 @@ export class ChatService {
         duration: `${meta.durationMs} ms`,
       });
     }
+    if (input.checkInFrom !== undefined) {
+      const ended = input.signal.aborted ? "interrupted" : outcome.status === "completed" ? "complete" : outcome.status;
+      this.finishCheckIn(threadId, input.checkInFrom, message.id, {
+        text: text.trim(), activities, status: ended, error: outcome.status === "failed" ? outcome.error : null, meta, completedAt: now,
+      });
+      return;
+    }
     const finished = this.store.updateMessage(message.id, {
       text: stripMarker || stripAgentQuiet || failedDraft ? "" : text,
       activities: failedDraft ? [] : activities,
@@ -2775,6 +2913,36 @@ export class ChatService {
       }
     }
     this.apps?.snapshot({ id: input.agentId, personId, workspace: input.cwd }, input.appNote);
+  }
+
+  /**
+   * Shows what the agent wrote in a check-in as an ordinary message, or leaves the conversation as
+   * it was when it had nothing to say, failed, or was stopped by the person's own message. A
+   * hidden answer keeps its usage, but not its text.
+   */
+  private finishCheckIn(
+    threadId: string,
+    plannedBy: string,
+    messageId: string,
+    answer: { text: string; activities: Activity[]; status: "complete" | "failed" | "interrupted"; error: string | null; meta: StoredMessageMeta; completedAt: number },
+  ): void {
+    const speaks = answer.status === "complete" && answer.text !== "" && !isMarker(answer.text, NO_SCHEDULED_REPORT);
+    const thread = this.store.db.transaction(() => {
+      this.store.updateMessage(messageId, speaks ? answer : { ...answer, text: "", activities: [] });
+      if (!speaks) return null;
+      this.store.revealMessage(messageId);
+      return this.store.updateThread(threadId, { settledAt: null, activeAt: answer.completedAt, touch: true });
+    })();
+    if (answer.status === "failed") this.checkInFailed(threadId, plannedBy);
+    else if (answer.status === "complete") {
+      const checkIn = this.store.getMessage(plannedBy)?.checkIn;
+      if (checkIn?.status === "waiting") this.saveCheckIn(threadId, plannedBy, { ...checkIn, status: "done" });
+    }
+    if (!thread) return;
+    const message = this.store.getMessage(messageId)!;
+    this.bus.publish({ type: "message.created", message }, thread.personId);
+    this.bus.publish({ type: "message.completed", message }, thread.personId);
+    this.bus.publish({ type: "thread.upserted", thread: publicThread(thread) }, thread.personId);
   }
 }
 
@@ -2972,7 +3140,7 @@ function copiedCard(store: Store, message: Message): Array<{ from: string; text:
   return [{ from: card.threadId, text: [card.prompt, card.reply, posted].filter(Boolean).join("\n") }];
 }
 
-function feedContext(store: Store, agent: Agent, feed: StoredThread, cards: Message[], hidden: number): string {
+function feedContext(store: Store, agent: Agent, feed: StoredThread, cards: Message[], hidden: number, fromPerson: boolean): string {
   const { personId } = feed;
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const when = (time: number) =>
@@ -3026,7 +3194,7 @@ function feedContext(store: Store, agent: Agent, feed: StoredThread, cards: Mess
   if (isMcpToolEnabled("read_thread", agent.tools)) {
     parts.push("Use read_thread to read a thread's messages, and conversation_search to search across threads.");
   }
-  parts.push("[The person's message follows.]");
+  if (fromPerson) parts.push("[The person's message follows.]");
   return parts.join("\n\n");
 }
 

@@ -1101,7 +1101,7 @@ describe("shared channels", () => {
     expect(ctx.app.store.isSharedChannelThread(ctx.app.store.findConversation(id, `channel:${CHANNEL}`)!)).toBe(true);
   });
 
-  test("upgrading to schema 59 marks existing channel threads as shared and leaves direct messages alone", async () => {
+  test("upgrading to schema 60 marks existing channel threads as shared and leaves direct messages alone", async () => {
     const ctx = start();
     const { id } = await shareDiscord(ctx);
     const channelThread = ctx.app.chat.createThread("default", { source: "discord" }, "default");
@@ -1113,7 +1113,7 @@ describe("shared channels", () => {
     const dbPath = ctx.paths.db;
     const db = new Database(dbPath);
     db.run("UPDATE threads SET shared_channel = 0");
-    db.run("PRAGMA user_version = 58");
+    db.run("PRAGMA user_version = 59");
     db.close();
 
     const upgraded = new Store(dbPath);

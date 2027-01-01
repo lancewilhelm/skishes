@@ -1398,6 +1398,15 @@ export const PROMPT_SECTIONS: readonly PromptSection[] = [
     text: "For quiet recurring checks that only wake a model when something changes, attach a workspace script to a scheduled task.",
   },
   {
+    id: "check_ins",
+    label: "Check-ins",
+    tools: ["check_ins"],
+    text:
+      "When the person leaves something open whose outcome you would ask about, such as an interview on Thursday or \"I'll see how it feels and tell you tonight\", call check_in before you answer, for shortly after they would know and never at night. " +
+      "Do it also when they say they will report back: a check-in stays silent once they have. " +
+      "Most messages need none. Use a scheduled task when they ask for a reminder.",
+  },
+  {
     id: "self_profile",
     label: "Own profile",
     tools: ["self_profile"],

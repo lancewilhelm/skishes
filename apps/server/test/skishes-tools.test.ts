@@ -61,6 +61,7 @@ describe("Native Skishes tools", () => {
       "list_scheduled_tasks",
       "save_scheduled_task",
       "delete_scheduled_task",
+      "check_in",
       "skill_view",
       "skill_manage",
       "conversation_search",
@@ -141,6 +142,7 @@ describe("Native Skishes tools", () => {
       conversation_search: true,
       threads: true,
       scheduled_tasks: false,
+      check_ins: true,
       app_records: true,
       request_secret: true,
       ask_questions: true,
@@ -170,6 +172,7 @@ describe("Native Skishes tools", () => {
     expect(toolNames(req)).toEqual([
       "attach_file",
       "react",
+      "check_in",
       "skill_view",
       "skill_manage",
       "conversation_search",
