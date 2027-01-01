@@ -916,7 +916,7 @@ function checkForSecrets(value: unknown, secrets: string[]): string {
 }
 
 /** Checks a decoded file for the same secrets, which its base64 form hides from a check of the text. */
-function checkBytesForSecrets(bytes: Uint8Array, secrets: string[]): void {
+export function checkBytesForSecrets(bytes: Uint8Array, secrets: string[]): void {
   const file = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   // A search of the bytes finds a secret in any kind of file, also next to bytes that are not text.
   const found = secrets.flatMap((secret) => [secret, JSON.stringify(secret).slice(1, -1)])

@@ -2651,7 +2651,8 @@ model with tools. Background scripts cannot call it.
 
 On Linux, Skishes starts Chromium on a virtual display inside bubblewrap with its own process
 and network namespaces; on macOS, Skishes detects Chrome or Chromium and runs it headless under
-a Seatbelt profile. All web traffic goes through Skishes' web proxy, which
+a Seatbelt profile controlled over `--remote-debugging-pipe` (no TCP DevTools port; outbound
+loopback is allowed only to Skishes' proxy port). All web traffic goes through Skishes' web proxy, which
 allows public addresses and the person's explicit local-network grants from `command-access.json`
 (and restarts the browser when those grants change). The browser profile stays in the agent's
 `computer/` folder, which is outside its workspace. It contains browser state. The Skishes

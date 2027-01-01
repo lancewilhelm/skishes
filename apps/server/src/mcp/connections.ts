@@ -14,6 +14,7 @@ import type { EventBus } from "../bus.ts";
 import type { McpOAuthCredentials, SecretStore } from "../secrets.ts";
 import { DEFAULT_PERSON_ID, mcpOutcomeKey, type Store } from "../store.ts";
 import {
+  checkBytesForSecrets,
   MAX_CATALOG_TOOLS,
   McpAuthRequiredError,
   McpClientError,
@@ -667,7 +668,15 @@ export class McpConnections {
       // A server can print or return its own variables. Hide their values from the agent.
       const values = Object.values(env);
       try {
-        return hideSecretsIn(await send({ endpoint: connection.endpoint, sessionKey: sessionKey(personId, connection.id), stdio, ...options }), values);
+        const result = await send({ endpoint: connection.endpoint, sessionKey: sessionKey(personId, connection.id), stdio, ...options });
+        if (result && typeof result === "object" && "attachments" in result && Array.isArray(result.attachments)) {
+          for (const attachment of result.attachments) {
+            if (attachment && typeof attachment === "object" && "bytes" in attachment && attachment.bytes instanceof Uint8Array) {
+              checkBytesForSecrets(attachment.bytes, values);
+            }
+          }
+        }
+        return hideSecretsIn(result, values);
       } catch (error) {
         if (error instanceof Error) error.message = hideSecrets(error.message, values);
         throw error;
