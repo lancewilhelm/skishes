@@ -272,7 +272,7 @@ const SAVE_INTERVAL_MS = 1000;
 export class ChatService {
   private readonly running = new Map<string, RunningTurn>();
   /** Feeds whose summary Skishes is writing now. */
-  private readonly compacting = new Map<string, Promise<Message>>();
+  private readonly compacting = new Map<string, Promise<Message | null>>();
   private readonly clearingFeeds = new Set<string>();
   /** Aborts summaries that are still being written when Skishes shuts down. */
   private readonly closing = new AbortController();
@@ -900,7 +900,8 @@ export class ChatService {
 
   /**
    * Compacts a feed now: Skishes writes a summary, and the next message starts
-   * a new session from it. Resolves with the summary card.
+   * a new session from it. Resolves with the summary card. When the summary fails, the feed
+   * stays as it was.
    */
   async compact(id: string, personId = DEFAULT_PERSON_ID): Promise<Message> {
     const thread = this.visibleThread(id, personId);
@@ -910,11 +911,13 @@ export class ChatService {
     if (!this.compacting.has(id) && this.store.messagesSinceSummary(id).length === 0) {
       throw new ChatError(409, "The feed has no new messages since it last started fresh.");
     }
-    return this.startCompaction(id);
+    const card = await this.startCompaction(id);
+    if (!card) throw new ChatError(502, "Skishes could not summarize the feed, so it stays as it was. Try again later.");
+    return card;
   }
 
-  /** Writes a feed's summary, unless one is being written already. */
-  private startCompaction(threadId: string): Promise<Message> {
+  /** Writes a feed's summary, unless one is being written already. Resolves with null when it fails. */
+  private startCompaction(threadId: string): Promise<Message | null> {
     const current = this.compacting.get(threadId);
     if (current) return current;
     const job = this.writeSummary(threadId).finally(() => this.compacting.delete(threadId));
@@ -925,11 +928,12 @@ export class ChatService {
   /**
    * Summarizes what the feed said since its last summary with the feed's own model, and posts
    * the summary as a card. A long stretch is summarized in parts, oldest first, each part folded
-   * into the summary so far. When a request fails, the card keeps the summary so far, which is
-   * the earlier summary when no part finished. A harness that cannot summarize leaves the card
-   * empty. Either way, the next session also gets the recent messages.
+   * into the summary so far. When a request fails or answers with nothing, Skishes posts no card,
+   * keeps the session, and returns null, so that no context is lost. The next turn that ends over
+   * the budget tries again. A harness that cannot summarize at all leaves the card empty, and the
+   * next session starts from the recent messages.
    */
-  private async writeSummary(threadId: string): Promise<Message> {
+  private async writeSummary(threadId: string): Promise<Message | null> {
     const thread = this.store.getThread(threadId);
     if (!thread) throw new ChatError(404, "That conversation does not exist.");
     // A conversation that several agents share is summarized with its owner's current model.
@@ -953,10 +957,12 @@ export class ChatService {
             input: summaryInput(summary, part),
             signal: AbortSignal.any([this.closing.signal, AbortSignal.timeout(SUMMARY_TIMEOUT_MS)]),
           });
+          if (!summary.trim()) throw new Error("The model returned an empty summary.");
         }
       } catch (error) {
         if (this.closing.signal.aborted) throw error;
         this.logFor(threadId, () => console.error(`Skishes could not summarize thread ${threadId}:`, error));
+        return null;
       }
     }
     // A feed's summary is a feed card. A conversation between agents keeps its own.

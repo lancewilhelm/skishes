@@ -1,6 +1,6 @@
 import type { Activity, Message } from "@skishes/protocol";
 
-/** How long Skishes waits for a summary before it compacts with the recent messages alone. */
+/** How long Skishes waits for a summary before it gives up and leaves the conversation uncompacted. */
 export const SUMMARY_TIMEOUT_MS = 3 * 60_000;
 /** The most characters of conversation that one summary request reads. */
 const SUMMARY_INPUT_LENGTH = 200_000;
@@ -11,8 +11,10 @@ const SUMMARY_INPUT_LENGTH = 200_000;
  */
 export const MAX_SUMMARY_PARTS = 8;
 const MIN_SUMMARY_INPUT_LENGTH = 8_000;
-const TOOL_CALL_ARGS_LIMIT = 400;
-const TOOL_OUTPUT_LIMIT = 1_200;
+const TOOL_CALL_ARGS_LIMIT = 1_600;
+const TOOL_OUTPUT_LIMIT = 4_000;
+/** The share of a long tool output's limit that goes to its start. The rest goes to its end. */
+const TOOL_OUTPUT_HEAD_SHARE = 0.6;
 const ACTIVITY_DETAIL_LIMIT = 300;
 const IMAGE_TOKEN_ESTIMATE = 1_000;
 const DEFAULT_KEEP_TAIL_TOKENS = 16_000;
@@ -48,6 +50,20 @@ function truncateBlock(text: string, limit: number): string {
   const trimmed = text.trim();
   if (trimmed.length <= limit) return trimmed;
   return `${trimmed.slice(0, limit)}… [truncated]`;
+}
+
+/**
+ * Shortens a tool output to `limit` characters from its start and its end, because errors and
+ * final results are often in the last lines. The note about what was left out is extra.
+ */
+function truncateMiddle(text: string, limit: number): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= limit) return trimmed;
+  const headLength = Math.floor(limit * TOOL_OUTPUT_HEAD_SHARE);
+  const head = trimmed.slice(0, headLength);
+  const tail = trimmed.slice(trimmed.length - (limit - headLength));
+  // A cut can split an emoji in two, and some providers refuse a request with half of one.
+  return `${head}\n[... ${trimmed.length - limit} chars omitted ...]\n${tail}`.toWellFormed();
 }
 
 function formatActivities(activities: readonly Activity[] | undefined): string[] {
@@ -290,8 +306,8 @@ export function splitHistoryForCompaction<T>(
 }
 
 /**
- * Formats LoopItem[] history for summarization, keeping condensed tool calls and truncated
- * tool outputs, in parts that each fit one summary request. A part takes up to about half
+ * Formats LoopItem[] history for summarization, keeping condensed tool calls and the start
+ * and end of long tool outputs, in parts that each fit one summary request. A part takes up to about half
  * of the model's context window (four characters a token), so that an overflowing
  * conversation needs only a few requests. Returns null when there is nothing to summarize.
  */
@@ -318,7 +334,7 @@ export function summaryPartsFromLoopItems(
       const args = typeof item.arguments === "string" ? truncateBlock(item.arguments, TOOL_CALL_ARGS_LIMIT) : "{}";
       entries.push(`<tool-call name="${item.name}">${args}</tool-call>`);
     } else if (item.type === "function_call_output" && typeof item.output === "string") {
-      entries.push(`<tool-result>${truncateBlock(item.output, TOOL_OUTPUT_LIMIT)}</tool-result>`);
+      entries.push(`<tool-result>${truncateMiddle(item.output, TOOL_OUTPUT_LIMIT)}</tool-result>`);
     }
   }
   if (entries.length === 0) return null;
