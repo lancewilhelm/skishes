@@ -30,7 +30,8 @@ const SOLO_EVENTS: Record<string, Record<string, unknown>> = {
   "evt-external": { organizer: { email: "boss@example.com" } },
   "evt-omitted": { organizer: { email: "alex@example.com", self: true }, attendeesOmitted: true },
   "evt-no-etag": { etag: undefined },
-  "evt-invited": { attendees: [{ email: "alex@example.com", self: true }] },
+  "evt-no-organizer": { organizer: undefined },
+  "evt-invited": { organizer: undefined, attendees: [{ email: "alex@example.com", self: true }] },
 };
 
 /** A fake Google that grants whatever scopes the test sets, as Google does after consent. */
@@ -123,7 +124,7 @@ function createFakeGoogle() {
       }
       if (method === "DELETE") return new Response(null, { status: 204 });
       const response = Response.json({
-        id: "solo", etag: state.soloEtag, status: "confirmed", summary: "Gym", start: { date: "2026-12-08" }, end: { date: "2026-12-09" }, ...solo,
+        id: "solo", etag: state.soloEtag, status: "confirmed", summary: "Gym", organizer: { email: "alex@example.com", self: true }, start: { date: "2026-12-08" }, end: { date: "2026-12-09" }, ...solo,
       });
       if (method === "GET") state.afterRead();
       return response;
@@ -434,6 +435,8 @@ describe("Google Calendar (slice 7)", () => {
       ["calendar_update_event", { eventId: "evt-omitted", title: "Moved" }],
       ["calendar_delete_event", { eventId: "evt-omitted" }],
       ["calendar_update_event", { eventId: "evt-no-etag", title: "Moved" }],
+      ["calendar_update_event", { eventId: "evt-no-organizer", title: "Moved" }],
+      ["calendar_delete_event", { eventId: "evt-no-organizer" }],
       ["calendar_delete_event", { eventId: "evt-1" }],
       ["calendar_delete_event", { eventId: "evt-solo", notifyAttendees: true }],
     ];

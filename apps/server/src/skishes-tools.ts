@@ -97,7 +97,7 @@ import type { Scheduler } from "./scheduler.ts";
 import type { SecretStore } from "./secrets.ts";
 import { SKILL_FILE, type SkillChange, type SkillChangeInput, type SkillLibrary } from "./skills.ts";
 import { DEFAULT_PERSON_ID, inSharedChannel, mcpOutcomeKey, type Store } from "./store.ts";
-import { McpOutcomeUnknownError, type McpToolOutput } from "./mcp/client.ts";
+import { McpClientError, McpOutcomeUnknownError, type McpToolOutput } from "./mcp/client.ts";
 import { MCP_TOOL_PREFIX, readMcpConnection, readMcpToolNames, type McpConnections } from "./mcp/connections.ts";
 import { approvalFiles, MAX_SERVER_BYTES, readServerFolder } from "./mcp/server-files.ts";
 import { describeStdioServer, validateStdioServer } from "./mcp/stdio.ts";
@@ -2084,6 +2084,7 @@ export class SkishesTools {
     try {
       result = await mcp.invoke(run, prepared, args, {
         onElicit: (request, signal) => this.elicit(run, prepared.connection.name, alias, request, signal),
+        knownUnknownOutcome: earlier?.args ?? null,
       });
       this.deps.store.forgetMcpUnknownOutcome(outcomeKey);
     } catch (error) {
@@ -2120,10 +2121,17 @@ export class SkishesTools {
    */
   private async approveMcpRead(
     run: RunContext, mcp: McpConnections, id: string, toolName: McpReadTool, what: string, details: ApprovalDetailRow[],
-  ): Promise<void> {
+  ): Promise<(() => void) | undefined> {
     const granted = mcp.grantedTools(run, id);
     // Without a granted tool, the read itself fails with the right error and sends nothing.
-    if (!granted[0] || granted.some(({ alwaysAllowed }) => alwaysAllowed)) return;
+    if (!granted[0]) return undefined;
+    if (granted.some(({ alwaysAllowed }) => alwaysAllowed)) {
+      return () => {
+        if (!mcp.grantedTools(run, id).some(({ alwaysAllowed }) => alwaysAllowed)) {
+          throw new McpClientError("This MCP connection now asks for approval before reading.", 403);
+        }
+      };
+    }
     const { connection } = mcp.prepareCall(run, granted[0].tool.alias);
     if (details.reduce((length, { value }) => length + value.length, 0) > MAX_REVIEWED_ARGS) {
       throw new ToolInputError("Send less text so the person can review the MCP request.");
@@ -2142,6 +2150,7 @@ export class SkishesTools {
     if (current && mcp.prepareCall(run, current.tool.alias).connection.revision !== connection.revision) {
       throw new ToolInputError("The MCP connection changed. Ask for a new approval.");
     }
+    return undefined;
   }
 
   /** Lists or reads a connection's resources and prompts. A list sends nothing that the agent wrote, so it opens no card. */
@@ -2160,8 +2169,8 @@ export class SkishesTools {
       }
       case "mcp_read_resource": {
         const uri = requireString(args.uri, "Provide the resource's URI.");
-        await this.approveMcpRead(run, mcp, id, name, "resource", [{ label: "Resource", value: uri }]);
-        const { connection, result } = await mcp.readResource(run, id, uri);
+        const checkAccess = await this.approveMcpRead(run, mcp, id, name, "resource", [{ label: "Resource", value: uri }]);
+        const { connection, result } = await mcp.readResource(run, id, uri, checkAccess);
         return success({ note, output: result.data, ...this.attachMcpFiles(run, result) }, { title: `Read a resource on ${connection.name}` });
       }
       case "mcp_get_prompt": {
@@ -2170,11 +2179,11 @@ export class SkishesTools {
         if (typeof values !== "object" || values === null || Array.isArray(values) || !Object.values(values).every((value) => typeof value === "string")) {
           throw new ToolInputError("Give the prompt's arguments as an object whose values are strings.");
         }
-        await this.approveMcpRead(run, mcp, id, name, "prompt", [
+        const checkAccess = await this.approveMcpRead(run, mcp, id, name, "prompt", [
           { label: "Prompt", value: prompt },
           { label: "Arguments", value: JSON.stringify(values) },
         ]);
-        const { connection, result } = await mcp.getPrompt(run, id, prompt, values as Record<string, string>);
+        const { connection, result } = await mcp.getPrompt(run, id, prompt, values as Record<string, string>, checkAccess);
         return success({ note, output: result.data, ...this.attachMcpFiles(run, result) }, { title: `Read a prompt on ${connection.name}` });
       }
     }
@@ -4523,11 +4532,12 @@ function hasOtherPeople(event: CalendarEvent): boolean {
 }
 
 /**
- * Whether a change to an event can go without a card. It needs an etag too, because without one
- * Skishes cannot tell whether somebody added a guest after it read the event.
+ * Whether a change to an event can go without a card. It needs an etag and positive confirmation
+ * that this calendar organized the event (with no other guests or omitted attendees).
  */
 function isOwnEvent(event: CalendarEvent): boolean {
-  return event.etag !== undefined && !hasOtherPeople(event);
+  const confirmedOwnOrganizer = event.organizerSelf === true || event.attendees.some((guest) => guest.self && guest.organizer);
+  return event.etag !== undefined && confirmedOwnOrganizer && !hasOtherPeople(event);
 }
 
 function scriptBlocked(name: ToolName): string {

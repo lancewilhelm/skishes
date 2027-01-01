@@ -990,6 +990,12 @@ export class Store {
     this.db.transaction(() => {
       const column = this.db.query("SELECT 1 FROM pragma_table_info('threads') WHERE name = 'shared_channel'").get();
       if (!column) this.db.run("ALTER TABLE threads ADD COLUMN shared_channel INTEGER NOT NULL DEFAULT 0");
+      this.db.run(`UPDATE threads SET shared_channel = 1
+        WHERE id IN (
+          SELECT thread_id FROM connection_conversations WHERE conversation_key LIKE 'channel:%' OR conversation_key LIKE 'others:%'
+          UNION
+          SELECT thread_id FROM outside_reads WHERE tool = 'shared_channel'
+        )`);
       this.db.run("PRAGMA user_version = 59");
     })();
   }

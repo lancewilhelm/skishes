@@ -43,6 +43,8 @@ interface InvokeOptions extends McpCallOptions {
   checkAccess?: () => unknown;
   /** How many calls of the tool may wait before this one. Without it, there is no limit. */
   maxWaiting?: number;
+  /** The earlier unknown-outcome args that were disclosed on the approval card (or null if none). */
+  knownUnknownOutcome?: string | null;
 }
 
 type ChatScope = Pick<RunContext, "personId" | "agentId"> & Partial<Pick<RunContext, "threadId" | "trigger">>;
@@ -534,7 +536,7 @@ export class McpConnections {
    * that each one knows whether the one before it got an answer.
    */
   async invoke(run: RunContext, prepared: ReturnType<McpConnections["prepareCall"]>, args: Record<string, unknown>, options: InvokeOptions = {}) {
-    const { checkAccess, maxWaiting, ...callOptions } = options;
+    const { checkAccess, maxWaiting, knownUnknownOutcome, ...callOptions } = options;
     const beforeSend = () => {
       const current = this.prepareCall(run, prepared.tool.alias);
       if (current.tool.fingerprint !== prepared.tool.fingerprint || current.connection.revision !== prepared.connection.revision) {
@@ -545,7 +547,7 @@ export class McpConnections {
     beforeSend();
     const { connection, tool } = prepared;
     const outcomeKey = mcpOutcomeKey(run.personId, run.threadId, tool.alias, run.trigger === "schedule" ? run.taskId : null);
-    const known = this.store.mcpUnknownOutcome(outcomeKey)?.args;
+    const known = knownUnknownOutcome !== undefined ? (knownUnknownOutcome ?? undefined) : this.store.mcpUnknownOutcome(outcomeKey)?.args;
     return this.inTurn(`${run.personId}:${connection.id}:${tool.name}`, { signal: run.signal, maxWaiting }, async () => {
       beforeSend();
       // The person did not know about this when they allowed the call.
@@ -601,25 +603,31 @@ export class McpConnections {
     return this.read(run, connectionId, (target) => this.transport.listResources(target));
   }
 
-  readResource(run: RunContext, connectionId: string, uri: string) {
-    return this.read(run, connectionId, (target) => this.transport.readResource(target, uri));
+  readResource(run: RunContext, connectionId: string, uri: string, checkAccess?: () => void) {
+    return this.read(run, connectionId, (target) => this.transport.readResource(target, uri), checkAccess);
   }
 
   listPrompts(run: RunContext, connectionId: string) {
     return this.read(run, connectionId, (target) => this.transport.listPrompts(target));
   }
 
-  getPrompt(run: RunContext, connectionId: string, name: string, args: Record<string, string>) {
-    return this.read(run, connectionId, (target) => this.transport.getPrompt(target, name, args));
+  getPrompt(run: RunContext, connectionId: string, name: string, args: Record<string, string>, checkAccess?: () => void) {
+    return this.read(run, connectionId, (target) => this.transport.getPrompt(target, name, args), checkAccess);
   }
 
   /** Runs a request that only reads from a connection, and checks the agent's access again before each send. */
-  private async read<T>(run: RunContext, connectionId: string, send: (target: McpConnectionTarget) => Promise<T>): Promise<{ connection: { id: string; name: string }; result: T }> {
+  private async read<T>(
+    run: RunContext,
+    connectionId: string,
+    send: (target: McpConnectionTarget) => Promise<T>,
+    checkAccess?: () => void,
+  ): Promise<{ connection: { id: string; name: string }; result: T }> {
     const allowed = () => {
       this.requireAvailable(run);
       const found = this.allowedTools(run.personId, run.agentId).find(({ connection }) => connection.id === connectionId);
       // The same answer for a connection that does not exist, so that an agent cannot probe for others.
       if (!found) throw new McpClientError("That MCP connection is unavailable to this agent.", 403);
+      checkAccess?.();
       return found.connection;
     };
     const connection = allowed();

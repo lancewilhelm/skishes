@@ -1,4 +1,6 @@
+import { Database } from "bun:sqlite";
 import { withoutAppLinks } from "../src/messaging/reply.ts";
+import { Store } from "../src/store.ts";
 import { describe, expect, spyOn, test } from "bun:test";
 import { SkishesClient, type ConnectionSummary, type ThreadSummary } from "@skishes/protocol";
 import { type App } from "../src/app.ts";
@@ -92,7 +94,7 @@ function start(harness: FakeHarness = new FakeHarness({ delayMs: 30 })) {
   const slack = new FakeSlack({ botToken: SLACK_BOT_TOKEN, appToken: SLACK_APP_TOKEN });
   defer(() => discord.stop());
   defer(() => slack.stop());
-  const { app, client } = startHost({
+  const { app, client, paths } = startHost({
     harnessOverride: "fake",
     harnesses: [harness],
     discordApiBase: discord.apiBase,
@@ -101,7 +103,7 @@ function start(harness: FakeHarness = new FakeHarness({ delayMs: 30 })) {
     scriptRunner: TEST_SCRIPT_RUNNER,
   });
   if (harness instanceof ApprovingHarness) harness.app = app;
-  return { app, client, discord, slack, harness };
+  return { app, client, paths, discord, slack, harness };
 }
 
 async function until<T>(check: () => Promise<T | undefined | null | false> | T | undefined | null | false, timeoutMs = 5000): Promise<T> {
@@ -1097,6 +1099,30 @@ describe("shared channels", () => {
     await finishedDiscordReply(ctx.discord, ctx.discord.sendChannel(CHANNEL, STRANGER, `<@${ctx.discord.botId}> hello`).id);
     expect((await ctx.client.getThread(own.id)).messages).toEqual([]);
     expect(ctx.app.store.isSharedChannelThread(ctx.app.store.findConversation(id, `channel:${CHANNEL}`)!)).toBe(true);
+  });
+
+  test("upgrading to schema 59 marks existing channel threads as shared and leaves direct messages alone", async () => {
+    const ctx = start();
+    const { id } = await shareDiscord(ctx);
+    const channelThread = ctx.app.chat.createThread("default", { source: "discord" }, "default");
+    const dmThread = ctx.app.chat.createThread("default", { source: "discord" }, "default");
+    ctx.app.store.bindConversation(id, `channel:${CHANNEL}`, channelThread.id);
+    ctx.app.store.bindConversation(id, "dm:456", dmThread.id);
+    await ctx.app.stop();
+
+    const dbPath = ctx.paths.db;
+    const db = new Database(dbPath);
+    db.run("UPDATE threads SET shared_channel = 0");
+    db.run("PRAGMA user_version = 58");
+    db.close();
+
+    const upgraded = new Store(dbPath);
+    try {
+      expect(upgraded.isSharedChannelThread(channelThread.id)).toBe(true);
+      expect(upgraded.isSharedChannelThread(dmThread.id)).toBe(false);
+    } finally {
+      upgraded.close();
+    }
   });
 
   test("only the punctuation after the bot's own opening mention is removed", async () => {
