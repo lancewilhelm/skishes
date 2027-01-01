@@ -89,6 +89,20 @@ if (args.includes("describe")) {
   ]) console.log(JSON.stringify({ type: "stream_event", event }));
   process.exit(0);
 }
+if (args.includes("slow-stream") || args.includes("stall")) {
+  // "slow-stream" writes a little at a time for longer than the test's idle timeout. "stall" goes silent after its first words.
+  const send = (event: Record<string, unknown>) => console.log(JSON.stringify({ type: "stream_event", event }));
+  send({ type: "message_start", message: { model: "claude-fixture" } });
+  send({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
+  for (let part = 0; part < 8; part++) {
+    send({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "word " } });
+    await Bun.sleep(args.includes("stall") ? 60_000 : 300);
+  }
+  send({ type: "content_block_stop", index: 0 });
+  send({ type: "message_delta", delta: { stop_reason: "end_turn" } });
+  send({ type: "message_stop" });
+  process.exit(0);
+}
 assert(tools.some((tool: { name: string }) => tool.name === "read_file"));
 if (args.includes("api-error")) {
   // Claude Code reports an API rejection as a synthetic assistant message with an error code.

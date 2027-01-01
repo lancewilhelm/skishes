@@ -87,7 +87,7 @@ export class ApiModelProvider {
       models.unshift({
         info: { id: preferred, name: preferred },
         tools: this.endpoint ? config.tools === true : true,
-        images: !this.endpoint,
+        images: this.endpoint ? config.images === true : true,
         ...(config.contextWindow ? { contextWindow: config.contextWindow } : {}),
       });
     }
@@ -129,7 +129,7 @@ export class ApiModelProvider {
     const architecture = "architecture" in value ? value.architecture : null;
     const routerImages = architecture && typeof architecture === "object" && "input_modalities" in architecture &&
       Array.isArray(architecture.input_modalities) && architecture.input_modalities.includes("image");
-    const images = this.id === "openrouter" ? Boolean(routerImages) : !this.endpoint;
+    const images = this.endpoint ? config.images === true : this.id !== "openrouter" || Boolean(routerImages);
     // The owner's number wins, because a server can report the model's limit and load less than that.
     const contextWindow = config.contextWindow ?? contextWindowOf(value);
     const maxOutputTokens = this.id === "anthropic" ? anthropicMaxOutputTokensOf(value) : undefined;

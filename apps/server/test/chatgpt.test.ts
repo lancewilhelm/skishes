@@ -1561,20 +1561,25 @@ describe("Skishes' agent loop tools", () => {
     expect(titles.slice(0, 3)).toEqual(["Loaded more tools", "Checked own profile", "Updated own profile"]);
   });
 
-  test("strips rejected images from saved and current history on 400/422 and persists healed history in SQLite", async () => {
+  // `accepted` is how many images the provider takes once it starts to reject them.
+  test.each([
+    { name: "removes only the current turn's image when that is enough", accepted: 1, requests: 2, savedImages: 1 },
+    { name: "removes saved images too when the provider still rejects the request", accepted: 0, requests: 3, savedImages: 0 },
+  ])("a rejected image: $name, and the healed history persists in SQLite", async ({ accepted, requests, savedImages }) => {
     const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6X9mioAAAAASUVORK5CYII=";
     let rejectImages = false;
+    const imageCount = (input: unknown) => JSON.stringify(input).split('"type":"input_image"').length - 1;
     const { adapter, store, dir, calls } = setup(
       {
         "/backend-api/codex/responses": (body) => {
-          const hasImage = JSON.stringify(body.input).includes('"type":"input_image"');
-          if (rejectImages && hasImage) {
+          const sent = imageCount(body.input);
+          if (rejectImages && sent > accepted) {
             return Response.json(
               { error: { type: "invalid_request_error", message: "Unsupported image media_type in request." } },
               { status: 422 },
             );
           }
-          return sse(answer(hasImage ? "Saw image." : "Answered without image."));
+          return sse(answer(sent ? "Saw image." : "Answered without image."));
         },
       },
       undefined,
@@ -1600,20 +1605,39 @@ describe("Skishes' agent loop tools", () => {
     await client.sendMessage(thread.id, "Second image.", [secondImage.id]);
     await app.chat.waitForThread(thread.id);
 
-    expect(calls).toHaveLength(3);
-    expect(JSON.stringify(calls[2]!.body.input)).not.toContain('"type":"input_image"');
-    expect(JSON.stringify(calls[2]!.body.input)).toContain("attached image was removed");
+    expect(calls).toHaveLength(1 + requests);
+    expect(calls.slice(1).map((call) => imageCount(call.body.input))).toEqual([2, 1, 0].slice(0, requests));
+    expect(JSON.stringify(calls.at(-1)!.body.input)).toContain("attached image was removed");
 
     const sessionId = app.store.getThread(thread.id)?.sessionId ?? "";
     const persisted = JSON.stringify(store.loopItems(sessionId));
-    expect(persisted).not.toContain("skishes_image");
+    expect(persisted.split("skishes_image").length - 1).toBe(savedImages);
+    expect(persisted.includes(firstImage.id)).toBe(savedImages === 1);
+    expect(persisted).not.toContain(secondImage.id);
     expect(persisted).toContain("First image.");
     expect(persisted).toContain("Saw image.");
     expect(persisted).toContain("Second image.");
 
     await client.sendMessage(thread.id, "Follow up.");
     await app.chat.waitForThread(thread.id);
-    expect(calls).toHaveLength(4);
+    expect(calls).toHaveLength(2 + requests);
+    expect(imageCount(calls.at(-1)!.body.input)).toBe(savedImages);
+  });
+
+  test("a rejected image in saved history goes at once when the current turn has no images", async () => {
+    const { adapter, store, calls } = setup({
+      "/backend-api/codex/responses": (body) => JSON.stringify(body.input).includes('"type":"input_image"')
+        ? Response.json({ error: { type: "invalid_request_error", message: "Unsupported image media_type in request." } }, { status: 400 })
+        : sse(answer("Answered without image.")),
+    });
+    const first = turn();
+    await adapter.runTurn(first.request);
+    const session = first.events.find((event) => event.type === "session")!;
+    const sessionId = session.type === "session" ? session.sessionId : "";
+    store.appendLoopItems(sessionId, [{ type: "message", role: "user", content: [{ type: "input_image", image_url: "data:image/png;base64,AAAA" }] }]);
+    expect(await adapter.runTurn(turn({ sessionId, input: "And now?" }).request)).toMatchObject({ status: "completed" });
+    expect(calls).toHaveLength(3);
+    expect(JSON.stringify(store.loopItems(sessionId))).not.toContain("input_image");
   });
 
   test("strips rejected reasoning items from saved and current history on 400 and persists cleaned history in SQLite", async () => {

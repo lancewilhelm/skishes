@@ -58,6 +58,10 @@ export function claudeModelId(model: string): string {
 
 const MIN_VERSION = "2.1.337";
 const USAGE_TIMEOUT_MS = 15_000;
+/** How long Claude Code may go without any output during an answer. */
+const IDLE_TIMEOUT_MS = 180_000;
+/** The longest that one answer may take, even while Claude Code still writes output. */
+const ANSWER_TIMEOUT_MS = 30 * 60_000;
 /** Claude Code refuses a settings file over 2 MiB. */
 const MAX_SETTINGS_BYTES = 2 * 1024 * 1024;
 /** How much of Claude Code's own error text Skishes shows. */
@@ -76,7 +80,7 @@ export class ClaudeSubscription {
   private probe?: { expires: number; status: Promise<HarnessInfo> };
   private login?: PendingLogin;
 
-  constructor(private readonly command?: string[]) {}
+  constructor(private readonly command?: string[], private readonly idleTimeoutMs = IDLE_TIMEOUT_MS) {}
 
   status(): Promise<HarnessInfo> {
     if (!this.probe || this.probe.expires <= Date.now()) {
@@ -216,12 +220,15 @@ export class ClaudeSubscription {
     const root = mkdtempSync(join(tmpdir(), "skishes-claude-subscription-"));
     const settings = join(root, "settings.json");
     const system = join(root, "system.md");
+    const deadline = new AbortController();
+    const timers: Timer[] = [];
     try {
       // Replay Skishes' history in the request so that Claude receives the original tool calls and results.
       // Keep the CLI's account, endpoint, and authentication intact.
       writeFileSync(settings, requestSettings(input), { mode: 0o600 });
       writeFileSync(system, input.instructions, { mode: 0o600 });
-      const deadline = AbortSignal.timeout(180_000);
+      const idle = setTimeout(() => deadline.abort(), this.idleTimeoutMs);
+      timers.push(idle, setTimeout(() => deadline.abort(), ANSWER_TIMEOUT_MS));
       const proc = Bun.spawn([
         ...(this.command ?? ["claude"]), "-p", "--model", input.model,
         ...(options.effort ? ["--effort", options.effort] : []),
@@ -237,13 +244,13 @@ export class ClaudeSubscription {
         }) + "\n"]),
         stdout: "pipe",
         stderr: "pipe",
-        signal: AbortSignal.any([signal, deadline]),
+        signal: AbortSignal.any([signal, deadline.signal]),
         env: claudeEnvironment(),
       });
       const errors = new Response(proc.stderr).text();
       try {
         const items: LoopItem[] = [];
-        const round = await readAnthropicRound(claudeEvents(proc.stdout, errors), { ...callbacks, item: (item) => items.push(item) });
+        const round = await readAnthropicRound(claudeEvents(onEachChunk(proc.stdout, () => idle.refresh()), errors), { ...callbacks, item: (item) => items.push(item) });
         signal.throwIfAborted();
         const offered = (name: string) => input.tools.some((tool) => tool.name === name) || (input.callable?.includes(name) ?? false);
         if (round.calls.some((call) => !input.allowTools || !offered(call.name))) {
@@ -252,13 +259,14 @@ export class ClaudeSubscription {
         for (const item of items) callbacks.item(item);
         return round;
       } catch (error) {
-        if (deadline.aborted) throw new Error("Claude Code took too long to answer.");
+        if (deadline.signal.aborted) throw new Error("Claude Code took too long to answer.");
         throw error;
       } finally {
         proc.kill("SIGKILL");
         await proc.exited;
       }
     } finally {
+      for (const timer of timers) clearTimeout(timer);
       rmSync(root, { recursive: true, force: true });
     }
   }
@@ -371,7 +379,15 @@ function claudeEnvironment(): Record<string, string | undefined> {
   };
 }
 
-async function* claudeEvents(stdout: ReadableStream<Uint8Array>, errors: Promise<string>): AsyncGenerator<unknown> {
+/** Passes a byte stream through and calls `onChunk` each time that bytes arrive. */
+async function* onEachChunk(stream: ReadableStream<Uint8Array>, onChunk: () => void): AsyncGenerator<Uint8Array> {
+  for await (const chunk of stream) {
+    onChunk();
+    yield chunk;
+  }
+}
+
+async function* claudeEvents(stdout: AsyncIterable<Uint8Array>, errors: Promise<string>): AsyncGenerator<unknown> {
   for await (const line of lines(stdout)) {
     const row: unknown = JSON.parse(line);
     if (!row || typeof row !== "object" || !("type" in row)) continue;
@@ -417,7 +433,7 @@ function claudeErrorText(message: unknown): string {
 }
 
 /** Yields each non-empty, trimmed line of a byte stream. */
-async function* lines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+async function* lines(stream: AsyncIterable<Uint8Array>): AsyncGenerator<string> {
   const decoder = new TextDecoder();
   let buffer = "";
   for await (const chunk of stream) {

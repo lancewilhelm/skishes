@@ -1190,6 +1190,8 @@ export interface ModelProviderConfiguration {
   baseUrl?: string;
   model?: string;
   tools?: boolean;
+  /** Whether an endpoint's models accept images. */
+  images?: boolean;
   /** The context window in tokens that the host owner gave for an endpoint's models. */
   contextWindow?: number;
   /** Fields that Skishes adds to each request to an endpoint, such as `temperature`. */
@@ -1216,6 +1218,8 @@ export interface ConfigureModelProvider {
   baseUrl?: string;
   model?: string;
   tools?: boolean;
+  /** Only for endpoints. Whether the models accept images, which is off unless it is set. */
+  images?: boolean;
   /** Only for endpoints. Null goes back to the window that the server reports. */
   contextWindow?: number | null;
   /** Only for endpoints. Null or an empty object removes the saved parameters. */

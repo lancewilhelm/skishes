@@ -339,7 +339,8 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       const target = await this.target(request.model, request.signal, request.contextWindow);
       const { modelInfo, apiModel } = target;
       const allowTools = apiModel?.tools ?? (this.options.provider?.endpoint ? target.configuration?.tools === true : true);
-      const images = apiModel?.images === false || modelInfo?.input_modalities?.includes("image") === false ? undefined : request.images;
+      const allowImages = apiModel?.images ?? (this.options.provider?.endpoint ? target.configuration?.images === true : true);
+      const images = !allowImages || modelInfo?.input_modalities?.includes("image") === false ? undefined : request.images;
       const imageLimits = this.options.subscription
         ? CLAUDE_SUBSCRIPTION_IMAGE_LIMITS
         : this.options.provider?.id === "anthropic" ? ANTHROPIC_IMAGE_LIMITS : DEFAULT_IMAGE_LIMITS;
@@ -407,7 +408,7 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
       const maxRounds = this.maxRounds;
       let continuations = 0;
       let continuingText = false;
-      const strippedThisTurn = new Set<"strip_images" | "strip_reasoning">();
+      const strippedThisTurn = new Set<"strip_turn_images" | "strip_images" | "strip_reasoning">();
       let overflowCompactions = 0;
       let reactedThisTurn = false;
       let emptyReplies = 0;
@@ -503,10 +504,14 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
             if (!emittedThisAttempt) {
               if ((action === "strip_images" || action === "strip_reasoning") && !strippedThisTurn.has(action)) {
                 const strip = action === "strip_images" ? stripImageReferences : stripReasoningItems;
-                const cleanedSaved = strip(candidateSaved);
                 const cleanedTurn = strip(candidateTurn);
+                // The rejected image is most likely a new one, so the first retry keeps the images of earlier
+                // turns. They go only when that retry is rejected too, or when this turn has no images.
+                const turnOnly = action === "strip_images" && !strippedThisTurn.has("strip_turn_images") && cleanedTurn.removed > 0;
+                const cleanedSaved = turnOnly ? { items: candidateSaved, removed: 0 } : strip(candidateSaved);
                 if (cleanedSaved.removed + cleanedTurn.removed > 0) {
-                  strippedThisTurn.add(action);
+                  // Each stage runs at most once in a turn, so the retries always end.
+                  strippedThisTurn.add(turnOnly ? "strip_turn_images" : action);
                   pendingCleanedHistory = { saved: cleanedSaved.items, turn: cleanedTurn.items };
                   // Stripping images keeps every item in place, so the request keeps its position.
                   if (action === "strip_images") submittedInput = cleanedTurn.items[candidateTurn.indexOf(submittedInput)] ?? submittedInput;

@@ -531,6 +531,7 @@ function EndpointForm({ harness, onDone }: { harness?: HarnessInfo; onDone: () =
   const [apiKey, setApiKey] = useState("");
   const [model, setModel] = useState(configuration?.model ?? "");
   const [tools, setTools] = useState(configuration?.tools ?? false);
+  const [images, setImages] = useState(configuration?.images ?? false);
   const [contextWindow, setContextWindow] = useState(configuration?.contextWindow?.toString() ?? "");
   const [parameters, setParameters] = useState(configuration?.parameters ? JSON.stringify(configuration.parameters, null, 2) : "");
   // Saved advanced settings show at once, so nobody misses that they change the answers.
@@ -544,7 +545,7 @@ function EndpointForm({ harness, onDone }: { harness?: HarnessInfo; onDone: () =
     setError(undefined);
     try {
       const input = {
-        name, baseUrl, model, tools, ...(apiKey ? { apiKey } : {}),
+        name, baseUrl, model, tools, images, ...(apiKey ? { apiKey } : {}),
         contextWindow: readContextWindow(contextWindow), parameters: readParameters(parameters),
       };
       if (harness) await api.configureModelProvider(harness.id, input);
@@ -605,6 +606,9 @@ function EndpointForm({ harness, onDone }: { harness?: HarnessInfo; onDone: () =
       </label>
       <Switch label="Supports tool calls" on={tools} onChange={setTools}>
         <strong>Supports tool calls</strong>
+      </Switch>
+      <Switch label="Supports images" on={images} onChange={setImages}>
+        <strong>Supports images</strong>
       </Switch>
       <details className="access endpoint-advanced" open={advanced}>
         <summary>Advanced</summary>
