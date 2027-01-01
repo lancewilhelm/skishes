@@ -5,6 +5,7 @@ import { ALL_BUILT_IN_TOOLS } from "@skishes/protocol";
 import { AgentShell } from "../src/agent-shell.ts";
 import { resolvePath, runTool, type ToolContext } from "../src/harness/chatgpt/tools.ts";
 import { prepareStdioServer, validateStdioServer } from "../src/mcp/stdio.ts";
+import { hostLimits } from "../src/host-places.ts";
 import { RunScopes } from "../src/run-scope.ts";
 import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 import { testHosts } from "./fixtures/test-app.ts";
@@ -330,11 +331,100 @@ describe.if(CONFINED)("folders that a command could replace with a link", () => 
     const secrets = join(root, "secrets");
     mkdirSync(secrets);
     symlinkSync(secrets, join(root, "server"));
-    const input = { runner: TEST_SCRIPT_RUNNER, access: undefined, scopes: RunScopes.forProcess(), config: { command: "cat", args: [], env: {} } };
+    const input = { runner: TEST_SCRIPT_RUNNER, access: undefined, scopes: RunScopes.forProcess(), skishesHome: root, config: { command: "cat", args: [], env: {} } };
     await expect(prepareStdioServer({ ...input, folder: join(root, "server") })).rejects.toThrow("must be a folder, not a link");
     for (const name of ["LD_PRELOAD", "ld_audit", "DYLD_INSERT_LIBRARIES", "GLIBC_TUNABLES", "GCONV_PATH"]) {
       expect(() => validateStdioServer({ command: "cat", env: [{ name, value: "/x" }] })).toThrow("outside the sandbox");
       await expect(prepareStdioServer({ ...input, folder: join(root, "other"), config: { command: "cat", args: [], env: { [name]: "/x" } } })).rejects.toThrow("outside the sandbox");
     }
+  });
+});
+
+describe("where commands find programs", () => {
+  const options = { timeoutMs: 5_000, signal: new AbortController().signal };
+
+  function tool(folder: string, name: string): string {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, name), `#!/bin/sh\necho "ran ${name}"\n`, { mode: 0o755 });
+    return folder;
+  }
+
+  async function withHostPath<T>(path: string, action: () => Promise<T>): Promise<T> {
+    const before = process.env.PATH;
+    process.env.PATH = path;
+    try {
+      return await action();
+    } finally {
+      if (before === undefined) delete process.env.PATH;
+      else process.env.PATH = before;
+    }
+  }
+
+  test("a host command runs programs from extra folders, and from the host's PATH only when that is on", async () => {
+    const { root, workspace, home } = makeFolders();
+    const extra = tool(join(root, "extra"), "extra-tool");
+    const inherited = tool(join(root, "inherited"), "inherited-tool");
+    const missing = join(root, "missing");
+    const hostPath = ["", "relative", missing, "/usr/bin", extra, inherited, inherited].join(":");
+    const run = async (command: string, inheritHostPath: boolean) => {
+      const shell = new AgentShell(
+        TEST_SCRIPT_RUNNER, { workspace, home, writable: [], network: true, hostCommands: true },
+        { lan: [], extraPaths: [missing, extra], inheritHostPath },
+      );
+      try {
+        return await withHostPath(hostPath, () => shell.run(command, options));
+      } finally {
+        shell.close();
+      }
+    };
+    expect(await run("extra-tool", false)).toMatchObject({ exitCode: 0, output: "ran extra-tool\n" });
+    expect((await run("inherited-tool", false)).exitCode).toBe(127);
+    expect(await run("inherited-tool", true)).toMatchObject({ exitCode: 0, output: "ran inherited-tool\n" });
+
+    const folders = (await run('printf %s "$PATH"', true)).output.split(":");
+    expect(folders.slice(0, 2)).toEqual([join(home, ".local/bin"), extra]);
+    expect(folders.at(-1)).toBe(inherited);
+    expect(new Set(folders).size).toBe(folders.length);
+    expect(folders.every((folder) => folder.startsWith("/"))).toBe(true);
+    expect(folders).not.toContain(missing);
+    expect((await run('printf %s "$HOME"', true)).output).toBe(home);
+  });
+
+  test.if(CONFINED)("a sandboxed command keeps its own PATH", async () => {
+    const { root, workspace, home } = makeFolders();
+    const extra = tool(join(root, "extra"), "extra-tool");
+    const path = async (access?: { lan: string[]; extraPaths: string[]; inheritHostPath: boolean }) => {
+      const shell = new AgentShell(TEST_SCRIPT_RUNNER, { workspace, home, writable: [], network: false }, access);
+      try {
+        return (await withHostPath(`/usr/bin:${extra}`, () => shell.run('printf %s "$PATH"', options))).output;
+      } finally {
+        shell.close();
+      }
+    };
+    const plain = await path();
+    expect(plain).toStartWith(`${home}/.local/bin:`);
+    expect(await path({ lan: [], extraPaths: [extra], inheritHostPath: true })).toBe(plain);
+  });
+
+  test.if(CONFINED)("a limited host command runs installed tools, and an extra folder does not open a private place", async () => {
+    const { root, workspace, home } = makeFolders();
+    const user = join(root, "user");
+    const skishes = join(root, "skishes");
+    mkdirSync(skishes);
+    const installed = tool(join(user, ".cargo/bin"), "cargo-tool");
+    const hidden = tool(join(user, ".private/bin"), "private-tool");
+    const shell = new AgentShell(
+      TEST_SCRIPT_RUNNER, { workspace, home, writable: [], network: true, hostCommands: true, hostLimited: true },
+      { lan: [], extraPaths: [hidden, installed] }, undefined, new RunScopes(join(skishes, "runs")),
+      (folders) => hostLimits({
+        grant: { source: "owner", grantedAt: null, level: "ask", protectSkishes: true, allowed: [] },
+        allowed: [], folders, skishesHome: skishes, userHome: user,
+      }),
+    );
+    defer(() => shell.close());
+    expect(await shell.run("cargo-tool", options)).toMatchObject({ exitCode: 0, output: "ran cargo-tool\n" });
+    const refused = await shell.run("private-tool", options);
+    expect(refused.exitCode).not.toBe(0);
+    expect(refused.output).not.toContain("ran private-tool");
   });
 });

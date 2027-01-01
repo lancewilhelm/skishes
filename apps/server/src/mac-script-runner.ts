@@ -168,6 +168,7 @@ export function macHostCommand(command: string, options: { network: boolean; lim
       policy += `(deny file-write* (regex ${JSON.stringify(`^${home}/\\.`)}))\n`;
     }
     // The last matching rule wins, so each open folder comes after the blocked one around it.
+    // A read-only one gets no write rule, so the blocked one's rule still stops every change.
     const rules = [
       ...limits.blocked.map((path) => ({ path, open: null })),
       ...limits.open.map((item) => ({ path: item.path, open: item })),

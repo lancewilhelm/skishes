@@ -1,7 +1,7 @@
 import { closeSync, constants, mkdirSync, openSync, realpathSync, rmSync, writeSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { startCommandProxy, type CommandAccess } from "./command-proxy.ts";
-import type { HostLimits } from "./host-places.ts";
+import { isFolder, type HostLimits } from "./host-places.ts";
 import { makeHostTemp } from "./host-temp.ts";
 import { bubblewrapHostCommand, bubblewrapShellCommand, LINUX_SCRIPT_PATH } from "./linux-script-runner.ts";
 import { MAC_SCRIPT_PATH, macHostCommand, macShellCommand } from "./mac-script-runner.ts";
@@ -137,7 +137,7 @@ export class AgentShell {
         ...setting.env,
         HOME: paths.home,
         TMPDIR: setting.tmp,
-        PATH: [`${paths.home}/.local/bin`, ...(mac ? ["/opt/homebrew/bin", "/usr/local/bin", ...MAC_SCRIPT_PATH] : LINUX_SCRIPT_PATH), "/usr/sbin", "/sbin"].join(":"),
+        PATH: this.searchPath(paths, mac),
         LANG: "en_US.UTF-8",
         TERM: "dumb",
         PAGER: "cat",
@@ -180,6 +180,22 @@ export class AgentShell {
       clearTimeout(timer);
       options.signal.removeEventListener("abort", stop);
     }
+  }
+
+  /**
+   * The folders where a command looks for programs. Host commands also get the folders in the
+   * person's command-access.json. Being on `PATH` opens nothing: a limited command passes over a
+   * folder that its limits block.
+   */
+  private searchPath(paths: ShellPaths, mac: boolean): string {
+    const own = `${paths.home}/.local/bin`;
+    const system = [...(mac ? ["/opt/homebrew/bin", "/usr/local/bin", ...MAC_SCRIPT_PATH] : LINUX_SCRIPT_PATH), "/usr/sbin", "/sbin"];
+    if (!paths.hostCommands) return [own, ...system].join(":");
+    const extra = (this.access?.extraPaths ?? []).filter(isFolder);
+    const inherited = this.access?.inheritHostPath
+      ? (process.env.PATH ?? "").split(":").filter((path) => isAbsolute(path) && isFolder(path))
+      : [];
+    return [...new Set([own, ...extra, ...system, ...inherited])].join(":");
   }
 
   /** Deletes the turn's temporary folder. */

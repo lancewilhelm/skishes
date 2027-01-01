@@ -136,6 +136,9 @@ export function McpConnectionSettings({ isOwner }: { isOwner: boolean }) {
                 {connection.transport === "stdio" && " · Runs as a command"}
                 {connection.envNames.length > 0 && ` · Environment: ${connection.envNames.join(", ")}`}
               </p>
+              {connection.readableFolders.length > 0 && (
+                <p className="field-note mcp-wrap">Can read, but not change: {connection.readableFolders.join(", ")}</p>
+              )}
               {connection.errorOutput && (
                 <details className="integration-guide">
                   <summary>Error output</summary>
@@ -187,6 +190,7 @@ export function McpConnectionSettings({ isOwner }: { isOwner: boolean }) {
 
       {canConnect && (adding ? (
         <McpConnectionForm
+          isOwner={isOwner}
           localAllowed={settings.localAllowed}
           commandsAllowed={settings.commandsAllowed}
           busy={busy}
@@ -206,7 +210,8 @@ export function McpConnectionSettings({ isOwner }: { isOwner: boolean }) {
   );
 }
 
-function McpConnectionForm({ localAllowed, commandsAllowed, busy, setBusy, setError, connections, onDone }: {
+function McpConnectionForm({ isOwner, localAllowed, commandsAllowed, busy, setBusy, setError, connections, onDone }: {
+  isOwner: boolean;
   localAllowed: boolean;
   commandsAllowed: boolean;
   busy: boolean;
@@ -226,6 +231,7 @@ function McpConnectionForm({ localAllowed, commandsAllowed, busy, setBusy, setEr
   const [headers, setHeaders] = useState<Pair[]>([]);
   const [command, setCommand] = useState("");
   const [args, setArgs] = useState("");
+  const [folders, setFolders] = useState("");
   const [env, setEnv] = useState<Pair[]>([]);
   const byCommand = commandsAllowed && mode === "command";
   const ready = name.trim() !== "" && (byCommand ? command.trim() !== "" : endpoint.trim() !== "");
@@ -241,14 +247,16 @@ function McpConnectionForm({ localAllowed, commandsAllowed, busy, setBusy, setEr
     if (busy || !ready) return;
     setBusy(true);
     setError(null);
+    const readableFolders = isOwner ? lines(folders) : [];
     try {
       const result = await connectMcp(byCommand ? {
         name: name.trim(),
         endpoint: "",
         command: {
           command: command.trim(),
-          args: args.split("\n").map((arg) => arg.trim()).filter(Boolean),
+          args: lines(args),
           env: filled(env),
+          ...(readableFolders.length ? { readableFolders } : {}),
         },
       } : {
         name: name.trim(),
@@ -326,6 +334,24 @@ function McpConnectionForm({ localAllowed, commandsAllowed, busy, setBusy, setEr
               onChange={(event) => setArgs(event.target.value)}
             />
           </label>
+          {isOwner && (
+            <>
+              <label className="secret-field">
+                <span className="secret-field-label">Readable folders (optional, one absolute path per line)</span>
+                <textarea
+                  rows={2}
+                  value={folders}
+                  placeholder="~/Documents/notes"
+                  aria-describedby="mcp-folders-note"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  disabled={busy}
+                  onChange={(event) => setFolders(event.target.value)}
+                />
+              </label>
+              <p id="mcp-folders-note" className="field-note">The server can read everything in these folders, but not change it.</p>
+            </>
+          )}
           <PairRows
             pairs={env}
             setPairs={setEnv}
@@ -406,6 +432,10 @@ function McpConnectionForm({ localAllowed, commandsAllowed, busy, setBusy, setEr
       </div>
     </form>
   );
+}
+
+function lines(text: string): string[] {
+  return text.split("\n").map((line) => line.trim()).filter(Boolean);
 }
 
 type Pair = { name: string; value: string };

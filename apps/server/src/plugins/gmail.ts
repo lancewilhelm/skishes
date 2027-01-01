@@ -200,23 +200,10 @@ export class Gmail {
     to: string;
     subject: string;
   }> {
-    const { raw, threadId } = await this.buildRawEmail(input, personId);
-    const data = await this.gmailJson<{
+    const { data, threadId } = await this.postEmail<{
       id?: string;
       message?: { id?: string; threadId?: string };
-    }>(
-      "/drafts",
-      {
-        method: "POST",
-        body: JSON.stringify({
-          message: {
-            raw,
-            ...(threadId ? { threadId } : {}),
-          },
-        }),
-      },
-      personId,
-    );
+    }>("/drafts", input, personId);
     return {
       draftId: String(data.id ?? ""),
       messageId: data.message?.id ?? null,
@@ -235,16 +222,9 @@ export class Gmail {
     to: string;
     subject: string;
   }> {
-    const { raw, threadId } = await this.buildRawEmail(input, personId);
-    const data = await this.gmailJson<{ id?: string; threadId?: string }>(
+    const { data, threadId } = await this.postEmail<{ id?: string; threadId?: string }>(
       "/messages/send",
-      {
-        method: "POST",
-        body: JSON.stringify({
-          raw,
-          ...(threadId ? { threadId } : {}),
-        }),
-      },
+      input,
       personId,
     );
     return {
@@ -297,10 +277,37 @@ export class Gmail {
     return parseMessageSummary(raw);
   }
 
-  private async buildRawEmail(
+  /**
+   * Posts a new email. One with attachments goes to the upload endpoint as it is, because Gmail
+   * refuses a large JSON request.
+   */
+  private async postEmail<T>(
+    path: "/drafts" | "/messages/send",
     input: GmailComposeInput,
     personId: string,
-  ): Promise<{ raw: string; threadId?: string }> {
+  ): Promise<{ data: T; threadId?: string }> {
+    const { mime, threadId } = await this.buildEmail(input, personId);
+    const thread = threadId ? { threadId } : {};
+    // A draft wraps its message, and a sent email is the message itself.
+    const resource = (message: object) => JSON.stringify(path === "/drafts" ? { message } : message);
+    const data = input.attachments?.length
+      ? await this.account.fetchGmailUploadJson<T>(
+          `${path}?uploadType=multipart`,
+          { method: "POST", ...relatedParts(resource(thread), mime) },
+          personId,
+        )
+      : await this.gmailJson<T>(
+          path,
+          { method: "POST", body: resource({ raw: mime.toString("base64url"), ...thread }) },
+          personId,
+        );
+    return { data, ...thread };
+  }
+
+  private async buildEmail(
+    input: GmailComposeInput,
+    personId: string,
+  ): Promise<{ mime: Buffer; threadId?: string }> {
     const to = sanitizeHeaderValue(input.to);
     if (!to) throw new ChatError(400, "Provide a recipient email address in to.");
     const subject = sanitizeHeaderValue(input.subject);
@@ -337,8 +344,7 @@ export class Gmail {
       lines.push(body);
     }
 
-    const raw = Buffer.from(lines.join("\r\n"), "utf8").toString("base64url");
-    return { raw, ...(threadId ? { threadId } : {}) };
+    return { mime: Buffer.from(lines.join("\r\n"), "utf8"), ...(threadId ? { threadId } : {}) };
   }
 
   private gmailJson<T = Record<string, unknown>>(
@@ -396,6 +402,25 @@ function mixedParts(body: string, attachments: readonly EmailAttachment[]): stri
   }
   lines.push(`--${boundary}--`, "");
   return lines;
+}
+
+/** The body of a multipart upload: the JSON metadata, then the email itself. */
+function relatedParts(metadata: string, mime: Buffer): { headers: Record<string, string>; body: Buffer<ArrayBuffer> } {
+  const boundary = `skishes_upload_${crypto.randomUUID()}`;
+  const head = [
+    `--${boundary}`,
+    "Content-Type: application/json; charset=UTF-8",
+    "",
+    metadata,
+    `--${boundary}`,
+    "Content-Type: message/rfc822",
+    "",
+    "",
+  ].join("\r\n");
+  return {
+    headers: { "content-type": `multipart/related; boundary="${boundary}"` },
+    body: Buffer.concat([Buffer.from(head), mime, Buffer.from(`\r\n--${boundary}--\r\n`)]),
+  };
 }
 
 /** A plain type/subtype. The mail standard does not allow base64 for message and multipart types. */

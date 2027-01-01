@@ -58,6 +58,7 @@ import {
   type UpdateSettingsPatch,
   type UpdateThreadRequest,
   defaultModelChoice,
+  describePlace,
 } from "@skishes/protocol";
 import { requestHeader } from "./legacy.ts";
 import { closeSync, createReadStream, fstatSync, readSync } from "node:fs";
@@ -614,7 +615,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
               ? `The host owner moved ${agent.name}'s commands (${person.name}) back into the sandbox. It applies from the agent's next answer.`
               : `The host owner changed ${agent.name}'s host access (${person.name}). ` +
                 (next.level === "ask"
-                  ? `Its commands run on the host and ask before they open private places${next.allowed.length ? `, except ${next.allowed.join(", ")}` : ""}.`
+                  ? `Its commands run on the host and ask before they open private places${next.allowed.length ? `, except ${next.allowed.map(describePlace).join(", ")}` : ""}.`
                   : `Its commands run on the host with everything that the host user can reach${next.protectSkishes ? ", except Skishes' own data" : ", including Skishes' own data"}.`) +
                 " It applies from the agent's next answer.",
           );
@@ -648,7 +649,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const before = options.hostPlaces.list();
         options.hostPlaces.save(before.filter((place) => allowed.includes(place)));
         const removed = before.filter((place) => !allowed.includes(place));
-        if (removed.length) options.log.record("info", "host", `The host owner stopped allowing ${removed.join(", ")} for all Skishes.`);
+        if (removed.length) options.log.record("info", "host", `The host owner stopped allowing ${removed.map(describePlace).join(", ")} for all Skishes.`);
         return json({ allowed: options.hostPlaces.list() });
       }),
     },
@@ -1293,15 +1294,21 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const clientSecret = typeof body.oauthClientSecret === "string" ? body.oauthClientSecret.trim() : "";
         if (clientId.length > 512 || clientSecret.length > 2048) throw new McpClientError("The OAuth client ID or secret is too long.", 400);
         if (clientSecret && !clientId) throw new McpClientError("Enter the OAuth client ID that goes with the secret.", 400);
+        const command = body.command && typeof body.command === "object"
+          ? body.command as { command: unknown; args?: unknown; env?: unknown; readableFolders?: unknown }
+          : null;
+        // A folder grant opens the host user's files, which belong to the owner, as with an agent's folders in agent.json.
+        const folders = command?.readableFolders;
+        if (folders !== undefined && !(Array.isArray(folders) && folders.length === 0) && ctx.person.role !== "owner") {
+          throw new AuthError(403, "Only the host owner can give a command server readable folders.");
+        }
         const result = await options.mcpConnections.connect(ctx.person.id, {
           name: body.name,
           endpoint: body.endpoint,
           token: body.token as string | undefined,
           ...(body.headers ? { headers: body.headers as Array<{ name: unknown; value: unknown }> } : {}),
-          // Only an approved mcp_add_server installs files, so Settings passes the command alone.
-          ...(body.command && typeof body.command === "object"
-            ? { command: (({ command, args, env }) => ({ command, args, env }))(body.command as { command: unknown; args?: unknown; env?: unknown }) }
-            : {}),
+          // Only an approved mcp_add_server installs files, so Settings never passes any.
+          ...(command ? { command: { command: command.command, args: command.args, env: command.env, readableFolders: folders } } : {}),
           ...(clientId ? { oauthClient: { clientId, ...(clientSecret ? { clientSecret } : {}) } } : {}),
         }, { signal: req.signal, origin: requestOrigin(req) });
         return json(result, result.status === "connected" ? 201 : 200);

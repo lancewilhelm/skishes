@@ -21,6 +21,8 @@ export interface McpConnectionSummary {
   transport: "http" | "sse" | "stdio";
   /** A command server's environment variable names. Their values stay secret. */
   envNames: string[];
+  /** The real paths of the folders outside its own that a command server may read, and not change. */
+  readableFolders: string[];
   /** The end of a command server's error output since Skishes started it, for troubleshooting. */
   errorOutput?: string;
   tools: McpToolSummary[];
@@ -52,7 +54,13 @@ export interface ConnectMcpInput {
   /** Up to eight custom headers, such as `X-API-Key`. */
   headers?: Array<{ name: string; value: string }>;
   /** A server that runs as a command on the host. Its `endpoint` is ignored. */
-  command?: { command: string; args: string[]; env: Array<{ name: string; value: string }> };
+  command?: {
+    command: string;
+    args: string[];
+    env: Array<{ name: string; value: string }>;
+    /** Up to 20 absolute paths of folders that the server may read. Only the host owner can set them. */
+    readableFolders?: string[];
+  };
   /** An OAuth client that the person registered with the server, for servers without dynamic registration. */
   oauthClientId?: string;
   oauthClientSecret?: string;

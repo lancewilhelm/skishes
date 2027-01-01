@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
-import type { HostAccessGrant } from "@skishes/protocol";
+import { describePlace, readOnlyPlace, type HostAccessGrant } from "@skishes/protocol";
 import { hostTempRoot } from "./host-temp.ts";
 
 /**
@@ -13,7 +13,7 @@ export interface HostLimits {
   blocked: string[];
   /** Real paths that commands can read but not change, such as installed tools. */
   readOnly: string[];
-  /** Real paths inside a blocked one that stay reachable. */
+  /** Real paths that stay reachable, although they are inside a blocked one or are one themselves. */
   open: Array<{ path: string; write: boolean }>;
   /**
    * The host user's home folder, where commands may not make hidden files, such as a missing
@@ -25,7 +25,7 @@ export interface HostLimits {
   keychain: boolean;
   /** macOS only: stops commands from opening or controlling other apps, which run without these limits. */
   apps: boolean;
-  /** The private places that the host owner already opened. */
+  /** The private places that the host owner already opened, in words. */
   approved: string[];
 }
 
@@ -135,9 +135,9 @@ export function hostLimits(input: {
   const userHome = real(input.userHome ?? homedir()) ?? homedir();
   const skishes = real(input.skishesHome) ?? input.skishesHome;
   const allowed = new Set([...(input.grant.allowed ?? []), ...input.allowed]);
-  const allowedPaths = [...allowed]
-    // An approval saves the real path. One that leads elsewhere now was replaced by a link.
-    .filter((place) => place.startsWith("/") && real(place) === place);
+  // An approval saves the real path. One that leads elsewhere now was replaced by a link.
+  // An approval never opens Skishes' own data.
+  const usable = (path: string) => path.startsWith("/") && real(path) === path && !within(path, skishes) && !within(skishes, path);
   const open: HostLimits["open"] = [
     ...input.folders.readable.map((path) => ({ path, write: false })),
     ...input.folders.writable.map((path) => ({ path, write: true })),
@@ -148,8 +148,13 @@ export function hostLimits(input: {
     blocked = privatePlaces(userHome, platform);
     readOnly = TOOL_FOLDERS.flatMap((name) => real(join(userHome, name)) ?? []);
     open.push(...readOnly.map((path) => ({ path, write: false })));
-    // An approval never opens Skishes' own data.
-    open.push(...allowedPaths.filter((path) => !within(path, skishes) && !within(skishes, path)).map((path) => ({ path, write: true })));
+    open.push(...[...allowed].filter(usable).map((path) => ({ path, write: true })));
+    // A read-only approval takes nothing away from a writable folder around it. Its place stays in
+    // `blocked`, which keeps it from being changed.
+    const viewed = [...allowed].flatMap((place) => readOnlyPlace(place) ?? [])
+      .filter((path) => usable(path) && !open.some((item) => item.write && within(path, item.path)) && blocked.some((place) => within(path, place)));
+    open.push(...viewed.map((path) => ({ path, write: false })));
+    blocked = blocked.filter((path) => !viewed.some((place) => path !== place && within(path, place)));
     if (!allowed.has(platform === "linux" ? "services" : "apps")) blocked.push(...sockets(platform));
   }
   // The temporary folders of other answers and scripts, which hold their files and tool tokens.
@@ -168,18 +173,43 @@ export function hostLimits(input: {
     open: open.filter((item) => blocked.some((path) => within(item.path, path)) || (item.write && home !== null && item.path.startsWith(join(home, ".")))),
     keychain: asks && platform === "darwin" && !allowed.has("keychain"),
     apps: asks && platform === "darwin" && !allowed.has("apps"),
-    approved: asks ? [...allowed] : [],
+    approved: asks ? [...allowed].map(describePlace) : [],
   };
+}
+
+/** What an agent wants to do in a private place. */
+export type PlaceMode = "read-only" | "writable";
+
+/** Whether commands can already use `path` in this way. The innermost rule decides, as in the sandbox. */
+function isOpen(path: string, mode: PlaceMode, limits: HostLimits): boolean {
+  const depth = (paths: string[]) => Math.max(-1, ...paths.filter((place) => within(path, place)).map((place) => place.length));
+  const open = limits.open.filter((item) => item.write || mode === "read-only").map((item) => item.path);
+  const blocked = depth(limits.blocked);
+  return blocked === -1 || depth(open) >= blocked;
+}
+
+/** The list of allowed places with `added` in it, without the read-only places that a writable one now covers. */
+export function addPlaces(saved: readonly string[], added: readonly string[]): string[] {
+  const kept = saved.filter((place) => {
+    const path = readOnlyPlace(place);
+    return path === null || !added.some((other) => other.startsWith("/") && within(path, other));
+  });
+  return [...new Set([...kept, ...added])];
 }
 
 /** One place that an agent asks for, checked and in words for the approval card. */
 export type RequestedPlace = { place: string; description: string } | { place: string; problem: string };
 
 /** Checks a place that an agent wants to open. `place` in the result is what an approval saves. */
-export function describeRequestedPlace(raw: string, limits: HostLimits, skishesHome: string, options: { userHome?: string; platform?: string } = {}): RequestedPlace {
+export function describeRequestedPlace(raw: string, limits: HostLimits, skishesHome: string, options: { userHome?: string; platform?: string; mode?: PlaceMode } = {}): RequestedPlace {
+  const mode = options.mode ?? "writable";
   const platform = options.platform ?? process.platform;
   const input = raw.trim();
-  if ((namedPlaces(platform) as string[]).includes(input)) return { place: input, description: NAMED_PLACES[input as NamedPlace] };
+  if ((namedPlaces(platform) as string[]).includes(input)) {
+    return mode === "read-only"
+      ? { place: input, problem: 'It cannot be opened read-only. Ask with mode "writable" if the request needs it.' }
+      : { place: input, description: NAMED_PLACES[input as NamedPlace] };
+  }
   const userHome = real(options.userHome ?? homedir()) ?? homedir();
   // In an agent's commands, ~ is its own home folder, so this only accepts the full path.
   if (!input.startsWith("/")) return { place: input, problem: `Use a full path, such as ${join(userHome, ".config/gh")}, or one of: ${namedPlaces(platform).join(", ")}.` };
@@ -187,12 +217,16 @@ export function describeRequestedPlace(raw: string, limits: HostLimits, skishesH
   if (!path) return { place: input, problem: "It does not exist. Ask the person to make it if you need it." };
   const skishes = real(skishesHome) ?? skishesHome;
   if (within(path, skishes)) return { place: path, problem: "It holds Skishes' own data, which commands can never open." };
-  if (!limits.blocked.some((blocked) => within(path, blocked))) {
-    return { place: path, problem: limits.blocked.some((blocked) => within(blocked, path))
+  if (isOpen(path, mode, limits)) {
+    return { place: path, problem: !limits.blocked.some((blocked) => within(path, blocked)) && limits.blocked.some((blocked) => within(blocked, path))
       ? "It is too broad. Ask for the exact folder or file inside it."
       : "It is not blocked, so you need no approval for it." };
   }
   if (within(skishes, path)) return { place: path, problem: "Skishes' own data is inside it. Ask for something narrower." };
+  // A program behind a socket takes requests through it even when the socket's folder is read-only.
+  if (mode === "read-only" && (statSync(path).isSocket() || sockets(platform).some((socket) => within(path, socket) || within(socket, path)))) {
+    return { place: path, problem: 'It reaches other programs, so it cannot be opened read-only. Ask with mode "writable" if the request needs it.' };
+  }
   return { place: path, description: path };
 }
 

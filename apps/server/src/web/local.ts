@@ -1,5 +1,5 @@
 import { gunzipSync, inflateRawSync, inflateSync } from "node:zlib";
-import { isPublicHost, resolvePublicAddress } from "../command-proxy.ts";
+import { dialAddress, isPublicHost } from "../command-proxy.ts";
 import { fetchPinned } from "../mcp/client.ts";
 import type { BrowserPage } from "./page-browser-worker.ts";
 import { isPlaceholderText, needsScripts } from "./page-shell.ts";
@@ -41,15 +41,21 @@ interface LocalProviderOptions {
   /** The address of SearXNG. Throws a `WebProviderError` while it does not run. */
   searxng: () => string;
   text: (html: string, url: string, signal: AbortSignal) => Promise<PageText>;
-  /** Opens pages in Chromium, or null when this host has none. */
-  browser: () => ((urls: string[], signal: AbortSignal) => Promise<BrowserPage[]>) | null;
+  /** Opens pages in Chromium, which reaches the private addresses in `lan`, or null when this host has none. */
+  browser: () => ((urls: string[], signal: AbortSignal, lan: readonly string[]) => Promise<BrowserPage[]>) | null;
   fetch?: typeof fetch;
-  /** Sends one GET request to a public address, and does not follow redirects. */
-  get?: (url: URL, signal: AbortSignal, accept: string) => Promise<Response>;
+  /** Sends one GET request to a public address or one in `lan`, and does not follow redirects. */
+  get?: (url: URL, signal: AbortSignal, accept: string, lan: readonly string[]) => Promise<Response>;
   isPublicHost?: (url: URL) => Promise<boolean>;
   /** Waits, for tests that should not. */
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   pageTimeoutMs?: number;
+}
+
+/** What one page may reach, and whether it, or a redirect on its way, led to a granted local address. */
+interface Reach {
+  lan: readonly string[];
+  usedLan: boolean;
 }
 
 type Attempt = { page: WebPage } | { reason: string; tryBrowser: boolean; stub?: WebPage };
@@ -87,15 +93,21 @@ export class LocalProvider implements WebProvider {
     return pages;
   }
 
-  async read(urls: string[], _characters: number, signal: AbortSignal): Promise<PagesRead> {
-    const attempts = new Map(await Promise.all(urls.map(async (url) => [url, await this.fetchPage(url, signal)] as const)));
+  async read(urls: string[], _characters: number, signal: AbortSignal, lan: readonly string[] = []): Promise<PagesRead> {
+    const reaches = new Map(urls.map((url) => [url, { lan, usedLan: false } as Reach]));
+    const attempts = new Map(await Promise.all(urls.map(async (url) => [url, await this.fetchPage(url, signal, reaches.get(url)!)] as const)));
     const browser = this.options.browser();
     const again = urls.filter((url) => {
       const attempt = attempts.get(url)!;
       return "reason" in attempt && attempt.tryBrowser;
     });
-    if (browser && again.length) {
-      const opened = await browser(again, signal).catch((error: unknown) => {
+    // Only pages that led to a granted address get the grants. The scripts of any other page could otherwise reach the
+    // home network, and the browser does not say where a page ended up, so its text could land in the shared cache.
+    const publicPages = again.filter((url) => !reaches.get(url)!.usedLan);
+    const lanPages = again.filter((url) => reaches.get(url)!.usedLan);
+    for (const [group, granted] of [[publicPages, []], [lanPages, lan]] as const) {
+      if (!browser || group.length === 0) continue;
+      const opened = await browser(group, signal, granted).catch((error: unknown) => {
         signal.throwIfAborted();
         console.error("Page browser:", error);
         return [] as BrowserPage[];
@@ -108,17 +120,17 @@ export class LocalProvider implements WebProvider {
     const pages: WebPage[] = [];
     const unread: PagesRead["unread"] = [];
     for (const [url, attempt] of attempts) {
-      if ("page" in attempt) pages.push(attempt.page);
+      if ("page" in attempt) pages.push(reaches.get(url)!.usedLan ? { ...attempt.page, lan: true } : attempt.page);
       else unread.push({ url, reason: attempt.reason, ...(attempt.stub ? { stub: attempt.stub } : {}) });
     }
     return { pages, unread };
   }
 
-  private async fetchPage(page: string, signal: AbortSignal): Promise<Attempt> {
+  private async fetchPage(page: string, signal: AbortSignal, reach: Reach): Promise<Attempt> {
     const ms = this.options.pageTimeoutMs ?? PAGE_TIMEOUT_MS;
     const timeout = AbortSignal.timeout(ms);
     try {
-      return await this.load(page, AbortSignal.any([signal, timeout]));
+      return await this.load(page, AbortSignal.any([signal, timeout]), reach);
     } catch (error) {
       signal.throwIfAborted();
       // A slow site may still open in a browser, which waits longer.
@@ -128,18 +140,18 @@ export class LocalProvider implements WebProvider {
     }
   }
 
-  private async load(page: string, signal: AbortSignal): Promise<Attempt> {
+  private async load(page: string, signal: AbortSignal, reach: Reach): Promise<Attempt> {
     const first = new URL(page);
-    let { response, url } = await this.follow(first, signal, ACCEPT);
+    let { response, url } = await this.follow(first, signal, ACCEPT, reach);
     if (response.status >= 400 && response.status < 500 && response.status !== 429) {
       discard(response);
-      ({ response, url } = await this.follow(first, signal, ACCEPT_HTML));
+      ({ response, url } = await this.follow(first, signal, ACCEPT_HTML, reach));
     } else if (response.status === 429 || response.status === 503) {
       const wait = retryAfter(response.headers.get("retry-after"));
       if (wait !== null && wait <= MAX_RETRY_AFTER_MS) {
         discard(response);
         await (this.options.sleep ?? sleep)(wait, signal);
-        ({ response, url } = await this.follow(first, signal, ACCEPT));
+        ({ response, url } = await this.follow(first, signal, ACCEPT, reach));
       }
     }
     if (!response.ok || response.status === 202) {
@@ -188,10 +200,16 @@ export class LocalProvider implements WebProvider {
   }
 
   /** Follows redirects itself, so that every address on the way is checked. */
-  private async follow(url: URL, signal: AbortSignal, accept: string): Promise<{ response: Response; url: URL }> {
+  private async follow(url: URL, signal: AbortSignal, accept: string, reach: Reach): Promise<{ response: Response; url: URL }> {
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      if (!await (this.options.isPublicHost ?? isPublicHost)(url)) throw new WebProviderError("Skishes reads only pages on the public internet.");
-      const response = await this.get(url, signal, accept);
+      const granted = isLanGrant(url, reach.lan);
+      // A grant does not open this computer's own addresses, so a granted one is checked too.
+      const allowed = granted
+        ? await dialAddress(url, portOf(url), reach.lan).then(() => true, () => false)
+        : await (this.options.isPublicHost ?? isPublicHost)(url);
+      if (!allowed) throw new WebProviderError("Skishes reads only pages on the public internet.");
+      if (granted) reach.usedLan = true;
+      const response = await this.get(url, signal, accept, reach.lan);
       const next = response.status >= 300 && response.status < 400 ? response.headers.get("location") : null;
       if (!next) return { response, url };
       discard(response);
@@ -202,16 +220,25 @@ export class LocalProvider implements WebProvider {
   }
 
   /** Sends one request, and once more a moment later when the connection failed. A timeout is not tried again. */
-  private async get(url: URL, signal: AbortSignal, accept: string): Promise<Response> {
-    const get = this.options.get ?? getPublic;
+  private async get(url: URL, signal: AbortSignal, accept: string, lan: readonly string[]): Promise<Response> {
+    const get = this.options.get ?? getPinned;
     try {
-      return await get(url, signal, accept);
+      return await get(url, signal, accept, lan);
     } catch (error) {
       if (signal.aborted || error instanceof WebProviderError) throw error;
       await (this.options.sleep ?? sleep)(RECONNECT_MS, signal);
-      return get(url, signal, accept);
+      return get(url, signal, accept, lan);
     }
   }
+}
+
+function portOf(url: URL): number {
+  return Number(url.port || (url.protocol === "http:" ? 80 : 443));
+}
+
+/** Whether a grant names this URL's exact IP address and port. A host name never matches, so DNS cannot lead to one. */
+export function isLanGrant(url: URL, lan: readonly string[]): boolean {
+  return lan.includes(`${url.hostname}:${portOf(url)}`);
 }
 
 const CHECK_REASON = "The site wants proof that a person is reading it.";
@@ -264,8 +291,8 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 /** Dials the address that was checked, so that a second DNS answer cannot lead into the home network. */
-async function getPublic(url: URL, signal: AbortSignal, accept: string): Promise<Response> {
-  return fetchPinned(url, await resolvePublicAddress(url), {
+async function getPinned(url: URL, signal: AbortSignal, accept: string, lan: readonly string[]): Promise<Response> {
+  return fetchPinned(url, await dialAddress(url, portOf(url), lan), {
     method: "GET", signal, headers: { accept, "accept-language": "en", "user-agent": USER_AGENT },
   });
 }

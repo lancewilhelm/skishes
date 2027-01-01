@@ -137,7 +137,8 @@ function limitMounts(limits: HostLimits, cover: string | undefined): string[] {
   steps.push(...limits.readOnly.flatMap((path) => ["--ro-bind", path, path]));
   const covered: string[] = [];
   const mounts = [
-    ...limits.blocked.map((path) => ({ path, open: null })),
+    // A blocked place that is open read-only needs no cover, and its real folder must not get the cover's mode.
+    ...limits.blocked.filter((path) => !limits.open.some((item) => item.path === path)).map((path) => ({ path, open: null })),
     ...limits.open.map((item) => ({ path: item.path, open: item })),
   ].sort((a, b) => a.path.length - b.path.length);
   for (const { path, open } of mounts) {

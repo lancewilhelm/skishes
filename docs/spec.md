@@ -1564,7 +1564,10 @@ Skishes runs every agent through its own loop. See [decisions.md](decisions.md).
    host owner's providers in Settings → Web search: this computer, Exa, which has a free service without a key,
    and Firecrawl, with a key or on the owner's own server. This computer searches with a SearXNG server that Skishes
    installs and runs in Podman on a Linux host. It reads a page with a plain request first, and in a headless Chromium
-   inside bubblewrap when the page needs its scripts to run. Both reach only public addresses. Skishes asks them in the owner's order
+   inside bubblewrap when the page needs its scripts to run. Both reach public addresses and any
+   local-network or Tailscale `IP:port` addresses that the person explicitly granted in
+   `command-access.json` (granted local pages stay on this computer, never go to Exa or
+   Firecrawl, skip the shared page cache, and pass grants to Chromium only for those pages). Skishes asks providers in the owner's order
    and passes on only what the one before could not answer. It never contacts a provider that is
    not in the order. This works independently of the command sandbox's network setting.
    A page that shows only a short stub or script-required shell without its scripts, such as "Loading…" or a prompt to enable JavaScript, opens in Chromium (and still counts as not read if Chromium cannot fill it in), so the next

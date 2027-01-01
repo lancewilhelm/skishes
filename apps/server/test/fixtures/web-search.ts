@@ -37,6 +37,7 @@ export function fakeWeb(options: {
   onProblem?: (message: string) => void;
   local?: WebProvider;
   now?: () => number;
+  lanForPerson?: (personId: string) => readonly string[];
 }): WebSearch {
   const config = options.config ?? tempConfig();
   if (options.apiKey) config.configure("exa", { apiKey: options.apiKey() });
@@ -58,5 +59,6 @@ export function fakeWeb(options: {
     },
     ...(options.onProblem ? { onProblem: options.onProblem } : {}),
     ...(options.now ? { now: options.now } : {}),
+    ...(options.lanForPerson ? { lanForPerson: options.lanForPerson } : {}),
   });
 }
