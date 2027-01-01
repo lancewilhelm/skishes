@@ -10,7 +10,7 @@ import type { HarnessAdapter, TurnOutcome, TurnRequest } from "./types.ts";
  * ends with `fake message_agent {...}` calls message_agent with those arguments, one that
  * ends with `fake memory {...}` calls the memory tool with those arguments and shows the call
  * as a step, and one that ends with `fake suggest_group {...}` suggests that group and says
- * so, one that ends with
+ * so, one that ends with `fake check_in {...}` plans that check-in, one that ends with
  * `fake start_thread {...}` starts that thread and links to it, and one that ends with
  * `fake ask_questions {...}` asks the person those questions and answers with the result.
  *
@@ -174,6 +174,13 @@ export class FakeHarness implements HarnessAdapter {
     if (threadArgs && request.skishesTools) {
       const result = await request.skishesTools.call("start_thread", JSON.parse(threadArgs));
       request.emit({ type: "text", text: result.kind === "success" ? `The thread is ready: ${String(result.data.link)}` : result.message });
+      return { status: "completed" };
+    }
+
+    const checkIn = /(?:^|\n)fake check_in (\{[^\n]*\})\s*$/u.exec(request.input)?.[1];
+    if (checkIn && request.skishesTools) {
+      const result = await request.skishesTools.call("check_in", JSON.parse(checkIn));
+      request.emit({ type: "text", text: result.kind === "success" ? "Talk later." : result.message });
       return { status: "completed" };
     }
 

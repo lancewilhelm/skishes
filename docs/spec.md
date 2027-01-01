@@ -62,10 +62,11 @@ runs commands in its sandbox.
 | **Thread** | One conversation or scheduled task run with an agent. It starts on the agent's default provider and model, and the person can change them during the thread. A thread can hold message attachments (such as a PDF) and can be settled once handled. |
 | **Scheduled task** | A recurring or triggered run attached to one agent, such as "every day at 05:30" or "a new email arrived". Runs that produce a reply create a thread marked with a schedule icon. A quiet script check can finish without starting an agent. A task with a prompt can also let the agent finish without publishing a report. |
 | **Inbox** | Retired. Agent feeds replaced it. The earlier slices below describe it as it was. |
+| **Check-in** | A moment when an agent comes back to a conversation on its own, because the person left something open. It writes an ordinary message or stays silent. See [Check-ins](automations.md#check-ins). |
 | **Plugin** | An integration, such as Gmail or Google Calendar. A plugin adds Skishes tools and a setup flow. A scheduled task can run a plugin's check as a script. |
 | **Model provider** | A subscription, API service, or local model server that supplies responses to Skishes' agent loop. |
 | **Connection** | An optional link between one agent and a messaging app, such as a Discord or Slack bot. Each connection belongs to one agent and has its own bot identity and token. A message in a connection maps to a Skishes thread. |
-| **Proactivity** | An agent setting for how much it may act without being asked: answer only, run the tasks a person scheduled, suggest new watches for approval, or watch and reach out on its own. The default is to run only scheduled tasks. **Planned.** |
+| **Proactivity** | An agent setting for how much it may act without being asked: answer only, run the tasks a person scheduled, suggest new watches for approval, or watch and reach out on its own. The default is to run only scheduled tasks. **Planned**, except for check-ins, which are on by default. |
 | **Labs** | A settings page for experimental options that start off. Each person can enable **Chat context stats**, **Local voice calls**, and **Thank-you confetti**. Turning on local voice calls adds a **Voice** card to each agent's settings page. Only the host owner can make **Skish computers** available, in **Settings → Host features**, and each person grants access to their own agents. |
 | **Coding job** | A background run in which an agent works on a repository that it cloned into its workspace, then reports a summary and a pull request. **Planned.** |
 
@@ -456,6 +457,13 @@ through the host's proxy, with the person's local-network grants.
   ran, so the agent gets only a note from Skishes that asks it to go on and not repeat steps that send,
   change, or delete something. Groups, scheduled runs, and conversations between agents have no Retry,
   because their own rules decide who goes next. Voice calls have none either.
+- **Check-ins.** An answer to the person can plan one with the `check_in` tool, which saves it on that answer
+  (`checkIn`, schema 59). The scheduler's tick starts the ones that are due as a turn with the
+  `check-in` trigger in the same session. That turn gets only read-only Skishes tools, no commands or file tools, and no approvals. Its
+  answer is saved as hidden and is shown, with its events and notification, only when the agent writes something.
+  The person cancels one, or brings it back, with `POST
+  /api/threads/:id/messages/:messageId/check-in`. While one waits, the person's next message tells the
+  agent about it, so that the agent can drop it. [automations.md](automations.md#check-ins) has the details.
 - **Feeds and threads:** each agent opens to its feed, and every other conversation is a
   thread under the agent, as described in [Agent feeds and
   threads](#agent-feeds-and-threads). Scheduled task runs carry a small schedule icon

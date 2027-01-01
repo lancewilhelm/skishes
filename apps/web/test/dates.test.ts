@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { formatDate, formatDayTime, formatTime, sameDay } from "../src/dates.ts";
+import { formatCheckIn, formatDate, formatDayTime, formatTime, sameDay } from "../src/dates.ts";
 
 const at = (month: number, day: number, hour: number, minute = 0, year = 2026, second = 0) =>
   new Date(year, month - 1, day, hour, minute, second).getTime();
@@ -12,6 +12,17 @@ describe("the time", () => {
   test("shows hours and minutes, and seconds only when asked", () => {
     expect(formatTime(at(12, 14, 9, 32), en)).toBe("9:32 AM");
     expect(formatTime(at(12, 14, 18, 17, 2026, 42), { ...en, seconds: true })).toBe("6:17:42 PM");
+  });
+});
+
+describe("when an agent may check in", () => {
+  test("says the day only when it is not today, and drops empty minutes", () => {
+    expect(formatCheckIn(at(12, 14, 21), en)).toBe("May check in around 9 PM");
+    expect(formatCheckIn(at(12, 14, 21, 30), en)).toBe("May check in around 9:30 PM");
+    expect(formatCheckIn(at(12, 15, 9), en)).toBe("May check in tomorrow around 9 AM");
+    expect(formatCheckIn(at(12, 17, 9), en)).toBe("May check in on Thu, Dec 17 around 9 AM");
+    expect(formatCheckIn(at(12, 14, 21), { ...en, locale: "en-GB" })).toBe("May check in around 21:00");
+    expect(formatCheckIn(now, en)).toBe("May check in soon");
   });
 });
 

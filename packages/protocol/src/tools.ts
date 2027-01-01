@@ -8,6 +8,7 @@ export type SkishesToolId =
   | "conversation_search"
   | "threads"
   | "scheduled_tasks"
+  | "check_ins"
   | "app_records"
   | "request_secret"
   | "ask_questions"
@@ -126,6 +127,13 @@ export const SKISHES_TOOL_CATALOG: readonly SkishesToolDefinition[] = [
       "save_scheduled_task",
       "delete_scheduled_task",
     ],
+    defaultEnabled: true,
+  },
+  {
+    id: "check_ins",
+    name: "Check-ins",
+    description: "Comes back to a chat on its own when you leave something open.",
+    mcpTools: ["check_in"],
     defaultEnabled: true,
   },
   {

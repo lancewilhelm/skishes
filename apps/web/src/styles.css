@@ -2600,6 +2600,68 @@ textarea:focus-visible {
   overflow-wrap: anywhere;
 }
 
+/* When the agent may write again on its own, in a faint line under its answer. */
+.check-in {
+  position: relative;
+  display: flex;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--faint);
+}
+
+.check-in-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  margin-left: -8px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  text-align: left;
+}
+
+.check-in-toggle > svg {
+  flex-shrink: 0;
+}
+
+.check-in-toggle:hover,
+.check-in-toggle[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.check-in-cancelled {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+}
+
+.check-in-menu {
+  width: min(272px, calc(100vw - 28px));
+  color: var(--text);
+}
+
+.check-in-menu p {
+  margin: 6px 10px 0;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.check-in-menu .check-in-condition {
+  margin: 0 10px 8px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+@media (pointer: coarse) {
+  .check-in-toggle,
+  .check-in-cancelled {
+    min-height: 40px;
+  }
+}
+
 /* The line under a message: its reactions, on the same side as the message, then its buttons. */
 .message-foot {
   --message-action-size: 32px;
@@ -3564,7 +3626,8 @@ a.message-link:focus-visible {
 }
 
 .composer-mention-picker .link-button,
-.result-source .link-button {
+.result-source .link-button,
+.check-in .link-button {
   padding: 0;
   border: 0;
   background: none;

@@ -327,6 +327,7 @@ export class Scheduler {
   }
 
   private async runDueTasks(now: number): Promise<ScheduledTask[]> {
+    this.chat.startDueCheckIns(now);
     const runs: Array<() => { task: StoredScheduledTask; start: RunStart } | null> = [
       ...this.store.listDueScheduledBatches(now).map(({ id }) => () => this.claimRetry(id, now)),
       ...this.store.listDueScheduledTasks(now).map(({ id }) => () => this.claimOccurrence(id, now)),

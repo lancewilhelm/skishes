@@ -45,6 +45,7 @@ $V up [run-id]
   @mention gives a result at once, and a goal with two goes on until the limit.
   `fake start_thread {"title":"<text>","message":"<text>"}` starts a thread, where the fake echoes
   the message, and answers with a link to it.
+  `fake check_in {"at":"<ISO time>","note":"<text>"}` plans a check-in and answers `Talk later.`.
   `fake suggest_group {...}` takes the same arguments and a `"reason"`, and shows the suggestion
   under the answer `Here is my own answer.` A message
   that ends with `fake memory {"action":"add","block":"notes","text":"<text>"}` calls the memory

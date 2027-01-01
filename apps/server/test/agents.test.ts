@@ -290,8 +290,8 @@ describe("Agents", () => {
     expect(text).toContain("the widget rules (transparent background, no cards) do not apply");
     expect(text).toContain("load the page_design guide");
     // Raised from 3,200 for the line that tells agents which memory block all of the person's agents share,
-    // then from 3,300 for the page design lines.
-    expect(text.length).toBeLessThan(3_700);
+    // then from 3,300 for the page design lines, then from 3,700 for when to plan a check-in.
+    expect(text.length).toBeLessThan(4_050);
   });
 
   test("asks the agent to check preferences and read what search found only when conversation search is on", () => {

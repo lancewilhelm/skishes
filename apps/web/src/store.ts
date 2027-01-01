@@ -2603,6 +2603,14 @@ export async function answerGroupSuggestion(threadId: string, messageId: string,
   });
 }
 
+/** Cancels the check-in that an answer planned, or brings it back. */
+export async function setCheckIn(threadId: string, messageId: string, active: boolean): Promise<void> {
+  await attempt(async () => {
+    const { checkIn } = await api.setCheckIn(threadId, messageId, active);
+    patchMessage(threadId, messageId, (message) => ({ ...message, checkIn }));
+  });
+}
+
 function withReactions({ reactions: _old, ...message }: Message, reactions: MessageReaction[]): Message {
   return reactions.length ? { ...message, reactions } : message;
 }
@@ -2745,6 +2753,9 @@ function apply(event: StreamEvent): void {
       return;
     case "message.suggestion":
       patchMessage(event.threadId, event.messageId, (message) => ({ ...message, groupSuggestion: event.suggestion }));
+      return;
+    case "message.check-in":
+      patchMessage(event.threadId, event.messageId, (message) => ({ ...message, checkIn: event.checkIn }));
       return;
     case "agents.changed":
       void loadAgents().catch(() => {});

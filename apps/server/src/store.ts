@@ -6,6 +6,7 @@ import { DEFAULT_KEEP_BACKUPS } from "./update-backups.ts";
 import { VAULT_ROUTES, type VaultOwner } from "./store-vaults.ts";
 import type { ScryptParams } from "./vault-crypto.ts";
 import {
+  type CheckIn,
   type GroupSuggestion,
   type GroupWorkMark,
   DEFAULT_COMPACTION_SETTINGS,
@@ -188,7 +189,7 @@ const ARRIVED_AT = "COALESCE(m.completed_at, m.created_at)";
  * The messages of the thread `t` that the person has not read: finished or failed answers that show
  * something, scheduled reports, and task notices. `isNews` in the web app's unread.ts picks the same ones.
  */
-const UNREAD_MESSAGES = `FROM messages m WHERE m.thread_id = t.id AND ${ARRIVED_AT} > COALESCE(t.read_at, 0)
+const UNREAD_MESSAGES = `FROM messages m WHERE m.thread_id = t.id AND ${ARRIVED_AT} > COALESCE(t.read_at, 0) AND m.hidden = 0
   AND CASE m.role
     WHEN 'card' THEN json_extract(m.card, '$.kind') IN ('report', 'task-notice')
     WHEN 'assistant' THEN m.status = 'failed' OR (m.status = 'complete'
@@ -373,6 +374,8 @@ interface MessageRow {
   /** The JSON `GroupWorkMark` of a goal or a result. */
   work?: string | null;
   group_suggestion?: string | null;
+  /** The JSON `CheckIn` that the agent planned with this answer. */
+  check_in?: string | null;
   /** The JSON list of `StoredReaction`s, or null when there are none. */
   reactions: string | null;
   created_at: number;
@@ -979,6 +982,18 @@ export class Store {
     if (version < 56) this.migrateToV56();
     if (version < 57) this.migrateToV57();
     if (version < 58) this.migrateToV58();
+    if (version < 59) this.migrateToV59();
+  }
+
+  /** Adds the check-in that an agent plans with an answer, and the answers that the person never sees. */
+  private migrateToV59(): void {
+    this.db.transaction(() => {
+      const columns = new Set(this.all("SELECT name FROM pragma_table_info('messages')", {}, (row: { name: string }) => row.name));
+      if (!columns.has("check_in")) this.db.run("ALTER TABLE messages ADD COLUMN check_in TEXT");
+      if (!columns.has("hidden")) this.db.run("ALTER TABLE messages ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0");
+      this.db.run("CREATE INDEX IF NOT EXISTS messages_waiting_check_in ON messages (thread_id) WHERE json_extract(check_in, '$.status') = 'waiting'");
+      this.db.run("PRAGMA user_version = 59");
+    })();
   }
 
   /** Records how far the person has read each thread. What is there already counts as read. */
@@ -2538,6 +2553,8 @@ export class Store {
     /** The agent that wrote this user message, in a thread that another agent started. */
     fromAgentId?: string;
     work?: GroupWorkMark;
+    /** Keeps the answer out of the conversation until `revealMessage`, which may never come. */
+    hidden?: boolean;
   }): Message {
     const message: Message = {
       id: crypto.randomUUID(),
@@ -2557,8 +2574,8 @@ export class Store {
     if (message.status !== "streaming") message.completedAt = message.createdAt;
     this.db
       .query(
-        `INSERT INTO messages (id, thread_id, role, text, activities, status, error, harness, model, card, voice_call_id, posted_from, from_agent_id, work, created_at, completed_at)
-         VALUES ($id, $threadId, $role, $text, '[]', $status, NULL, $harness, $model, $card, $voiceCallId, $postedFrom, $fromAgentId, $work, $createdAt, $completedAt)`,
+        `INSERT INTO messages (id, thread_id, role, text, activities, status, error, harness, model, card, voice_call_id, posted_from, from_agent_id, work, hidden, created_at, completed_at)
+         VALUES ($id, $threadId, $role, $text, '[]', $status, NULL, $harness, $model, $card, $voiceCallId, $postedFrom, $fromAgentId, $work, $hidden, $createdAt, $completedAt)`,
       )
       .run({
         id: message.id,
@@ -2573,6 +2590,7 @@ export class Store {
         postedFrom: input.postedFrom ?? null,
         fromAgentId: input.fromAgentId ?? null,
         work: input.work ? JSON.stringify(input.work) : null,
+        hidden: input.hidden ? 1 : 0,
         createdAt: message.createdAt,
         completedAt: message.completedAt ?? null,
       });
@@ -2647,6 +2665,49 @@ export class Store {
   /** Saves the group that an answer suggests, or what the person decided about it. */
   setGroupSuggestion(id: string, suggestion: GroupSuggestion): Message | null {
     this.db.query("UPDATE messages SET group_suggestion = $suggestion WHERE id = $id").run({ id, suggestion: JSON.stringify(suggestion) });
+    return this.getMessage(id);
+  }
+
+  /** Saves the check-in that an answer planned, or what became of it. */
+  setCheckIn(id: string, checkIn: CheckIn): Message | null {
+    this.db.query("UPDATE messages SET check_in = $checkIn WHERE id = $id").run({ id, checkIn: JSON.stringify(checkIn) });
+    return this.getMessage(id);
+  }
+
+  /** The answer whose check-in a thread waits for. A thread has at most one. */
+  waitingCheckIn(threadId: string): Message | null {
+    return this.one(
+      "SELECT * FROM messages WHERE thread_id = $threadId AND json_extract(check_in, '$.status') = 'waiting' ORDER BY rowid DESC LIMIT 1",
+      { threadId },
+      (row: MessageRow) => toMessage(row, []),
+    );
+  }
+
+  /** The check-in that the person cancelled after their newest message in a thread, if any. */
+  checkInCancelledSinceLastMessage(threadId: string): CheckIn | null {
+    return this.one(
+      `SELECT check_in FROM messages
+       WHERE thread_id = $threadId AND json_extract(check_in, '$.status') = 'cancelled' AND json_extract(check_in, '$.resolvedAt') >
+           (SELECT COALESCE(MAX(created_at), 0) FROM messages WHERE thread_id = $threadId AND role = 'user')
+       ORDER BY rowid DESC LIMIT 1`,
+      { threadId },
+      (row: { check_in: string }) => JSON.parse(row.check_in) as CheckIn,
+    );
+  }
+
+  /** The answers whose check-ins are due, earliest first. */
+  listDueCheckIns(now: number): Message[] {
+    return this.all(
+      `SELECT * FROM messages WHERE json_extract(check_in, '$.status') = 'waiting' AND json_extract(check_in, '$.at') <= $now
+       ORDER BY json_extract(check_in, '$.at')`,
+      { now },
+      (row: MessageRow) => toMessage(row, []),
+    );
+  }
+
+  /** Shows an answer that Skishes kept hidden while the agent decided whether to write. */
+  revealMessage(id: string): Message | null {
+    this.db.query("UPDATE messages SET hidden = 0 WHERE id = $id").run({ id });
     return this.getMessage(id);
   }
 
@@ -2790,7 +2851,7 @@ export class Store {
   latestMessage(threadId: string, role?: "user"): Message | null {
     const row = this.db
       .query(
-        `SELECT id FROM messages WHERE thread_id = $threadId AND ${role ? "role = 'user'" : "role != 'card'"}
+        `SELECT id FROM messages WHERE thread_id = $threadId AND hidden = 0 AND ${role ? "role = 'user'" : "role != 'card'"}
          ORDER BY created_at DESC, rowid DESC LIMIT 1`,
       )
       .get({ threadId }) as { id: string } | null;
@@ -2799,7 +2860,7 @@ export class Store {
 
   listMessages(threadId: string): Message[] {
     const rows = this.db
-      .query("SELECT * FROM messages WHERE thread_id = $threadId ORDER BY created_at, rowid")
+      .query("SELECT * FROM messages WHERE thread_id = $threadId AND hidden = 0 ORDER BY created_at, rowid")
       .all({ threadId }) as MessageRow[];
     const byMessage = attachmentsByMessage(this.listAttachmentsForThread(threadId));
     return rows.map((row) => toMessage(row, byMessage.get(row.id) ?? []));
@@ -3019,7 +3080,7 @@ export class Store {
       const { count } = this.db
         .query(
           `SELECT COUNT(*) AS count FROM messages
-           WHERE thread_id = $threadId AND ($includeStreaming OR status != 'streaming')
+           WHERE thread_id = $threadId AND hidden = 0 AND ($includeStreaming OR status != 'streaming')
              AND ($beforeAt IS NULL OR created_at < $beforeAt OR (created_at = $beforeAt AND rowid < $beforeRowid))
              AND (created_at > $throughAt OR (created_at = $throughAt AND rowid >= $throughRowid))`,
         )
@@ -3036,7 +3097,7 @@ export class Store {
     const rows = this.db
       .query(
         `SELECT * FROM messages
-         WHERE thread_id = $threadId AND ($includeStreaming OR status != 'streaming')
+         WHERE thread_id = $threadId AND hidden = 0 AND ($includeStreaming OR status != 'streaming')
            AND ($beforeAt IS NULL OR created_at < $beforeAt OR (created_at = $beforeAt AND rowid < $beforeRowid))
          ORDER BY created_at DESC, rowid DESC
          LIMIT $take`,
@@ -5394,6 +5455,7 @@ function toMessage(row: MessageRow, attachments: Attachment[]): Message {
   if (row.from_agent_id) message.fromAgentId = row.from_agent_id;
   if (row.work) message.work = JSON.parse(row.work) as GroupWorkMark;
   if (row.group_suggestion) message.groupSuggestion = JSON.parse(row.group_suggestion) as GroupSuggestion;
+  if (row.check_in) message.checkIn = JSON.parse(row.check_in) as CheckIn;
   const reactions = parseReactions(row.reactions);
   if (reactions.length) message.reactions = reactions.map(({ at: _at, ...reaction }) => reaction);
   return message;
