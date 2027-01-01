@@ -1088,7 +1088,7 @@ const SKISHES_TOOLS = [
   {
     name: "gmail_modify_labels",
     description:
-      'Add or remove Gmail labels on messages, such as removing "INBOX" to archive or "UNREAD" to mark read. It always waits for the person\'s approval first.',
+      'Add or remove Gmail labels on messages, such as removing "INBOX" to archive or "UNREAD" to mark read. It waits for the person\'s approval first, unless they always allow it.',
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     inputSchema: objectSchema(["messageIds"], {
       messageIds: {
@@ -1156,7 +1156,7 @@ const SKISHES_TOOLS = [
   {
     name: "calendar_create_event",
     description:
-      "Propose a new event on the person's Google Calendar. It always waits for the person's approval in a card. Google emails the guests only when notifyAttendees is true.",
+      "Propose a new event on the person's Google Calendar. It waits for the person's approval in a card, unless they always allow events without guests. Google emails the guests only when notifyAttendees is true.",
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     inputSchema: objectSchema(["title", "start", "end"], {
       title: { type: "string", description: "The event's title." },
@@ -1166,7 +1166,7 @@ const SKISHES_TOOLS = [
   {
     name: "calendar_update_event",
     description:
-      "Propose a change to an event on the person's Google Calendar. Fields that you leave out stay as they are. It always waits for the person's approval.",
+      "Propose a change to an event on the person's Google Calendar. Fields that you leave out stay as they are. It waits for the person's approval, unless they always allow changes to events without guests.",
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     inputSchema: objectSchema(["eventId"], {
       eventId: { type: "string", description: "The event's ID." },
@@ -1177,7 +1177,7 @@ const SKISHES_TOOLS = [
   {
     name: "calendar_delete_event",
     description:
-      "Propose deleting an event from the person's Google Calendar. It always waits for the person's approval.",
+      "Propose deleting an event from the person's Google Calendar. It waits for the person's approval, unless they always allow changes to events without guests.",
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     inputSchema: objectSchema(["eventId"], {
       eventId: { type: "string", description: "The event's ID." },
@@ -1632,10 +1632,8 @@ export class SkishesTools {
       if (TEMPORARY_CHAT_BLOCKED_TOOLS.has(name) && this.inTemporaryChat(run)) {
         throw new ToolInputError(`The tool "${name}" would keep something after this temporary chat ends, so Skishes turned it off here.`);
       }
-      if (isScriptRun(run) && SCRIPT_BLOCKED_TOOLS.has(name)) {
-        throw new ToolInputError(
-          `The tool "${name}" requires an active conversation thread and cannot be called from a background script. Print output from your script so Skishes wakes the agent in a thread instead.`,
-        );
+      if (isScriptRun(run) && SCRIPT_BLOCKED_TOOLS.has(name) && !this.mayWriteGoogle(run, name)) {
+        throw new ToolInputError(scriptBlocked(name));
       }
       switch (name) {
         case "attach_file":
@@ -1784,6 +1782,7 @@ export class SkishesTools {
     }
     this.requireToolAccess(run, request.toolName);
     if (decision.always === NEW_WORK_OPTION) this.rememberNewWork(run);
+    if (decision.always === "autoGmailLabels" || decision.always === "autoCalendarWrites") this.rememberGoogleWrite(run, decision.always);
     return null;
   }
 
@@ -1799,6 +1798,50 @@ export class SkishesTools {
     for (const toolName of ["fleet_save_task", "update_agent"]) {
       this.deps.requests.approveWaiting(toolName, (other, options) =>
         other.personId === run.personId && other.agentId === run.agentId && options.includes(NEW_WORK_OPTION));
+    }
+  }
+
+  /** Whether the person lets this agent make this kind of Google change without a card. */
+  private mayWriteGoogle(run: RunContext, name: ToolName): boolean {
+    const permission = GOOGLE_WRITE_PERMISSIONS[name];
+    return permission !== undefined && this.deps.agents.get(run.agentId, run.personId)?.[permission] === true;
+  }
+
+  /**
+   * Lets a Gmail label change or a calendar change through: at once when the person always allows
+   * it, and otherwise after they approve a card. A change that is not `routine`, such as one to an
+   * event with guests, always needs the card, and its card does not offer to always allow it. A
+   * scheduled script cannot show a card, so a change that needs one fails there.
+   */
+  private async gateGoogleWrite(
+    run: RunContext,
+    doneKey: string,
+    reason: string,
+    routine: boolean,
+    request: { toolName: GoogleWriteTool; title: string; summary: string; details: ApprovalDetailRow[] },
+  ): Promise<{ applied: Record<string, unknown> } | { refused: Record<string, unknown> }> {
+    if (routine && this.mayWriteGoogle(run, request.toolName)) {
+      // The turn may have stopped, or the person may have turned the tool off, during a lookup.
+      this.requireToolAccess(run, request.toolName);
+      return { applied: { preauthorized: true } };
+    }
+    if (isScriptRun(run)) throw new ToolInputError(scriptBlocked(request.toolName));
+    const permission = GOOGLE_WRITE_PERMISSIONS[request.toolName]!;
+    const refused = await this.approve(run, doneKey, reason, {
+      ...request,
+      ...(routine ? { always: googleWriteAlwaysOptions(permission, this.agentById(run.agentId, run.personId).name) } : {}),
+    });
+    return refused ? { refused } : { applied: { approved: true } };
+  }
+
+  /** Saves the choice that the person made on a card, and approves the waiting cards that offered the same choice. */
+  private rememberGoogleWrite(run: RunContext, permission: GoogleWritePermission): void {
+    this.deps.agents.update(run.agentId, { [permission]: true }, run.personId);
+    this.deps.bus.publish({ type: "agents.changed" }, run.personId);
+    for (const [toolName, covering] of Object.entries(GOOGLE_WRITE_PERMISSIONS)) {
+      if (covering !== permission) continue;
+      this.deps.requests.approveWaiting(toolName, (other, options) =>
+        other.personId === run.personId && other.agentId === run.agentId && options.includes(permission));
     }
   }
 
@@ -2357,9 +2400,9 @@ export class SkishesTools {
     return { applied: { approved: true } };
   }
 
-  /** The kinds of outside content that this turn or an earlier one in the thread read. */
+  /** The kinds of outside content that this turn or an earlier one in the thread's session read. A feed's summary starts a new session. */
   private outsideReads(run: RunContext): OutsideContent[] {
-    return [...new Set([...(run.outsideContent ?? []), ...this.deps.store.outsideReadKinds(run.threadId)])];
+    return [...new Set([...(run.outsideContent ?? []), ...this.deps.store.outsideReadKinds(run.threadId, "session")])];
   }
 
   /** A card's row that says which outside content the conversation read, when it read any. */
@@ -3932,13 +3975,13 @@ export class SkishesTools {
       ...(removeLabelIds.length > 0 ? [{ label: "Remove labels", value: removeLabelIds.join(", ") }] : []),
     ];
 
-    const refused = await this.approve(run, "modified", "The person did not approve modifying these Gmail labels.", {
+    const gate = await this.gateGoogleWrite(run, "modified", "The person did not approve modifying these Gmail labels.", true, {
       toolName: "gmail_modify_labels",
       title: "Update Gmail labels",
       summary: `Modify labels on ${messageIds.length} Gmail message${messageIds.length === 1 ? "" : "s"}.`,
       details,
     });
-    if (refused) return refused;
+    if ("refused" in gate) return gate.refused;
     const result = await this.deps.gmail.modifyLabels(
       {
         messageIds,
@@ -3947,7 +3990,7 @@ export class SkishesTools {
       },
       run.personId,
     );
-    return { modified: true, approved: true, ...result };
+    return { modified: true, ...gate.applied, ...result };
   }
 
   private async handleCalendarListCalendars(run: RunContext): Promise<Record<string, unknown>> {
@@ -4001,7 +4044,8 @@ export class SkishesTools {
     const target = await this.calendarForApproval(run, calendarId);
     const when = describeWhen(input.window!, target.timeZone);
 
-    const refused = await this.approve(run, "created", "The person did not approve adding this event.", {
+    const routine = !notify && !input.attendees?.length;
+    const gate = await this.gateGoogleWrite(run, "created", "The person did not approve adding this event.", routine, {
       toolName: "calendar_create_event",
       title: "Add calendar event",
       summary: `Add "${input.title}" to ${target.label} on ${when}.`,
@@ -4015,9 +4059,9 @@ export class SkishesTools {
         notifyRow(notify),
       ],
     });
-    if (refused) return refused;
+    if ("refused" in gate) return gate.refused;
     const event = await this.deps.calendar.createEvent(calendarId, input, notify, run.personId);
-    return { created: true, approved: true, event };
+    return { created: true, ...gate.applied, event };
   }
 
   private async handleCalendarUpdateEvent(run: RunContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -4038,15 +4082,16 @@ export class SkishesTools {
       throw new ToolInputError("Provide at least one field to change: title, start and end, location, description, or attendees.");
     }
 
-    const refused = await this.approve(run, "updated", "The person did not approve changing this event.", {
+    const routine = !notify && !input.attendees?.length && !hasOtherPeople(current);
+    const gate = await this.gateGoogleWrite(run, "updated", "The person did not approve changing this event.", routine, {
       toolName: "calendar_update_event",
       title: "Change calendar event",
       summary: `Change "${current.title}" on ${target.label}.`,
       details: [...this.describeEvent(current, target), ...changes, notifyRow(notify)],
     });
-    if (refused) return refused;
+    if ("refused" in gate) return gate.refused;
     const event = await this.deps.calendar.updateEvent(calendarId, eventId, input, notify, run.personId);
-    return { updated: true, approved: true, event };
+    return { updated: true, ...gate.applied, event };
   }
 
   private async handleCalendarDeleteEvent(run: RunContext, args: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -4056,15 +4101,15 @@ export class SkishesTools {
     const target = await this.calendarForApproval(run, calendarId);
     const current = await this.deps.calendar.getEvent(calendarId, eventId, run.personId);
 
-    const refused = await this.approve(run, "deleted", "The person did not approve deleting this event.", {
+    const gate = await this.gateGoogleWrite(run, "deleted", "The person did not approve deleting this event.", !notify && !hasOtherPeople(current), {
       toolName: "calendar_delete_event",
       title: "Delete calendar event",
       summary: `Delete "${current.title}" from ${target.label}.`,
       details: [...this.describeEvent(current, target), notifyRow(notify)],
     });
-    if (refused) return refused;
+    if ("refused" in gate) return gate.refused;
     await this.deps.calendar.deleteEvent(calendarId, eventId, notify, run.personId);
-    return { deleted: true, approved: true, eventId, calendarId };
+    return { deleted: true, ...gate.applied, eventId, calendarId };
   }
 
   /** Names the calendar on an approval card. Fails before the card when Calendar is not connected. */
@@ -4285,6 +4330,40 @@ function newWorkAlwaysOptions(name: string): ApprovalAlwaysOption[] {
       "An email or a web page that it read could then trick it into giving another Skish harmful instructions. " +
       `Scripts and new access still ask. You can change this under Tools in ${name}'s settings.`,
   }];
+}
+
+type GoogleWriteTool = "gmail_modify_labels" | "calendar_create_event" | "calendar_update_event" | "calendar_delete_event";
+/** An agent setting that lets Google changes through, which is also the ID of the option on their cards. */
+type GoogleWritePermission = "autoGmailLabels" | "autoCalendarWrites";
+
+/** The Google changes that the person can always allow. Sending an email is not one of them. */
+const GOOGLE_WRITE_PERMISSIONS: Readonly<Partial<Record<ToolName, GoogleWritePermission>> & Record<GoogleWriteTool, GoogleWritePermission>> = {
+  gmail_modify_labels: "autoGmailLabels",
+  calendar_create_event: "autoCalendarWrites",
+  calendar_update_event: "autoCalendarWrites",
+  calendar_delete_event: "autoCalendarWrites",
+};
+
+/** How the person can approve a routine Google change and stop being asked. */
+function googleWriteAlwaysOptions(permission: GoogleWritePermission, name: string): ApprovalAlwaysOption[] {
+  const where = "without asking first, also in scheduled tasks";
+  const change = `You can change this under Tools in ${name}'s settings.`;
+  return [{
+    id: permission,
+    label: "Always allow",
+    description: permission === "autoGmailLabels"
+      ? `${name} adds and removes Gmail labels ${where}. That can archive messages, mark them read, or move them to the trash, and an email could trick it into doing so. Sending an email still asks. ${change}`
+      : `${name} adds, changes, and deletes events that have no guests, on any of your calendars, ${where}. An email or a web page could trick it into doing so. An event with guests still asks. ${change}`,
+  }];
+}
+
+/** Whether an event has guests, or came from somebody else who invited the person. */
+function hasOtherPeople(event: CalendarEvent): boolean {
+  return event.attendees.some((guest) => !(guest.self && guest.organizer));
+}
+
+function scriptBlocked(name: ToolName): string {
+  return `The tool "${name}" requires an active conversation thread and cannot be called from a background script. Print output from your script so Skishes wakes the agent in a thread instead.`;
 }
 
 const USE_ONLY = "The person lets you use skills but not change them. They can change this under Tools in your settings, or make the change themselves in Settings → Skills.";

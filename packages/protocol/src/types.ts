@@ -1108,6 +1108,13 @@ export interface AgentSummary {
    * that read outside content. Scripts and new access still ask. Defaults to false.
    */
   newWorkAllowed?: boolean;
+  /** Whether the agent changes Gmail labels without a card, also in scheduled runs and scripts. Defaults to false. */
+  autoGmailLabels?: boolean;
+  /**
+   * Whether the agent adds, changes, and deletes calendar events that have no guests without a card, also in
+   * scheduled runs and scripts. An event with guests still asks. Defaults to false.
+   */
+  autoCalendarWrites?: boolean;
   /** Whether commands that the agent runs can use the network. */
   network: boolean;
   /** Which of Skishes' own web, shell, and file tools the agent has. */
@@ -1159,6 +1166,10 @@ export interface AgentFields {
   webPermission?: WebPermission | null;
   /** The agent's own tools cannot change it. */
   newWorkAllowed?: boolean;
+  /** The agent's own tools cannot change it. */
+  autoGmailLabels?: boolean;
+  /** The agent's own tools cannot change it. */
+  autoCalendarWrites?: boolean;
   /** The voice for local voice calls. A new agent without one uses Alba. */
   voice?: LocalSpeechVoice;
   /** Whether it may send notifications. Until the person chooses, a private Skish sends none and any other Skish does. */

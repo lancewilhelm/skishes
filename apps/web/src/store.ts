@@ -2196,6 +2196,17 @@ export function saveAgentNewWorkAllowed(agentId: string, newWorkAllowed: boolean
   });
 }
 
+/** Which Google changes the agent makes without a card. */
+export function saveAgentGoogleWrites(
+  agentId: string,
+  choice: Pick<AgentSummary, "autoGmailLabels" | "autoCalendarWrites">,
+): Promise<boolean> {
+  return attempt(async () => {
+    await api.updateAgent(agentId, choice);
+    await loadAgents();
+  });
+}
+
 /** The context window of the agent's model in tokens. Null uses what the endpoint says. */
 export function saveAgentContextWindow(agentId: string, contextWindow: number | null): Promise<boolean> {
   return attempt(async () => {

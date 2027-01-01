@@ -649,6 +649,65 @@ describe("Self-profile tools (get_my_profile and update_my_profile)", () => {
     await app.chat.idle();
   });
 
+  test("a feed summary ends the effect of earlier outside reads, and reads after it count again", async () => {
+    const codex = new GateHarness("codex", "ChatGPT");
+    const { app, client } = start({ harnesses: [codex] });
+    await client.updateAgent("default", { tools: { manage_agents: true } });
+    const other = await client.createAgent({ name: "Helper", harness: "codex", model: null, effort: null, fast: false, instructions: "Help." });
+    const daily = { type: "daily", timeOfDay: "09:00" } as const;
+    const { thread: feed } = await client.getFeed("default");
+    const cards = () => app.requests.listForThread(feed.id).filter((request) => request.status === "pending");
+    const finish = async () => {
+      codex.release();
+      await app.chat.idle();
+      // A read counts from the summary's own millisecond on, so keep the steps apart.
+      await Bun.sleep(5);
+    };
+    const expectAsks = async (turn: Awaited<ReturnType<typeof codex.send>>, name: string) => {
+      const calls: Array<() => Promise<unknown>> = [
+        () => turn.skishesTools!.webAddressProblem!([`https://made-up.example/${name}`]),
+        () => callTool(turn, "fleet_save_task", { agentId: other.id, name, prompt: "Read the news", schedule: daily }),
+      ];
+      for (const call of calls) {
+        const result = call();
+        await Bun.sleep(20);
+        expect(cards()).toHaveLength(1);
+        await client.rejectPendingRequest(cards()[0]!.id);
+        await result;
+      }
+    };
+
+    const reading = await codex.send(client, feed.id, "Anything new?");
+    reading.skishesTools!.markOutsideContent!("email", "gmail_get_message", "An email about https://read.example/page");
+    await finish();
+    // Without a summary, a read in an earlier turn still counts.
+    await expectAsks(await codex.send(client, feed.id, "Thanks"), "before");
+    await finish();
+    expect(app.store.outsideReadKinds(feed.id, "session")).toEqual(["email"]);
+
+    await client.compactThread(feed.id);
+    await Bun.sleep(5);
+    expect(app.store.outsideReadKinds(feed.id, "session")).toEqual([]);
+    // The memory check still counts the email, because the summary can repeat it.
+    expect(app.store.outsideReadKinds(feed.id)).toEqual(["email"]);
+    // The text stays too, so that an address from the email remains a known one.
+    expect(app.store.outsideReadsWithText(feed.id, "https://read.example/page")).toHaveLength(1);
+    const fresh = await codex.send(client, feed.id, "Plan the week");
+    expect(await fresh.skishesTools!.webAddressProblem!(["https://made-up.example/after"])).toBeNull();
+    const saved = await callTool(fresh, "fleet_save_task", { agentId: other.id, name: "After", prompt: "Read the news", schedule: daily });
+    expect(saved.isError).toBeFalsy();
+    expect(cards()).toEqual([]);
+
+    // A read in the new session counts in this turn and in the next one.
+    fresh.skishesTools!.markOutsideContent!("web", "web_fetch", "A page");
+    await expectAsks(fresh, "same-turn");
+    await finish();
+    expect(app.store.outsideReadKinds(feed.id, "session")).toEqual(["web"]);
+    await expectAsks(await codex.send(client, feed.id, "And then?"), "later-turn");
+    await finish();
+    expect((await client.listScheduledTasks(other.id)).map((task) => task.name)).toEqual(["After"]);
+  });
+
   test("Always allow covers tasks and instructions for other Skishes, but not scripts, new access, itself, or scheduled runs", async () => {
     const codex = new GateHarness("codex", "ChatGPT");
     const { app, client } = start({ harnesses: [codex] });
