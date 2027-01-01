@@ -1574,8 +1574,9 @@ Skishes runs every agent through its own loop. See [decisions.md](decisions.md).
    installs and runs in Podman on a Linux host. It reads a page with a plain request first, and in a headless Chromium
    inside bubblewrap when the page needs its scripts to run. Both reach public addresses and any
    local-network or Tailscale `IP:port` addresses that the person explicitly granted in
-   `command-access.json` (granted local pages stay on this computer, never go to Exa or
-   Firecrawl, skip the shared page cache, and pass grants to Chromium only for those pages). Skishes asks providers in the owner's order
+   `command-access.json` (all non-public IP URLs stay on this computer and never go to Exa or
+   Firecrawl, granted local pages skip the shared page cache, and Chromium receives only the single
+   `IP:port` grant of a directly requested granted URL). Skishes asks providers in the owner's order
    and passes on only what the one before could not answer. It never contacts a provider that is
    not in the order. This works independently of the command sandbox's network setting.
    A page that shows only a short stub or script-required shell without its scripts, such as "Loading…" or a prompt to enable JavaScript, opens in Chromium (and still counts as not read if Chromium cannot fill it in), so the next
@@ -2658,7 +2659,8 @@ model with tools. Background scripts cannot call it.
 
 On Linux, Skishes starts Chromium on a virtual display inside bubblewrap with its own process
 and network namespaces; on macOS, Skishes detects Chrome or Chromium and runs it headless under
-a Seatbelt profile. All web traffic goes through Skishes' web proxy, which
+a Seatbelt profile controlled over `--remote-debugging-pipe` (no TCP DevTools port; outbound
+loopback is allowed only to Skishes' proxy port). All web traffic goes through Skishes' web proxy, which
 allows public addresses and the person's explicit local-network grants from `command-access.json`
 (and restarts the browser when those grants change). The browser profile stays in the agent's
 `computer/` folder, which is outside its workspace. It contains browser state. The Skishes

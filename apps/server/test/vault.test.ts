@@ -103,6 +103,29 @@ describe("schema 56", () => {
   });
 });
 
+describe("schema 60", () => {
+  test("adds the shared channel mark to an older database, and keeps the mark", () => {
+    const path = join(tempHome(), "skishes.db");
+    const base = { agentId: "default", title: "Bot", harness: "fake", model: null, effort: null, fast: false, source: "discord" as const };
+    const before = new Store(path);
+    const old = before.createThread(base);
+    before.close();
+    const db = new Database(path);
+    db.run("ALTER TABLE threads DROP COLUMN shared_channel");
+    db.run("PRAGMA user_version = 59");
+    db.close();
+    const store = new Store(path);
+    expect(store.isSharedChannelThread(old.id)).toBe(false);
+    const { id } = store.createThread({ ...base, sharedChannel: true });
+    store.updateThread(id, { title: "Renamed" });
+    store.close();
+    const again = new Store(path);
+    expect(again.isSharedChannelThread(id)).toBe(true);
+    expect(again.getThread(id)).toMatchObject({ title: "Renamed", sharedChannel: true });
+    again.close();
+  });
+});
+
 describe("store routing for private Skishes", () => {
   test("lists every public store method as routed or as host-only", () => {
     const methods = Object.getOwnPropertyNames(Store.prototype).filter((name) => {

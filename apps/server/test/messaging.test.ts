@@ -1,4 +1,6 @@
+import { Database } from "bun:sqlite";
 import { withoutAppLinks } from "../src/messaging/reply.ts";
+import { Store } from "../src/store.ts";
 import { describe, expect, spyOn, test } from "bun:test";
 import { SkishesClient, type ConnectionSummary, type ThreadSummary } from "@skishes/protocol";
 import { type App } from "../src/app.ts";
@@ -6,8 +8,10 @@ import { seedDefaultAgent, testHosts } from "./fixtures/test-app.ts";
 import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import type { TurnOutcome, TurnRequest } from "../src/harness/types.ts";
+import { callTool, type ToolReply, toolNames } from "./fixtures/skishes-tools.ts";
 import { FakeDiscord } from "./fixtures/fake-discord.ts";
 import { FakeSlack } from "./fixtures/fake-slack.ts";
+import { withoutMention } from "../src/messaging/adapter.ts";
 import { SlackAdapter } from "../src/messaging/slack.ts";
 
 const DISCORD_TOKEN = "discord-bot-token";
@@ -90,7 +94,7 @@ function start(harness: FakeHarness = new FakeHarness({ delayMs: 30 })) {
   const slack = new FakeSlack({ botToken: SLACK_BOT_TOKEN, appToken: SLACK_APP_TOKEN });
   defer(() => discord.stop());
   defer(() => slack.stop());
-  const { app, client } = startHost({
+  const { app, client, paths } = startHost({
     harnessOverride: "fake",
     harnesses: [harness],
     discordApiBase: discord.apiBase,
@@ -99,7 +103,7 @@ function start(harness: FakeHarness = new FakeHarness({ delayMs: 30 })) {
     scriptRunner: TEST_SCRIPT_RUNNER,
   });
   if (harness instanceof ApprovingHarness) harness.app = app;
-  return { app, client, discord, slack, harness };
+  return { app, client, paths, discord, slack, harness };
 }
 
 async function until<T>(check: () => Promise<T | undefined | null | false> | T | undefined | null | false, timeoutMs = 5000): Promise<T> {
@@ -968,7 +972,7 @@ describe("shared channels", () => {
     expect(ctx.discord.botMessages(CHANNEL).some((m) => m.content.includes("Lunch with Sam"))).toBe(false);
   });
 
-  test("once someone else speaks in a channel, memory changes there wait for the person in their direct message", async () => {
+  test("memory changes in a channel wait for the person in their direct message, whoever speaks", async () => {
     /** Saves a memory with the trust that Skishes gave the turn. */
     class SavingHarness extends FakeHarness {
       override async runTurn(request: TurnRequest): Promise<TurnOutcome> {
@@ -984,11 +988,156 @@ describe("shared channels", () => {
     }
     const cards = await ctx.discord.waitFor(() => {
       const found = ctx.discord.botMessages().filter((m) => m.content.startsWith("**Memory proposal"));
-      return found.length === 2 ? found : null;
+      return found.length === 3 ? found : null;
     });
-    expect(cards.map((m) => m.channel_id)).toEqual([ctx.discord.dmChannelFor(PERSON), ctx.discord.dmChannelFor(PERSON)]);
+    expect(new Set(cards.map((m) => m.channel_id))).toEqual(new Set([ctx.discord.dmChannelFor(PERSON)]));
     const memory = await ctx.client.getAgentMemory("default");
-    expect(memory.active.map((e) => e.text)).toEqual(["Fact 1."]);
-    expect(memory.proposed.map((e) => e.text).sort()).toEqual(["Fact 2.", "Fact 3."]);
+    expect(memory.active).toEqual([]);
+    expect(memory.proposed.map((e) => e.text).sort()).toEqual(["Fact 1.", "Fact 2.", "Fact 3."]);
+  });
+
+  /** Tries to read the person's other conversations and to save a memory in each turn, and answers with what it read. */
+  class ProbingHarness extends FakeHarness {
+    privateThreadId = "";
+    readonly turns: Array<{ tools: string[]; trigger: string; replies: ToolReply[]; instructions: string }> = [];
+
+    override async runTurn(request: TurnRequest): Promise<TurnOutcome> {
+      const replies = [
+        await callTool(request, "conversation_search", { query: "heist" }),
+        await callTool(request, "read_thread", { threadId: this.privateThreadId }),
+        await callTool(request, "fleet_search_conversations", { query: "heist" }),
+        await callTool(request, "fleet_read_thread", { threadId: this.privateThreadId }),
+        await callTool(request, "fleet_list_threads"),
+        await callTool(request, "memory", { action: "add", block: "notes", text: `Fact ${this.turns.length + 1}.` }),
+      ];
+      this.turns.push({ tools: toolNames(request), trigger: request.skishesTools!.run.trigger, replies, instructions: request.instructions });
+      return super.runTurn(request);
+    }
+
+    /** Checks that the last turn read nothing private and saved no memory without the person. */
+    expectRestricted() {
+      const { tools, trigger, replies, instructions } = this.turns.at(-1)!;
+      expect(tools).toContain("memory");
+      for (const name of ["conversation_search", "read_thread", "fleet_search_conversations", "fleet_read_thread", "fleet_list_threads"]) expect(tools).not.toContain(name);
+      for (const reply of replies.slice(0, 5)) {
+        expect(reply.isError).toBe(true);
+        expect(reply.text).not.toContain("heist");
+      }
+      expect(replies[0]!.text).toContain("shared channel");
+      expect(replies[1]!.text).toContain("shared channel");
+      expect(replies[5]!.data.status).toBe("proposed");
+      expect(trigger).toBe("agent");
+      expect(instructions).not.toContain("conversation_search");
+    }
+  }
+
+  async function probing() {
+    const harness = new ProbingHarness({ delayMs: 10 });
+    const ctx = start(harness);
+    await ctx.client.updateAgent("default", { memory: { autoSave: true } });
+    const secret = await ctx.client.createThread({ agentId: "default" });
+    harness.privateThreadId = secret.id;
+    await ctx.client.sendMessage(secret.id, "The heist is on Friday.");
+    await ctx.app.chat.idle();
+    // The person's own chat keeps the tools, and saves without asking.
+    const { tools, replies } = harness.turns[0]!;
+    expect(tools).toEqual(expect.arrayContaining(["conversation_search", "read_thread"]));
+    expect(replies[1]!.text).toContain("heist");
+    expect(replies[5]!.data.status).toBe("saved");
+    return { ctx, harness, secret };
+  }
+
+  test.each([["the person", PERSON], ["someone else", STRANGER]])("a Discord channel's first turn for %s, and its turns in the app, cannot read private threads or save memory", async (_who, user) => {
+    const { ctx, harness, secret } = await probing();
+    await shareDiscord(ctx);
+    const at = `<@${ctx.discord.botId}>`;
+    await finishedDiscordReply(ctx.discord, ctx.discord.sendChannel(CHANNEL, user, `${at} what did they plan?`).id);
+    expect(harness.turns).toHaveLength(2);
+    harness.expectRestricted();
+
+    // The person continues the channel's thread in the app, and retries a failed answer there.
+    const thread = (await threads(ctx.client)).find(({ id }) => id !== secret.id)!;
+    expect(ctx.app.store.isSharedChannelThread(thread.id)).toBe(true);
+    const { assistantMessage } = await ctx.client.sendMessage(thread.id, "And what else?");
+    await ctx.app.chat.idle();
+    expect(harness.turns).toHaveLength(3);
+    harness.expectRestricted();
+    ctx.app.store.updateMessage(assistantMessage.id, { status: "failed", error: "The model is unavailable." });
+    await ctx.client.retryAnswer(thread.id, assistantMessage.id);
+    await ctx.app.chat.idle();
+    expect(harness.turns).toHaveLength(4);
+    harness.expectRestricted();
+
+    // The mark stays when the bot is gone.
+    await ctx.client.deleteConnection((await connection(ctx.client)).id);
+    await ctx.client.sendMessage(thread.id, "Still there?");
+    await ctx.app.chat.idle();
+    expect(harness.turns).toHaveLength(5);
+    harness.expectRestricted();
+    expect((await ctx.client.getAgentMemory("default")).active.map((e) => e.text)).toEqual(["Fact 1."]);
+  });
+
+  test("a Slack channel's first turn cannot read private threads or save memory, and a direct message can", async () => {
+    const { ctx, harness } = await probing();
+    await shareSlack(ctx);
+    const inChannel = ctx.slack.sendChannel(SLACK_CHANNEL, PERSON, `<@${ctx.slack.botUserId}> what did I plan?`, { events: ["app_mention"] });
+    await ctx.slack.waitFor(() => ctx.slack.botMessages(SLACK_CHANNEL).find((m) => m.thread_ts === inChannel.ts && m.text.includes("_Searched")));
+    harness.expectRestricted();
+
+    ctx.slack.sendDm(PERSON, "what did I plan?");
+    await until(() => harness.turns.length === 3);
+    expect(harness.turns[2]!.replies[1]!.text).toContain("heist");
+    expect(harness.turns[2]!.trigger).toBe("chat");
+    await ctx.app.chat.idle();
+  });
+
+  test("a channel does not continue a thread that is not marked as shared", async () => {
+    const ctx = start();
+    const { id } = await shareDiscord(ctx);
+    const own = ctx.app.chat.createThread("default", { source: "discord" }, "default");
+    ctx.app.store.bindConversation(id, `channel:${CHANNEL}`, own.id);
+    await finishedDiscordReply(ctx.discord, ctx.discord.sendChannel(CHANNEL, STRANGER, `<@${ctx.discord.botId}> hello`).id);
+    expect((await ctx.client.getThread(own.id)).messages).toEqual([]);
+    expect(ctx.app.store.isSharedChannelThread(ctx.app.store.findConversation(id, `channel:${CHANNEL}`)!)).toBe(true);
+  });
+
+  test("upgrading to schema 60 marks existing channel threads as shared and leaves direct messages alone", async () => {
+    const ctx = start();
+    const { id } = await shareDiscord(ctx);
+    const channelThread = ctx.app.chat.createThread("default", { source: "discord" }, "default");
+    const dmThread = ctx.app.chat.createThread("default", { source: "discord" }, "default");
+    ctx.app.store.bindConversation(id, `channel:${CHANNEL}`, channelThread.id);
+    ctx.app.store.bindConversation(id, "dm:456", dmThread.id);
+    await ctx.app.stop();
+
+    const dbPath = ctx.paths.db;
+    const db = new Database(dbPath);
+    db.run("UPDATE threads SET shared_channel = 0");
+    db.run("PRAGMA user_version = 59");
+    db.close();
+
+    const upgraded = new Store(dbPath);
+    try {
+      expect(upgraded.isSharedChannelThread(channelThread.id)).toBe(true);
+      expect(upgraded.isSharedChannelThread(dmThread.id)).toBe(false);
+    } finally {
+      upgraded.close();
+    }
+  });
+
+  test("only the punctuation after the bot's own opening mention is removed", async () => {
+    const mention = /[ \t]*<@!?42>[ \t]*/g;
+    const cases = [
+      [":hello", ":hello"], [",test", ",test"], [": see <@42> there", ": see there"],
+      ["<@42>, hello", "hello"], [" <@!42> : hello", "hello"], ["<@42> <@42>, hi", "hi"], ["<@42>", ""], ["hey <@42> do it", "hey do it"],
+    ] as const;
+    for (const [text, expected] of cases) expect(withoutMention(text, mention)).toBe(expected);
+
+    const ctx = start();
+    await shareDiscord(ctx, { channelMentionOnly: false });
+    for (const text of [":hello", ",test"]) {
+      const reply = await finishedDiscordReply(ctx.discord, ctx.discord.sendChannel(CHANNEL, PERSON, text).id);
+      expect(reply.content).toStartWith(`You said: **${text}**`);
+    }
   });
 });

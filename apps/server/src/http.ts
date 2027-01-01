@@ -86,7 +86,7 @@ import { ChatError, type ChatService, MAX_MESSAGE_PAGE_SIZE } from "./chat.ts";
 import { isLoopbackHost, normalizeHostEntry, VERSION } from "./config.ts";
 import { fontRoutes } from "./fonts.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
-import { McpClientError, McpOutcomeUnknownError } from "./mcp/client.ts";
+import { McpClientError } from "./mcp/client.ts";
 import { readMcpToolNames, type McpConnections } from "./mcp/connections.ts";
 import { McpAuthError, type McpServer } from "./mcp/server.ts";
 import type { RunContext } from "./mcp/tokens.ts";
@@ -125,6 +125,8 @@ interface HttpOptions {
   vaults: Vaults;
   /** Deletes a Skish and everything of it. */
   deleteAgent: (personId: string, agentId: string) => Promise<void>;
+  /** Stops an agent's background processes now, because it lost access that they may still use. */
+  stopBackgroundProcesses: (personId: string, agentId: string) => Promise<void>;
   providerSettings: ModelProviderSettings;
   endpoints: ModelEndpoints;
   webSearch: WebSearch;
@@ -184,12 +186,13 @@ const WIDGET_CSP =
   "img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'";
 /**
  * The widget policy, widened to the origins that the person allowed for one app. Nothing else
- * changes: the page keeps its opaque origin, so its requests never carry Skishes' cookies.
+ * changes: the page keeps its opaque origin, so its requests never carry Skishes' cookies, and
+ * there is no 'self', which would let it reach Skishes.
  */
 function appCsp(origins: readonly string[]): string {
   if (!origins.length) return WIDGET_CSP;
   const list = origins.join(" ");
-  return `${WIDGET_CSP.replace("img-src data: blob:", `img-src 'self' data: blob: ${list}`)}; connect-src ${list}`;
+  return `${WIDGET_CSP.replace("img-src data: blob:", `img-src data: blob: ${list}`)}; connect-src ${list}`;
 }
 /** The policy of a page that may not leave its frame. `default-src` covers `frame-src`, and `base-uri` allows `SEALED_BASE`. */
 const sealedCsp = (csp: string) => csp.replace("base-uri 'none'", "base-uri about:");
@@ -237,9 +240,6 @@ const BRIDGE_TOKEN = /^[A-Za-z0-9_-]{16,64}$/;
 const MAX_APP_LOADS = 1_000;
 /** How many MCP calls of one tool can wait for the one before them. */
 const MAX_WAITING_APP_CALLS = 16;
-/** As in `skishes-tools.ts`: how many unanswered MCP calls Skishes remembers, and the longest arguments that it keeps as they are. */
-const MAX_UNKNOWN_OUTCOMES = 200;
-const MAX_SAVED_ARGS = 4000;
 
 /** The app that one load of a page belongs to, and the session that loaded it. */
 interface AppLoad {
@@ -352,6 +352,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
   /** The address of Skishes itself, under any of the names that it answers to. */
   const isOwnAddress = (req: Request, server: Server<undefined>) => (url: URL): boolean => {
     const port = Number(url.port || (url.protocol === "https:" ? 443 : 80));
+    // A proxy can end TLS without saying so, so the request's own host counts under either scheme.
+    if (url.host === req.headers.get("host")?.trim().toLowerCase()) return true;
     return url.origin === URL.parse(requestOrigin(req))?.origin ||
       (!!options.publicUrl && url.origin === URL.parse(options.publicUrl)?.origin) ||
       (port === server.port && (isLoopbackHost(url.hostname) || allowedHosts.has(url.hostname)));
@@ -384,29 +386,12 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     });
   };
 
-  /** The last call of each agent's MCP tool from a page, and how many calls wait or run. */
-  const appCalls = new Map<string, { last: Promise<unknown>; count: number }>();
-  /** Runs calls of one tool one after another, so that each one knows whether the one before it got an answer. */
-  const inTurn = async <T>(key: string, call: () => Promise<T>): Promise<T> => {
-    const queue = appCalls.get(key) ?? { last: Promise.resolve(), count: 0 };
-    if (queue.count > MAX_WAITING_APP_CALLS) throw new ChatError(429, "Too many calls of this tool are waiting. Try again later.");
-    queue.count++;
-    appCalls.set(key, queue);
-    const result = queue.last.then(call);
-    queue.last = result.catch(() => {});
-    try {
-      return await result;
-    } finally {
-      if (--queue.count === 0) appCalls.delete(key);
-    }
-  };
-
   /**
    * Runs an MCP tool for an app's page. The page cannot ask the person, so it gets only tools that
    * the person allowed for this page and that the agent may run without asking, and never a tool
    * whose earlier call may have run without an answer.
    */
-  const callAppMcp = (agent: Agent, slug: string, ctx: AuthContext, body: Record<string, unknown>): Promise<AppMcpCallResult> => {
+  const callAppMcp = async (agent: Agent, slug: string, ctx: AuthContext, body: Record<string, unknown>): Promise<AppMcpCallResult> => {
     const { token, alias, args } = body;
     const load = typeof token === "string" ? appLoads.get(token) : undefined;
     if (!load || load.session !== streamScope(ctx) || load.personId !== ctx.person.id || load.agentId !== agent.id || load.slug !== slug) {
@@ -414,11 +399,11 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     }
     if (typeof alias !== "string") throw new ChatError(400, "Name the MCP tool by its alias.");
     if (!isRecord(args)) throw new ChatError(400, "The arguments of an MCP call must be a JSON object.");
-    return inTurn(`${ctx.person.id}:${agent.id}:${alias}`, async () => {
+    const run = appMcpRun(agent, ctx.person.id);
+    const checkAccess = () => {
       if (!options.apps.permissions(agent, slug).allowedMcpTools.includes(alias)) {
         throw new ChatError(403, "You have not allowed this page to use that MCP tool.");
       }
-      const run = appMcpRun(agent, ctx.person.id);
       const prepared = options.mcpConnections.prepareCall(run, alias);
       if (!prepared.alwaysAllowed) {
         throw new ChatError(403, `${prepared.tool.name} asks for approval before each call, so a page cannot use it.`);
@@ -426,22 +411,12 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       if (hasUnknownOutcome(run, alias)) {
         throw new ChatError(403, `An earlier call of ${prepared.tool.name} may have run without an answer, so a page cannot use it. Ask ${agent.name} to run it in that conversation, or in the feed if a page made the call, where you can approve it.`);
       }
-      try {
-        // The call goes on when the page closes, because stopping it would leave its outcome unknown.
-        const result = await options.mcpConnections.invoke(run, prepared, args);
-        return { isError: result.isError, data: result.data, ...(result.attachments?.length ? { omittedFiles: result.attachments.length } : {}) };
-      } catch (error) {
-        if (error instanceof McpOutcomeUnknownError) {
-          const sent = JSON.stringify(args);
-          options.store.rememberMcpUnknownOutcome(
-            mcpOutcomeKey(run.personId, run.threadId, alias),
-            sent.length > MAX_SAVED_ARGS ? `sha256:${new Bun.CryptoHasher("sha256").update(sent).digest("hex")}` : sent,
-            MAX_UNKNOWN_OUTCOMES,
-          );
-        }
-        throw error;
-      }
-    });
+      return prepared;
+    };
+    // The call goes on when the page closes, because stopping it would leave its outcome unknown.
+    // The person can take access away while the call waits or connects, so it is checked again before each send.
+    const result = await options.mcpConnections.invoke(run, checkAccess(), args, { checkAccess, maxWaiting: MAX_WAITING_APP_CALLS });
+    return { isError: result.isError, data: result.data, ...(result.attachments?.length ? { omittedFiles: result.attachments.length } : {}) };
   };
 
   // Callers that ask while a harness is already being checked share that check.
@@ -759,6 +734,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
           );
           bus.publish({ type: "agents.changed" }, person.id);
           if (person.id !== ctx.person.id) bus.publish({ type: "agents.changed" }, ctx.person.id);
+          await options.stopBackgroundProcesses(person.id, agent.id);
         }
         return json(hostAccessEntry(person, updated));
       }),
@@ -776,6 +752,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         options.log.record("info", "host", `The host owner removed the missing folder ${path} from ${agent.name}'s folders (${person.name}).`);
         bus.publish({ type: "agents.changed" }, person.id);
         if (person.id !== ctx.person.id) bus.publish({ type: "agents.changed" }, ctx.person.id);
+        await options.stopBackgroundProcesses(person.id, agent.id);
       }),
     },
     "/api/host-places": {
@@ -787,7 +764,13 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const before = options.hostPlaces.list();
         options.hostPlaces.save(before.filter((place) => allowed.includes(place)));
         const removed = before.filter((place) => !allowed.includes(place));
-        if (removed.length) options.log.record("info", "host", `The host owner stopped allowing ${removed.map(describePlace).join(", ")} for all Skishes.`);
+        if (removed.length) {
+          options.log.record("info", "host", `The host owner stopped allowing ${removed.map(describePlace).join(", ")} for all Skishes.`);
+          // The shared places open only for the owner's agents that ask.
+          await Promise.all(options.agents.list(ctx.person.id)
+            .filter((agent) => agent.hostAccess?.level === "ask")
+            .map((agent) => options.stopBackgroundProcesses(ctx.person.id, agent.id)));
+        }
         return json({ allowed: options.hostPlaces.list() });
       }),
     },
@@ -1076,6 +1059,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
           chat.matchFeedToAgent(agent.id, ctx.person.id);
         }
         if (edit.network === false) options.computers.stopAgent(agent);
+        if (edit.network === false || edit.builtInTools?.shell === false) await options.stopBackgroundProcesses(ctx.person.id, agent.id);
         bus.publish({ type: "agents.changed" }, ctx.person.id);
         return json(summary(agent));
       }),
@@ -1111,12 +1095,14 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       GET: api((req, _server, ctx) => json(options.apps.list(ownAgent(req.params.id!, ctx)))),
     },
     "/api/agents/:id/apps/:slug": {
-      GET: api((req, _server, ctx) => {
+      GET: api((req, server, ctx) => {
         const slug = req.params.slug!;
         const agent = ownAgent(req.params.id!, ctx);
         const page = found(options.apps.page(agent, slug));
         rememberAppLoad(req, { session: streamScope(ctx), personId: ctx.person.id, agentId: agent.id, slug });
-        return pageResponse(page, `${slug}.html`, agent, appBridgeScript(req), options.apps.permissions(agent, slug).allowedOrigins);
+        // Skishes may have moved to an address that the person allowed when it was another site's.
+        const origins = options.apps.reachableOrigins(agent, slug, isOwnAddress(req, server));
+        return pageResponse(page, `${slug}.html`, agent, appBridgeScript(req), origins);
       }),
       PATCH: api(async (req, _server, ctx) => {
         const body = await readJson(req);

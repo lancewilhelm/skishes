@@ -253,6 +253,7 @@ interface ThreadRow {
   updated_at: number;
   report_draft: number;
   temporary?: number;
+  shared_channel?: number;
   pending_proposals?: number;
   pending_requests?: number;
   pending_question?: number;
@@ -433,6 +434,8 @@ export interface StoredThread extends ThreadSummary {
   memorySnapshot: string | null;
   /** An unpublished scheduled result, including a result that finished quietly. */
   reportDraft: boolean;
+  /** Whether a bot holds the thread in a shared Discord or Slack channel. It never changes. */
+  sharedChannel?: boolean;
   /**
    * The other agent in a conversation between two agents, which started it. It never changes,
    * because the two agents together identify the conversation.
@@ -983,6 +986,22 @@ export class Store {
     if (version < 57) this.migrateToV57();
     if (version < 58) this.migrateToV58();
     if (version < 59) this.migrateToV59();
+    if (version < 60) this.migrateToV60();
+  }
+
+  /** Marks the threads that a bot holds in a shared channel, where other people read and write. */
+  private migrateToV60(): void {
+    this.db.transaction(() => {
+      const column = this.db.query("SELECT 1 FROM pragma_table_info('threads') WHERE name = 'shared_channel'").get();
+      if (!column) this.db.run("ALTER TABLE threads ADD COLUMN shared_channel INTEGER NOT NULL DEFAULT 0");
+      this.db.run(`UPDATE threads SET shared_channel = 1
+        WHERE id IN (
+          SELECT thread_id FROM connection_conversations WHERE conversation_key LIKE 'channel:%' OR conversation_key LIKE 'others:%'
+          UNION
+          SELECT thread_id FROM outside_reads WHERE tool = 'shared_channel'
+        )`);
+      this.db.run("PRAGMA user_version = 60");
+    })();
   }
 
   /** Adds the check-in that an agent plans with an answer, and the answers that the person never sees. */
@@ -2116,6 +2135,8 @@ export class Store {
     peerAgentId?: string;
     /** A temporary chat, which Skishes deletes when the person leaves it. */
     temporary?: boolean;
+    /** A bot's thread in a shared channel. It stays one for good, wherever it continues. */
+    sharedChannel?: boolean;
   }): StoredThread {
     const now = Date.now();
     const personId = input.personId ?? DEFAULT_PERSON_ID;
@@ -2134,6 +2155,7 @@ export class Store {
       app: input.app ?? null,
       reportDraft: input.reportDraft ?? false,
       ...(input.temporary ? { temporary: true } : {}),
+      ...(input.sharedChannel ? { sharedChannel: true } : {}),
       ...(input.peerAgentId ? { peerAgentId: input.peerAgentId, memberIds: [input.peerAgentId, input.agentId] } : {}),
       settledAt: null,
       pendingProposals: 0,
@@ -2147,8 +2169,8 @@ export class Store {
     };
     this.db
       .query(
-        `INSERT INTO threads (id, person_id, title, agent_id, peer_agent_id, harness, model, effort, fast, source, task_id, app, report_draft, temporary, settled_at, session_id, memory_snapshot, status, running_since, created_at, updated_at)
-         VALUES ($id, $personId, $title, $agentId, $peerAgentId, $harness, $model, $effort, $fast, $source, $taskId, $app, $reportDraft, $temporary, NULL, NULL, NULL, $status, NULL, $createdAt, $updatedAt)`,
+        `INSERT INTO threads (id, person_id, title, agent_id, peer_agent_id, harness, model, effort, fast, source, task_id, app, report_draft, temporary, shared_channel, settled_at, session_id, memory_snapshot, status, running_since, created_at, updated_at)
+         VALUES ($id, $personId, $title, $agentId, $peerAgentId, $harness, $model, $effort, $fast, $source, $taskId, $app, $reportDraft, $temporary, $sharedChannel, NULL, NULL, NULL, $status, NULL, $createdAt, $updatedAt)`,
       )
       .run({
         id: thread.id,
@@ -2165,6 +2187,7 @@ export class Store {
         app: thread.app,
         reportDraft: thread.reportDraft ? 1 : 0,
         temporary: thread.temporary ? 1 : 0,
+        sharedChannel: thread.sharedChannel ? 1 : 0,
         status: thread.status,
         createdAt: thread.createdAt,
         updatedAt: thread.updatedAt,
@@ -2306,6 +2329,11 @@ export class Store {
 
   getThread(id: string): StoredThread | null {
     return this.one(`${THREAD_SELECT} WHERE t.id = $id`, { id }, toThread);
+  }
+
+  /** Whether other people can read and write in the thread, because a bot holds it in a shared Discord or Slack channel. */
+  isSharedChannelThread(id: string): boolean {
+    return this.db.query("SELECT 1 FROM threads WHERE id = $id AND shared_channel = 1").get({ id }) !== null;
   }
 
   /** Makes a draft available to the person once, including any pending decision. */
@@ -5323,6 +5351,7 @@ function toThread(row: ThreadRow): StoredThread {
     app: row.app ?? null,
     reportDraft: row.report_draft === 1,
     ...(row.temporary === 1 ? { temporary: true } : {}),
+    ...(row.shared_channel === 1 ? { sharedChannel: true } : {}),
     settledAt: row.settled_at,
     ...(row.pinned_at != null ? { pinnedAt: row.pinned_at } : {}),
     ...(row.replied_at != null ? { repliedAt: row.replied_at } : {}),
@@ -5650,9 +5679,17 @@ export function dropTemporaryThreads(db: Database): string[] {
   return ids;
 }
 
+/**
+ * Whether a turn runs in a shared channel's thread, or answers another agent's message from one.
+ * Its answer can reach everyone in the channel, so it must not read the person's other conversations.
+ */
+export function inSharedChannel(store: Store, scope: { threadId?: string; surfaceThreadId?: string }): boolean {
+  return [scope.threadId, scope.surfaceThreadId].some((id) => id !== undefined && store.isSharedChannelThread(id));
+}
+
 /** The public view of a thread, without harness-internal fields. */
 export function publicThread(thread: StoredThread): ThreadSummary {
-  const { personId: _personId, sessionId: _sessionId, memorySnapshot: _memorySnapshot, reportDraft: _draft, titleEdited: _titleEdited, peerAgentId: _peer, pausedTurns: _turns, work: _work, ...summary } = thread;
+  const { personId: _personId, sessionId: _sessionId, memorySnapshot: _memorySnapshot, reportDraft: _draft, titleEdited: _titleEdited, peerAgentId: _peer, sharedChannel: _shared, pausedTurns: _turns, work: _work, ...summary } = thread;
   return summary;
 }
 

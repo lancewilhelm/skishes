@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { startCommandRelay } from "../command-relay.ts";
 import type { ComputerInput, ComputerInputResult } from "@skishes/protocol";
-import { cdp, waitFor } from "./cdp.ts";
-import { hostGone, MAC_CHROMIUM_FLAGS, readMacArgs, waitForDevtools } from "./mac-worker.ts";
+import { startChromium, waitFor, type Devtools, type PageTarget } from "./cdp.ts";
+import { hostGone, MAC_CHROMIUM_FLAGS, readMacArgs } from "./mac-worker.ts";
 import { readComputerAction, readComputerInput, readComputerTarget, type AgentKey, type ComputerAction, type ComputerTarget } from "./actions.ts";
 
 const CONTROL = "/run/skishes-computer";
@@ -23,6 +23,8 @@ const SCREENSHOT_QUALITIES = [75, 40];
 const MAX_SCREENSHOT_BYTES = 1024 * 1024;
 const WIDTH = 1280;
 const HEIGHT = 800;
+/** The longest that one action can take. */
+const ACTION_MS = 8_000;
 /** The narrowest window that Chromium makes, which sites show in their layout for phones. */
 const NARROW_WIDTH = 500;
 
@@ -64,6 +66,9 @@ const INTERACTIVE_ELEMENTS = String.raw`
   };
   const link = (element) => element instanceof viewOf(element).HTMLAnchorElement && /^https?:$/.test(element.protocol) ? element.href : null;
 `;
+
+/** Where a page keeps the guard of a key that is on its way. */
+const KEY_GUARD = "Symbol.for('skishes.computer.key')";
 
 /** Finds the element that has the focus, also inside a site's own components. */
 const FIND_FOCUS = `
@@ -115,16 +120,63 @@ function evaluateAction(action: Exclude<ComputerAction, { action: "open" | "tabs
     case "key":
       return `(() => {
         ${INTERACTIVE_ELEMENTS}
-        ${FIND_FOCUS}
-        if (['IFRAME', 'FRAME', 'OBJECT', 'EMBED'].includes(focused?.tagName)) {
-          return {error: 'Another page inside this one has the focus. Click or fill a control from inspect first.'};
-        }
-        if (['password', 'file'].includes(focused?.type)) {
-          return {error: 'A password or file field has the focus. Click or fill a control from inspect first.'};
-        }
-        const onPage = !focused || ['BODY', 'HTML'].includes(focused.tagName);
-        const target = { site: focused ? siteOf(focused) : location.host, label: onPage ? 'The page' : label(focused) || focused.tagName.toLowerCase() };
+        const findFocus = () => { ${FIND_FOCUS} return focused; };
+        const isFrame = (element) => ['IFRAME', 'FRAME', 'OBJECT', 'EMBED'].includes(element?.tagName);
+        const problem = (element) => isFrame(element) ? 'Another page inside this one has the focus. Click or fill a control from inspect first.'
+          : ['password', 'file'].includes(element?.type) ? 'A password or file field has the focus. Click or fill a control from inspect first.' : null;
+        const onPage = (element) => !element || ['BODY', 'HTML'].includes(element.tagName);
+        const describe = (element) => ({ site: element ? siteOf(element) : location.host, label: onPage(element) ? 'The page' : label(element) || element.tagName.toLowerCase() });
+        const focused = findFocus();
+        if (problem(focused)) return {error: problem(focused)};
+        const target = describe(focused);
         ${checkApproval(approved)}
+
+        // The key arrives after this script, and the page can move the focus until then. So the page's windows
+        // stop the key when it arrives anywhere except at the approved control.
+        const changed = 'The page changed. Inspect it again.';
+        const same = (element) => !problem(element) && (element === focused || onPage(element) && onPage(focused));
+        const mismatch = () => {
+          const now = findFocus();
+          const { site, label } = describe(now);
+          return problem(now) ?? (same(now) && site === approved.site && label === approved.label ? null : changed);
+        };
+        let error = null;
+        let arrived = false;
+        const stop = (event) => { event.preventDefault(); event.stopImmediatePropagation(); };
+        const onKey = (event) => {
+          if (!event.isTrusted) return;
+          if (event.type === 'keydown') {
+            arrived = true;
+            error ??= mismatch();
+            if (error) stop(event);
+          // The page can also move the focus while it handles keydown. Enter presses a button or sends a form only on keypress.
+          } else if (!same(findFocus())) stop(event);
+        };
+        // A key that goes to another site's frame never reaches these windows, so such a frame loses the focus at once.
+        const onFocus = () => {
+          const now = findFocus();
+          if (arrived || !problem(now)) return;
+          error ??= problem(now);
+          now.blur();
+          // Chromium gives the frame the keys only after this event, so take them back after that.
+          if (isFrame(now)) queueMicrotask(() => window.focus());
+        };
+        const lifetime = new AbortController();
+        const options = { capture: true, signal: lifetime.signal };
+        for (const view of new Set([window, focused && viewOf(focused), ...documents().map(({ doc }) => doc.defaultView)])) {
+          for (const type of ['keydown', 'keypress']) view?.addEventListener(type, onKey, options);
+          for (const type of ['focusin', 'blur']) view?.addEventListener(type, onFocus, options);
+        }
+        const guard = {
+          check: () => ({ error: error ?? mismatch(), press: true }),
+          end: () => {
+            lifetime.abort();
+            return { error: error ?? (arrived ? null : problem(findFocus())) };
+          },
+        };
+        globalThis[${KEY_GUARD}]?.end();
+        globalThis[${KEY_GUARD}] = guard;
+        setTimeout(guard.end, ${ACTION_MS});
         return {press: true};
       })()`;
     case "click":
@@ -170,11 +222,8 @@ function evaluateAction(action: Exclude<ComputerAction, { action: "open" | "tabs
   }
 }
 
-interface PageTarget {
-  id: string;
-  title: string;
-  url: string;
-}
+/** Sends one command to a page. It keeps to the signal of the whole action unless it gets another one. */
+type Page = (method: string, params?: Record<string, unknown>, signal?: AbortSignal) => Promise<Record<string, unknown>>;
 
 /** The browser's tabs and windows, and the one that actions, input, and pictures use. */
 export class BrowserTabs {
@@ -183,12 +232,10 @@ export class BrowserTabs {
   /** The tab that the agent chose, and the tabs that were open then. */
   private chosen: { id: string; open: Set<string> } | null = null;
 
-  constructor(private readonly port: number) {}
+  constructor(private readonly devtools: Devtools) {}
 
   private async pages(signal: AbortSignal): Promise<PageTarget[]> {
-    const response = await fetch(`http://127.0.0.1:${this.port}/json/list`, { signal });
-    const entries = await response.json() as Array<PageTarget & { type: string }>;
-    const pages = Array.isArray(entries) ? entries.filter((entry) => entry?.type === "page" && /^[a-f0-9]+$/i.test(entry.id)) : [];
+    const pages = await this.devtools.pages(signal);
     if (!pages.length) throw new Error("Chromium has no open page.");
     return pages;
   }
@@ -201,12 +248,10 @@ export class BrowserTabs {
     return page ?? pages[0]!;
   }
 
-  private endpointOf(id: string): string {
-    return `ws://127.0.0.1:${this.port}/devtools/page/${id}`;
-  }
-
-  async endpoint(signal: AbortSignal): Promise<string> {
-    return this.endpointOf(this.active(await this.pages(signal)).id);
+  /** Sends commands to the active page. */
+  async page(signal: AbortSignal): Promise<Page> {
+    const { id } = this.active(await this.pages(signal));
+    return (method, params = {}, within = signal) => this.devtools.send(id, method, params, within);
   }
 
   async list(signal: AbortSignal) {
@@ -220,14 +265,14 @@ export class BrowserTabs {
     const pages = await this.pages(signal);
     const page = pages.find(({ id }) => id === this.listed[tab - 1]);
     if (!page) throw new Error("List the tabs again to find the open ones.");
-    await cdp(this.endpointOf(page.id), "Page.bringToFront", {}, signal);
+    await this.devtools.send(page.id, "Page.bringToFront", {}, signal);
     this.chosen = { id: page.id, open: new Set(pages.map(({ id }) => id)) };
     return { tab, title: page.title, url: page.url };
   }
 }
 
-async function navigate(endpoint: string, url: string, signal: AbortSignal): Promise<{ url: string; download?: string }> {
-  const result = await cdp(endpoint, "Page.navigate", { url }, signal);
+async function navigate(page: Page, url: string): Promise<{ url: string; download?: string }> {
+  const result = await page("Page.navigate", { url });
   // Chromium reports a file that it downloads as a page that it did not open.
   if (result.isDownload === true) return { url, download: "This address is a file, so the page did not change. Use downloads to find the file." };
   if (result.errorText) throw new Error(String(result.errorText));
@@ -235,44 +280,25 @@ async function navigate(endpoint: string, url: string, signal: AbortSignal): Pro
 }
 
 /** A picture of what the window shows, as base64, with its size in CSS pixels. */
-async function screenshot(endpoint: string, signal: AbortSignal) {
-  const { result } = await cdp(endpoint, "Runtime.evaluate", {
+async function screenshot(page: Page) {
+  const { result } = await page("Runtime.evaluate", {
     expression: "({ url: location.href, title: document.title, width: innerWidth, height: innerHeight })", returnByValue: true,
-  }, signal) as { result?: { value?: Record<string, unknown> } };
+  }) as { result?: { value?: Record<string, unknown> } };
   for (const quality of SCREENSHOT_QUALITIES) {
-    const { data } = await cdp(endpoint, "Page.captureScreenshot", { format: "jpeg", quality, captureBeyondViewport: false }, signal);
+    const { data } = await page("Page.captureScreenshot", { format: "jpeg", quality, captureBeyondViewport: false });
     if (typeof data !== "string" || !data) throw new Error("Chromium could not capture the screen.");
     if (Buffer.byteLength(data, "base64") <= MAX_SCREENSHOT_BYTES) return { ...result?.value, image: { mimeType: "image/jpeg", data } };
   }
   throw new Error("The picture of this page is too large. Use inspect instead.");
 }
 
-/**
- * Puts the browser's downloads in `folder`. Chromium forgets the folder when the connection that
- * chose it closes, so this one stays open as long as the browser.
- */
-export async function keepDownloads(port: number, folder: string): Promise<WebSocket> {
-  mkdirSync(folder, { recursive: true, mode: 0o700 });
-  const signal = AbortSignal.timeout(5_000);
-  const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${port}/json/version`, { signal })).json() as { webSocketDebuggerUrl: string };
-  const ws = new WebSocket(webSocketDebuggerUrl);
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const fail = () => reject(new Error("Chromium did not accept the downloads folder."));
-      signal.addEventListener("abort", fail, { once: true });
-      ws.addEventListener("error", fail, { once: true });
-      ws.addEventListener("close", fail, { once: true });
-      ws.addEventListener("open", () => ws.send(JSON.stringify({ id: 1, method: "Browser.setDownloadBehavior", params: { behavior: "allow", downloadPath: folder } })), { once: true });
-      ws.addEventListener("message", (event) => {
-        const message = JSON.parse(String(event.data));
-        if (message.id === 1) message.error ? fail() : resolve();
-      });
-    });
-    return ws;
-  } catch (error) {
-    ws.close();
-    throw error;
-  }
+/** Runs one of the scripts above, and throws the problem that it names. */
+async function evaluate(page: Page, expression: string, awaitPromise = false, signal?: AbortSignal): Promise<Record<string, unknown> | undefined> {
+  const result = await page("Runtime.evaluate", { expression, returnByValue: true, awaitPromise }, signal);
+  if (result.exceptionDetails) throw new Error("The page changed. Inspect it again.");
+  const value = (result.result as { value?: Record<string, unknown> } | undefined)?.value;
+  if (typeof value?.error === "string") throw new Error(value.error);
+  return value;
 }
 
 export async function runAction(tabs: BrowserTabs, action: ComputerAction, approved: ComputerTarget | null, signal: AbortSignal): Promise<unknown> {
@@ -280,19 +306,14 @@ export async function runAction(tabs: BrowserTabs, action: ComputerAction, appro
   if (action.action === "select_tab") return tabs.select(action.tab, signal);
   // The host reads the downloads folder itself, so these never need the browser.
   if (action.action === "downloads" || action.action === "save_download") throw new Error("The host handles downloads.");
-  const endpoint = await tabs.endpoint(signal);
-  if (action.action === "screenshot") return screenshot(endpoint, signal);
-  if (action.action === "open") return navigate(endpoint, action.url, signal);
-  const result = await cdp(endpoint, "Runtime.evaluate", {
-    expression: evaluateAction(action, approved), returnByValue: true, awaitPromise: action.action === "inspect",
-  }, signal);
-  if (result.exceptionDetails) throw new Error("The page changed. Inspect it again.");
-  const value = (result.result as { value?: Record<string, unknown> } | undefined)?.value;
-  if (typeof value?.error === "string") throw new Error(value.error);
+  const page = await tabs.page(signal);
+  if (action.action === "screenshot") return screenshot(page);
+  if (action.action === "open") return navigate(page, action.url);
+  const value = await evaluate(page, evaluateAction(action, approved), action.action === "inspect");
   // Opening the address, instead of clicking, keeps the page from running something else under the name of a link.
-  if (typeof value?.link === "string") return navigate(endpoint, value.link, signal);
+  if (typeof value?.link === "string") return navigate(page, value.link);
   if (action.action === "key" && value?.press === true) {
-    await pressKey(endpoint, action.key, action.shift, signal);
+    await pressApprovedKey(page, action.key, action.shift);
     return { changed: true };
   }
   return value ?? {};
@@ -302,49 +323,80 @@ const KEY_CODES: Record<Exclude<AgentKey, "SelectAll">, number> = {
   Backspace: 8, Tab: 9, Enter: 13, PageUp: 33, PageDown: 34, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46, Escape: 27,
 };
 
-async function pressKey(endpoint: string, name: AgentKey, shift: boolean, signal: AbortSignal): Promise<void> {
+/** The two events of a key press. */
+function keyEvents(name: AgentKey, shift: boolean) {
   const all = name === "SelectAll";
   const key = all ? "a" : name;
   const keys = { key, code: all ? "KeyA" : key, windowsVirtualKeyCode: name === "SelectAll" ? 65 : KEY_CODES[name], modifiers: all ? 2 : shift ? 8 : 0 };
-  await cdp(endpoint, "Input.dispatchKeyEvent", { type: "keyDown", ...keys, ...(key === "Enter" ? { text: "\r" } : {}), ...(all ? { commands: ["selectAll"] } : {}) }, signal);
-  await cdp(endpoint, "Input.dispatchKeyEvent", { type: "keyUp", ...keys }, signal);
+  return {
+    down: { type: "keyDown", ...keys, ...(key === "Enter" ? { text: "\r" } : {}), ...(all ? { commands: ["selectAll"] } : {}) },
+    up: { type: "keyUp", ...keys },
+  };
 }
 
-async function runInput(endpoint: string, event: ComputerInput, signal: AbortSignal): Promise<void> {
-  const send = (method: string, params: Record<string, unknown> = {}) => cdp(endpoint, method, params, signal);
+/** Presses a key for the person, wherever the focus is. */
+async function pressKey(page: Page, name: AgentKey, shift: boolean): Promise<void> {
+  const { down, up } = keyEvents(name, shift);
+  await page("Input.dispatchKeyEvent", down);
+  await page("Input.dispatchKeyEvent", up);
+}
+
+/** Presses a key for the agent, after the script for it put a guard in the page. Throws when the focus left the approved control first. */
+async function pressApprovedKey(page: Page, name: AgentKey, shift: boolean): Promise<void> {
+  const { down, up } = keyEvents(name, shift);
+  let ended = false;
+  const end = () => {
+    ended = true;
+    return page("Runtime.evaluate", { expression: `globalThis[${KEY_GUARD}]?.end()`, returnByValue: true }, AbortSignal.timeout(2_000)).catch(() => null);
+  };
+  try {
+    // A page that opened in the meantime has no guard.
+    const ready = await evaluate(page, `globalThis[${KEY_GUARD}]?.check()`);
+    if (ready?.press !== true) throw new Error("The page changed. Inspect it again.");
+    await page("Input.dispatchKeyEvent", down);
+    // There is no answer when the key opened another page or closed this one.
+    const { value } = (await end())?.result as { value?: { error?: unknown } } | undefined ?? {};
+    if (typeof value?.error === "string") throw new Error(value.error);
+  } finally {
+    if (!ended) await end();
+  }
+  await page("Input.dispatchKeyEvent", up);
+}
+
+async function runInput(page: Page, event: ComputerInput): Promise<void> {
   switch (event.type) {
     case "text":
-      await send("Input.insertText", { text: event.text });
+      await page("Input.insertText", { text: event.text });
       return;
     case "key":
-      await pressKey(endpoint, event.key, event.shift === true, signal);
+      await pressKey(page, event.key, event.shift === true);
       return;
     case "open":
-      await navigate(endpoint, event.url, signal);
+      await navigate(page, event.url);
       return;
     case "back": {
-      const { currentIndex, entries } = await send("Page.getNavigationHistory") as { currentIndex: number; entries: Array<{ id: number }> };
-      if (currentIndex > 0) await send("Page.navigateToHistoryEntry", { entryId: entries[currentIndex - 1]!.id });
+      const { currentIndex, entries } = await page("Page.getNavigationHistory") as { currentIndex: number; entries: Array<{ id: number }> };
+      if (currentIndex > 0) await page("Page.navigateToHistoryEntry", { entryId: entries[currentIndex - 1]!.id });
       // A window that a site opened has nothing to go back to, so Back closes it. The last window has to stay.
       else {
-        const { targetInfos } = await send("Target.getTargets") as { targetInfos: Array<{ type: string }> };
-        if (targetInfos.filter(({ type }) => type === "page").length > 1) await send("Page.close");
+        const { targetInfos } = await page("Target.getTargets") as { targetInfos: Array<{ type: string }> };
+        if (targetInfos.filter(({ type }) => type === "page").length > 1) await page("Page.close");
       }
       return;
     }
     case "shape": {
-      const { windowId } = await send("Browser.getWindowForTarget");
-      await send("Browser.setWindowBounds", { windowId, bounds: { width: event.narrow ? NARROW_WIDTH : WIDTH, height: HEIGHT } });
+      const { windowId } = await page("Browser.getWindowForTarget");
+      await page("Browser.setWindowBounds", { windowId, bounds: { width: event.narrow ? NARROW_WIDTH : WIDTH, height: HEIGHT } });
       return;
     }
     default: {
       // The picture includes the scroll bars, as the window's inner size does.
-      const { result } = await send("Runtime.evaluate", { expression: "[innerWidth, innerHeight]", returnByValue: true }) as { result: { value: [number, number] } };
+      const { result } = await page("Runtime.evaluate", { expression: "[innerWidth, innerHeight]", returnByValue: true }) as { result: { value: [number, number] } };
       const place = { x: event.x * result.value[0], y: event.y * result.value[1] };
-      if (event.type === "wheel") await send("Input.dispatchMouseEvent", { type: "mouseWheel", ...place, deltaX: 0, deltaY: event.by });
+      if (event.type === "wheel") await page("Input.dispatchMouseEvent", { type: "mouseWheel", ...place, deltaX: 0, deltaY: event.by });
       else {
         const type = { down: "mousePressed", move: "mouseMoved", up: "mouseReleased" }[event.type];
-        await send("Input.dispatchMouseEvent", { type, ...place, button: "left", buttons: event.type === "up" ? 0 : 1, clickCount: event.type === "move" ? 0 : 1 });
+        await page("Input.dispatchMouseEvent", { type, ...place, button: "left", buttons: event.type === "up" ? 0 : 1, clickCount: event.type === "move" ? 0 : 1 });
       }
     }
   }
@@ -356,14 +408,15 @@ const DESCRIBE_FOCUS = `(() => {
   return { url: location.href, password: focused?.type === 'password' };
 })()`;
 
-async function describeFocus(endpoint: string, signal: AbortSignal): Promise<ComputerInputResult> {
-  const { result } = await cdp(endpoint, "Runtime.evaluate", { expression: DESCRIBE_FOCUS, returnByValue: true }, signal) as { result?: { value?: ComputerInputResult } };
+async function describeFocus(page: Page): Promise<ComputerInputResult> {
+  const { result } = await page("Runtime.evaluate", { expression: DESCRIBE_FOCUS, returnByValue: true }) as { result?: { value?: ComputerInputResult } };
   return result?.value ?? { url: "", password: false };
 }
 
 /**
  * Runs the browser and answers the host. On Linux, bubblewrap gives the worker fixed paths and its own network,
- * and Xvfb gives it a screen. On macOS, the arguments name the paths and ports that the Seatbelt profile allows.
+ * and Xvfb gives it a screen. On macOS, the arguments name the paths and the port that the Seatbelt
+ * profile allows.
  */
 export async function runComputerWorker(args: string[]): Promise<number> {
   const mac = readMacArgs(args);
@@ -372,7 +425,6 @@ export async function runComputerWorker(args: string[]): Promise<number> {
   const control = mac?.control ?? CONTROL;
   const home = mac?.home ?? HOME;
   const profile = `${home}/chromium`;
-  const portFile = `${profile}/DevToolsActivePort`;
   const relay = mac ? null : await startCommandRelay(`${CONTROL}/proxy.sock`, PROXY_PORT);
   mkdirSync(profile, { recursive: true, mode: 0o700 });
   let display: Bun.Subprocess | undefined;
@@ -384,29 +436,26 @@ export async function runComputerWorker(args: string[]): Promise<number> {
       stdin: "ignore", stdout: "ignore", stderr: "inherit",
     });
   }
-  rmSync(portFile, { force: true });
   let browser: Bun.Subprocess | undefined;
   let server: Bun.Server<undefined> | undefined;
-  let downloads: WebSocket | undefined;
+  let devtools: Devtools | undefined;
   try {
     if (display) await waitFor(async () => existsSync("/tmp/.X11-unix/X99") ? "ready" : "", () => display.exitCode !== null);
-    browser = Bun.spawn([
-      mac?.chromium ?? linuxChromium!, `--user-data-dir=${profile}`, `--remote-debugging-port=${mac?.devtoolsPort ?? 0}`,
-      ...(mac ? ["--headless=new", ...MAC_CHROMIUM_FLAGS] : ["--disable-setuid-sandbox"]),
-      "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
-      "--disable-sync", "--disable-extensions", "--disable-component-update", "--disable-dev-shm-usage", "--disable-gpu",
-      `--window-size=${WIDTH},${HEIGHT}`, "--disable-quic", `--proxy-server=http://127.0.0.1:${mac?.proxyPort ?? PROXY_PORT}`,
-      "--proxy-bypass-list=<-loopback>", "about:blank",
-    ], {
+    ({ browser, devtools } = await startChromium({
+      chromium: mac?.chromium ?? linuxChromium!, profile, pipe: mac !== null, stderr: "inherit",
       env: mac ? process.env : { ...process.env, DISPLAY, XDG_RUNTIME_DIR: "/tmp/skishes-runtime" },
-      stdin: "ignore", stdout: "ignore", stderr: "inherit",
-    });
-    const exited = () => browser?.exitCode !== null;
-    const port = mac ? await waitForDevtools(mac.devtoolsPort, exited)
-      : Number((await waitFor(() => Bun.file(portFile).text(), exited)).split("\n")[0]);
-    if (!Number.isInteger(port) || port < 1 || port > 65_535) throw new Error("Chromium did not provide its control port.");
-    downloads = await keepDownloads(port, `${home}/downloads`);
-    const tabs = new BrowserTabs(port);
+      flags: [
+        ...(mac ? ["--headless=new", ...MAC_CHROMIUM_FLAGS] : ["--disable-setuid-sandbox"]),
+        "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
+        "--disable-sync", "--disable-extensions", "--disable-component-update", "--disable-dev-shm-usage", "--disable-gpu",
+        `--window-size=${WIDTH},${HEIGHT}`, "--disable-quic", `--proxy-server=http://127.0.0.1:${mac?.proxyPort ?? PROXY_PORT}`,
+        "--proxy-bypass-list=<-loopback>", "about:blank",
+      ],
+    }));
+    const downloads = `${home}/downloads`;
+    mkdirSync(downloads, { recursive: true, mode: 0o700 });
+    await devtools.saveDownloads(downloads, AbortSignal.timeout(5_000));
+    const tabs = new BrowserTabs(devtools);
 
     let busy = false;
     let inputs: Promise<unknown> = Promise.resolve();
@@ -420,12 +469,12 @@ export async function runComputerWorker(args: string[]): Promise<number> {
           return new Response(null, { status: 204 });
         }
         try {
-          const signal = AbortSignal.any([req.signal, AbortSignal.timeout(8_000)]);
+          const signal = AbortSignal.any([req.signal, AbortSignal.timeout(ACTION_MS)]);
           if (req.method === "GET" && path === "/frame") {
-            const endpoint = await tabs.endpoint(signal);
-            const { data } = await cdp(endpoint, "Page.captureScreenshot", {
+            const page = await tabs.page(signal);
+            const { data } = await page("Page.captureScreenshot", {
               format: "jpeg", quality: 60, captureBeyondViewport: false,
-            }, signal);
+            });
             if (typeof data !== "string") throw new Error("Chromium could not capture the screen.");
             return new Response(Buffer.from(data, "base64"), { headers: { "content-type": "image/jpeg" } });
           }
@@ -443,8 +492,8 @@ export async function runComputerWorker(args: string[]): Promise<number> {
             const events = readComputerInput(await req.json());
             const turn = inputs.then(async () => {
               // Each event looks for the page again, because the one before it can open or close a window.
-              for (const event of events) await runInput(await tabs.endpoint(signal), event, signal);
-              return describeFocus(await tabs.endpoint(signal), signal);
+              for (const event of events) await runInput(await tabs.page(signal), event);
+              return describeFocus(await tabs.page(signal));
             });
             inputs = turn.catch(() => {});
             return Response.json(await turn);
@@ -459,7 +508,7 @@ export async function runComputerWorker(args: string[]): Promise<number> {
     return 0;
   } finally {
     server?.stop(true);
-    downloads?.close();
+    devtools?.close();
     browser?.kill();
     display?.kill();
     relay?.close();

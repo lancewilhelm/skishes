@@ -494,7 +494,9 @@ export class ConnectionService {
         found = store.findConversation(connection.id, key);
       }
       const thread = found ? store.getThread(found) : null;
-      if (thread && thread.personId === connection.personId && thread.agentId === connection.agentId) {
+      // A channel never continues a private thread, and a direct message never continues a channel's.
+      const sameAudience = thread?.sharedChannel === (event.shared ? true : undefined);
+      if (thread && sameAudience && thread.personId === connection.personId && thread.agentId === connection.agentId) {
         threadId = thread.id;
         break;
       }
@@ -506,7 +508,7 @@ export class ConnectionService {
 
     try {
       if (!threadId) {
-        threadId = chat.createThread(connection.agentId, { source: connection.platform }, connection.personId).id;
+        threadId = chat.createThread(connection.agentId, { source: connection.platform, sharedChannel: shared !== undefined }, connection.personId).id;
         started = true;
       }
       for (const key of event.binds) store.bindConversation(connection.id, key, threadId);
@@ -558,10 +560,10 @@ export class ConnectionService {
   }
 
   /**
-   * A shared channel's message as the agent reads it, and how far its turn is trusted. Skishes puts
-   * the name of anyone but the linked person in front. Once someone else has spoken in the channel's
-   * thread, its turns run like a message from another agent, and not like the person's own chat:
-   * memory changes and changes to tasks and agents wait for the person, and granted MCP tools are off.
+   * A shared channel's message as the agent reads it, and who started its turn. Skishes puts the
+   * name of anyone but the linked person in front. The thread is marked as a shared channel's from
+   * its start, so each of its turns has reduced trust, whoever speaks: memory changes and changes to
+   * tasks and agents wait for the person, and granted MCP tools and past conversations are off.
    */
   private async channelMessage(
     connection: StoredConnection,
@@ -570,15 +572,11 @@ export class ConnectionService {
     threadId: string,
   ): Promise<{ text: string; trigger?: "agent" }> {
     const { store } = this.options;
-    const othersKey = `others:${threadId}`;
-    if (event.userId === connection.linkedUserId) {
-      return { text: event.text, ...(store.findConversation(connection.id, othersKey) ? { trigger: "agent" as const } : {}) };
-    }
+    if (event.userId === connection.linkedUserId) return { text: event.text };
     const found = event.shared?.speaker ?? (await adapter.displayName?.(event.userId)) ?? "";
     // A name cannot close its own brackets and pass for another speaker's.
     const name = found.replace(/[[\]\p{C}\s]+/gu, " ").trim().slice(0, MAX_SPEAKER_LENGTH) || event.userId;
     const text = `[${name}]: ${event.text}`.trim();
-    store.bindConversation(connection.id, othersKey, threadId);
     // Someone else wrote this, so later steps in the thread treat it as they treat a web page.
     store.recordOutsideRead({ threadId, kind: "web", tool: "shared_channel", text });
     return { text, trigger: "agent" };

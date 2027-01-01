@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { SkishesClient, type ApprovalPendingRequest } from "@skishes/protocol";
 import { resolvePaths } from "../src/config.ts";
 import { MCP_FIXTURE_ALICE_TOKEN, MCP_FIXTURE_BOB_TOKEN, MCP_FIXTURE_ENDPOINT, serveMcpAccountFixture } from "./fixtures/mcp-account.ts";
@@ -11,7 +11,9 @@ import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 import { CODEX, createTestApp, GateHarness, testHosts } from "./fixtures/test-app.ts";
 import { routeTools, unwrapUseTool } from "../src/harness/chatgpt/tool-router.ts";
 import type { TurnRequest } from "../src/harness/types.ts";
-import { validateReadableFolders } from "../src/mcp/stdio.ts";
+import { hostTempRoot, makeHostTemp } from "../src/host-temp.ts";
+import { prepareStdioServer, validateReadableFolders } from "../src/mcp/stdio.ts";
+import { RunScopes } from "../src/run-scope.ts";
 import { writeRestoredMarker } from "../src/restored.ts";
 
 const { apps, defer, start, tempHome } = testHosts();
@@ -549,6 +551,62 @@ test("readable folders must be absolute, exist, and stay out of Skishes' data", 
   for (const bad of ["/usr", [1], Array(21).fill(root), [`${root}\n`]]) expect(() => validateReadableFolders(bad, home)).toThrow("up to 20");
 });
 
+test("readable folders stay out of temporary folders when they are saved and when the server starts", async () => {
+  // Outside /tmp, so that the check of the data folder does not refuse /tmp first. Nothing writes here.
+  const home = import.meta.dir;
+  const root = realpathSync(tempHome());
+  const launch = (folder: string) => prepareStdioServer({
+    runner: { kind: "bubblewrap", bwrap: "/usr/bin/bwrap" }, access: undefined, scopes: RunScopes.forProcess(),
+    folder: join(root, "server"), skishesHome: home, config: { command: "cat", args: [], env: {}, readableFolders: [folder] },
+  });
+  const refused = async (folder: string, reason: string) => {
+    expect(() => validateReadableFolders([folder], home)).toThrow(reason);
+    // A saved folder is a real path, so the start checks the real path.
+    await expect(launch(realpathSync(folder))).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/temporary folder|the sandbox has its own/) });
+  };
+
+  const turn = makeHostTemp("turn");
+  defer(() => rmSync(turn, { recursive: true, force: true }));
+  const link = join(root, "to-turn");
+  symlinkSync(turn, link);
+  for (const folder of [hostTempRoot(), turn, link, dirname(hostTempRoot())]) await refused(folder, "overlaps Skishes' temporary folder");
+  await refused("/tmp", "the sandbox has its own");
+  // On macOS this is /private/tmp.
+  await refused(realpathSync("/tmp"), "cannot be a readable folder");
+  await refused(tmpdir(), "cannot be a readable folder");
+
+  // A temporary folder behind a link, like /tmp on macOS, is refused by both of its paths.
+  const realTemp = join(root, "private-tmp");
+  const notes = join(realTemp, "notes");
+  mkdirSync(notes, { recursive: true });
+  const linkedTemp = join(root, "tmp");
+  symlinkSync(realTemp, linkedTemp);
+  const before = process.env.TMPDIR;
+  process.env.TMPDIR = linkedTemp;
+  try {
+    expect(tmpdir()).toBe(linkedTemp);
+    await refused(linkedTemp, "the system's temporary folder");
+    await refused(realTemp, "the system's temporary folder");
+    expect(validateReadableFolders([join(linkedTemp, "notes")], home)).toEqual([notes]);
+  } finally {
+    if (before === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = before;
+  }
+
+  // Other folders inside a temporary folder still work, also directly in /tmp.
+  const unrelated = realpathSync(mkdtempSync("/tmp/readable-"));
+  defer(() => rmSync(unrelated, { recursive: true, force: true }));
+  for (const folder of [notes, unrelated]) {
+    expect(validateReadableFolders([folder], home)).toEqual([folder]);
+    const server = await launch(folder);
+    try {
+      expect(server.argv.join("\n")).toContain(folder);
+    } finally {
+      server.close?.();
+    }
+  }
+});
+
 test("only the host owner can give a command server readable folders, and an agent's request for them is ignored", async () => {
   const { app, client: local, paths } = start({ harnessOverride: "fake" });
   const passwordHash = await Bun.password.hash(password);
@@ -967,7 +1025,7 @@ test("an agent reads resources and prompts only on a connection where it has a g
   for (const name of names) expect(toolNames(turn)).not.toContain(name);
   await refused(alice.id);
 
-  await client.setMcpGrants("default", alice.id, [alice.tools[0]!.name]);
+  await client.setMcpGrants("default", alice.id, [alice.tools[0]!.name], [alice.tools[0]!.name]);
   const offered = turn.skishesTools!.list().filter(({ name }) => names.includes(name));
   expect(offered.map(({ name }) => name)).toEqual(names);
   expect(JSON.stringify(offered)).toContain(alice.id);
@@ -993,6 +1051,62 @@ test("an agent reads resources and prompts only on a connection where it has a g
   fixture.reviseTool();
   await client.refreshMcpConnection(alice.id);
   await refused(alice.id);
+  harness.release();
+  await app.chat.idle();
+});
+
+test("a resource or prompt read asks first until the person always allows a tool on that connection", async () => {
+  const fixture = serveMcpAccountFixture(undefined, { content: true });
+  defer(() => fixture.close());
+  const harness = new GateHarness();
+  const { app, client } = start({ harnesses: [harness], mcpTransport: fixture.transport });
+  await client.setMcpHostEnabled(true);
+  await client.setMcpPersonEnabled("default", true);
+  const { id: connectionId, tools } = await connected(client, { ...setup, name: "Alice", token: MCP_FIXTURE_ALICE_TOKEN });
+  const tool = tools[0]!.name;
+  await client.setMcpGrants("default", connectionId, [tool]);
+  const thread = await client.createThread({ agentId: "default" });
+  const turn = await harness.send(client, thread.id, "What is in my notes?");
+  const sent = () => fixture.requests.filter(({ method }) => method === "resources/read" || method === "prompts/get").length;
+  const readResource = () => callTool(turn, "mcp_read_resource", { connectionId, uri: "notes://today" });
+  const getPrompt = () => callTool(turn, "mcp_get_prompt", { connectionId, name: "greet", arguments: { who: "Sam" } });
+
+  // A list sends nothing that the agent wrote.
+  expect(await callTool(turn, "mcp_list_resources", { connectionId })).toMatchObject({ isError: false });
+  for (const [read, toolName, row] of [
+    [readResource, "mcp_read_resource", { label: "Resource", value: "notes://today" }],
+    [getPrompt, "mcp_get_prompt", { label: "Arguments", value: '{"who":"Sam"}' }],
+  ] as const) {
+    const before = sent();
+    const rejected = read();
+    const card = await pending(client, thread.id) as ApprovalPendingRequest;
+    expect(card).toMatchObject({ kind: "approval", toolName, summary: expect.stringContaining(MCP_FIXTURE_ENDPOINT) });
+    expect(card.details).toContainEqual(row);
+    expect(sent()).toBe(before);
+    await client.rejectPendingRequest(card.id);
+    expect(await rejected).toMatchObject({ isError: true, text: expect.stringContaining("did not approve") });
+    expect(sent()).toBe(before);
+
+    const approved = read();
+    await client.approvePendingRequest((await pending(client, thread.id)).id);
+    expect(await approved).toMatchObject({ isError: false });
+    expect(sent()).toBe(before + 1);
+  }
+
+  // Taking the grant away while the card is open stops the read.
+  const revoked = readResource();
+  const open = await pending(client, thread.id);
+  await client.setMcpGrants("default", connectionId, []);
+  await client.approvePendingRequest(open.id);
+  expect(await revoked).toMatchObject({ isError: true, text: expect.stringContaining("unavailable") });
+  expect(sent()).toBe(2);
+
+  // The conversation has read outside content by now, and a trusted connection still needs no card.
+  await client.setMcpGrants("default", connectionId, [tool], [tool]);
+  expect(app.store.outsideReadKinds(thread.id)).toEqual(["mcp"]);
+  expect(await readResource()).toMatchObject({ isError: false });
+  expect(await getPrompt()).toMatchObject({ isError: false });
+  expect((await client.getThread(thread.id)).pendingRequests ?? []).toHaveLength(5);
   harness.release();
   await app.chat.idle();
 });

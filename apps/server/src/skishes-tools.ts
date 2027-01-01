@@ -96,8 +96,8 @@ import { changedTaskFields, isPreauthorizedOneTime, preauthorizationForUpdate, t
 import type { Scheduler } from "./scheduler.ts";
 import type { SecretStore } from "./secrets.ts";
 import { SKILL_FILE, type SkillChange, type SkillChangeInput, type SkillLibrary } from "./skills.ts";
-import { DEFAULT_PERSON_ID, mcpOutcomeKey, type Store } from "./store.ts";
-import { McpOutcomeUnknownError, type McpToolOutput } from "./mcp/client.ts";
+import { DEFAULT_PERSON_ID, inSharedChannel, mcpOutcomeKey, type Store } from "./store.ts";
+import { McpClientError, McpOutcomeUnknownError, type McpToolOutput } from "./mcp/client.ts";
 import { MCP_TOOL_PREFIX, readMcpConnection, readMcpToolNames, type McpConnections } from "./mcp/connections.ts";
 import { approvalFiles, MAX_SERVER_BYTES, readServerFolder } from "./mcp/server-files.ts";
 import { describeStdioServer, validateStdioServer } from "./mcp/stdio.ts";
@@ -1622,16 +1622,18 @@ export class SkishesTools {
     return describeSkishesTool("memory", args, phase, agentName) ?? {};
   }
 
-  list(scope: Pick<RunContext, "agentId" | "personId"> & Partial<Pick<RunContext, "threadId" | "trigger">>): readonly ToolDefinition[] {
+  list(scope: Pick<RunContext, "agentId" | "personId"> & Partial<Pick<RunContext, "threadId" | "trigger" | "surfaceThreadId">>): readonly ToolDefinition[] {
     const agent = this.deps.agents.get(scope.agentId, scope.personId);
     if (!agent) return [];
     const imageGenReady = this.isImageGenerationAvailable();
     const mcp = this.deps.mcpConnections;
     const mcpAvailable = mcp?.available(scope);
     const temporary = this.inTemporaryChat(scope);
+    const sharedChannel = inSharedChannel(this.deps.store, scope);
     const tools: ToolDefinition[] = SKISHES_TOOLS.filter(({ name }) => {
       if (!isMcpToolEnabled(name, agent.tools)) return false;
       if (temporary && TEMPORARY_CHAT_BLOCKED_TOOLS.has(name)) return false;
+      if (sharedChannel && SHARED_CHANNEL_BLOCKED_TOOLS.has(name)) return false;
       if (scope.trigger === "check-in" && !CHECK_IN_TOOLS.has(name)) return false;
       if (name === "check_in" && this.deps.chat.checkInProblem(scope)) return false;
       if (name === "image_generate" && !imageGenReady) return false;
@@ -1715,6 +1717,9 @@ export class SkishesTools {
       this.requireToolAccess(run, name);
       if (TEMPORARY_CHAT_BLOCKED_TOOLS.has(name) && this.inTemporaryChat(run)) {
         throw new ToolInputError(`The tool "${name}" would keep something after this temporary chat ends, so Skishes turned it off here.`);
+      }
+      if (SHARED_CHANNEL_BLOCKED_TOOLS.has(name) && inSharedChannel(this.deps.store, run)) {
+        throw new ToolInputError(`The tool "${name}" reads the person's other conversations, and other people can read this shared channel's thread, so Skishes turned it off here.`);
       }
       if (isScriptRun(run) && SCRIPT_BLOCKED_TOOLS.has(name) && !this.mayWriteGoogle(run, name)) {
         throw new ToolInputError(scriptBlocked(name));
@@ -2101,6 +2106,7 @@ export class SkishesTools {
     try {
       result = await mcp.invoke(run, prepared, args, {
         onElicit: (request, signal) => this.elicit(run, prepared.connection.name, alias, request, signal),
+        knownUnknownOutcome: earlier?.args ?? null,
       });
       this.deps.store.forgetMcpUnknownOutcome(outcomeKey);
     } catch (error) {
@@ -2130,7 +2136,46 @@ export class SkishesTools {
     return attached.length ? { attachedFiles: attached, attachedNote: "Skishes attached these files from the MCP server to your reply." } : {};
   }
 
-  /** Lists or reads a connection's resources and prompts. These only read, so they open no card. */
+  /**
+   * Asks the person before a resource's URI or a prompt's arguments go to an MCP server, because the
+   * agent writes them and they could carry private data. A connection where the person always allows
+   * one of this agent's tools needs no card, because the agent can already send it anything there.
+   */
+  private async approveMcpRead(
+    run: RunContext, mcp: McpConnections, id: string, toolName: McpReadTool, what: string, details: ApprovalDetailRow[],
+  ): Promise<(() => void) | undefined> {
+    const granted = mcp.grantedTools(run, id);
+    // Without a granted tool, the read itself fails with the right error and sends nothing.
+    if (!granted[0]) return undefined;
+    if (granted.some(({ alwaysAllowed }) => alwaysAllowed)) {
+      return () => {
+        if (!mcp.grantedTools(run, id).some(({ alwaysAllowed }) => alwaysAllowed)) {
+          throw new McpClientError("This MCP connection now asks for approval before reading.", 403);
+        }
+      };
+    }
+    const { connection } = mcp.prepareCall(run, granted[0].tool.alias);
+    if (details.reduce((length, { value }) => length + value.length, 0) > MAX_REVIEWED_ARGS) {
+      throw new ToolInputError("Send less text so the person can review the MCP request.");
+    }
+    const decision = await this.deps.requests.requestApproval(run, {
+      toolName,
+      title: `Read a ${what} on ${connection.name}`,
+      summary: `Send this request to ${connection.endpoint}.`,
+      details: [{ label: "Connection", value: `${connection.name}, your own connection` }, ...details, ...this.outsideRow(run)],
+    });
+    if (decision.decision !== "approved") {
+      throw new ToolInputError(decision.note ?? `The person did not approve reading this ${what}.`);
+    }
+    run.signal?.throwIfAborted();
+    const [current] = mcp.grantedTools(run, id);
+    if (current && mcp.prepareCall(run, current.tool.alias).connection.revision !== connection.revision) {
+      throw new ToolInputError("The MCP connection changed. Ask for a new approval.");
+    }
+    return undefined;
+  }
+
+  /** Lists or reads a connection's resources and prompts. A list sends nothing that the agent wrote, so it opens no card. */
   private async handleMcpRead(run: RunContext, mcp: McpConnections, name: McpReadTool, args: ToolArguments): Promise<ToolResult> {
     run.signal?.throwIfAborted();
     const id = requireString(args.connectionId, "Provide the MCP connection ID.");
@@ -2145,7 +2190,9 @@ export class SkishesTools {
         return success({ note: prompts.length ? note : "This MCP server offers no prompts.", prompts }, { title: `Listed prompts on ${connection.name}` });
       }
       case "mcp_read_resource": {
-        const { connection, result } = await mcp.readResource(run, id, requireString(args.uri, "Provide the resource's URI."));
+        const uri = requireString(args.uri, "Provide the resource's URI.");
+        const checkAccess = await this.approveMcpRead(run, mcp, id, name, "resource", [{ label: "Resource", value: uri }]);
+        const { connection, result } = await mcp.readResource(run, id, uri, checkAccess);
         return success({ note, output: result.data, ...this.attachMcpFiles(run, result) }, { title: `Read a resource on ${connection.name}` });
       }
       case "mcp_get_prompt": {
@@ -2154,7 +2201,11 @@ export class SkishesTools {
         if (typeof values !== "object" || values === null || Array.isArray(values) || !Object.values(values).every((value) => typeof value === "string")) {
           throw new ToolInputError("Give the prompt's arguments as an object whose values are strings.");
         }
-        const { connection, result } = await mcp.getPrompt(run, id, prompt, values as Record<string, string>);
+        const checkAccess = await this.approveMcpRead(run, mcp, id, name, "prompt", [
+          { label: "Prompt", value: prompt },
+          { label: "Arguments", value: JSON.stringify(values) },
+        ]);
+        const { connection, result } = await mcp.getPrompt(run, id, prompt, values as Record<string, string>, checkAccess);
         return success({ note, output: result.data, ...this.attachMcpFiles(run, result) }, { title: `Read a prompt on ${connection.name}` });
       }
     }
@@ -4216,7 +4267,7 @@ export class SkishesTools {
       throw new ToolInputError("Provide at least one field to change: title, start and end, location, description, or attendees.");
     }
 
-    const routine = !notify && !input.attendees?.length && !hasOtherPeople(current);
+    const routine = !notify && !input.attendees?.length && isOwnEvent(current);
     const gate = await this.gateGoogleWrite(run, "updated", "The person did not approve changing this event.", routine, {
       toolName: "calendar_update_event",
       title: "Change calendar event",
@@ -4224,7 +4275,7 @@ export class SkishesTools {
       details: [...this.describeEvent(current, target), ...changes, notifyRow(notify)],
     });
     if ("refused" in gate) return gate.refused;
-    const event = await this.deps.calendar.updateEvent(calendarId, eventId, input, notify, run.personId);
+    const event = await this.deps.calendar.updateEvent(calendarId, eventId, input, notify, run.personId, routine ? current.etag : undefined);
     return { updated: true, ...gate.applied, event };
   }
 
@@ -4235,14 +4286,15 @@ export class SkishesTools {
     const target = await this.calendarForApproval(run, calendarId);
     const current = await this.deps.calendar.getEvent(calendarId, eventId, run.personId);
 
-    const gate = await this.gateGoogleWrite(run, "deleted", "The person did not approve deleting this event.", !notify && !hasOtherPeople(current), {
+    const routine = !notify && isOwnEvent(current);
+    const gate = await this.gateGoogleWrite(run, "deleted", "The person did not approve deleting this event.", routine, {
       toolName: "calendar_delete_event",
       title: "Delete calendar event",
       summary: `Delete "${current.title}" from ${target.label}.`,
       details: [...this.describeEvent(current, target), notifyRow(notify)],
     });
     if ("refused" in gate) return gate.refused;
-    await this.deps.calendar.deleteEvent(calendarId, eventId, notify, run.personId);
+    await this.deps.calendar.deleteEvent(calendarId, eventId, notify, run.personId, routine ? current.etag : undefined);
     return { deleted: true, ...gate.applied, eventId, calendarId };
   }
 
@@ -4270,7 +4322,13 @@ export class SkishesTools {
       { label: "Event", value: event.title },
       { label: "When", value: describeWhen(windowOf(event), target.timeZone) },
       { label: "Calendar", value: target.label },
-      { label: "Guests", value: guestList(event.attendees.map((guest) => guest.email)) },
+      ...(event.organizerSelf === false ? [{ label: "Organizer", value: event.organizer ?? "Somebody else" }] : []),
+      {
+        label: "Guests",
+        value: event.attendeesOmitted
+          ? [...event.attendees.map((guest) => guest.email), "and others that Google did not list"].join(", ")
+          : guestList(event.attendees.map((guest) => guest.email)),
+      },
     ];
   }
 }
@@ -4300,6 +4358,18 @@ const TEMPORARY_CHAT_BLOCKED_TOOLS: ReadonlySet<string> = new Set([
   "start_group",
   "suggest_group",
   "check_in",
+]);
+
+/**
+ * The tools that read the person's other conversations. A shared channel's thread never gets them,
+ * because everyone in the channel can read its answers. The fleet tools read the same conversations.
+ */
+const SHARED_CHANNEL_BLOCKED_TOOLS: ReadonlySet<string> = new Set([
+  "conversation_search",
+  "read_thread",
+  "fleet_list_threads",
+  "fleet_search_conversations",
+  "fleet_read_thread",
 ]);
 
 /** What an agent can use in a check-in, where it only reads and then decides whether to write. */
@@ -4496,9 +4566,19 @@ function googleWriteAlwaysOptions(permission: GoogleWritePermission, name: strin
   }];
 }
 
-/** Whether an event has guests, or came from somebody else who invited the person. */
+/** Whether an event has guests, or may have some that Google left out, or came from somebody else. */
 function hasOtherPeople(event: CalendarEvent): boolean {
-  return event.attendees.some((guest) => !(guest.self && guest.organizer));
+  return event.organizerSelf === false || event.attendeesOmitted === true ||
+    event.attendees.some((guest) => !(guest.self && guest.organizer));
+}
+
+/**
+ * Whether a change to an event can go without a card. It needs an etag and positive confirmation
+ * that this calendar organized the event (with no other guests or omitted attendees).
+ */
+function isOwnEvent(event: CalendarEvent): boolean {
+  const confirmedOwnOrganizer = event.organizerSelf === true || event.attendees.some((guest) => guest.self && guest.organizer);
+  return event.etag !== undefined && confirmedOwnOrganizer && !hasOtherPeople(event);
 }
 
 function scriptBlocked(name: ToolName): string {

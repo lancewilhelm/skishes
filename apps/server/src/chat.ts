@@ -361,6 +361,8 @@ export class ChatService {
       reportDraft?: boolean;
       /** A temporary chat, which Skishes deletes when the person leaves it. */
       temporary?: boolean;
+      /** A bot's thread in a shared channel, where other people read and write. */
+      sharedChannel?: boolean;
     } = {},
     personId = DEFAULT_PERSON_ID,
   ): ThreadSummary {
@@ -382,6 +384,7 @@ export class ChatService {
       app: choice.app ?? null,
       reportDraft: choice.reportDraft,
       temporary,
+      sharedChannel: choice.sharedChannel,
     });
     return this.publishThread(thread);
   }
@@ -751,7 +754,7 @@ export class ChatService {
   /** Why an agent cannot plan a check-in here, or undefined when it can. Only an answer to the person in a chat of their own can. */
   checkInProblem(run: Partial<Pick<RunContext, "threadId" | "trigger" | "surfaceThreadId">>): string | undefined {
     const thread = run.threadId ? this.store.getThread(run.threadId) : null;
-    return run.surfaceThreadId || thread?.memberIds || thread?.temporary || (run.trigger && !answersInApp(thread?.source ?? "chat", run.trigger))
+    return run.surfaceThreadId || thread?.memberIds || thread?.temporary || thread?.sharedChannel || (run.trigger && !answersInApp(thread?.source ?? "chat", run.trigger))
       ? "A check-in can be planned only in an answer to the person, in their own chat with you in the Skishes app."
       : undefined;
   }
@@ -2394,7 +2397,13 @@ export class ChatService {
     }
     // The turn reads as its own Skish, so it sees its own vault and no other, whoever started it.
     // A temporary chat reads memory, but its guidance leaves out the tools that it hides.
-    const base = this.measuredInstructions(thread.temporary ? { ...agent, tools: { ...agent.tools, memory: false, agent_messaging: false } } : agent, memorySnapshot ?? "");
+    // A shared channel's thread leaves out the search of the person's other conversations.
+    const tools = {
+      ...agent.tools,
+      ...(thread.temporary ? { memory: false, agent_messaging: false } : {}),
+      ...(thread.sharedChannel ? { conversation_search: false } : {}),
+    };
+    const base = this.measuredInstructions({ ...agent, tools }, memorySnapshot ?? "");
     const done = this.store.asAgent(thread.personId, agent.id, () => this.runTurn({
       personId: thread.personId,
       agentId: agent.id,
@@ -2681,7 +2690,9 @@ export class ChatService {
       agentName: input.agentName,
       threadId,
       messageId: message.id,
-      trigger: input.trigger,
+      // Other people write in a shared channel's thread, so its turns never act with the trust of the
+      // person's own chat, whoever spoke last and also when the person continues or retries it in the app.
+      trigger: input.trigger === "chat" && this.store.isSharedChannelThread(threadId) ? "agent" : input.trigger,
       taskId: input.taskId,
       signal: input.signal,
       ...input.surface,

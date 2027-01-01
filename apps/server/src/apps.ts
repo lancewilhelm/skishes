@@ -381,6 +381,11 @@ export class Apps {
     return this.savedPermissions(agent, slug);
   }
 
+  /** The allowed origins that an app's page may reach now, without the addresses of Skishes itself. */
+  reachableOrigins(agent: AppAgent, slug: string, ownAddress: (origin: URL) => boolean): string[] {
+    return this.permissions(agent, slug).allowedOrigins.filter((origin) => !ownAddress(new URL(origin)));
+  }
+
   /**
    * Replaces what an app's page may reach. Only the person's own request may call this: no agent
    * tool does. `checkTool` refuses an MCP tool that the agent was not granted. A tool that is

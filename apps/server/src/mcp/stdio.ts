@@ -1,9 +1,10 @@
 import { mkdirSync, realpathSync, statSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { prepareProxy } from "../agent-shell.ts";
 import type { CommandAccess } from "../command-proxy.ts";
 import { within } from "../host-places.ts";
+import { hostTempRoot } from "../host-temp.ts";
 import { bubblewrapShellCommand, LINUX_SCRIPT_PATH } from "../linux-script-runner.ts";
 import { MAC_SCRIPT_PATH, macShellCommand } from "../mac-script-runner.ts";
 import { existingFolders, ownFolder } from "../real-folders.ts";
@@ -69,6 +70,7 @@ export function validateStdioServer(input: { command: unknown; args?: unknown; e
 /**
  * Checks the folders that the host owner lets a command server read, and returns their real paths.
  * A folder that overlaps Skishes' data is refused, like an agent's folder grants (see agents.ts).
+ * So is one that overlaps the host's temporary folder, and the system's temporary folder itself.
  */
 export function validateReadableFolders(raw: unknown, skishesHome: string): string[] {
   if (raw === undefined || raw === null) return [];
@@ -102,6 +104,23 @@ function checkOverlap(folder: string, path: string, skishesHome: string): void {
   if (path === "/tmp" || SANDBOX_FOLDERS.some((own) => within(path, own))) {
     throw new McpClientError(`"${folder}" cannot be a readable folder, because the sandbox has its own ${path}.`, 400);
   }
+  if (systemTempFolders().includes(path)) {
+    throw new McpClientError(`"${folder}" cannot be a readable folder, because it is the system's temporary folder. Choose a folder inside it.`, 400);
+  }
+  // This holds the files and tool tokens of running answers. It is always a real path, and the call makes it when it is missing.
+  const temp = hostTempRoot();
+  if (within(path, temp) || within(temp, path)) throw new McpClientError(`"${folder}" overlaps Skishes' temporary folder.`, 400);
+}
+
+/** The system's temporary folders, as written and as real paths. On macOS, /tmp leads to /private/tmp. */
+function systemTempFolders(): string[] {
+  return ["/tmp", resolve(tmpdir())].flatMap((path) => {
+    try {
+      return [path, realpathSync(path)];
+    } catch {
+      return [path];
+    }
+  });
 }
 
 /** Checks the saved folders again, because one can be deleted, unmounted, or replaced by a link after it was added. */
@@ -112,7 +131,8 @@ function currentFolders(folders: readonly string[], skishesHome: string): string
     throw new McpClientError(`This command server cannot start, because these readable folders are missing or now lead elsewhere: ${missing.join(", ")}. `
       + "Put them back, or disconnect the server and add it again.", 409);
   }
-  return validateReadableFolders(present, skishesHome);
+  // Stored folders are already canonical paths, so check them verbatim without trimming whitespace.
+  return [...new Set(present.map((entry) => readableFolder(entry, skishesHome)))];
 }
 
 /** How Settings shows a command server, without its secret variables. */
@@ -149,7 +169,6 @@ export async function prepareStdioServer(input: {
   }
   // Settings that were saved before this check existed.
   Object.keys(config.env).forEach(checkLoaderEnv);
-  const readable = config.readableFolders?.length ? currentFolders(config.readableFolders, input.skishesHome) : [];
   mkdirSync(input.folder, { recursive: true, mode: 0o700 });
   const folder = ownFolder(input.folder);
   mkdirSync(join(folder, "tmp"), { recursive: true, mode: 0o700 });
@@ -165,6 +184,8 @@ export async function prepareStdioServer(input: {
   };
   try {
     proxy = await prepareProxy(mac, access?.lan ?? []);
+    // Check saved folders right before building the sandbox command so proxy startup leaves no gap.
+    const readable = config.readableFolders?.length ? currentFolders(config.readableFolders, input.skishesHome) : [];
     const paths = { workspace: folder, home: folder, temp, writable: [], readable, network: true, hostCommands: false, hostLimited: false };
     const argv = runner.kind === "bubblewrap"
       ? bubblewrapShellCommand(runner.bwrap, paths, folder, script, proxy.relay)

@@ -12,11 +12,13 @@ import type {
 } from "@skishes/protocol";
 import type { EventBus } from "../bus.ts";
 import type { McpOAuthCredentials, SecretStore } from "../secrets.ts";
-import { DEFAULT_PERSON_ID, type Store } from "../store.ts";
+import { DEFAULT_PERSON_ID, mcpOutcomeKey, type Store } from "../store.ts";
 import {
+  checkBytesForSecrets,
   MAX_CATALOG_TOOLS,
   McpAuthRequiredError,
   McpClientError,
+  McpOutcomeUnknownError,
   validateMcpEndpoint,
   validateMcpHeaders,
   type McpCallOptions,
@@ -31,6 +33,19 @@ import { accessTokenOf, McpOAuth, McpSignInRequiredError, type ManualOAuthClient
 import { hideSecrets, hideSecretsIn, writeServerFiles, type ServerFile } from "./server-files.ts";
 import { describeStdioServer, prepareStdioServer, validateReadableFolders, validateStdioServer, type StdioServerConfig } from "./stdio.ts";
 import type { RunContext } from "./tokens.ts";
+
+/** As in `skishes-tools.ts`: how many unanswered calls Skishes remembers, and the longest arguments that it keeps as they are. */
+const MAX_UNKNOWN_OUTCOMES = 200;
+const MAX_SAVED_ARGS = 4000;
+
+interface InvokeOptions extends McpCallOptions {
+  /** Throws when the caller may no longer make this call. It runs again right before each send. */
+  checkAccess?: () => unknown;
+  /** How many calls of the tool may wait before this one. Without it, there is no limit. */
+  maxWaiting?: number;
+  /** The earlier unknown-outcome args that were disclosed on the approval card (or null if none). */
+  knownUnknownOutcome?: string | null;
+}
 
 type ChatScope = Pick<RunContext, "personId" | "agentId"> & Partial<Pick<RunContext, "threadId" | "trigger">>;
 type Tool = McpToolDefinition & McpToolSummary & { fingerprint: string };
@@ -85,6 +100,8 @@ export const MCP_TOOL_PREFIX = "mcp_remote_";
 
 export class McpConnections {
   private readonly oauth: McpOAuth<SignIn>;
+  /** The last call of each person's MCP tool, and how many calls wait or run. */
+  private readonly calls = new Map<string, { last: Promise<unknown>; count: number }>();
 
   constructor(
     private readonly store: Store,
@@ -212,12 +229,13 @@ export class McpConnections {
   /**
    * Whether the agent may call its granted tools in this turn: one that the person started in the app
    * or through their own Discord or Slack bot, or a scheduled run. A scheduled script has no thread,
-   * so it gets no MCP tools.
+   * so it gets no MCP tools. A shared channel's thread gets none either, also when the person
+   * continues it in the app, because its answers and its session are open to the channel.
    */
   available(scope: ChatScope): boolean {
     if ((scope.trigger !== "chat" && scope.trigger !== "schedule") || !scope.threadId || this.held() || !this.hostEnabled() || !this.personEnabled(scope.personId)) return false;
     const thread = this.store.getThread(scope.threadId);
-    if (!thread || thread.personId !== scope.personId) return false;
+    if (!thread || thread.personId !== scope.personId || this.store.isSharedChannelThread(thread.id)) return false;
     // In a conversation that several agents share, any of them can answer the person.
     if (thread.memberIds) return thread.memberIds.includes(scope.agentId);
     if (thread.agentId !== scope.agentId) return false;
@@ -513,17 +531,67 @@ export class McpConnections {
     return allowed;
   }
 
-  invoke(run: RunContext, prepared: ReturnType<McpConnections["prepareCall"]>, args: Record<string, unknown>, options?: McpCallOptions) {
+  /**
+   * Calls a tool for an agent's turn or an app's page. Calls of one tool run one after another, so
+   * that each one knows whether the one before it got an answer.
+   */
+  async invoke(run: RunContext, prepared: ReturnType<McpConnections["prepareCall"]>, args: Record<string, unknown>, options: InvokeOptions = {}) {
+    const { checkAccess, maxWaiting, knownUnknownOutcome, ...callOptions } = options;
     const beforeSend = () => {
       const current = this.prepareCall(run, prepared.tool.alias);
       if (current.tool.fingerprint !== prepared.tool.fingerprint || current.connection.revision !== prepared.connection.revision) {
         throw new McpClientError("The MCP connection changed. Ask for a new approval.", 409);
       }
+      checkAccess?.();
     };
     beforeSend();
     const { connection, tool } = prepared;
-    return this.withServer(run.personId, connection, { signal: run.signal, beforeSend },
-      (target) => this.transport.call(target, tool.name, args, tool.inputSchema, options));
+    const outcomeKey = mcpOutcomeKey(run.personId, run.threadId, tool.alias, run.trigger === "schedule" ? run.taskId : null);
+    const known = knownUnknownOutcome !== undefined ? (knownUnknownOutcome ?? undefined) : this.store.mcpUnknownOutcome(outcomeKey)?.args;
+    return this.inTurn(`${run.personId}:${connection.id}:${tool.name}`, { signal: run.signal, maxWaiting }, async () => {
+      beforeSend();
+      // The person did not know about this when they allowed the call.
+      const unknown = this.store.mcpUnknownOutcome(outcomeKey);
+      if (unknown && unknown.args !== known) {
+        throw new McpClientError(`An earlier call of ${tool.name} may have run without an answer while this one waited, so Skishes did not send this one.`, 409);
+      }
+      try {
+        return await this.withServer(run.personId, connection, { signal: run.signal, beforeSend },
+          (target) => this.transport.call(target, tool.name, args, tool.inputSchema, callOptions));
+      } catch (error) {
+        // Saved before the next call's turn, so that it sees this.
+        if (error instanceof McpOutcomeUnknownError) {
+          const sent = JSON.stringify(args);
+          this.store.rememberMcpUnknownOutcome(
+            outcomeKey,
+            sent.length > MAX_SAVED_ARGS ? `sha256:${new Bun.CryptoHasher("sha256").update(sent).digest("hex")}` : sent,
+            MAX_UNKNOWN_OUTCOMES,
+          );
+        }
+        throw error;
+      }
+    });
+  }
+
+  /** Runs `call` after the earlier calls with the same key. A call that is cancelled while it waits never runs. */
+  private async inTurn<T>(key: string, { signal, maxWaiting = Infinity }: { signal?: AbortSignal; maxWaiting?: number }, call: () => Promise<T>): Promise<T> {
+    signal?.throwIfAborted();
+    const queue = this.calls.get(key) ?? { last: Promise.resolve(), count: 0 };
+    if (queue.count > maxWaiting) throw new McpClientError("Too many calls of this tool are waiting. Try again later.", 429);
+    queue.count++;
+    this.calls.set(key, queue);
+    const waiting = Promise.withResolvers<never>();
+    const cancel = () => waiting.reject(signal!.reason);
+    signal?.addEventListener("abort", cancel, { once: true });
+    const result = queue.last.then(() => {
+      signal?.removeEventListener("abort", cancel);
+      signal?.throwIfAborted();
+      return call();
+    });
+    queue.last = result.then(() => {}, () => {}).then(() => {
+      if (--queue.count === 0) this.calls.delete(key);
+    });
+    return Promise.race([result, waiting.promise]);
   }
 
   /** The connections whose resources and prompts this agent may read here: those with a tool that the person granted it. */
@@ -535,25 +603,31 @@ export class McpConnections {
     return this.read(run, connectionId, (target) => this.transport.listResources(target));
   }
 
-  readResource(run: RunContext, connectionId: string, uri: string) {
-    return this.read(run, connectionId, (target) => this.transport.readResource(target, uri));
+  readResource(run: RunContext, connectionId: string, uri: string, checkAccess?: () => void) {
+    return this.read(run, connectionId, (target) => this.transport.readResource(target, uri), checkAccess);
   }
 
   listPrompts(run: RunContext, connectionId: string) {
     return this.read(run, connectionId, (target) => this.transport.listPrompts(target));
   }
 
-  getPrompt(run: RunContext, connectionId: string, name: string, args: Record<string, string>) {
-    return this.read(run, connectionId, (target) => this.transport.getPrompt(target, name, args));
+  getPrompt(run: RunContext, connectionId: string, name: string, args: Record<string, string>, checkAccess?: () => void) {
+    return this.read(run, connectionId, (target) => this.transport.getPrompt(target, name, args), checkAccess);
   }
 
   /** Runs a request that only reads from a connection, and checks the agent's access again before each send. */
-  private async read<T>(run: RunContext, connectionId: string, send: (target: McpConnectionTarget) => Promise<T>): Promise<{ connection: { id: string; name: string }; result: T }> {
+  private async read<T>(
+    run: RunContext,
+    connectionId: string,
+    send: (target: McpConnectionTarget) => Promise<T>,
+    checkAccess?: () => void,
+  ): Promise<{ connection: { id: string; name: string }; result: T }> {
     const allowed = () => {
       this.requireAvailable(run);
       const found = this.allowedTools(run.personId, run.agentId).find(({ connection }) => connection.id === connectionId);
       // The same answer for a connection that does not exist, so that an agent cannot probe for others.
       if (!found) throw new McpClientError("That MCP connection is unavailable to this agent.", 403);
+      checkAccess?.();
       return found.connection;
     };
     const connection = allowed();
@@ -602,7 +676,15 @@ export class McpConnections {
       // A server can print or return its own variables. Hide their values from the agent.
       const values = Object.values(env);
       try {
-        return hideSecretsIn(await send({ endpoint: connection.endpoint, sessionKey: sessionKey(personId, connection.id), stdio, ...options }), values);
+        const result = await send({ endpoint: connection.endpoint, sessionKey: sessionKey(personId, connection.id), stdio, ...options });
+        if (result && typeof result === "object" && "attachments" in result && Array.isArray(result.attachments)) {
+          for (const attachment of result.attachments) {
+            if (attachment && typeof attachment === "object" && "bytes" in attachment && attachment.bytes instanceof Uint8Array) {
+              checkBytesForSecrets(attachment.bytes, values);
+            }
+          }
+        }
+        return hideSecretsIn(result, values);
       } catch (error) {
         if (error instanceof Error) error.message = hideSecrets(error.message, values);
         throw error;

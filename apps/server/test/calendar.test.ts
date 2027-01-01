@@ -20,23 +20,30 @@ interface FakeCall {
   url: string;
   method: string;
   body: string | null;
+  ifMatch: string | null;
 }
 
-const SOLO_EVENTS: Record<string, { attendees?: unknown[] }> = {
+const SOLO_EVENTS: Record<string, Record<string, unknown>> = {
   "evt-solo": {},
   "evt-self": { attendees: [{ email: "alex@example.com", self: true, organizer: true }] },
-  "evt-invited": { attendees: [{ email: "alex@example.com", self: true }] },
+  "evt-organized": { organizer: { email: "alex@example.com", self: true } },
+  "evt-external": { organizer: { email: "boss@example.com" } },
+  "evt-omitted": { organizer: { email: "alex@example.com", self: true }, attendeesOmitted: true },
+  "evt-no-etag": { etag: undefined },
+  "evt-no-organizer": { organizer: undefined },
+  "evt-invited": { organizer: undefined, attendees: [{ email: "alex@example.com", self: true }] },
 };
 
 /** A fake Google that grants whatever scopes the test sets, as Google does after consent. */
 function createFakeGoogle() {
   const calls: FakeCall[] = [];
-  const state = { grantedScopes: [...GMAIL_SCOPES] };
+  const state = { grantedScopes: [...GMAIL_SCOPES], soloEtag: '"solo-1"', afterRead: () => {} };
 
   const handler = async (input: string, init?: RequestInit): Promise<Response> => {
     const method = (init?.method ?? "GET").toUpperCase();
     const body = typeof init?.body === "string" ? init.body : null;
-    calls.push({ url: input, method, body });
+    const ifMatch = new Headers(init?.headers).get("if-match");
+    calls.push({ url: input, method, body, ifMatch });
     const url = new URL(input);
 
     if (input === "https://oauth2.googleapis.com/token") {
@@ -112,10 +119,15 @@ function createFakeGoogle() {
     // An event of the person's own with no guests, one that is theirs alone, and one that somebody invited them to.
     const solo = url.pathname.startsWith(`${eventsPath}/`) ? SOLO_EVENTS[url.pathname.slice(eventsPath.length + 1)] : undefined;
     if (solo) {
+      if (method !== "GET" && ifMatch !== null && ifMatch !== state.soloEtag) {
+        return Response.json({ error: { message: "Precondition Failed" } }, { status: 412 });
+      }
       if (method === "DELETE") return new Response(null, { status: 204 });
-      return Response.json({
-        id: "solo", status: "confirmed", summary: "Gym", start: { date: "2026-12-08" }, end: { date: "2026-12-09" }, ...solo,
+      const response = Response.json({
+        id: "solo", etag: state.soloEtag, status: "confirmed", summary: "Gym", organizer: { email: "alex@example.com", self: true }, start: { date: "2026-12-08" }, end: { date: "2026-12-09" }, ...solo,
       });
+      if (method === "GET") state.afterRead();
+      return response;
     }
     if (url.pathname === `${eventsPath}/evt-1` && method === "PATCH") {
       const sent = JSON.parse(body ?? "{}") as Record<string, unknown>;
@@ -132,6 +144,10 @@ function createFakeGoogle() {
     handler,
     grant(scopes: string[]) {
       state.grantedScopes = scopes;
+    },
+    /** Changes the event on Google right after each read of it, as another person's edit would. */
+    changeAfterRead() {
+      state.afterRead = () => { state.soloEtag = '"solo-2"'; };
     },
     calendarCalls() {
       return calls.filter((call) => call.url.startsWith(CALENDAR_API));
@@ -404,6 +420,7 @@ describe("Google Calendar (slice 7)", () => {
       ["calendar_create_event", { title: "Lunch", ...time }],
       ["calendar_update_event", { eventId: "evt-solo", title: "Swim" }],
       ["calendar_update_event", { eventId: "evt-self", ...time }],
+      ["calendar_update_event", { eventId: "evt-organized", title: "Swim" }],
       ["calendar_delete_event", { eventId: "evt-solo" }],
     ];
     const asking: Array<[string, Record<string, unknown>]> = [
@@ -413,6 +430,13 @@ describe("Google Calendar (slice 7)", () => {
       ["calendar_update_event", { eventId: "evt-1", title: "Moved" }],
       ["calendar_update_event", { eventId: "evt-1", attendees: [] }],
       ["calendar_update_event", { eventId: "evt-invited", title: "Moved" }],
+      ["calendar_update_event", { eventId: "evt-external", title: "Moved" }],
+      ["calendar_delete_event", { eventId: "evt-external" }],
+      ["calendar_update_event", { eventId: "evt-omitted", title: "Moved" }],
+      ["calendar_delete_event", { eventId: "evt-omitted" }],
+      ["calendar_update_event", { eventId: "evt-no-etag", title: "Moved" }],
+      ["calendar_update_event", { eventId: "evt-no-organizer", title: "Moved" }],
+      ["calendar_delete_event", { eventId: "evt-no-organizer" }],
       ["calendar_delete_event", { eventId: "evt-1" }],
       ["calendar_delete_event", { eventId: "evt-solo", notifyAttendees: true }],
     ];
@@ -468,6 +492,47 @@ describe("Google Calendar (slice 7)", () => {
       if (status === "failed") expect(done.lastRunError).toContain("cannot be called from a background script");
       expect(writes()).toBe(before + (status === "complete" ? 1 : 0));
     }
+  });
+
+  test("an always allowed Calendar change reaches only the revision that Skishes checked", async () => {
+    const { app, harness, client, google } = await setupConnected(["calendar"], CALENDAR_SCOPES);
+    await client.updateAgent("default", { tools: { calendar_write: true }, autoCalendarWrites: true });
+    const turn = await startTurn(app, harness, client);
+    const writes = () => google.calendarCalls().filter((call) => call.method !== "GET");
+    const update = () => callTool(turn.request, "calendar_update_event", { eventId: "evt-solo", title: "Swim" });
+    const remove = () => callTool(turn.request, "calendar_delete_event", { eventId: "evt-solo" });
+
+    expect((await update()).data).toMatchObject({ updated: true, preauthorized: true });
+    expect((await remove()).data).toMatchObject({ deleted: true, preauthorized: true });
+    expect(writes().map(({ method, ifMatch }) => [method, ifMatch])).toEqual([["PATCH", '"solo-1"'], ["DELETE", '"solo-1"']]);
+
+    // Google refuses a write to an event that changed in between, and Skishes does not send it again.
+    google.changeAfterRead();
+    const conflict = await update();
+    expect(conflict).toMatchObject({ isError: true, text: expect.stringMatching(/The event changed on Google Calendar.*Read the event again/) });
+    expect(writes()).toHaveLength(3);
+    // A new call reads the new revision, so it goes through.
+    expect((await remove()).data).toMatchObject({ deleted: true });
+    expect(writes()).toHaveLength(4);
+    expect(writes()[3]!.ifMatch).toBe('"solo-2"');
+    await turn.finish();
+  });
+
+  test("a Calendar card names an outside organizer and says that guests are missing", async () => {
+    const { app, harness, client } = await setupConnected(["calendar"], CALENDAR_SCOPES);
+    await client.updateAgent("default", { tools: { calendar_write: true }, autoCalendarWrites: true });
+    const turn = await startTurn(app, harness, client);
+    for (const [eventId, row] of [
+      ["evt-external", { label: "Organizer", value: "boss@example.com" }],
+      ["evt-omitted", { label: "Guests", value: "and others that Google did not list" }],
+    ] as const) {
+      const call = callTool(turn.request, "calendar_delete_event", { eventId });
+      const card = await pendingApproval(client, turn.thread.id);
+      expect(card.kind === "approval" && card.details).toContainEqual(row);
+      await client.rejectPendingRequest(card.id);
+      await call;
+    }
+    await turn.finish();
   });
 
   test("stopping a turn during Calendar lookup leaves no approval card or write", async () => {

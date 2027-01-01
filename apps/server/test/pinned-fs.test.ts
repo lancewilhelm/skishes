@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { closeSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { deleteRealFile, openReal, openRealFile, readRealFile, writeRealFile } from "../src/pinned-fs.ts";
+import { deleteRealFile, namesIn, openFileAt, openReal, openRealFile, readFileAt, readRealFile, writeRealFile } from "../src/pinned-fs.ts";
 import { testHosts } from "./fixtures/test-app.ts";
 
 const hosts = testHosts();
@@ -64,6 +64,46 @@ describe("files opened by their real path", () => {
     expect(() => readRealFile(file, 100)).toThrow(expect.objectContaining({ code: "ELOOP" }));
     expect(() => writeRealFile(file, "changed")).toThrow(expect.objectContaining({ code: "ELOOP" }));
     expect(readFileSync(join(outside, "today.md"), "utf8")).toBe("secret");
+  });
+
+  // The size of a file in /proc is 0, so it has more to read than fstat said, as a file does that grows after it.
+  test.skipIf(process.platform !== "linux")("a file that turns out larger than its size is refused at the limit", () => {
+    const whole = readFileSync("/proc/self/maps").length;
+    expect(whole).toBeGreaterThan(1_000);
+    expect(() => readRealFile("/proc/self/maps".replace("self", String(process.pid)), 1_000)).toThrow("more than 1,000 bytes");
+    const version = readFileSync("/proc/version");
+    expect(readRealFile("/proc/version", version.length)).toEqual(version);
+    expect(() => readRealFile("/proc/version", version.length - 1)).toThrow("too large to read");
+  });
+
+  test("a large file is read whole, up to the exact limit", () => {
+    const { workspace } = folders();
+    const bytes = Buffer.alloc(300_000, "abc");
+    writeFileSync(join(workspace, "large"), bytes);
+    writeFileSync(join(workspace, "empty"), "");
+    expect(readRealFile(join(workspace, "large"), bytes.length).equals(bytes)).toBe(true);
+    expect(() => readRealFile(join(workspace, "large"), bytes.length - 1)).toThrow("too large to read");
+    expect(readRealFile(join(workspace, "empty"), 0)).toHaveLength(0);
+  });
+
+  test("an open folder that is swapped for a link does not show or read the link's files", () => {
+    const { workspace, outside } = folders();
+    const notes = join(workspace, "notes");
+    writeFileSync(join(outside, "secret.txt"), "secret");
+    symlinkSync(join(outside, "secret.txt"), join(notes, "link.txt"));
+    const folder = openReal(notes, constants.O_RDONLY | constants.O_DIRECTORY);
+    try {
+      expect(namesIn(folder, notes).sort()).toEqual(["link.txt", "today.md"]);
+      renameSync(notes, join(workspace, "moved"));
+      symlinkSync(outside, notes);
+      if (process.platform === "linux") expect(namesIn(folder, notes).sort()).toEqual(["link.txt", "today.md"]);
+      else expect(() => namesIn(folder, notes)).toThrow("not the same folder");
+      expect(readFileAt(folder, "today.md", 100).toString()).toBe("inside");
+      expect(() => openFileAt(folder, "secret.txt")).toThrow(expect.objectContaining({ code: "ENOENT" }));
+      expect(() => openFileAt(folder, "link.txt")).toThrow(expect.objectContaining({ code: "ELOOP" }));
+    } finally {
+      closeSync(folder);
+    }
   });
 
   test("a named pipe and a folder are refused at once", () => {

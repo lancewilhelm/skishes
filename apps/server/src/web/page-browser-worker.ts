@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { startCommandRelay } from "../command-relay.ts";
-import { cdp, waitFor } from "../computers/cdp.ts";
-import { hostGone, MAC_CHROMIUM_FLAGS, readMacArgs, waitForDevtools } from "../computers/mac-worker.ts";
+import { startChromium, type Devtools } from "../computers/cdp.ts";
+import { hostGone, MAC_CHROMIUM_FLAGS, readMacArgs } from "../computers/mac-worker.ts";
 import { isPlaceholderText, SHELL_TEXT } from "./page-shell.ts";
 
 const LINUX_PROFILE = "/home/skishes/chromium";
@@ -20,25 +20,22 @@ export async function runPageBrowser(args: string[]): Promise<number> {
   const profile = mac ? `${mac.home}/chromium` : LINUX_PROFILE;
   const relay = mac ? null : await startCommandRelay("/run/skishes-computer/proxy.sock", PROXY_PORT);
   mkdirSync(profile, { recursive: true, mode: 0o700 });
-  const browser = Bun.spawn([
-    chromium, "--headless=new", `--user-data-dir=${profile}`, `--remote-debugging-port=${mac?.devtoolsPort ?? 0}`,
-    ...(mac ? MAC_CHROMIUM_FLAGS : ["--disable-setuid-sandbox"]),
+  const { browser, devtools } = await startChromium({ chromium, profile, pipe: mac !== null, stderr: "ignore", flags: [
+    "--headless=new", ...(mac ? MAC_CHROMIUM_FLAGS : ["--disable-setuid-sandbox"]),
     "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
     "--disable-sync", "--disable-extensions", "--disable-component-update", "--disable-dev-shm-usage", "--disable-gpu",
     "--window-size=1280,1600", "--disable-quic", "--mute-audio", `--proxy-server=http://127.0.0.1:${mac?.proxyPort ?? PROXY_PORT}`,
     "--proxy-bypass-list=<-loopback>", "about:blank",
-  ], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+  ] });
   if (mac) void hostGone().then(() => { browser.kill("SIGKILL"); process.exit(1); });
   try {
-    const exited = () => browser.exitCode !== null;
-    const port = mac ? await waitForDevtools(mac.devtoolsPort, exited)
-      : Number((await waitFor(() => Bun.file(`${profile}/DevToolsActivePort`).text(), exited)).split("\n")[0]);
     await Promise.all(urls.map(async (url) => {
-      const page = await open(port, url).catch((error: unknown) => ({ error: error instanceof Error ? error.message : "Chromium could not open the page." }));
+      const page = await open(devtools, url).catch((error: unknown) => ({ error: error instanceof Error ? error.message : "Chromium could not open the page." }));
       await Bun.write(Bun.stdout, `${JSON.stringify({ url, ...page } satisfies BrowserPage)}\n`);
     }));
     return 0;
   } finally {
+    devtools.close();
     browser.kill("SIGKILL");
     relay?.close();
   }
@@ -52,15 +49,14 @@ export function isSettled(now: PageMoment, lastLength: number): boolean {
   return now.ready && now.length === lastLength && now.length > 200 && now.status < 400 && !isPlaceholderText(now.text);
 }
 
-async function open(port: number, url: string): Promise<{ status: number; html: string }> {
+async function open(devtools: Devtools, url: string): Promise<{ status: number; html: string }> {
   const signal = AbortSignal.timeout(PAGE_MS + 3_000);
-  const created = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT", signal })).json() as { id: string };
-  const endpoint = `ws://127.0.0.1:${port}/devtools/page/${created.id}`;
+  const page = await devtools.openPage(signal);
   const evaluate = async (expression: string): Promise<unknown> => {
-    const { result } = await cdp(endpoint, "Runtime.evaluate", { expression, returnByValue: true }, signal) as { result?: { value?: unknown } };
+    const { result } = await devtools.send(page, "Runtime.evaluate", { expression, returnByValue: true }, signal) as { result?: { value?: unknown } };
     return result?.value;
   };
-  const { errorText } = await cdp(endpoint, "Page.navigate", { url }, signal);
+  const { errorText } = await devtools.send(page, "Page.navigate", { url }, signal);
   if (errorText) throw new Error("Chromium could not open the page.");
   // A page is done when its text has stopped growing. A page that checks its visitor first answers with an error or
   // with almost no text, and then loads the real one. A page that scripts write may first show only "Loading…" or a

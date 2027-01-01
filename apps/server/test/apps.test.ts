@@ -1111,7 +1111,7 @@ describe("what an app's page may reach", () => {
     expectSandboxed(res);
     const directives = res.headers.get("content-security-policy")!.split("; ");
     expect(directives).toContain(`connect-src ${list}`);
-    expect(directives).toContain(`img-src 'self' data: blob: ${list}`);
+    expect(directives).toContain(`img-src data: blob: ${list}`);
     expect(directives).toContain("default-src 'none'");
     expect(directives).toContain("form-action 'none'");
     expect((await client.listApps("default"))[0]!.permissions?.allowedOrigins).toHaveLength(3);
@@ -1143,6 +1143,46 @@ describe("what an app's page may reach", () => {
     expect(headless.status).toBe(403);
   });
 
+  test("an allowed address that Skishes now answers at is left out of the page's policy", async () => {
+    const options = { harnessOverride: "fake", harnesses: [new FakeHarness()] };
+    const before = await hosts.startSignedIn(options);
+    writeApp(join(before.paths.people, "default", "agents", "default", "workspace"), "board", BOARD);
+    await turn(before.app, before.client, "Make me a board");
+    const allowedOrigins = ["https://skishes.example.com", "https://api.example.com"];
+    await before.client.setAppPermissions("default", "board", { allowedOrigins });
+    await before.app.stop();
+    hosts.apps.splice(hosts.apps.indexOf(before.app), 1);
+
+    // The owner now serves Skishes at the first address.
+    const { app, client, url: base } = await hosts.startSignedIn({ ...options, allowedHosts: ["skishes.example.com"] }, before.home);
+    const { token } = await client.login({ username: "owner", password: "owner-strong-password", mode: "cli" });
+    const url = client.appUrl("default", "board");
+    const through = async (headers: Record<string, string>, network = true) => {
+      app.agents.update("default", { network });
+      return (await fetch(url, { headers: { authorization: `Bearer ${token}`, ...headers } })).headers.get("content-security-policy")!;
+    };
+    expect(new URL(url).origin).toBe(new URL(base).origin);
+    expect(await through({})).toContain("connect-src https://skishes.example.com https://api.example.com");
+    for (const headers of [
+      { host: "skishes.example.com", "x-forwarded-proto": "https" },
+      // A proxy that ends TLS without saying so.
+      { host: "skishes.example.com" },
+      { "x-forwarded-host": "skishes.example.com", "x-forwarded-proto": "https" },
+    ] as Array<Record<string, string>>) {
+      for (const network of [true, false]) {
+        const csp = await through(headers, network);
+        expect(csp).toContain("connect-src https://api.example.com");
+        expect(csp).toContain("img-src data: blob: https://api.example.com;");
+        expect(csp).not.toContain("skishes.example.com");
+        expect(csp).not.toContain("'self'");
+      }
+    }
+    // The person's choice stays saved, and with no other address the page keeps the closed policy.
+    expect((await client.getAppPermissions("default", "board")).allowedOrigins).toEqual(allowedOrigins);
+    await client.setAppPermissions("default", "board", { allowedOrigins: ["https://skishes.example.com"] });
+    expect(await through({ host: "skishes.example.com" })).not.toContain("connect-src");
+  });
+
   test("a sealed page gets the same allowance, and deleting an app forgets only its own", async () => {
     const { app, client, workspace } = start();
     writeApp(workspace, "board", BOARD);
@@ -1163,12 +1203,29 @@ describe("what an app's page may reach", () => {
   });
 });
 
-/** A host with one app and one granted MCP tool. While `silent` is set, the server does the work and sends no answer. */
+/**
+ * A host with one app and one granted MCP tool. While `silent` is set, the server does the work and sends no answer.
+ * `hold` stops the next request with that MCP method before it reaches the server.
+ */
 async function startWithMcp() {
   const fixture = serveMcpAccountFixture();
   hosts.defer(() => fixture.close());
   const server = { silent: false };
+  let held: { method: string; reached: () => void; release: Promise<void> } | null = null;
+  const hold = (method: string) => {
+    const reached = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    held = { method, reached: reached.resolve, release: release.promise };
+    hosts.defer(() => release.resolve());
+    return { reached: reached.promise, release: release.resolve };
+  };
   const mcpTransport = createMcpTransport({ fetch: async (_address, init) => {
+    if (held && String(init?.body).includes(`"${held.method}"`)) {
+      const { reached, release } = held;
+      held = null;
+      reached();
+      await release;
+    }
     const response = await fetch(fixture.url, init);
     if (!server.silent || !String(init?.body).includes('"tools/call"')) return response;
     await response.arrayBuffer();
@@ -1188,7 +1245,7 @@ async function startWithMcp() {
   const call = (token = LOAD_TOKEN, args: unknown = {}) =>
     client.callAppMcp("default", "board", { token, alias, args: args as Record<string, unknown> });
   const calls = () => fixture.requests.filter(({ method }) => method === "tools/call").length;
-  return { ...host, server, alias, grant, load, call, calls };
+  return { ...host, server, hold, alias, grant, load, call, calls };
 }
 
 describe("an app page's MCP calls", () => {
@@ -1257,6 +1314,99 @@ describe("an app page's MCP calls", () => {
     app.store.deleteThread(thread.id);
     await call();
     expect(calls()).toBe(3);
+  });
+
+  test("access that the person takes away while a call connects stops the call before it is sent", async () => {
+    const { app, client, hold, alias, grant, load, call, calls } = await startWithMcp();
+    const feed = (await client.getFeed("default")).thread.id;
+    const key = mcpOutcomeKey("default", feed, alias);
+    const revocations: Array<[revoke: () => unknown, message: string]> = [
+      [() => client.setAppPermissions("default", "board", {}), "not allowed this page"],
+      [() => grant(false), "asks for approval"],
+      [() => app.store.rememberMcpUnknownOutcome(key, "{}", 200), "may have run"],
+    ];
+    await load();
+    for (const [revoke, message] of revocations) {
+      await grant(true);
+      await client.setAppPermissions("default", "board", { allowedMcpTools: [alias] });
+      const setup = hold("server/discover");
+      const outcome = call().then(() => null, (error: unknown) => error);
+      await setup.reached;
+      await revoke();
+      setup.release();
+      expect(await outcome).toMatchObject({ status: 403, message: expect.stringContaining(message) });
+      expect(calls()).toBe(0);
+      // Close the session that the refused call opened, so that the next call connects again.
+      await client.setMcpHostEnabled(false);
+      await client.setMcpHostEnabled(true);
+    }
+    app.store.forgetMcpUnknownOutcome(key);
+    await call();
+    expect(calls()).toBe(1);
+  });
+
+  test("calls of one tool from a chat and a page run one after another", async () => {
+    const { app, client, server, hold, alias, grant, load, call, calls } = await startWithMcp();
+    await grant(true);
+    await client.setAppPermissions("default", "board", { allowedMcpTools: [alias] });
+    await load();
+    const feed = (await client.getFeed("default")).thread.id;
+
+    const chatCall = hold("tools/call");
+    await client.sendMessage(feed, `fake mcp ${alias} {}`);
+    await chatCall.reached;
+    const page = call();
+    await Bun.sleep(100);
+    expect(calls()).toBe(0);
+    chatCall.release();
+    expect(await page).toMatchObject({ isError: false });
+    await app.chat.idle();
+    expect(calls()).toBe(2);
+
+    // The page's call waits, and then sees that the chat's call got no answer.
+    server.silent = true;
+    const unanswered = hold("tools/call");
+    await client.sendMessage(feed, `fake mcp ${alias} {}`);
+    await unanswered.reached;
+    const refused = call().then(() => null, (error: unknown) => error);
+    await Bun.sleep(50);
+    unanswered.release();
+    expect(await refused).toMatchObject({ status: 403, message: expect.stringContaining("may have run") });
+    await app.chat.idle();
+    expect(calls()).toBe(3);
+
+    // The same the other way around: the person allowed the chat's call before the page's call got lost.
+    app.store.forgetMcpUnknownOutcome(mcpOutcomeKey("default", feed, alias));
+    const lost = hold("tools/call");
+    const pageCall = call().then(() => null, (error: unknown) => error);
+    await lost.reached;
+    await client.sendMessage(feed, `fake mcp ${alias} {}`);
+    await Bun.sleep(100);
+    lost.release();
+    expect(await pageCall).toMatchObject({ status: 504 });
+    await app.chat.idle();
+    expect(calls()).toBe(4);
+  });
+
+  test("a chat's call that is stopped while it waits is never sent, and the next call still runs", async () => {
+    const { app, client, hold, alias, grant, load, call, calls } = await startWithMcp();
+    await grant(true);
+    await client.setAppPermissions("default", "board", { allowedMcpTools: [alias] });
+    await load();
+    const first = hold("tools/call");
+    const page = call();
+    await first.reached;
+    const feed = (await client.getFeed("default")).thread.id;
+    await client.sendMessage(feed, `fake mcp ${alias} {}`);
+    await Bun.sleep(100);
+    await app.chat.interrupt(feed);
+    // The turn ends although the page's call still runs.
+    await app.chat.idle();
+    first.release();
+    await page;
+    expect(calls()).toBe(1);
+    await call();
+    expect(calls()).toBe(2);
   });
 
   test("the page's bridge sends a call over its channel and gets the answer there", async () => {
