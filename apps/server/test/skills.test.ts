@@ -122,12 +122,26 @@ describe("Skills in an agent's instructions", () => {
     expect(skillsInstructions([])).not.toContain("<available_skills>");
   });
 
-  test("shortens descriptions, then leaves skills out, to stay within its budget", () => {
+  test("shortens descriptions, then lists skills by name only, to stay within its budget", () => {
     const long = Array.from({ length: 60 }, (_, index) => summary(`skill-${index}`, { description: "x".repeat(900) }));
     const text = skillsInstructions(long);
     expect(text.length).toBeLessThan(10_000);
-    expect(text).toContain("more skills are on but left out");
     expect(text).toContain("…");
+    const footer = text.split("\n").at(-1)!;
+    expect(footer).toStartWith("More skills available (load by name): ");
+    const described = [...text.matchAll(/^- (skill-\d+):/gm)].map((match) => match[1]!);
+    const named = footer.slice(footer.indexOf(": ") + 2).split(", ");
+    expect([...described, ...named]).toEqual(long.map((skill) => skill.name));
+    expect(text.slice(text.indexOf("<available_skills>")).length).toBeLessThan(8_050);
+    expect(skillsInstructions(long.slice(0, 5))).not.toContain("More skills available");
+  });
+
+  test("keeps the list within its budget when even the names do not fit", () => {
+    const many = Array.from({ length: 300 }, (_, index) => summary(`${"n".repeat(50)}-${index}`));
+    const text = skillsInstructions(many);
+    expect(text.slice(text.indexOf("<available_skills>")).length).toBeLessThan(8_050);
+    const named = text.match(/n{50}-\d+(?=[:,])/g)!.length;
+    expect(text).toEndWith(`, and ${many.length - named} more that the person can name`);
   });
 
   test("finds /name commands anywhere in a message, but not in paths", () => {

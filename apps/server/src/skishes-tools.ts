@@ -160,9 +160,9 @@ const SCHEDULE_SCHEMA = {
       type: { const: "interval" },
       everyMinutes: {
         type: "integer",
-        minimum: 5,
-        maximum: 10080,
-        description: "Minutes between runs (5 to 10080).",
+        minimum: 1,
+        maximum: 43200,
+        description: "Minutes between runs (1 to 43200, which is 30 days).",
       },
     }),
     objectSchema(["type", "runAt"], {

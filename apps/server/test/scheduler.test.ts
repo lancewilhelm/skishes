@@ -66,13 +66,20 @@ describe("scheduled run history", () => {
     const { app, client } = startSchedulerApp();
     const recurring = await client.createScheduledTask("default", { name: "Poll", script: "true", schedule });
     const now = recurring.nextRunAt! + 61 * 60_000;
-    const reminder = (name: string, minutes: number) => client.createScheduledTask("default", {
-      name, script: "true", schedule: { type: "once", runAt: now - minutes * 60_000 },
-    });
-    const missed = await reminder("Appointment", 6);
-    const due = await reminder("Soon", 5);
+    // The API refuses a reminder in the past, so make each one overdue afterwards.
+    const reminder = async (name: string, minutes: number) => {
+      const task = await client.createScheduledTask("default", { name, script: "true", schedule: { type: "once", runAt: now } });
+      app.store.updateScheduledTask(task.id, { nextRunAt: now - minutes * 60_000 });
+      return task;
+    };
+    const missed = await reminder("Appointment", 24 * 60 + 1);
+    const due = await reminder("Soon", 2 * 60);
+    const late = await client.createScheduledTask("default", { name: "Late poll", script: "true", schedule });
+    app.store.updateScheduledTask(late.id, { nextRunAt: now - 10 * 60_000 });
     app.scheduler.reconcileOnStart(now);
     app.scheduler.reconcileOnStart(now);
+    expect(await client.scheduledRuns(late.id)).toMatchObject([{ status: "missed", missedCount: 1 }]);
+    expect((await client.listScheduledTasks("default")).find((t) => t.id === due.id)).toMatchObject({ enabled: true });
     expect(await client.scheduledRuns(recurring.id)).toMatchObject([
       { status: "missed", occurrenceAt: recurring.nextRunAt, missedCount: 3, attempts: 0 },
     ]);
@@ -837,7 +844,12 @@ describe("schedule math and formatting", () => {
       weekdays: [1, 5],
     });
     expect(() => validateSchedule({ type: "daily", timeOfDay: "25:00" })).toThrow(/HH:MM/);
-    expect(() => validateSchedule({ type: "interval", everyMinutes: 2 })).toThrow(/5 to 10080/);
+    for (const everyMinutes of [1, 43_200]) {
+      expect(validateSchedule({ type: "interval", everyMinutes })).toEqual({ type: "interval", everyMinutes });
+    }
+    for (const everyMinutes of [0, 43_201]) {
+      expect(() => validateSchedule({ type: "interval", everyMinutes })).toThrow(/1 to 43200/);
+    }
     expect(() => validateSchedule({ type: "cron" })).toThrow(/daily/);
 
     expect(formatScheduleSummary({ type: "daily", timeOfDay: "05:30" })).toBe("Every day at 5:30 AM");
@@ -845,7 +857,9 @@ describe("schedule math and formatting", () => {
       "Weekdays at 8:00 AM",
     );
     expect(formatScheduleSummary({ type: "daily", timeOfDay: "09:00", weekdays: [0, 6] })).toBe("Weekends at 9:00 AM");
+    expect(formatScheduleSummary({ type: "interval", everyMinutes: 1 })).toBe("Every minute");
     expect(formatScheduleSummary({ type: "interval", everyMinutes: 60 })).toBe("Every hour");
+    expect(formatScheduleSummary({ type: "interval", everyMinutes: 43_200 })).toBe("Every 30 days");
     expect(formatScheduleSummary({ type: "interval", everyMinutes: 120 })).toBe("Every 2 hours");
     expect(formatScheduleSummary({ type: "interval", everyMinutes: 15 })).toBe("Every 15 minutes");
   });
