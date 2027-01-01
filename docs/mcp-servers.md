@@ -61,12 +61,13 @@ command, one argument per line, and any environment variables that the server ne
 an API key. Skishes stores the variable values like tokens and shows only their names.
 
 The server runs in the same sandbox as your agents' commands, with its own folder, and reaches
-the network through Skishes' proxy. In the sandbox it can read only system folders, such as
-`/usr` and `/opt/homebrew`, and its own folder, so install the command there or use a package
-runner. A command server always runs in the sandbox, even when one of your agents has host
-access, because every agent that you grant its tools to shares it. To run a server that you
-wrote and that needs more of the computer, serve it over HTTP on the host and add it as a local
-server.
+the network through Skishes' proxy. By default it can read only system folders, such as
+`/usr` and `/opt/homebrew`, and its own folder. When the host owner adds a command server, they
+can also list up to 20 extra read-only folders that the server may read (but not change); other
+household members and agent-proposed servers cannot add folder grants. A command server always
+runs in the sandbox, even when one of your agents has host access, because every agent that you
+grant its tools to shares it. To run a server that you wrote and that needs write access or
+more of the computer, serve it over HTTP on the host and add it as a local server.
 
 Skishes starts the process for the first tool call and stops it, with any process that it
 started, after five idle minutes or when you disconnect, which also removes its folder. If the

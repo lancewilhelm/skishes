@@ -3,6 +3,16 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2027-01-01. Wave 3 Tier 1: Gmail uploads, LAN page reading, read-only private places, MCP readable folders, and host PATH
+
+**Five focused follow-ups closed the remaining small capability gaps from the audit without weakening host isolation:**
+
+- **Gmail sends and drafts with attachments use Google's `/upload` multipart endpoint, and Google responses are size-bounded.** Emails with attachments now post `multipart/related` (JSON metadata plus raw `message/rfc822`) to `/upload/gmail/v1/users/me/...?uploadType=multipart`, avoiding the 5–11 MB JSON endpoint cap while keeping plain emails on the JSON route. `GoogleAccount` caps all Google HTTP responses at 40 MiB (checking `Content-Length` and streaming bytes).
+- **`web_fetch` reaches explicitly granted LAN and Tailscale addresses without polluting shared caches.** `WebSearch` and `local.ts` now check each hop against the person's `command-access.json` `lan` grants using `dialAddress` (host interfaces and reserved ranges stay blocked, and hostnames never match a grant). Granted addresses stay on this computer (never sent to Exa or Firecrawl), skip the shared page cache, and pass `lan` to Chromium only for pages that led to a granted address.
+- **`request_host_access` supports read-only private-place approvals.** Passing `mode: "read-only"` saves `"read-only:/path"` in the existing `allowed` lists without migrating existing writable entries, mounts with `--ro-bind` on Linux (read-only rules on macOS), refuses named services (`keychain`, `apps`, `services`) and sockets as read-only, and requires a new approval before upgrading to writable. (Note: on Linux, a read-only mount does not prevent connecting to a Unix socket inside an approved folder.)
+- **Host owners can grant read-only folders to command MCP servers.** This settles the open question in `docs/open-questions.md`. Only the host owner may configure up to 20 validated absolute `readableFolders` on a command server (rejecting `skishesHome` overlaps, `/tmp`, `/proc`, `/sys`, and `/dev`); agents cannot request folders through `mcp_add_server`, and a missing saved folder stops only that server.
+- **Host-access commands can include owner-configured `extraPaths` or `inheritHostPath`.** `command-access.json` now accepts `extraPaths` (expanding `~`, validated as absolute paths) and `inheritHostPath` (default `false`), applied to `PATH` only for host-access commands (never sandboxed commands, while keeping synthetic `HOME` and granting no extra filesystem access on limited `ask` commands).
+
 ## 2026-12-31. Expand Agent Computers, Google integrations, loop headroom, web reading, and schedules (Wave 2)
 
 **Following the Wave 1 capability fixes, we addressed the next tier of practical workflow limits across five areas:**
