@@ -131,7 +131,8 @@ function currentFolders(folders: readonly string[], skishesHome: string): string
     throw new McpClientError(`This command server cannot start, because these readable folders are missing or now lead elsewhere: ${missing.join(", ")}. `
       + "Put them back, or disconnect the server and add it again.", 409);
   }
-  return validateReadableFolders(present, skishesHome);
+  // Stored folders are already canonical paths, so check them verbatim without trimming whitespace.
+  return [...new Set(present.map((entry) => readableFolder(entry, skishesHome)))];
 }
 
 /** How Settings shows a command server, without its secret variables. */
@@ -168,7 +169,6 @@ export async function prepareStdioServer(input: {
   }
   // Settings that were saved before this check existed.
   Object.keys(config.env).forEach(checkLoaderEnv);
-  const readable = config.readableFolders?.length ? currentFolders(config.readableFolders, input.skishesHome) : [];
   mkdirSync(input.folder, { recursive: true, mode: 0o700 });
   const folder = ownFolder(input.folder);
   mkdirSync(join(folder, "tmp"), { recursive: true, mode: 0o700 });
@@ -184,6 +184,8 @@ export async function prepareStdioServer(input: {
   };
   try {
     proxy = await prepareProxy(mac, access?.lan ?? []);
+    // Check saved folders right before building the sandbox command so proxy startup leaves no gap.
+    const readable = config.readableFolders?.length ? currentFolders(config.readableFolders, input.skishesHome) : [];
     const paths = { workspace: folder, home: folder, temp, writable: [], readable, network: true, hostCommands: false, hostLimited: false };
     const argv = runner.kind === "bubblewrap"
       ? bubblewrapShellCommand(runner.bwrap, paths, folder, script, proxy.relay)
