@@ -41,7 +41,7 @@ export interface McpSettings {
 export interface McpGrant {
   connectionId: string;
   tools: string[];
-  /** The granted tools that the agent may call in chat without asking first. */
+  /** The granted tools that the agent may call in chats and scheduled runs without asking first. */
   alwaysAllowed: string[];
 }
 

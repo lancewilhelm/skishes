@@ -225,8 +225,9 @@ server such as llama-swap, vLLM, Ollama, or LM Studio, or a service such as Groq
 Give it a name, which the model pickers show, and the base URL as seen from the Skishes host, such
 as `http://127.0.0.1:11434/v1` for Ollama on that host. The API key is optional. You can enter a
 default model ID when the server does not list models. Turn on **Supports tool calls** only when
-the server's models accept tools. Without it, the model only chats. Endpoints receive text, not
-images. You can add as many endpoints as you like, and each one is its own provider. A
+the server's models accept tools, and turn on **Supports images** only when they accept images.
+Without **Supports tool calls**, the model only chats; without **Supports images**, Skishes sends
+text only. You can add as many endpoints as you like, and each one is its own provider. A
 "Local model" that you set up before named endpoints becomes the first endpoint, and its agents
 keep using it.
 

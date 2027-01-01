@@ -382,9 +382,13 @@ describe("missing folders", () => {
     expect(await status(client.removeMissingFolder(alice.id, "notes", gone))).toBeGreaterThanOrEqual(401);
     expect(await status(owner.removeMissingFolder(alice.id, "notes", { path: vault, access: "read-only" }))).toBe(400);
     expect(agentJson(home, alice.id, "notes").readOnlyFolders).toEqual([vault, gone.path]);
+    const beforeAccess = (await owner.listHostAccess()).find((entry) => entry.personId === alice.id && entry.agentId === "notes");
+    expect(beforeAccess?.missingFolders).toEqual([gone]);
 
     await owner.removeMissingFolder(alice.id, "notes", gone);
     expect((await summary()).missingFolders).toBeUndefined();
+    const afterAccess = (await owner.listHostAccess()).find((entry) => entry.personId === alice.id && entry.agentId === "notes");
+    expect(afterAccess?.missingFolders).toBeUndefined();
     expect(agentJson(home, alice.id, "notes").readOnlyFolders).toEqual([vault]);
   });
 });

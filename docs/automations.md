@@ -28,7 +28,7 @@ What happens when the schedule fires depends on whether you fill in **Workspace 
      with the run's scheduled time first. Then it prepends the output to your prompt
      and wakes the agent to act on it. See
      [When a summary fails](#when-a-summary-fails).
-   - If the script exits with a non-zero code or times out (60 seconds), Skishes records the
+   - If the script exits with a non-zero code or times out (5 minutes), Skishes records the
      error on the task card and does not wake the agent.
 
 You can create or edit any of these from an agent's **Scheduled tasks** tab, or ask the
@@ -227,12 +227,12 @@ Because scheduled scripts run unattended with no active chat thread:
 - `save_scheduled_task` and `delete_scheduled_task` apply only the changes that you allowed
   in the agent's settings, and fail for any other change. See
   [When an agent changes its own tasks](#when-an-agent-changes-its-own-tasks).
-- A run lasts at most 60 seconds. Each script starts in its own process group and carries a
-  mark for its run. When the command exits, or when the 60 seconds run out, Skishes stops
+- A run lasts at most 5 minutes. Each script starts in its own process group and carries a
+  mark for its run. When the command exits, or when the 5 minutes run out, Skishes stops
   every process in that group and every process with the run's mark, ends the run's tool
   token, and stops reading the run's output. So a process that the script leaves in the
   background, or moves into a new session, does not outlive the run.
-- Skishes keeps the first 32,000 bytes of stdout, followed by a truncation notice, and only
+- Skishes keeps the first 128,000 bytes of stdout, followed by a truncation notice, and only
   the start and the end of stderr for the error message. It discards the rest as it
   arrives, so a script that prints a lot cannot fill the host's memory.
 - When Skishes shuts down, it stops running scripts and records those runs as interrupted

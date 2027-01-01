@@ -134,18 +134,6 @@ such as `agent.json`, and it should never start, stop, or contact the service.
 **What would settle it.** A few weeks of a real sync service on the host, to see whether
 reading the file with a scheduled script or an agent is enough.
 
-## Should an agent with a missing granted folder still load?
-
-**Why it matters.** When a folder in `writableFolders` or `readOnlyFolders` is missing, such
-as an unmounted disk or a restored copy on another machine, the agent does not load. It
-disappears from the list, and `skishes ask` says "Create an agent first."
-
-**What we know.** Refusing to load is the safe choice for a typo. Dropping the folder with a
-visible warning would keep the agent usable with less access.
-
-**What would settle it.** The host owner decides between a visible warning that keeps the
-agent and the current refusal, which then needs a clear message in the agent list.
-
 ## When should the schema migrations become one baseline?
 
 The store opens a new database with `createV1` and then runs every migration after it, and there
@@ -292,23 +280,19 @@ Hermes Agent reached everyday quality with its own loop.
 **What settles it.** Comparing Skishes' answers and tool use with separate Codex and Hermes Agent runs on the
 same everyday tasks.
 
-## Can a scheduled task or an app call an MCP tool when nobody is there?
+## Can a saved app page call an MCP tool?
 
-**Why it matters.** People build their own scheduled tasks and app pages, and many of them
-would want a connected service, such as a tracker or a notes app. Today MCP works only in a
-direct chat, because each call needs the person's approval.
+**Why it matters.** Scheduled tasks can now run granted MCP tools (running tools marked
+**Always allow** unattended, and asking with an expiring approval card for others), and
+scheduled scripts still have no MCP access. Saved app pages also have no way to call a
+connected MCP server, such as a tracker or a notes app.
 
-**What we know.** A server's `readOnlyHint` and other annotations are untrusted, so they cannot
-decide which calls may run alone. A call whose outcome is unknown must never repeat without a
-person. The options are: no unattended calls; only tools that the person marked as safe to run
-unattended, with a log and a daily cap; or an approval card that the task waits for.
+**What we know.** App pages run in an opaque-origin sandbox with no host credentials. Exposing
+MCP tools to a page would need a scoped bridge and clear approval rules so page code cannot
+invoke arbitrary granted tools silently.
 
-**What settles it.** A household use case that needs it, and a design for what happens when
-nobody can approve a call, which the scheduling review asked for. Scheduled runs now have one:
-an approval there expires at the sooner of 30 minutes or the task's next occurrence, and the
-run's report says what did not happen (see the 2026-12-14 decision
-[on schedule changes](decisions.md#2026-12-14-gate-an-agents-own-schedule-changes-outside-a-chat)).
-An unattended MCP call would follow the same rule.
+**What settles it.** A household app page that needs live MCP data, and a design for how the
+person approves which tools a specific app page may call.
 
 ## Should Skishes publish an OAuth client metadata document for MCP servers?
 

@@ -1425,7 +1425,10 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       GET: api((req, _server, ctx) => json(options.scheduler.history(req.params.id!, ctx.person.id))),
     },
     "/api/tasks/:id/run": {
-      POST: api(async (req, _server, ctx) => json(await options.scheduler.runNow(req.params.id!, Date.now(), ctx.person.id), 201)),
+      POST: api(async (req, server, ctx) => {
+        server.timeout(req, 0);
+        return json(await options.scheduler.runNow(req.params.id!, Date.now(), ctx.person.id), 201);
+      }),
     },
     "/api/harnesses/:id/models": {
       GET: api(async (req) => {
@@ -1892,6 +1895,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       agentName: agent.name,
       avatar: agent.avatar,
       access: options.accessFor(agent),
+      ...(agent.missingFolders ? { missingFolders: agent.missingFolders } : {}),
     };
   }
 

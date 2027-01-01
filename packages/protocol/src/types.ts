@@ -976,6 +976,8 @@ export interface HostAccessEntry {
   agentName: string;
   avatar: AgentAvatar;
   access: EffectiveAccess;
+  /** Granted folders that are not on the host now. Missing when there are none. */
+  missingFolders?: MissingFolder[];
 }
 
 /** A person's private space: the lock that all of their private Skishes share, without any secret. */

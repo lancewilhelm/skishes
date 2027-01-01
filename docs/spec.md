@@ -170,11 +170,11 @@ The web app and CLI see normalized events for text, tool activity, and turn outc
 
 The host owner can add any number of named OpenAI-compatible Chat Completions endpoints under
 **Settings → Providers**. llama-swap, vLLM, Ollama, LM Studio, Groq, and Together are examples.
-Each endpoint has a name, a base URL, an optional API key, an optional default model ID, a
-**Supports tool calls** switch, and two optional **Advanced** settings: a context window and extra
-request parameters. Each endpoint is its own provider: it has its own harness ID, it
-shows under its name in every model picker and in agent settings, and usage stats label its
-answers with that name. The owner can add, edit, and remove endpoints while Skishes runs.
+Each endpoint has a name, a base URL, an optional API key, an optional default model ID,
+**Supports tool calls** and **Supports images** switches, and two optional **Advanced** settings:
+a context window and extra request parameters. Each endpoint is its own provider: it has its own
+harness ID, it shows under its name in every model picker and in agent settings, and usage stats
+label its answers with that name. The owner can add, edit, and remove endpoints while Skishes runs.
 
 - **IDs.** The "Local model" setting from before named endpoints keeps the ID `local` and the
   name "Local model" until the owner renames it, so its agents and sessions keep working. A new
@@ -186,7 +186,8 @@ answers with that name. The owner can add, edit, and remove endpoints while Skis
   request has no time limit before the first byte, because a server such as llama-swap can take
   minutes to load a model.
 - **Models.** The model list comes from `GET {base}/models`. When the list fails and a default
-  model ID is set, Skishes offers that model alone. Endpoints receive text only, with no images.
+  model ID is set, Skishes offers that model alone. Images are sent only when **Supports images**
+  is on.
 - **Tools.** The switch applies to every model on the endpoint. With it off, Skishes sends no
   tool definitions and the model only chats.
 - **Context window.** The owner can give the size in tokens (1,000 to 10,000,000) for every model
@@ -320,8 +321,10 @@ the reply, and text resources and resource links reach the model as text. A serv
 answers the first Streamable HTTP request with 400, 404, or 405 is tried over the 2024
 HTTP+SSE transport, whose message URL must share the server's origin, and Skishes remembers
 the transport that worked. Skishes uses the host secret store for tokens and keeps
-them outside the model, agent workspace, and command environment. Direct chat in Skishes is the supported
-entry point. An inactive restored copy contacts no MCP server: no calls, refreshes, sign-ins,
+them outside the model, agent workspace, and command environment. Setting up connections and
+granting tools stays in direct chats in Skishes. Once granted, MCP tools work in direct chats,
+the person's Discord and Slack bot threads, and scheduled runs (where tools marked **Always allow**
+run without asking, and other calls ask with an expiring approval card). An inactive restored copy contacts no MCP server: no calls, refreshes, sign-ins,
 or token refreshes, because the host that it was copied from may still use the same
 connections, and a token refresh could use up a refresh token that the other host still
 needs. Its saved connections and grants work once the owner activates it. See
@@ -340,7 +343,8 @@ needs. Its saved connections and grants work once the owner activates it. See
 - **An unknown outcome is not an error from the server.** A call that reached the server and
   then lost its connection, timed out, or was cancelled fails with "the outcome is unknown".
   The agent is told that the call may have run and not to retry on its own. The next approval
-  card for that tool in the same conversation says that an earlier attempt may have run
+  card for that tool in the same conversation—or in any later run of the same scheduled task—says
+  that an earlier attempt may have run
   (Skishes saves the 200 newest of these in its host settings, so a restart keeps them). A JSON-RPC error from the
   server is the server's answer: the agent sees the server's message, and Skishes does not
   repeat the call.
@@ -356,8 +360,10 @@ needs. Its saved connections and grants work once the owner activates it. See
 configured, and to the authorization servers that those servers name for OAuth, and only after
 a person acts: adding, refreshing, or signing in to a connection, approving a call, or
 answering a server's request for input. A server's notice that its tools changed starts a
-refresh only on a session that a person's request opened, and at most once in five minutes. A tool's
-definition may take 64 KB, and all of a server's definitions 512 KB. Command servers reach the network
+refresh only on a session that a person's request opened, and at most once in five minutes. A server
+may list up to 512 tools, a tool's definition may take 64 KB, all of a server's definitions 2 MB, and
+a text result 256 KB. Calls that do not show an approval card may send up to 128 KB of arguments,
+while reviewed calls keep a 4,000-character argument limit so the person can read the card. Command servers reach the network
 through the host's proxy, with the person's local-network grants.
 
 ## Interface
@@ -1907,9 +1913,10 @@ Inbox and the two sidebar modes.
     about a quarter of the budget when that is smaller, and always the newest one, cut to
     fit), then the new message. The old session's copy is deleted. A summary that finishes
     while a turn runs takes effect after that turn.
-  - When a summary request fails, the card keeps the summary so far: the previous summary
-    and any parts that finished. When the provider cannot write a summary and there is no
-    previous one, the card is empty, the divider reads **Started fresh from the recent
+  - When a summary request fails, times out, or returns nothing, Skishes posts no card and keeps
+    the current session so active context is not lost; the next turn that ends over budget tries
+    again, and a manual compact request returns an error. When the provider cannot write summaries
+    at all, the card is empty, the divider reads **Started fresh from the recent
     messages**, and the new session starts from the recent messages alone.
   - The feed's **Context** button shows the context tokens that the last reply used and the
     model's context limit when the provider reports it. After compaction, the button waits

@@ -342,7 +342,7 @@ function AccessSummary({ agent, isOwner }: { agent: AgentSummary; isOwner: boole
           </div>
         ))}
       </dl>
-      <MissingFolders agent={agent} />
+      <MissingFolders agentId={agent.id} agentName={agent.name} folders={agent.missingFolders} />
       {isOwner && (
         <p className="field-note"><button type="button" className="link" onClick={() => openSettings({ section: "access" })}>Change host access</button></p>
       )}

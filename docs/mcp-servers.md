@@ -111,15 +111,17 @@ connection, and loads that connection's tools when it needs them. Many connectio
 cost little in each request. Loading a connection's tools sends nothing to the server.
 
 Skishes asks you to approve each call. The approval card shows the connection, the tool, and
-the arguments that will be sent. Setup and tool calls work in direct Skishes chats. Scheduled
-tasks, scripts, and messages between agents cannot use MCP tools.
+the arguments that will be sent. Adding servers and granting tools work only in direct Skishes
+chats, where you are present. Once granted, MCP tools work in direct chats, your own Discord
+and Slack bot threads, and scheduled runs. Scheduled workspace scripts and messages between
+agents cannot use MCP tools.
 
 ### Stop asking for a tool
 
 A tool that you trust can run without a card for each call. The call card has two more
 buttons. Hover over, or tap, the info icon beside each one to read what it would allow:
 
-- **Always allow** lets the agent run that one tool in your chats without asking.
+- **Always allow** lets the agent run that one tool in your chats and scheduled tasks without asking.
 - **Allow all <server> tools** covers every tool from that connection that you have granted the
   agent so far. It appears when the agent has other granted tools there that still ask.
 
@@ -136,7 +138,7 @@ live with, and keep the others asking. Skishes still asks first in these cases:
 - **The tool changed.** A refresh that changes a tool's definition removes its grant, and a new
   grant asks first.
 - **An earlier call may have run.** After a call whose outcome is unknown, the next call of that
-  tool in the conversation shows a card with the warning.
+  tool in the conversation—or in any later run of the same scheduled task—shows a card with the warning.
 - **A tool that you grant later.** Allowing all of a server's tools covers the tools granted at
   that time.
 
@@ -155,7 +157,8 @@ drops, the call times out, or you stop the turn. The server may have done the wo
 so Skishes does not send the call again on its own. The agent is told that the outcome is
 unknown and that it should tell you.
 
-If the agent asks to run the same tool again in that conversation, the approval card says
+If the agent asks to run the same tool again in that conversation, or in a later run of the same
+scheduled task, the approval card says
 that an earlier attempt reached the server and may have run, even after Skishes restarts.
 Approve it only if running it
 twice is safe, such as a search. Check the service first for anything that changes data,
