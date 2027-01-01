@@ -179,6 +179,26 @@ test.each(["discord", "slack"] as const)("MCP tools work in the person's own %s 
   await endTurn(host);
 });
 
+test.each(["discord", "slack"] as const)("a shared %s channel's thread gets no MCP tools, also when the person continues or retries it in the app", async (source) => {
+  const host = await hostWithTool({ alwaysAllowed: true });
+  const thread = host.app.chat.createThread("default", { source, sharedChannel: true }, "default");
+  const check = async (turn: TurnRequest) => {
+    expect(toolNames(turn)).not.toContain(host.alias);
+    expect(await callTool(turn, host.alias)).toMatchObject({ isError: true });
+    await endTurn(host);
+  };
+  await check(await host.harness.send(host.client, thread.id, "Which account?"));
+  const failed = host.app.store.latestMessage(thread.id)!;
+  host.app.store.updateMessage(failed.id, { status: "failed", error: "The model is unavailable." });
+  const retried = host.harness.nextTurn();
+  await host.client.retryAnswer(thread.id, failed.id);
+  await check(await retried);
+  expect(host.calls()).toBe(0);
+
+  const scope = { personId: "default", agentId: "default", threadId: thread.id, trigger: "chat" as const };
+  expect(accessRules(host).available(scope)).toBe(false);
+});
+
 test("only a call that the person reviews has the 4,000-character limit on arguments", async () => {
   const host = await hostWithTool();
   const thread = await host.client.createThread({ agentId: "default" });

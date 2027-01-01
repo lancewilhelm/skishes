@@ -191,7 +191,8 @@ export function backoffMs(attempt: number): number {
 
 /** Removes a bot's own mention from a message, and the comma or colon after one that opens it. */
 export function withoutMention(text: string, mention: RegExp): string {
-  return text.replace(mention, " ").replace(/^\s*[,:]?\s*/, "").trimEnd();
+  const opening = new RegExp(`^\\s*(?:${mention.source})+\\s*[,:]?`);
+  return text.replace(opening, "").replace(mention, " ").trim();
 }
 
 /** Splits text into parts no longer than `max`, at a line break or a space where it can. */

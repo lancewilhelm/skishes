@@ -72,6 +72,7 @@ export const VAULT_ROUTES: VaultRoutes = {
   listThreadsForPerson: { by: "all" },
   listTemporaryThreads: { by: "all" },
   getThread: { by: "row", table: "threads", id: (id) => id },
+  isSharedChannelThread: { by: "row", table: "threads", id: (id) => id },
   publishReport: { by: "row", table: "threads", id: (id) => id },
   updateThread: { by: "row", table: "threads", id: (id) => id },
   markThreadRead: { by: "row", table: "threads", id: (id) => id },

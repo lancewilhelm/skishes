@@ -21,7 +21,7 @@ import type { EventBus } from "./bus.ts";
 import { ChatError } from "./chat.ts";
 import type { RunContext } from "./mcp/tokens.ts";
 import { checkProvenance, phraseFinder } from "./provenance.ts";
-import { DEFAULT_PERSON_ID, publicThread, type Store, type StoredMemoryEntry } from "./store.ts";
+import { DEFAULT_PERSON_ID, inSharedChannel, publicThread, type Store, type StoredMemoryEntry } from "./store.ts";
 
 /**
  * The `agent_id` of an About you entry that the person added outside any agent, such as in
@@ -438,6 +438,8 @@ export class MemoryService implements MemoryBackend {
    * and turns that another agent started can only create proposals. In the person's own chat, an
    * add or a replace whose text repeats outside content that the thread read becomes a proposal
    * (see `outsideProvenance`), and so does a remove in a turn that itself read outside content.
+   * In a shared channel's thread every change is a proposal, whoever speaks and wherever the
+   * thread continues, even when the agent may save memory without asking.
    */
   applyToolCall(run: RunContext, input: MemoryToolInput): Record<string, unknown> {
     const snapshot = this.getSnapshot(run.agentId, run.personId);
@@ -485,9 +487,10 @@ export class MemoryService implements MemoryBackend {
     // Scheduled runs, inter-agent delegated runs, and changes that seem to come from outside
     // content create proposals for review rather than mutating memory silently, unless the
     // person chose to let this agent save memory without asking.
-    const autoSave = this.memorySettings(run.agentId, run.personId).autoSave;
+    const shared = inSharedChannel(this.store, run);
+    const autoSave = !shared && this.memorySettings(run.agentId, run.personId).autoSave;
     const outside = run.trigger === "chat" && !autoSave ? this.outsideProvenance(run, input.action, text) : null;
-    if (!autoSave && (run.trigger === "schedule" || run.trigger === "agent" || outside)) {
+    if (!autoSave && (shared || run.trigger === "schedule" || run.trigger === "agent" || outside)) {
       const source: MemorySource =
         run.trigger === "schedule"
           ? {

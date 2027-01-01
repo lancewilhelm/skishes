@@ -680,6 +680,25 @@ describe("Date notes in memory saves", () => {
 });
 
 describe("Saving memory without asking", () => {
+  test("a shared channel's thread only proposes changes, and so does an agent that it asks", async () => {
+    const { app, client } = start(new GateHarness("codex", "ChatGPT"));
+    await client.updateAgent("default", { memory: { autoSave: true } });
+    const entry = await client.createMemory("default", { block: "notes", text: "Likes tea." });
+    const shared = app.chat.createThread("default", { source: "discord", sharedChannel: true }, "default");
+    const other = app.chat.createThread("default", {}, "default");
+    const run = { personId: "default", agentId: "default", threadId: shared.id, messageId: "m", trigger: "chat" as const, taskId: null };
+    const changes = [
+      { action: "add", block: "notes", text: "Likes coffee." },
+      { action: "replace", block: "notes", match: entry.id, text: "Likes water." },
+      { action: "remove", block: "notes", match: entry.id },
+    ] as const;
+    for (const change of changes) expect(app.memory.applyToolCall(run, change)).toMatchObject({ status: "proposed" });
+    const asked = { ...run, threadId: other.id, trigger: "agent" as const };
+    expect(app.memory.applyToolCall({ ...asked, surfaceThreadId: shared.id }, changes[0])).toMatchObject({ status: "proposed" });
+    expect((await client.getAgentMemory("default")).active.map(({ text }) => text)).toEqual(["Likes tea."]);
+    expect(app.memory.applyToolCall(asked, changes[0])).toMatchObject({ status: "saved" });
+  });
+
   test("a scheduled run saves at once when the person allows it, and only the person can allow it", async () => {
     const harness = new GateHarness("codex", "ChatGPT");
     const { app, client } = start(harness);

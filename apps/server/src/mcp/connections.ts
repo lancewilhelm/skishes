@@ -212,12 +212,13 @@ export class McpConnections {
   /**
    * Whether the agent may call its granted tools in this turn: one that the person started in the app
    * or through their own Discord or Slack bot, or a scheduled run. A scheduled script has no thread,
-   * so it gets no MCP tools.
+   * so it gets no MCP tools. A shared channel's thread gets none either, also when the person
+   * continues it in the app, because its answers and its session are open to the channel.
    */
   available(scope: ChatScope): boolean {
     if ((scope.trigger !== "chat" && scope.trigger !== "schedule") || !scope.threadId || this.held() || !this.hostEnabled() || !this.personEnabled(scope.personId)) return false;
     const thread = this.store.getThread(scope.threadId);
-    if (!thread || thread.personId !== scope.personId) return false;
+    if (!thread || thread.personId !== scope.personId || this.store.isSharedChannelThread(thread.id)) return false;
     // In a conversation that several agents share, any of them can answer the person.
     if (thread.memberIds) return thread.memberIds.includes(scope.agentId);
     if (thread.agentId !== scope.agentId) return false;

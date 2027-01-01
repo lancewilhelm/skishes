@@ -96,7 +96,7 @@ import { changedTaskFields, isPreauthorizedOneTime, preauthorizationForUpdate, t
 import type { Scheduler } from "./scheduler.ts";
 import type { SecretStore } from "./secrets.ts";
 import { SKILL_FILE, type SkillChange, type SkillChangeInput, type SkillLibrary } from "./skills.ts";
-import { DEFAULT_PERSON_ID, mcpOutcomeKey, type Store } from "./store.ts";
+import { DEFAULT_PERSON_ID, inSharedChannel, mcpOutcomeKey, type Store } from "./store.ts";
 import { McpOutcomeUnknownError, type McpToolOutput } from "./mcp/client.ts";
 import { MCP_TOOL_PREFIX, readMcpConnection, readMcpToolNames, type McpConnections } from "./mcp/connections.ts";
 import { approvalFiles, MAX_SERVER_BYTES, readServerFolder } from "./mcp/server-files.ts";
@@ -1608,16 +1608,18 @@ export class SkishesTools {
     return describeSkishesTool("memory", args, phase, agentName) ?? {};
   }
 
-  list(scope: Pick<RunContext, "agentId" | "personId"> & Partial<Pick<RunContext, "threadId" | "trigger">>): readonly ToolDefinition[] {
+  list(scope: Pick<RunContext, "agentId" | "personId"> & Partial<Pick<RunContext, "threadId" | "trigger" | "surfaceThreadId">>): readonly ToolDefinition[] {
     const agent = this.deps.agents.get(scope.agentId, scope.personId);
     if (!agent) return [];
     const imageGenReady = this.isImageGenerationAvailable();
     const mcp = this.deps.mcpConnections;
     const mcpAvailable = mcp?.available(scope);
     const temporary = this.inTemporaryChat(scope);
+    const sharedChannel = inSharedChannel(this.deps.store, scope);
     const tools: ToolDefinition[] = SKISHES_TOOLS.filter(({ name }) => {
       if (!isMcpToolEnabled(name, agent.tools)) return false;
       if (temporary && TEMPORARY_CHAT_BLOCKED_TOOLS.has(name)) return false;
+      if (sharedChannel && SHARED_CHANNEL_BLOCKED_TOOLS.has(name)) return false;
       if (name === "image_generate" && !imageGenReady) return false;
       if ((name === "mcp_connect" || name === "mcp_add_server" || name === "mcp_grant_tools") && !mcp?.setupAvailable(scope)) return false;
       if ((name === "start_group" || name === "suggest_group") && this.deps.chat.groupProblem(scope, name === "suggest_group")) return false;
@@ -1695,6 +1697,9 @@ export class SkishesTools {
       this.requireToolAccess(run, name);
       if (TEMPORARY_CHAT_BLOCKED_TOOLS.has(name) && this.inTemporaryChat(run)) {
         throw new ToolInputError(`The tool "${name}" would keep something after this temporary chat ends, so Skishes turned it off here.`);
+      }
+      if (SHARED_CHANNEL_BLOCKED_TOOLS.has(name) && inSharedChannel(this.deps.store, run)) {
+        throw new ToolInputError(`The tool "${name}" reads the person's other conversations, and other people can read this shared channel's thread, so Skishes turned it off here.`);
       }
       if (isScriptRun(run) && SCRIPT_BLOCKED_TOOLS.has(name) && !this.mayWriteGoogle(run, name)) {
         throw new ToolInputError(scriptBlocked(name));
@@ -4263,6 +4268,18 @@ const TEMPORARY_CHAT_BLOCKED_TOOLS: ReadonlySet<string> = new Set([
   "start_thread",
   "start_group",
   "suggest_group",
+]);
+
+/**
+ * The tools that read the person's other conversations. A shared channel's thread never gets them,
+ * because everyone in the channel can read its answers. The fleet tools read the same conversations.
+ */
+const SHARED_CHANNEL_BLOCKED_TOOLS: ReadonlySet<string> = new Set([
+  "conversation_search",
+  "read_thread",
+  "fleet_list_threads",
+  "fleet_search_conversations",
+  "fleet_read_thread",
 ]);
 
 const SCRIPT_BLOCKED_TOOLS = new Set([
