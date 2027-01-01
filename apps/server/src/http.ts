@@ -624,6 +624,21 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return json(hostAccessEntry(person, updated));
       }),
     },
+    "/api/host-access/:personId/:agentId/missing-folders": {
+      DELETE: noContentApi(async (req, ctx) => {
+        if (ctx.person.role !== "owner" || ctx.sessionId === null) throw new AuthError(403, "Sign in as the host owner to change host access.");
+        const { path, access } = await readJson(req);
+        if (typeof path !== "string" || (access !== "writable" && access !== "read-only")) {
+          throw new ChatError(400, 'path must be a folder, and access must be "writable" or "read-only".');
+        }
+        const person = options.auth.listPeople(ctx.person).find((item) => item.id === req.params.personId);
+        if (!person) throw new ChatError(404, "There is no such agent.");
+        const agent = options.agents.removeMissingFolder(req.params.agentId!, { path, access }, person.id);
+        options.log.record("info", "host", `The host owner removed the missing folder ${path} from ${agent.name}'s folders (${person.name}).`);
+        bus.publish({ type: "agents.changed" }, person.id);
+        if (person.id !== ctx.person.id) bus.publish({ type: "agents.changed" }, ctx.person.id);
+      }),
+    },
     "/api/host-places": {
       GET: ownerApi(() => json({ allowed: options.hostPlaces.list() })),
       PUT: ownerApi(async (req, _server, ctx) => {
@@ -1904,6 +1919,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       builtInTools: agent.access.builtInTools,
       writableFolders: agent.access.writableFolders,
       readOnlyFolders: agent.access.readOnlyFolders ?? [],
+      ...(agent.missingFolders ? { missingFolders: agent.missingFolders } : {}),
       access: options.accessFor(agent),
       voice: agent.voice,
       notifications: agent.notifications,

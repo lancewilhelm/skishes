@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentConfigError, Agents, chatInstructions, DEFAULT_SETTINGS, MEMORY_CONFLICT_GUIDANCE, MEMORY_GUIDANCE, sentAtNote } from "../src/agents.ts";
@@ -157,6 +157,75 @@ describe("Agents", () => {
     expect(agents.get("builder")!.access.writableFolders).toEqual([secrets]);
   });
 
+  test("loads an agent whose granted folders are missing, and gives them back when they return", () => {
+    const { agents, write, root } = setup();
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "skishes-drive-")));
+    const [here, drive, vault] = [join(base, "here"), join(base, "drive"), join(base, "vault")];
+    for (const folder of [here, drive, vault]) mkdirSync(folder);
+    const grants = { writableFolders: [here, drive], readOnlyFolders: [vault] };
+    write("builder", { name: "Builder", ...grants });
+    expect(agents.get("builder")!.missingFolders).toBeUndefined();
+
+    rmSync(drive, { recursive: true });
+    rmSync(vault, { recursive: true });
+    writeFileSync(vault, "A file is not a folder.");
+    expect(agents.list().map((agent) => agent.id)).toEqual(["builder"]);
+    const agent = agents.get("builder")!;
+    expect(agent.access).toMatchObject({ writableFolders: [here], readOnlyFolders: [] });
+    expect(agent.access.readableFolders).not.toContain(vault);
+    expect(agent.missingFolders).toEqual([{ path: drive, access: "writable" }, { path: vault, access: "read-only" }]);
+
+    // Other settings still save, and keep the grants.
+    expect(agents.update("builder", { name: "Maker" }).name).toBe("Maker");
+    expect(JSON.parse(readFileSync(join(root, "builder", "agent.json"), "utf8"))).toMatchObject(grants);
+    mkdirSync(drive);
+    expect(agents.get("builder")!.access.writableFolders).toEqual([here, drive]);
+    expect(agents.get("builder")!.missingFolders).toEqual([{ path: vault, access: "read-only" }]);
+
+    // A folder that comes back as a link to another place is still refused.
+    rmSync(drive, { recursive: true });
+    symlinkSync(here, drive);
+    expect(() => agents.get("builder")).toThrow(`led to ${drive} before, and now leads to ${here}`);
+  });
+
+  test("refuses a missing folder that is inside Skishes' data through a link", () => {
+    const { agents, write, home } = setup();
+    const base = mkdtempSync(join(tmpdir(), "skishes-link-"));
+    symlinkSync(home, join(base, "link"));
+    write("linked", { writableFolders: [join(base, "link", "not", "here")] });
+    expect(() => agents.get("linked")).toThrow("overlaps Skishes' data folder");
+  });
+
+  test("refuses a new folder that does not exist, and removes a missing one", () => {
+    const { agents, write, root, home } = setup();
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "skishes-typo-")));
+    const gone = join(base, "gone");
+    write("builder", { writableFolders: [base, gone], readOnlyFolders: [] });
+    const file = join(root, "builder", "agent.json");
+    const before = readFileSync(file, "utf8");
+    for (const edit of [
+      { writableFolders: [base, gone, join(base, "typo")] },
+      // The same path in the other list is a new grant.
+      { readOnlyFolders: [gone] },
+      { writableFolders: ["relative"] },
+      { writableFolders: [home] },
+    ]) {
+      expect(() => agents.update("builder", edit)).toThrow(AgentConfigError);
+    }
+    expect(() => agents.update("builder", { writableFolders: [join(base, "typo")] })).toThrow("not an existing folder");
+    expect(readFileSync(file, "utf8")).toBe(before);
+
+    const added = join(base, "..", "skishes-added-" + crypto.randomUUID());
+    mkdirSync(added);
+    expect(agents.update("builder", { writableFolders: [base, gone, added] }).access.writableFolders).toEqual([base, realpathSync(added)]);
+
+    // Only a missing folder can be removed this way.
+    expect(() => agents.removeMissingFolder("builder", { path: base, access: "writable" })).toThrow("missing folders");
+    expect(() => agents.removeMissingFolder("builder", { path: gone, access: "read-only" })).toThrow("missing folders");
+    expect(agents.removeMissingFolder("builder", { path: gone, access: "writable" }).missingFolders).toBeUndefined();
+    expect(JSON.parse(readFileSync(file, "utf8")).writableFolders).toEqual([base, added]);
+  });
+
   test("requires the workspace to be a directory in the agent folder", () => {
     const { agents, write, root } = setup();
     write("linked", {});
@@ -175,13 +244,12 @@ describe("Agents", () => {
       [{ writableFolders: [home] }, "overlaps Skishes' data folder"],
       [{ writableFolders: [join(home, "agents")] }, "overlaps Skishes' data folder"],
       [{ writableFolders: [join(home, "..")] }, "overlaps Skishes' data folder"],
-      [{ writableFolders: ["/definitely/not/here"] }, "not an existing folder"],
+      [{ writableFolders: [join(home, "not-here")] }, "overlaps Skishes' data folder"],
       [{ readOnlyFolders: "/tmp" }, '"readOnlyFolders" must be a list of folder paths'],
       [{ readOnlyFolders: ["relative/path"] }, "readOnlyFolders must be absolute paths"],
       [{ readOnlyFolders: ["/"] }, "overlaps Skishes' data folder"],
       [{ readOnlyFolders: [home] }, "overlaps Skishes' data folder"],
       [{ readOnlyFolders: [join(home, "people")] }, "overlaps Skishes' data folder"],
-      [{ readOnlyFolders: ["/definitely/not/here"] }, "not an existing folder"],
     ];
     cases.forEach(([settings, message], index) => {
       write(`bad-${index}`, settings);

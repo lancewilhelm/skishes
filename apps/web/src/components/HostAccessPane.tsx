@@ -1,7 +1,7 @@
-import { accessRows, type HostAccessChange, type HostAccessEntry } from "@skishes/protocol";
+import { accessRows, type AgentSummary, type HostAccessChange, type HostAccessEntry } from "@skishes/protocol";
 import { useEffect, useState } from "react";
 import { confirmAction } from "../confirm.ts";
-import { fetchHostAccess, fetchHostPlaces, keepHostPlaces, openYou, saveHostAccess, useAuth, useStore } from "../store.ts";
+import { fetchHostAccess, fetchHostPlaces, keepHostPlaces, openYou, removeMissingFolder, saveHostAccess, useAuth, useStore } from "../store.ts";
 import { AgentAvatar } from "./AgentAvatar.tsx";
 import { Switch } from "./Switch.tsx";
 import { Loading } from "./EmptyState.tsx";
@@ -152,6 +152,10 @@ export function HostAccessPane() {
                         </div>
                       ))}
                     </dl>
+                    {/* The store holds only the owner's own Skishes. Other people see the warning in their Skish's settings. */}
+                    {entry.personId === auth?.person?.id && (
+                      <MissingFolders agent={agents.find((agent) => agent.id === entry.agentId)} />
+                    )}
                     <label className="field">
                       <span>Can use</span>
                       <select
@@ -188,6 +192,43 @@ export function HostAccessPane() {
           </div>
         </section>
       ))}
+    </div>
+  );
+}
+
+/** Warns about granted folders that are not on the host now. The signed-in host owner can remove them. */
+export function MissingFolders({ agent }: { agent: AgentSummary | undefined }) {
+  const auth = useAuth();
+  const [busy, setBusy] = useState(false);
+  const folders = agent?.missingFolders ?? [];
+  if (!agent || folders.length === 0) return null;
+  const person = auth?.authRequired && auth.person?.role === "owner" ? auth.person : null;
+  return (
+    <div className="notice warn" role="status">
+      {folders.length === 1
+        ? `Skishes cannot find this folder, so ${agent.name} cannot use it. If it is on a drive that is not connected, connect the drive to restore access.`
+        : `Skishes cannot find these folders, so ${agent.name} cannot use them. If they are on a drive that is not connected, connect the drive to restore access.`}
+      <ul className="host-places">
+        {folders.map((folder) => (
+          <li key={`${folder.access} ${folder.path}`}>
+            <span>{folder.path} ({folder.access})</span>
+            {person && (
+              <button
+                type="button"
+                className="link"
+                disabled={busy}
+                aria-label={`Remove the missing folder ${folder.path} (${folder.access})`}
+                onClick={() => {
+                  setBusy(true);
+                  void removeMissingFolder(person.id, agent.id, folder).finally(() => setBusy(false));
+                }}
+              >
+                Remove
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

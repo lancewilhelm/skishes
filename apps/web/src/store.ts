@@ -80,6 +80,7 @@ import {
   type UserPreferences,
   type HostAccessChange,
   type HostAccessEntry,
+  type MissingFolder,
 } from "@skishes/protocol";
 import { type AvatarGesture, gestureDurationMs } from "./avatar/engine.ts";
 import { gesturesFromEvent, phaseFromEvent, recordPhase, type ThreadSignal } from "./avatar/mood.ts";
@@ -1203,6 +1204,12 @@ export function keepHostPlaces(places: string[]): Promise<string[] | null> {
 export function saveHostAccess(personId: string, agentId: string, change: HostAccessChange): Promise<HostAccessEntry | null> {
   set({ error: null });
   return attemptOrNull(() => api.setHostAccess(personId, agentId, change));
+}
+
+/** Takes a missing folder out of an agent's folder grants. The list of agents reloads from the host's event. */
+export function removeMissingFolder(personId: string, agentId: string, folder: MissingFolder): Promise<boolean> {
+  set({ error: null });
+  return attempt(() => api.removeMissingFolder(personId, agentId, folder));
 }
 
 export function saveMcpPersonAccess(personId: string, enabled: boolean): Promise<string | null> {

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   ALL_BUILT_IN_TOOLS,
   AGENT_ID_PATTERN,
@@ -30,6 +30,7 @@ import {
   type BuiltInTools,
   type HostAccessGrant,
   type LocalSpeechVoice,
+  type MissingFolder,
   type NewAgentModel,
   type SkillPermission,
   type WebPermission,
@@ -189,6 +190,8 @@ export interface Agent {
   newWorkAllowed: boolean;
   computer: boolean;
   access: AgentAccess;
+  /** Granted folders that are not on the host now, which `access` leaves out. Missing when there are none. */
+  missingFolders?: MissingFolder[];
   /** Who gave the agent host access and when, or null when its commands run in the sandbox. */
   hostAccess: HostAccessGrant | null;
   /** The agent's folder, which holds its settings and instructions. The agent cannot write here. */
@@ -282,6 +285,9 @@ export interface AgentEdit {
   notifications?: boolean;
   /** The names of the person's skills to turn on. Skishes does not check that they exist. */
   skills?: string[];
+  /** Only the host owner's routes set the two folder lists. Profile edits and agent tools never do. A folder that the list did not have must exist. */
+  writableFolders?: string[];
+  readOnlyFolders?: string[];
 }
 
 export type AgentCreate = Required<Pick<AgentEdit, "name" | "harness" | "model" | "effort" | "fast" | "instructions">> &
@@ -498,18 +504,7 @@ export class Agents {
       throw new AgentConfigError(id, "agent.json is not valid JSON.");
     }
     const settings = parseSettings(id, raw);
-    const writableFolders = settings.writableFolders.map((folder) =>
-      this.checkFolder(id, folder, "writableFolders"),
-    );
-    const readOnlyFolders = settings.readOnlyFolders.map((folder) => {
-      const target = this.checkFolder(id, folder, "readOnlyFolders");
-      // A folder inside a writable one would be writable anyway, so the grant would mislead.
-      const writable = writableFolders.find((parent) => target === parent || target.startsWith(join(parent, sep)));
-      if (writable) {
-        throw new AgentConfigError(id, `"${folder}" is in readOnlyFolders, but it is inside the writable folder ${writable}. Remove it from one of the lists.`);
-      }
-      return target;
-    });
+    const { writableFolders, readOnlyFolders, missingFolders } = this.checkFolders(id, settings);
 
     const choice = settings.followsDefaultModel ? this.defaultModel(personId) : settings;
 
@@ -554,6 +549,7 @@ export class Agents {
         readOnlyFolders,
         readableFolders: [realpathSync(this.skillsFolder(personId)), ...readOnlyFolders],
       },
+      ...(missingFolders.length > 0 ? { missingFolders } : {}),
       hostAccess: settings.hostAccess ?? null,
       dir,
       workspace,
@@ -667,14 +663,32 @@ export class Agents {
     return this.get(id, personId)!;
   }
 
+  /**
+   * Takes a folder that is not on the host out of the agent's grants. Only the host owner's routes
+   * call this. A folder that exists stays, because the host owner removes that one in agent.json.
+   */
+  removeMissingFolder(id: string, folder: MissingFolder, personId = DEFAULT_PERSON_ID): Agent {
+    const current = this.get(id, personId);
+    if (!current) throw new AgentNotFoundError(id);
+    if (!current.missingFolders?.some((item) => item.path === folder.path && item.access === folder.access)) {
+      throw new AgentInputError(`"${folder.path}" is not one of this agent's missing folders.`);
+    }
+    const field = folder.access === "writable" ? "writableFolders" : "readOnlyFolders";
+    const saved = parseSettings(id, readSettings(current.dir).raw)[field];
+    return this.update(id, { [field]: saved.filter((path) => path !== folder.path) }, personId);
+  }
+
   /** Applies an edit to a copy of agent.json and checks the result, without writing anything. */
   private checkUpdate(id: string, edit: AgentEdit, personId: string) {
     const current = this.get(id, personId);
     if (!current) throw new AgentNotFoundError(id);
     const { settingsPath, raw } = readSettings(current.dir);
+    const before = parseSettings(id, raw);
     applyEditToRaw(current, raw, edit);
     if (edit.instructions !== undefined) checkInstructions(edit.instructions);
-    parseSettings(id, raw);
+    const settings = parseSettings(id, raw);
+    // Saved folders may be missing, but a new one that does not exist is probably a typo.
+    if (edit.writableFolders !== undefined || edit.readOnlyFolders !== undefined) this.checkFolders(id, settings, before);
     return { current, settingsPath, raw };
   }
 
@@ -769,8 +783,39 @@ export class Agents {
     return target;
   }
 
-  /** Expands `~`, and refuses folders that would let the agent read or change Skishes' own data. */
-  private checkFolder(id: string, folder: string, field: "writableFolders" | "readOnlyFolders"): string {
+  /**
+   * Checks the folder grants, and sets apart the ones that are not on the host now. With `before`, the
+   * settings until now, a missing folder that they did not grant is refused.
+   */
+  private checkFolders(id: string, settings: FolderLists, before?: FolderLists) {
+    const missingFolders: MissingFolder[] = [];
+    const check = (field: keyof FolderLists) =>
+      settings[field].flatMap((folder) => {
+        const target = this.checkFolder(id, folder, field);
+        if (target !== null) return [{ folder, target }];
+        if (before && !before[field].includes(folder)) {
+          throw new AgentConfigError(id, `"${folder}" is not an existing folder.`);
+        }
+        missingFolders.push({ path: folder, access: field === "writableFolders" ? "writable" : "read-only" });
+        return [];
+      });
+    const writableFolders = check("writableFolders").map(({ target }) => target);
+    const readOnlyFolders = check("readOnlyFolders").map(({ folder, target }) => {
+      // A folder inside a writable one would be writable anyway, so the grant would mislead.
+      const writable = writableFolders.find((parent) => target === parent || target.startsWith(join(parent, sep)));
+      if (writable) {
+        throw new AgentConfigError(id, `"${folder}" is in readOnlyFolders, but it is inside the writable folder ${writable}. Remove it from one of the lists.`);
+      }
+      return target;
+    });
+    return { writableFolders, readOnlyFolders, missingFolders };
+  }
+
+  /**
+   * Expands `~`, and refuses folders that would let the agent read or change Skishes' own data.
+   * Returns the folder's real path, or null when it does not exist.
+   */
+  private checkFolder(id: string, folder: string, field: keyof FolderLists): string | null {
     const expanded = folder === "~" ? homedir() : folder.replace(/^~(?=\/)/, homedir());
     if (!isAbsolute(expanded)) {
       throw new AgentConfigError(id, `${field} must be absolute paths, not "${folder}".`);
@@ -781,19 +826,28 @@ export class Agents {
     if (foldersOverlap(path, home)) {
       throw new AgentConfigError(id, `"${folder}" overlaps Skishes' data folder, ${home}.`);
     }
-    if (!existsSync(path) || !statSync(path).isDirectory()) {
-      throw new AgentConfigError(id, `"${folder}" is not an existing folder.`);
-    }
-    const target = realpathSync(path);
+    const exists = existsSync(path) && statSync(path).isDirectory();
+    // A missing folder can still be inside Skishes' data, when a folder above it is a link.
+    const target = exists ? realpathSync(path) : missingFolderTarget(path);
     if (foldersOverlap(target, realpathSync(home))) {
       throw new AgentConfigError(id, `"${folder}" overlaps Skishes' data folder, ${home}.`);
     }
+    if (!exists) return null;
     const earlier = this.folderGrants.check(path, target);
     if (earlier) {
       throw new AgentConfigError(id, `"${folder}" led to ${earlier} before, and now leads to ${target}. If you moved it, write "${target}" in ${field} instead.`);
     }
     return target;
   }
+}
+
+type FolderLists = Pick<AgentSettings, "writableFolders" | "readOnlyFolders">;
+
+/** Where a missing folder would be: the real path of the closest folder above it that exists, and the rest of the path. */
+function missingFolderTarget(path: string): string {
+  let above = dirname(path);
+  while (!existsSync(above)) above = dirname(above);
+  return join(realpathSync(above), relative(above, path));
 }
 
 /** Reads an agent's agent.json, with its real path. */
@@ -881,6 +935,8 @@ function applyEditToRaw(
   if (edit.computer !== undefined) raw.computer = edit.computer;
   if (edit.network !== undefined) raw.network = edit.network;
   if (edit.voice !== undefined) raw.voice = edit.voice;
+  if (edit.writableFolders !== undefined) raw.writableFolders = edit.writableFolders;
+  if (edit.readOnlyFolders !== undefined) raw.readOnlyFolders = edit.readOnlyFolders;
   if (edit.notifications !== undefined) raw.notifications = edit.notifications;
   if (edit.skills !== undefined) {
     const names = [...new Set(edit.skills.map((name) => name.trim()))];

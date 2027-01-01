@@ -367,6 +367,28 @@ describe("read-only folders", () => {
   });
 });
 
+describe("missing folders", () => {
+  test("show in the agent's summary, and only the signed-in host owner can remove them", async () => {
+    const { home, client, owner, alice, aliceClient, app } = await household(new RecordingHarness());
+    app.agents.create({ name: "Alice Notes", ...CODEX, instructions: "" }, alice.id, "notes");
+    const vault = realpathSync(tempHome());
+    const gone = { path: join(vault, "gone"), access: "read-only" as const };
+    const file = join(home, "people", alice.id, "agents", "notes", "agent.json");
+    writeFileSync(file, JSON.stringify({ ...agentJson(home, alice.id, "notes"), readOnlyFolders: [vault, gone.path] }));
+    const summary = async () => (await aliceClient.listAgents()).find((agent) => agent.id === "notes")!;
+    expect(await summary()).toMatchObject({ readOnlyFolders: [vault], missingFolders: [gone] });
+
+    expect(await status(aliceClient.removeMissingFolder(alice.id, "notes", gone))).toBe(403);
+    expect(await status(client.removeMissingFolder(alice.id, "notes", gone))).toBeGreaterThanOrEqual(401);
+    expect(await status(owner.removeMissingFolder(alice.id, "notes", { path: vault, access: "read-only" }))).toBe(400);
+    expect(agentJson(home, alice.id, "notes").readOnlyFolders).toEqual([vault, gone.path]);
+
+    await owner.removeMissingFolder(alice.id, "notes", gone);
+    expect((await summary()).missingFolders).toBeUndefined();
+    expect(agentJson(home, alice.id, "notes").readOnlyFolders).toEqual([vault]);
+  });
+});
+
 describe("saved grants", () => {
   test("one from before the levels keeps full access, and an unknown level stops the agent from loading", async () => {
     const { app, home } = start({ harnesses: [new RecordingHarness()] });

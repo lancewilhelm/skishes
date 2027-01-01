@@ -1029,6 +1029,13 @@ export interface MoveInResult {
   backupsFailed: string[];
 }
 
+/** A folder that the host owner granted in agent.json, but that is not on the host now, such as one on a drive that is not connected. */
+export interface MissingFolder {
+  /** The folder as agent.json names it. */
+  path: string;
+  access: "writable" | "read-only";
+}
+
 export interface AgentSummary {
   id: string;
   name: string;
@@ -1086,6 +1093,8 @@ export interface AgentSummary {
   writableFolders: string[];
   /** Read-only folders, which the host owner edits in agent.json. */
   readOnlyFolders: string[];
+  /** Granted folders that are not on the host now. The two lists above leave them out. Missing when there are none. */
+  missingFolders?: MissingFolder[];
   /** Where the agent's commands run and what they can reach. */
   access: EffectiveAccess;
   /** The voice that reads this agent's replies in a local voice call. */
