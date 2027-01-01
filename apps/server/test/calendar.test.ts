@@ -22,6 +22,12 @@ interface FakeCall {
   body: string | null;
 }
 
+const SOLO_EVENTS: Record<string, { attendees?: unknown[] }> = {
+  "evt-solo": {},
+  "evt-self": { attendees: [{ email: "alex@example.com", self: true, organizer: true }] },
+  "evt-invited": { attendees: [{ email: "alex@example.com", self: true }] },
+};
+
 /** A fake Google that grants whatever scopes the test sets, as Google does after consent. */
 function createFakeGoogle() {
   const calls: FakeCall[] = [];
@@ -101,6 +107,14 @@ function createFakeGoogle() {
         start: { dateTime: "2026-12-08T10:00:00-05:00" },
         end: { dateTime: "2026-12-08T11:00:00-05:00" },
         attendees: [{ email: "sam@example.com" }],
+      });
+    }
+    // An event of the person's own with no guests, one that is theirs alone, and one that somebody invited them to.
+    const solo = url.pathname.startsWith(`${eventsPath}/`) ? SOLO_EVENTS[url.pathname.slice(eventsPath.length + 1)] : undefined;
+    if (solo) {
+      if (method === "DELETE") return new Response(null, { status: 204 });
+      return Response.json({
+        id: "solo", status: "confirmed", summary: "Gym", start: { date: "2026-12-08" }, end: { date: "2026-12-09" }, ...solo,
       });
     }
     if (url.pathname === `${eventsPath}/evt-1` && method === "PATCH") {
@@ -379,6 +393,81 @@ describe("Google Calendar (slice 7)", () => {
     expect((await revoked).text).toContain("disabled for this agent");
     expect(writes()).toHaveLength(3);
     await turn.finish();
+  });
+
+  test("always allowed Calendar changes run alone without guests, and still ask with guests", async () => {
+    const { app, harness, client, google, paths } = await setupConnected(["calendar"], CALENDAR_SCOPES);
+    await client.updateAgent("default", { tools: { calendar_write: true } });
+    const writes = () => google.calendarCalls().filter((call) => call.method !== "GET").length;
+    const time = { start: "2026-12-08T12:00:00-05:00", end: "2026-12-08T13:00:00-05:00" };
+    const alone: Array<[string, Record<string, unknown>]> = [
+      ["calendar_create_event", { title: "Lunch", ...time }],
+      ["calendar_update_event", { eventId: "evt-solo", title: "Swim" }],
+      ["calendar_update_event", { eventId: "evt-self", ...time }],
+      ["calendar_delete_event", { eventId: "evt-solo" }],
+    ];
+    const asking: Array<[string, Record<string, unknown>]> = [
+      ["calendar_create_event", { title: "Lunch", ...time, attendees: ["sam@example.com"] }],
+      ["calendar_create_event", { title: "Lunch", ...time, notifyAttendees: true }],
+      ["calendar_update_event", { eventId: "evt-solo", attendees: ["sam@example.com"] }],
+      ["calendar_update_event", { eventId: "evt-1", title: "Moved" }],
+      ["calendar_update_event", { eventId: "evt-1", attendees: [] }],
+      ["calendar_update_event", { eventId: "evt-invited", title: "Moved" }],
+      ["calendar_delete_event", { eventId: "evt-1" }],
+      ["calendar_delete_event", { eventId: "evt-solo", notifyAttendees: true }],
+    ];
+    const turn = await startTurn(app, harness, client);
+
+    // By default each change asks, and the card offers the choice. Choosing it saves it.
+    const first = callTool(turn.request, ...alone[0]!);
+    const card = await pendingApproval(client, turn.thread.id);
+    expect(card.kind === "approval" && card.always?.map((option) => option.id)).toEqual(["autoCalendarWrites"]);
+    await client.approvePendingRequest(card.id, { always: "autoCalendarWrites" });
+    expect((await first).data).toMatchObject({ created: true, approved: true });
+    expect(app.agents.get("default")).toMatchObject({ autoCalendarWrites: true, autoGmailLabels: false });
+
+    const askAll = async (request: typeof turn.request, threadId: string) => {
+      for (const [tool, args] of asking) {
+        const before = writes();
+        const call = callTool(request, tool, args);
+        const waiting = await pendingApproval(client, threadId);
+        expect([tool, args, waiting.toolName, "always" in waiting]).toEqual([tool, args, tool, false]);
+        await client.rejectPendingRequest(waiting.id);
+        expect((await call).data.approved).toBe(false);
+        expect(writes()).toBe(before);
+      }
+    };
+    for (const [tool, args] of alone) {
+      const before = writes();
+      expect((await callTool(turn.request, tool, args)).data).toMatchObject({ preauthorized: true });
+      expect(writes()).toBe(before + 1);
+    }
+    await askAll(turn.request, turn.thread.id);
+    await turn.finish();
+
+    // A scheduled run follows the same rules.
+    const schedule = { type: "interval", everyMinutes: 15 } as const;
+    const task = await client.createScheduledTask("default", { name: "Plan", prompt: "Plan my day", schedule });
+    const next = harness.nextTurn();
+    void client.runScheduledTask(task.id);
+    const run = await next;
+    expect((await callTool(run, ...alone[1]!)).data).toMatchObject({ updated: true, preauthorized: true });
+    await askAll(run, run.skishesTools!.run.threadId);
+    harness.release();
+    await app.chat.idle();
+
+    // So does a script, which cannot show a card, so a change with guests fails there.
+    const workspace = join(paths.people, "default", "agents", "default", "workspace");
+    for (const [index, [tool, args], status] of [[0, alone[0]!, "complete"], [1, asking[0]!, "failed"]] as const) {
+      writeFileSync(join(workspace, `write-${index}.sh`), `#!/bin/sh\nset -eu\nskishes tool ${tool} '${JSON.stringify(args)}' > /dev/null\n`, { mode: 0o755 });
+      const scripted = await client.createScheduledTask("default", { name: "Script", script: `./write-${index}.sh`, schedule });
+      const before = writes();
+      await client.runScheduledTask(scripted.id);
+      const done = (await client.listScheduledTasks("default")).find((item) => item.id === scripted.id)!;
+      expect(done.lastRunStatus).toBe(status);
+      if (status === "failed") expect(done.lastRunError).toContain("cannot be called from a background script");
+      expect(writes()).toBe(before + (status === "complete" ? 1 : 0));
+    }
   });
 
   test("stopping a turn during Calendar lookup leaves no approval card or write", async () => {

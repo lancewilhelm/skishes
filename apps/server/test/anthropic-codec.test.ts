@@ -27,6 +27,18 @@ const end = (reason: string) => [
 ];
 
 describe("Anthropic Messages codec", () => {
+  test("encodes a PDF as a native document and refuses another type", () => {
+    const encode = (file_data: string) => encodeAnthropic({
+      model: "claude-test", instructions: "", allowTools: false, tools: [],
+      input: [{ type: "message", role: "user", content: [{ type: "input_text", text: "Read" }, { type: "input_file", filename: "lease.pdf", file_data }] }],
+    });
+    expect(encode("data:application/pdf;base64,JVBERi0=").messages).toEqual([{ role: "user", content: [
+      { type: "text", text: "Read" },
+      { type: "document", source: { type: "base64", media_type: "application/pdf", data: "JVBERi0=" }, title: "lease.pdf" },
+    ] }]);
+    expect(() => encode("data:text/plain;base64,YWJj")).toThrow("PDF");
+  });
+
   test("encodes images and parallel tool results in native messages", () => {
     expect(anthropicCodec.encode({
       model: "claude-test", instructions: "System", allowTools: true,

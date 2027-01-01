@@ -8,12 +8,20 @@ import {
   type MessagingAdapter,
   type Posted,
   type ReplyTarget,
+  type SharedChannels,
   SocketAdapter,
+  withoutMention,
 } from "./adapter.ts";
 
 const API = "https://discord.com/api/v10";
-/** The one Gateway intent that Skishes needs. Discord sends a bot the text of its DMs without the privileged message content intent. */
+/** The one Gateway intent that direct messages need. Discord sends a bot the text of its DMs without the privileged message content intent. */
 const DIRECT_MESSAGES = 1 << 12;
+/** Messages in servers, which Skishes asks for only when the person listed a channel. */
+const GUILD_MESSAGES = 1 << 9;
+/** The privileged intent for the text of messages that do not mention the bot. */
+const MESSAGE_CONTENT = 1 << 15;
+/** A plain message and a reply. Discord's other types are notices, such as a member who joined. */
+const CHAT_TYPES = new Set([0, 19]);
 /** Close codes after which reconnecting cannot help. */
 const FATAL_CLOSE: Record<number, string> = {
   4004: "Discord rejected the bot token. Copy it again from the Bot page in the Developer Portal.",
@@ -21,7 +29,7 @@ const FATAL_CLOSE: Record<number, string> = {
   4011: "Discord asked for sharding, which a personal bot should never need.",
   4012: "Discord refused the Gateway version that Skishes uses.",
   4013: "Discord refused the intents that Skishes asked for.",
-  4014: "Discord refused the intents that Skishes asked for.",
+  4014: "Discord refused the intents that Skishes asked for. To answer messages that do not mention the bot, turn on Message Content Intent on the Bot page in the Developer Portal. Otherwise, turn on Reply only when @mentioned.",
 };
 /** Close codes after which the session cannot be resumed. */
 const NEW_SESSION_CLOSE = new Set([4007, 4009]);
@@ -55,6 +63,7 @@ export class DiscordAdapter extends SocketAdapter implements MessagingAdapter {
       token: string;
       apiBase?: string | null;
       commandDescription: string;
+      channels?: SharedChannels;
       editIntervalMs?: number;
       fetchImpl?: FetchLike;
     },
@@ -169,7 +178,7 @@ export class DiscordAdapter extends SocketAdapter implements MessagingAdapter {
                     op: 2,
                     d: {
                       token: this.options.token,
-                      intents: DIRECT_MESSAGES,
+                      intents: this.intents(),
                       properties: { os: process.platform, browser: "skishes", device: "skishes" },
                     },
                   },
@@ -240,9 +249,19 @@ export class DiscordAdapter extends SocketAdapter implements MessagingAdapter {
     }
   }
 
+  private intents(): number {
+    const channels = this.options.channels;
+    if (!channels?.channelIds.length) return DIRECT_MESSAGES;
+    return DIRECT_MESSAGES | GUILD_MESSAGES | (channels.mentionOnly ? 0 : MESSAGE_CONTENT);
+  }
+
   private onMessage(data: any): void {
-    // Skishes answers in direct messages only, and never answers bots, itself included.
-    if (data.guild_id || data.author?.bot || data.author?.id === this.botUserId) return;
+    // Skishes never answers bots, itself included.
+    if (data.author?.bot || data.author?.id === this.botUserId) return;
+    if (data.guild_id) {
+      this.onChannelMessage(data);
+      return;
+    }
     const channel = String(data.channel_id);
     const replyTo = data.message_reference?.message_id ? String(data.message_reference.message_id) : null;
     this.listener?.event({
@@ -250,12 +269,7 @@ export class DiscordAdapter extends SocketAdapter implements MessagingAdapter {
       id: `message:${data.id}`,
       userId: String(data.author?.id ?? ""),
       text: String(data.content ?? ""),
-      files: (Array.isArray(data.attachments) ? data.attachments : []).map((file: any) => ({
-        name: String(file.filename ?? "file"),
-        mimeType: typeof file.content_type === "string" ? file.content_type : null,
-        size: typeof file.size === "number" ? file.size : null,
-        url: String(file.url),
-      })),
+      files: filesOf(data),
       // A reply continues the replied-to answer's thread. Anything else continues the latest one.
       replyKey: replyTo ? `message:${replyTo}` : null,
       latestKey: `dm:${channel}`,
@@ -264,7 +278,35 @@ export class DiscordAdapter extends SocketAdapter implements MessagingAdapter {
     });
   }
 
+  /** A message in a server. Only the channels that the person listed get an answer. */
+  private onChannelMessage(data: any): void {
+    const { channels } = this.options;
+    const channel = String(data.channel_id);
+    if (!this.botUserId || !channels?.channelIds.includes(channel)) return;
+    if (data.webhook_id || !CHAT_TYPES.has(data.type ?? 0)) return;
+    const text = String(data.content ?? "");
+    const mention = new RegExp(`[ \\t]*<@!?${this.botUserId}>[ \\t]*`, "g");
+    const mentioned = mention.test(text) ||
+      (Array.isArray(data.mentions) && data.mentions.some((user: any) => user?.id === this.botUserId));
+    if (channels.mentionOnly && !mentioned) return;
+    const speaker = data.member?.nick ?? data.author?.global_name ?? data.author?.username;
+    this.listener?.event({
+      kind: "message",
+      id: `message:${data.id}`,
+      userId: String(data.author?.id ?? ""),
+      text: withoutMention(text, mention),
+      files: filesOf(data),
+      // The whole channel shares one thread. A reply or a forward never leads to another conversation.
+      replyKey: null,
+      latestKey: `channel:${channel}`,
+      binds: [`channel:${channel}`],
+      reply: { channelId: channel, replyTo: String(data.id) },
+      shared: { channelId: channel, speaker: typeof speaker === "string" ? speaker : null, mentioned },
+    });
+  }
+
   private onInteraction(data: any): void {
+    // Skishes posts cards only in the person's direct message, so a press in a server is never for one.
     if (data.guild_id) return;
     const userId = String(data.user?.id ?? data.member?.user?.id ?? "");
     const callback = (body: unknown) => this.rest("POST", `/interactions/${data.id}/${data.token}/callback`, body).then(() => {});
@@ -346,4 +388,13 @@ export class DiscordAdapter extends SocketAdapter implements MessagingAdapter {
       return res.status === 204 ? null : res.json();
     }
   }
+}
+
+function filesOf(data: any): InboundFile[] {
+  return (Array.isArray(data.attachments) ? data.attachments : []).map((file: any) => ({
+    name: String(file.filename ?? "file"),
+    mimeType: typeof file.content_type === "string" ? file.content_type : null,
+    size: typeof file.size === "number" ? file.size : null,
+    url: String(file.url),
+  }));
 }

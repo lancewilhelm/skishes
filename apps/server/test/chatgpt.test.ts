@@ -17,6 +17,7 @@ import { fakeWeb } from "./fixtures/web-search.ts";
 import { describeCall, runTool } from "../src/harness/chatgpt/tools.ts";
 import { describeSkishesTool, reasoningTitle } from "../src/harness/activities.ts";
 import type { HarnessEvent, TurnRequest } from "../src/harness/types.ts";
+import { DEFAULT_DOCUMENT_LIMITS, documentReference, inputWithDocuments, MAX_DOCUMENT_BYTES, OMITTED_DOCUMENT_NOTE } from "../src/harness/chatgpt/documents.ts";
 import { Store } from "../src/store.ts";
 import { MAX_VAULT_FILES_BYTES, VaultFiles } from "../src/vault-files.ts";
 import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
@@ -769,6 +770,41 @@ describe("Skishes' agent loop tools", () => {
     const answerText = events.reduce((text, event) => (event.type === "text.set" ? event.text : event.type === "text" ? text + event.text : text), "");
     expect(answerText).toStartWith("Let me check.");
     expect(answerText).toEndWith("Done.");
+  });
+
+  test("a tool's picture follows all outputs of its round, and its bytes are not saved", async () => {
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6X9mioAAAAASUVORK5CYII=";
+    const { adapter, store, calls } = setup({
+      "/backend-api/codex/responses": (_body, call) => call > 1 ? sse(answer("A chart.")) : sse([
+        ...["shot_1", "list_1"].map((id) => ({
+          type: "response.output_item.done", item: { type: "function_call", id: `fc_${id}`, call_id: id, name: "computer", arguments: JSON.stringify({ action: id }) },
+        })),
+        { type: "response.completed", response: { model: "gpt-test", usage: { input_tokens: 1, output_tokens: 1 } } },
+      ]),
+    });
+    const skishesTools: TurnRequest["skishesTools"] = {
+      run: { personId: "default", agentId: "default", threadId: "t1", messageId: "m1", trigger: "chat", taskId: null },
+      list: () => [{ name: "computer", description: "Browser", inputSchema: { type: "object" } }],
+      call: async (_name, args) => ({
+        kind: "success", data: { url: "https://a.example/" },
+        ...(args.action === "shot_1" ? { image: { mimeType: "image/png", bytes: Buffer.from(png, "base64") } } : {}),
+      }),
+    };
+    const images = { ids: [], file: () => null };
+    const first = turn({ skishesTools, images });
+    expect((await adapter.runTurn(first.request)).status).toBe("completed");
+    const sent = calls.filter(({ path }) => path.endsWith("/responses"))[1]!.body.input.slice(-3);
+    expect(sent.slice(0, 2)).toMatchObject([
+      { type: "function_call_output", call_id: "shot_1", output: '{"url":"https://a.example/"}' },
+      { type: "function_call_output", call_id: "list_1" },
+    ]);
+    expect(sent[2]).toMatchObject({ role: "user", content: [{ type: "input_text" }, { type: "input_image", image_url: `data:image/png;base64,${png}` }] });
+
+    const session = first.events.find((event) => event.type === "session");
+    if (!session) throw new Error("The turn did not start a session.");
+    expect(JSON.stringify(store.loopItems(session.sessionId))).not.toContain(png);
+    await adapter.runTurn(turn({ sessionId: session.sessionId, skishesTools, images, input: "And now?" }).request);
+    expect(JSON.stringify(calls.at(-1)!.body.input)).toContain("image attachment was omitted");
   });
 
   test("offers only the built-in tools that are on, and refuses a call to one that is off", async () => {
@@ -1707,6 +1743,80 @@ describe("Skishes' agent loop tools", () => {
     expect(JSON.stringify(store.loopItems(sessionId))).not.toContain("input_image");
   });
 
+  const pdfBytes = (body = "one") => Buffer.from(`%PDF-1.7\n${body}`);
+  const fileCount = (input: unknown) => JSON.stringify(input).split('"type":"input_file"').length - 1;
+
+  test.each([
+    { name: "only the current turn's PDF", accepted: 1, requests: 2, error: "The PDF specified was not valid.", status: 400 },
+    { name: "saved PDFs too", accepted: 0, requests: 3, error: "Invalid value: 'input_file'.", status: 400 },
+    { name: "a PDF that fills the context window", accepted: 1, requests: 2, error: "prompt is too long: 210000 tokens > 200000 maximum", status: 400 },
+    { name: "a PDF behind an unclear media type error", accepted: 1, requests: 2, error: "Unsupported media_type.", status: 422 },
+  ])("sends an uploaded PDF and its workspace copy, then recovers from a rejection: $name", async ({ accepted, requests, error, status }) => {
+    let rejecting = false;
+    const { adapter, store, dir, calls } = setup({
+      "/backend-api/codex/responses": (body) => rejecting && fileCount(body.input) > accepted
+        ? Response.json({ error: { type: "invalid_request_error", message: error } }, { status })
+        : sse(answer("Read it.")),
+    });
+    const { app, client } = start({ harnesses: [adapter] }, join(dir, "host"));
+    const thread = await client.createThread({ harness: "chatgpt", model: "gpt-test" });
+    const upload = (name: string) => client.uploadAttachment(thread.id, new Blob([pdfBytes(name)], { type: "application/pdf" }), name);
+    const first = await upload("first.pdf");
+    await client.sendMessage(thread.id, "First PDF.", [first.id]);
+    await app.chat.waitForThread(thread.id);
+    expect(calls[0]!.body.input[0].content).toEqual([
+      { type: "input_text", text: expect.stringContaining("first.pdf (application/pdf") },
+      { type: "input_text", text: expect.any(String) },
+      { type: "input_file", filename: "first.pdf", file_data: `data:application/pdf;base64,${pdfBytes("first.pdf").toString("base64")}` },
+    ]);
+
+    rejecting = true;
+    const second = await upload("second.pdf");
+    await client.sendMessage(thread.id, "Second PDF.", [second.id]);
+    await app.chat.waitForThread(thread.id);
+    expect(calls.slice(1).map((call) => fileCount(call.body.input))).toEqual([2, 1, 0].slice(0, requests));
+    expect(app.store.latestMessage(thread.id)).toMatchObject({ status: "complete", text: "Read it." });
+    const persisted = JSON.stringify(store.loopItems(app.store.getThread(thread.id)?.sessionId ?? ""));
+    expect(persisted).toContain("an attached PDF was removed");
+    expect(persisted.includes(first.id)).toBe(accepted === 1);
+    expect(persisted).not.toContain(second.id);
+    expect(persisted).not.toContain("base64");
+  });
+
+  test("keeps PDFs when the provider rejects something else", async () => {
+    const { adapter, dir, calls } = setup({
+      "/backend-api/codex/responses": () => Response.json({ error: { message: "Unknown parameter: 'foo'." } }, { status: 400 }),
+    });
+    writeFileSync(join(dir, "a.pdf"), pdfBytes());
+    const documents = { ids: ["a"], file: () => ({ path: join(dir, "a.pdf"), name: "a.pdf" }) };
+    expect(await adapter.runTurn(turn({ documents }).request)).toMatchObject({ status: "failed" });
+    expect(calls).toHaveLength(1);
+  });
+
+  test("bounds PDFs by type, size, count, and total, with the newest first", async () => {
+    const dir = tempHome();
+    const mib = 1024 * 1024;
+    const resolve = async (files: Record<string, Buffer>, before: unknown[] = []) => {
+      for (const [id, bytes] of Object.entries(files)) writeFileSync(join(dir, id), bytes);
+      const items = Object.keys(files).map((id) => ({ type: "message", role: "user", content: [documentReference(id)] }));
+      const input = await inputWithDocuments([...before, ...items], {
+        ids: [], file: (id) => id === "missing" ? null : { path: join(dir, id), name: id },
+      }, DEFAULT_DOCUMENT_LIMITS, new Map());
+      return input.slice(before.length).map((item) => {
+        const [part] = (item as { content: Array<{ type: string; filename?: string; text?: string }> }).content;
+        return part!.filename ?? (part!.text === OMITTED_DOCUMENT_NOTE ? null : part);
+      });
+    };
+    const sized = (size: number) => Buffer.concat([pdfBytes(""), Buffer.alloc(size - pdfBytes("").length)]);
+    expect(await resolve({ fake: Buffer.from("<html>"), empty: Buffer.alloc(0), missing: pdfBytes(), real: pdfBytes() })).toEqual([null, null, null, "real"]);
+    expect(await resolve({ a: pdfBytes(), b: pdfBytes(), c: pdfBytes(), d: pdfBytes(), e: pdfBytes() })).toEqual([null, "b", "c", "d", "e"]);
+    expect(await resolve({ over: sized(MAX_DOCUMENT_BYTES + 1), limit: sized(MAX_DOCUMENT_BYTES) })).toEqual([null, "limit"]);
+    expect(await resolve({ a: sized(8 * mib), b: sized(8 * mib), c: sized(8 * mib) })).toEqual([null, "b", "c"]);
+    // Images take their share of the provider's request limit first.
+    const image = { type: "message", role: "user", content: [{ type: "input_image", image_url: "x".repeat(20 * mib) }] };
+    expect(await resolve({ a: sized(4 * mib), b: sized(4 * mib) }, [image])).toEqual([null, "b"]);
+  });
+
   test("strips rejected reasoning items from saved and current history on 400 and persists cleaned history in SQLite", async () => {
     const workspace = agentWorkspace();
     writeFileSync(join(workspace, "note.txt"), "hello");
@@ -2122,6 +2232,9 @@ describe("Skishes' agent loop tools", () => {
     expect(classifyHttpFailure(err(400, '{"error":{"code":"string_above_max_length","message":"Invalid messages[0].name: string too long"}}', "string_above_max_length"), true)).toBe("fail");
     expect(classifyHttpFailure(err(400, '{"error":{"code":"string_above_max_length","message":"Input is too long for messages[0].name"}}', "string_above_max_length"), true)).toBe("fail");
     expect(classifyHttpFailure(err(400, '{"error":{"message":"image too large to decode"}}', "invalid_request_error"), true)).toBe("strip_images");
+    expect(classifyHttpFailure(err(400, '{"error":{"message":"A maximum of 100 PDF pages may be provided."}}'), true)).toBe("strip_documents");
+    expect(classifyHttpFailure(err(400, '{"error":{"message":"This model does not support file content types."}}'), true)).toBe("strip_documents");
+    expect(classifyHttpFailure(err(400, '{"error":{"message":"Invalid schema for function \'read_file\'"}}'), true)).toBe("fail");
   });
 
   test("an overflow summary reads the whole conversation, so that facts from its start survive", async () => {

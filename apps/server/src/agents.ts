@@ -93,6 +93,10 @@ interface AgentSettings {
   webPermission?: WebPermission;
   /** Whether the agent saves new work for the person's other agents without a card, in a chat that read outside content. */
   newWorkAllowed?: boolean;
+  /** Whether the agent changes Gmail labels without a card, also in scheduled runs and scripts. */
+  autoGmailLabels?: boolean;
+  /** Whether the agent changes calendar events that have no guests without a card, also in scheduled runs and scripts. */
+  autoCalendarWrites?: boolean;
   /** Whether a person granted this agent a computer. */
   computer: boolean;
   /** How the agent looks. Skishes picks a random bot when it is missing. */
@@ -188,6 +192,10 @@ export interface Agent {
   webPermission: WebPermission | null;
   /** Whether the agent saves new work for the person's other agents without a card, in a chat that read outside content. */
   newWorkAllowed: boolean;
+  /** Whether the agent changes Gmail labels without a card, also in scheduled runs and scripts. */
+  autoGmailLabels: boolean;
+  /** Whether the agent changes calendar events that have no guests without a card, also in scheduled runs and scripts. */
+  autoCalendarWrites: boolean;
   computer: boolean;
   access: AgentAccess;
   /** Granted folders that are not on the host now, which `access` leaves out. Missing when there are none. */
@@ -278,6 +286,10 @@ export interface AgentEdit {
   webPermission?: WebPermission | null;
   /** Only the person sets it, in settings or on an approval card. */
   newWorkAllowed?: boolean;
+  /** Only the person sets it, in settings or on an approval card. */
+  autoGmailLabels?: boolean;
+  /** Only the person sets it, in settings or on an approval card. */
+  autoCalendarWrites?: boolean;
   /** A bot or letters. Pictures are set with `setAvatarImage`. */
   avatar?: AgentAvatar;
   voice?: LocalSpeechVoice;
@@ -539,6 +551,8 @@ export class Agents {
       skillPermission: settings.skillPermission ?? null,
       webPermission: settings.webPermission ?? null,
       newWorkAllowed: settings.newWorkAllowed ?? false,
+      autoGmailLabels: settings.autoGmailLabels ?? false,
+      autoCalendarWrites: settings.autoCalendarWrites ?? false,
       computer: settings.computer,
       access: {
         hostCommands: settings.hostAccess !== undefined,
@@ -976,6 +990,11 @@ function applyEditToRaw(
     if (edit.newWorkAllowed) raw.newWorkAllowed = true;
     else delete raw.newWorkAllowed;
   }
+  for (const key of ["autoGmailLabels", "autoCalendarWrites"] as const) {
+    if (edit[key] === undefined) continue;
+    if (edit[key]) raw[key] = true;
+    else delete raw[key];
+  }
   if (edit.runWhileLocked !== undefined) {
     if (!current.locked) throw new AgentInputError("Only a private Skish can run its scheduled tasks while it is locked.");
     if (edit.runWhileLocked) raw.runWhileLocked = true;
@@ -1066,6 +1085,8 @@ function parseSettings(id: string, raw: unknown): AgentSettings {
     tools: parseToolsSettings(id, value.tools),
     taskPreauthorization: parseTaskPreauthorization(id, value.taskPreauthorization),
     ...(value.newWorkAllowed === undefined ? {} : { newWorkAllowed: field("newWorkAllowed", isBoolean, "true or false") }),
+    ...(value.autoGmailLabels === undefined ? {} : { autoGmailLabels: field("autoGmailLabels", isBoolean, "true or false") }),
+    ...(value.autoCalendarWrites === undefined ? {} : { autoCalendarWrites: field("autoCalendarWrites", isBoolean, "true or false") }),
     ...(value.webPermission === undefined ? {} : { webPermission: field("webPermission", isWebPermission, '"ask" or "allow"') }),
     ...(value.skillPermission === undefined
       ? {}

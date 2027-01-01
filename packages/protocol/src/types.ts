@@ -1,6 +1,7 @@
 // Types shared by the Skishes host, the web app, and the CLI.
 // Keep this file free of Bun, Node, and DOM-specific imports.
 
+import type { AppPermissions } from "./app-records.ts";
 import type { AgentAvatar } from "./avatar.ts";
 import type { PasscodeStrength } from "./passcode.ts";
 import type { Palette } from "./palette.ts";
@@ -359,6 +360,8 @@ export interface AppSummary {
   version: number;
   /** When the latest version was saved. */
   updatedAt: number;
+  /** What the person lets the page reach. Missing when that is nothing. */
+  permissions?: AppPermissions;
 }
 
 export interface RenameAppRequest {
@@ -1108,6 +1111,13 @@ export interface AgentSummary {
    * that read outside content. Scripts and new access still ask. Defaults to false.
    */
   newWorkAllowed?: boolean;
+  /** Whether the agent changes Gmail labels without a card, also in scheduled runs and scripts. Defaults to false. */
+  autoGmailLabels?: boolean;
+  /**
+   * Whether the agent adds, changes, and deletes calendar events that have no guests without a card, also in
+   * scheduled runs and scripts. An event with guests still asks. Defaults to false.
+   */
+  autoCalendarWrites?: boolean;
   /** Whether commands that the agent runs can use the network. */
   network: boolean;
   /** Which of Skishes' own web, shell, and file tools the agent has. */
@@ -1159,6 +1169,10 @@ export interface AgentFields {
   webPermission?: WebPermission | null;
   /** The agent's own tools cannot change it. */
   newWorkAllowed?: boolean;
+  /** The agent's own tools cannot change it. */
+  autoGmailLabels?: boolean;
+  /** The agent's own tools cannot change it. */
+  autoCalendarWrites?: boolean;
   /** The voice for local voice calls. A new agent without one uses Alba. */
   voice?: LocalSpeechVoice;
   /** Whether it may send notifications. Until the person chooses, a private Skish sends none and any other Skish does. */
@@ -1749,6 +1763,9 @@ export type StreamEvent =
 /** Whether a connection's bot is online. */
 export type ConnectionState = "off" | "connecting" | "connected" | "error";
 
+/** How many shared channels one bot may answer in. */
+export const MAX_SHARED_CHANNELS = 20;
+
 /** One agent's link to its own Discord or Slack bot. It never carries the bot's tokens. */
 export interface ConnectionSummary {
   id: string;
@@ -1760,6 +1777,13 @@ export interface ConnectionSummary {
   linkedUserId: string | null;
   /** Whether this agent's scheduled task results also go to the bot's direct message. */
   deliverScheduled: boolean;
+  /**
+   * The server channels where anyone may talk to the bot. Empty, which is the default, means that the
+   * bot answers only the linked person's direct messages.
+   */
+  allowedChannelIds: string[];
+  /** Whether the bot answers in those channels only when a message mentions it. On by default. */
+  channelMentionOnly: boolean;
   state: ConnectionState;
   /** Why the bot is offline, in plain words. */
   error: string | null;
@@ -1782,6 +1806,9 @@ export interface CreateConnectionRequest {
 export interface UpdateConnectionRequest {
   enabled?: boolean;
   deliverScheduled?: boolean;
+  /** Replaces the list of shared channels, up to `MAX_SHARED_CHANNELS`. */
+  allowedChannelIds?: string[];
+  channelMentionOnly?: boolean;
   botToken?: string;
   appToken?: string;
 }

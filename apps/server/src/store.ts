@@ -2893,11 +2893,19 @@ export class Store {
       .run({ threadId: input.threadId, kind: input.kind, tool: input.tool, text, createdAt: input.createdAt ?? Date.now() });
   }
 
-  /** The kinds of outside content that a thread has read, which is empty for most threads. */
-  outsideReadKinds(threadId: string): OutsideContent[] {
+  /**
+   * The kinds of outside content that a thread has read, which is empty for most threads. With
+   * "session", only reads since its latest summary card count, because a summary starts a new
+   * session. The memory check needs "ever", because the summary can repeat what an email said.
+   */
+  outsideReadKinds(threadId: string, scope: "ever" | "session" = "ever"): OutsideContent[] {
     return this.all(
-      "SELECT DISTINCT kind FROM outside_reads WHERE thread_id = $threadId",
-      { threadId },
+      `SELECT DISTINCT kind FROM outside_reads
+       WHERE thread_id = $threadId
+         AND ($scope = 'ever' OR created_at >= (
+           SELECT COALESCE(MAX(created_at), 0) FROM messages
+           WHERE thread_id = $threadId AND role = 'card' AND json_extract(card, '$.kind') = 'summary'))`,
+      { threadId, scope },
       (row: { kind: OutsideContent }) => row.kind,
     );
   }

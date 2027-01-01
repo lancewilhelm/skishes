@@ -1,7 +1,15 @@
 import { lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import type { Activity, BuiltInTools } from "@skishes/protocol";
-import { DEFAULT_MAX_SPILL_BYTES, type AgentShell } from "../../agent-shell.ts";
+import {
+  BackgroundProcessError,
+  DEFAULT_MAX_SPILL_BYTES,
+  MAX_BACKGROUND_LIFETIME_MS,
+  MAX_BACKGROUND_OUTPUT_BYTES,
+  MAX_BACKGROUND_PROCESSES,
+  type AgentShell,
+  type BackgroundProcessInfo,
+} from "../../agent-shell.ts";
 import { readRealFile, writeRealFile } from "../../pinned-fs.ts";
 import { PatternSearch, SearchTimeout, type SearchMatch } from "../../search-worker.ts";
 import { cleanVaultPath, type VaultFiles } from "../../vault-files.ts";
@@ -96,6 +104,26 @@ export const TOOLS = [
   },
   {
     type: "function",
+    name: "background_process",
+    description:
+      `Run a command that keeps going after this call and after your turn ends, such as a watcher, a long build, or a server. It has the same access as terminal. At most ${MAX_BACKGROUND_PROCESSES} run at a time, and Skishes stops each one after ${MAX_BACKGROUND_LIFETIME_MS / 60_000} minutes or when Skishes restarts. Stop the ones that you no longer need. In the sandbox, a port that it opens may be out of reach of your other commands, so run a server and its checks in one command.`,
+    parameters: {
+      type: "object",
+      properties: {
+        action: {
+          type: "string",
+          enum: ["start", "output", "list", "stop"],
+          description: `start runs command and returns an id. output returns the last ${MAX_BACKGROUND_OUTPUT_BYTES / 1024} KB that it printed and whether it still runs. list shows your processes. stop ends one.`,
+        },
+        command: { type: "string", description: "For start: the shell command." },
+        workdir: { type: "string", description: "For start: the working directory, inside the folders that you can use." },
+        id: { type: "string", description: "For output and stop: the id that start returned." },
+      },
+      required: ["action"],
+    },
+  },
+  {
+    type: "function",
     name: "read_file",
     description: "Read a text file with line numbers (LINE|CONTENT), or list a directory. Long reads stop early and give the next offset.",
     parameters: {
@@ -181,6 +209,7 @@ class ToolError extends Error {}
 const CALL_TITLES: Record<string, NamedTitles> = {
   web_search: ["search", "query", "Searching the web for %", "Searching the web", "Searched the web: %", "Searched the web"],
   terminal: ["command", "command", "Running %", "Running a command", "Ran %", "Ran a command"],
+  background_process: ["command", "command", "Starting % in the background", "Using a background process", "Started % in the background", "Used a background process"],
   read_file: ["file", "path", "Reading %", "Reading a file", "Read %", "Read a file"],
   write_file: ["file", "path", "Writing %", "Writing a file", "Wrote %", "Wrote a file"],
   patch: ["file", "path", "Editing %", "Editing a file", "Edited %", "Edited a file"],
@@ -227,6 +256,8 @@ export async function runTool(name: string, args: Record<string, unknown>, conte
     switch (name) {
       case "terminal":
         return await terminal(args, context);
+      case "background_process":
+        return await backgroundProcess(args, context);
       case "read_file":
         return { output: readFile(args, context), failed: false };
       case "write_file":
@@ -243,7 +274,7 @@ export async function runTool(name: string, args: Record<string, unknown>, conte
         return noTool(name);
     }
   } catch (error) {
-    const message = error instanceof ToolError || error instanceof WorkspacePathError ? error.message : `${name} failed: ${error instanceof Error ? error.message : String(error)}`;
+    const message = error instanceof ToolError || error instanceof WorkspacePathError || error instanceof BackgroundProcessError ? error.message : `${name} failed: ${error instanceof Error ? error.message : String(error)}`;
     return { output: `Error: ${message}`, detail: message, failed: true };
   }
 }
@@ -263,15 +294,59 @@ async function terminal(args: Record<string, unknown>, context: ToolContext): Pr
       ? "The command did not run to the end."
       : `Exit code ${result.exitCode}`;
   const output = result.output.trimEnd();
-  // A blocked place looks like any other refused file, so say what it may be.
-  const blocked = context.shell.limited && /operation not permitted|permission denied|read-only file system/i.test(output)
-    ? "\n\nSkishes may have blocked this. If it is a private place that the request needs, ask with request_host_access when you have that tool. Do not look for another way in."
-    : "";
   return {
-    output: `${output || "(no output)"}\n\n${status}${blocked}`,
+    output: `${output || "(no output)"}\n\n${status}${blockedNote(output, context)}`,
     detail: [`$ ${command}`, truncate(output), result.exitCode === 0 ? "" : status].filter(Boolean).join("\n\n"),
     failed: result.exitCode !== 0,
   };
+}
+
+/** A blocked place looks like any other refused file, so this says what it may be. */
+function blockedNote(output: string, context: ToolContext): string {
+  return context.shell.limited && /operation not permitted|permission denied|read-only file system/i.test(output)
+    ? "\n\nSkishes may have blocked this. If it is a private place that the request needs, ask with request_host_access when you have that tool. Do not look for another way in."
+    : "";
+}
+
+async function backgroundProcess(args: Record<string, unknown>, context: ToolContext): Promise<ToolResult> {
+  const { shell } = context;
+  switch (args.action) {
+    case "start": {
+      const command = requireString(args, "command");
+      if (!command.trim()) throw new ToolError("command is empty.");
+      const workdir = typeof args.workdir === "string" && args.workdir ? resolvePath(context, args.workdir, "read") : undefined;
+      const { initialOutput, ...info } = await shell.startBackground(command, { ...(workdir ? { cwd: workdir } : {}), signal: context.signal });
+      const output = initialOutput.trimEnd();
+      return {
+        output: `${output || "(no output yet)"}\n\n${describeProcess(info)}${blockedNote(output, context)}`,
+        detail: [`$ ${command}`, truncate(output), describeProcess(info)].filter(Boolean).join("\n\n"),
+        failed: info.status === "exited" && info.exitCode !== 0,
+      };
+    }
+    case "output":
+    case "stop": {
+      const id = requireString(args, "id");
+      const info = args.action === "stop" ? await shell.stopBackground(id) : shell.backgroundOutput(id);
+      const output = info.output.trimEnd();
+      return {
+        output: `${output || "(no output)"}\n\n${describeProcess(info)}${blockedNote(output, context)}`,
+        detail: [`$ ${info.command}`, truncate(output), describeProcess(info)].filter(Boolean).join("\n\n"),
+        failed: false,
+      };
+    }
+    case "list": {
+      const lines = shell.listBackground().map((info) => `${describeProcess(info)} Command: ${truncate(firstLine(info.command))}`);
+      return { output: lines.join("\n") || "You have no background processes.", failed: false };
+    }
+    default:
+      throw new ToolError("action must be start, output, list, or stop.");
+  }
+}
+
+function describeProcess(info: BackgroundProcessInfo): string {
+  const seconds = Math.round(((info.endedAt ?? Date.now()) - info.startedAt) / 1000);
+  if (info.status === "running") return `${info.id}: running for ${seconds} s.`;
+  return `${info.id}: exited after ${seconds} s${info.stopped ? `. ${info.stopped}` : ` with exit code ${info.exitCode}.`}`;
 }
 
 function readFile(args: Record<string, unknown>, context: ToolContext): string {

@@ -1,4 +1,4 @@
-import type { AgentSummary, ConnectionSummary, MessagingPlatform } from "@skishes/protocol";
+import { type AgentSummary, type ConnectionSummary, MAX_SHARED_CHANNELS, type MessagingPlatform } from "@skishes/protocol";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import {
   createConnection,
@@ -103,6 +103,14 @@ function PlatformCard({
             >
               <strong>Send scheduled task results here</strong>
             </Switch>
+            <SharedChannels
+              key={connection.allowedChannelIds.join()}
+              agent={agent.name}
+              platform={platform}
+              connection={connection}
+              busy={busy}
+              onSave={(patch) => run(() => updateConnection(connection, patch))}
+            />
 
             {replacing ? (
               <TokenForm
@@ -180,6 +188,88 @@ function PlatformCard({
         )}
       </div>
     </details>
+  );
+}
+
+/** The server channels where anyone may talk to the bot, and whether they have to mention it. */
+function SharedChannels({
+  agent,
+  platform,
+  connection,
+  busy,
+  onSave,
+}: {
+  agent: string;
+  platform: (typeof PLATFORMS)[number];
+  connection: ConnectionSummary;
+  busy: boolean;
+  onSave: (patch: { allowedChannelIds?: string[]; channelMentionOnly?: boolean }) => Promise<unknown>;
+}) {
+  const saved = connection.allowedChannelIds;
+  const [text, setText] = useState(saved.join("\n"));
+  const ids = [...new Set(text.split(/[\s,]+/).filter(Boolean))];
+  const changed = ids.join() !== saved.join();
+  const discord = platform.id === "discord";
+
+  return (
+    <>
+      <form
+        className="secret-add-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void onSave({ allowedChannelIds: ids });
+        }}
+      >
+        <label className="field">
+          <span>Shared channels (optional)</span>
+          <textarea
+            value={text}
+            rows={2}
+            style={{ minHeight: 64 }}
+            placeholder={discord ? "123456789012345678" : "C0123456789"}
+            autoComplete="off"
+            spellCheck={false}
+            disabled={busy}
+            onChange={(event) => setText(event.target.value)}
+          />
+        </label>
+        <p className="field-note">
+          Up to {MAX_SHARED_CHANNELS} channel IDs, separated by commas or new lines. Leave this empty to keep {agent} in your
+          direct messages only. Anyone in a channel that you list can talk to {agent} and read its answers, which can use its
+          memory and tools. Approval and memory cards still go only to your direct message.
+        </p>
+        <p className="field-note">
+          {discord
+            ? "To copy an ID, turn on Developer Mode in Discord's Advanced settings, right-click the channel, and choose Copy Channel ID. The bot needs access to the channel."
+            : "The ID is at the bottom of the channel's details in Slack. Add the app to the channel, and give it the app_mentions:read scope and the app_mention event. Add the users:read scope to show people's names."}
+        </p>
+        {changed && (
+          <div className="proposal-actions">
+            <button type="submit" className="button primary" disabled={busy || ids.length > MAX_SHARED_CHANNELS}>
+              Save channels
+            </button>
+            <button type="button" className="button" disabled={busy} onClick={() => setText(saved.join("\n"))}>
+              Cancel
+            </button>
+          </div>
+        )}
+      </form>
+      {saved.length > 0 && (
+        <Switch
+          label={`Reply only when @mentioned on ${platform.name}`}
+          on={connection.channelMentionOnly}
+          disabled={busy}
+          onChange={(channelMentionOnly) => void onSave({ channelMentionOnly })}
+        >
+          <strong>Reply only when @mentioned</strong>
+          <p className="field-note">
+            {discord
+              ? "Before you turn this off, turn on Message Content Intent on the Bot page in the Developer Portal."
+              : "Before you turn this off, add the channels:history scope and the message.channels event, or groups:history and message.groups for a private channel."}
+          </p>
+        </Switch>
+      )}
+    </>
   );
 }
 
@@ -275,7 +365,7 @@ function DiscordSteps({ agent }: { agent: string }) {
       </li>
       <li>
         On the <strong>Bot</strong> page, click <strong>Reset Token</strong> and copy the token. Leave the privileged
-        intents off. Skishes reads only direct messages, which do not need them.
+        intents off. Direct messages and mentions do not need them.
       </li>
       <li>
         On the <strong>Installation</strong> page, keep <strong>Guild Install</strong>, add the scopes{" "}

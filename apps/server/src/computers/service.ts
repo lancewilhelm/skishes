@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdirSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentComputer, ComputerInputResult, ComputerLab } from "@skishes/protocol";
 import type { Agent, Agents } from "../agents.ts";
@@ -6,15 +6,22 @@ import { startCommandProxy } from "../command-proxy.ts";
 import { makeHostTemp } from "../host-temp.ts";
 import { bubblewrapComputerCommand } from "../linux-script-runner.ts";
 import type { RunContext } from "../mcp/tokens.ts";
+import { openRealFile, readRealFile } from "../pinned-fs.ts";
 import { bundle } from "../script-runner.ts";
 import type { Store } from "../store.ts";
-import { readComputerAction, readComputerInput, type ComputerTarget } from "./actions.ts";
+import { PARTIAL_DOWNLOAD, readComputerAction, readComputerInput, readDownloadName, type ComputerTarget } from "./actions.ts";
 import { ComputerInstaller, computerPrograms, type ComputerPrograms } from "./install.ts";
+import { killGroup, prepareMacBrowser } from "./mac-launch.ts";
 
 const IDLE_MS = 10 * 60_000;
 /** How long a person keeps control while their page shows no picture, such as while they look up a code in another app. */
 const CONTROL_MS = 5 * 60_000;
 const CONTROLLED = "The person has control of the browser. End your answer now, and ask them to write to you when they are done.";
+/** The largest download that an agent can copy into its workspace. */
+const MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024;
+const MAX_LISTED_DOWNLOADS = 50;
+/** The most names that Skishes looks at, because a site can fill the folder. */
+const MAX_CHECKED_DOWNLOADS = 2_000;
 const CONTROL_PATH = "/run/skishes-computer";
 let workerBundle: Promise<string> | undefined;
 
@@ -117,11 +124,10 @@ export class ComputerService {
    * answer has `needsApproval` with the target to show to the person.
    */
   async action(run: RunContext, args: unknown, approved: ComputerTarget | null = null): Promise<Record<string, unknown>> {
-    const agent = this.agents.get(run.agentId, run.personId);
-    if (!agent || !this.canUse(agent)) {
-      throw new ComputerError(409, "The computer needs Labs, an agent grant, and network access.");
-    }
+    const agent = this.usable(run);
     const action = readComputerAction(args);
+    if (action.action === "downloads") return this.downloads(run);
+    if (action.action === "save_download") throw new ComputerError(400, "Skishes saves a download through its own tool.");
     const signal = run.signal;
     signal?.throwIfAborted();
     const slot = await this.claim(agent, signal);
@@ -146,6 +152,68 @@ export class ComputerService {
     } finally {
       slot.working = false;
       signal?.removeEventListener("abort", onAbort);
+    }
+  }
+
+  /** The run's agent, when it may use its computer now. */
+  private usable(run: RunContext): Agent {
+    const agent = this.agents.get(run.agentId, run.personId);
+    if (!agent || !this.canUse(agent)) {
+      throw new ComputerError(409, "The computer needs Labs, an agent grant, and network access.");
+    }
+    return agent;
+  }
+
+  /** The browser's downloads folder, or null before its first download. The person's control covers it too. */
+  private downloadsFolder(run: RunContext): string | null {
+    const agent = this.usable(run);
+    run.signal?.throwIfAborted();
+    if (this.matches(agent) && this.active?.control) throw new ComputerError(409, CONTROLLED);
+    // The browser can write its folders, so a link in place of one could lead Skishes to the host's files.
+    const folder = join(realpathSync(agent.dir), "computer", "downloads");
+    if (!existsSync(folder)) return null;
+    if (realpathSync(folder) !== folder) throw new ComputerError(409, "The downloads folder is not a real folder.");
+    return folder;
+  }
+
+  /** Lists the newest complete downloads. It works without the browser. */
+  private downloads(run: RunContext): Record<string, unknown> {
+    const folder = this.downloadsFolder(run);
+    const names = folder ? readdirSync(folder) : [];
+    const files = names.slice(0, MAX_CHECKED_DOWNLOADS).flatMap((filename) => {
+      try {
+        readDownloadName(filename);
+        const fd = openRealFile(join(folder!, filename));
+        try {
+          const { size, mtimeMs } = fstatSync(fd);
+          return [{ filename, bytes: size, mtimeMs }];
+        } finally {
+          closeSync(fd);
+        }
+      } catch {
+        return []; // A link, a folder, or a file that is not complete.
+      }
+    }).sort((a, b) => b.mtimeMs - a.mtimeMs);
+    const unfinished = names.filter((name) => name.endsWith(PARTIAL_DOWNLOAD)).length;
+    return {
+      downloads: files.slice(0, MAX_LISTED_DOWNLOADS).map(({ filename, bytes }) => ({ filename, bytes })),
+      ...(files.length > MAX_LISTED_DOWNLOADS ? { totalDownloads: files.length } : {}),
+      ...(unfinished ? { unfinished } : {}),
+    };
+  }
+
+  /** Reads one complete download for the agent's workspace. */
+  readDownload(run: RunContext, filename: string): Buffer {
+    const name = readDownloadName(filename);
+    const folder = this.downloadsFolder(run);
+    try {
+      if (!folder) throw Object.assign(new Error(), { code: "ENOENT" });
+      return readRealFile(join(folder, name), MAX_DOWNLOAD_BYTES);
+    } catch (error) {
+      const { code } = error as NodeJS.ErrnoException;
+      if (code === "ENOENT") throw new ComputerError(404, "There is no such download. Use a filename from downloads.");
+      if (code === "ELOOP") throw new ComputerError(409, "This download is a link, not a file.");
+      throw error;
     }
   }
 
@@ -313,8 +381,11 @@ async function startDesktop(agent: Agent, programs: ComputerPrograms, signal: Ab
   let proc: Bun.Subprocess | undefined;
   let stopped: Promise<void> | undefined;
   let stderr = "";
+  const mac = process.platform === "darwin";
 
   const cleanup = () => {
+    // Linux ends the browser's processes together with its sandbox.
+    if (mac && proc) killGroup(proc.pid);
     proxy?.close();
     rmSync(directory, { recursive: true, force: true });
   };
@@ -325,7 +396,10 @@ async function startDesktop(agent: Agent, programs: ComputerPrograms, signal: Ab
     if (!proc || proc.exitCode !== null) return;
     await request("/stop", { method: "POST" }, AbortSignal.timeout(1_000)).catch(() => {});
     await Promise.race([proc.exited, Bun.sleep(2_000)]);
-    if (proc.exitCode === null) proc.kill("SIGKILL");
+    if (proc.exitCode === null) {
+      if (mac) killGroup(proc.pid);
+      else proc.kill("SIGKILL");
+    }
     await proc.exited;
   })();
 
@@ -339,14 +413,26 @@ async function startDesktop(agent: Agent, programs: ComputerPrograms, signal: Ab
       await Bun.write(join(directory, "worker.js"), await workerBundle);
     }
     signal.throwIfAborted();
-    proxy = await startCommandProxy(join(directory, "proxy.sock"), lan);
-    signal.throwIfAborted();
-    proc = Bun.spawn(bubblewrapComputerCommand(programs.bwrap, profile, directory, runtime, [
-      "/run/skishes", compiled ? "__computer-worker" : `${CONTROL_PATH}/worker.js`, programs.xvfb, programs.chromium,
-    ]), {
-      env: { HOME: "/home/skishes", PATH: "/usr/bin:/bin", LANG: "C.UTF-8", XDG_RUNTIME_DIR: "/tmp" },
-      stdin: "ignore", stdout: "ignore", stderr: "pipe",
-    });
+    if (mac) {
+      const prepared = await prepareMacBrowser({
+        chromium: programs.chromium, profile, control: directory, runtime, lan,
+        entry: compiled ? "__computer-worker" : join(directory, "worker.js"),
+      });
+      proxy = prepared.proxy;
+      signal.throwIfAborted();
+      // The worker stops when its stdin closes, so the browser does not outlive Skishes.
+      proc = Bun.spawn(prepared.command, { env: prepared.env, cwd: profile, detached: true, stdin: "pipe", stdout: "ignore", stderr: "pipe" });
+    } else {
+      if (!programs.bwrap || !programs.xvfb) throw new Error("The computer needs bubblewrap and Xvfb.");
+      proxy = await startCommandProxy(join(directory, "proxy.sock"), lan);
+      signal.throwIfAborted();
+      proc = Bun.spawn(bubblewrapComputerCommand(programs.bwrap, profile, directory, runtime, [
+        "/run/skishes", compiled ? "__computer-worker" : `${CONTROL_PATH}/worker.js`, programs.xvfb, programs.chromium,
+      ]), {
+        env: { HOME: "/home/skishes", PATH: "/usr/bin:/bin", LANG: "C.UTF-8", XDG_RUNTIME_DIR: "/tmp" },
+        stdin: "ignore", stdout: "ignore", stderr: "pipe",
+      });
+    }
     const logs = proc.stderr as ReadableStream<Uint8Array>;
     void (async () => {
       const decoder = new TextDecoder();

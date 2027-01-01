@@ -16,6 +16,7 @@ import {
   openSettings,
   openYou,
   saveAgentBuiltInTools,
+  saveAgentGoogleWrites,
   saveAgentTaskPreauthorization,
   saveAgentTools,
   saveMcpGrants,
@@ -29,6 +30,7 @@ import {
 import { ComputerPermission } from "./AgentComputer.tsx";
 import { AgentSkillPermission } from "./SkillPermissionChoice.tsx";
 import { NewWorkPermission } from "./NewWorkPermission.tsx";
+import { Segments } from "./Segments.tsx";
 import { SettingsGroup } from "./SettingsGroup.tsx";
 import { AgentWebPermission } from "./WebPermissionChoice.tsx";
 
@@ -139,6 +141,8 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
         {tool.id === "skills" && enabled && <AgentSkillPermission agent={agent} />}
         {tool.id === "manage_agents" && enabled && <NewWorkPermission agent={agent} />}
         {tool.id === "scheduled_tasks" && enabled && <TaskPreauthorizationChoices agent={agent} />}
+        {tool.id === "gmail_write" && enabled && <GoogleWritePermission agent={agent} choice={GOOGLE_WRITE_CHOICES.labels} />}
+        {tool.id === "calendar_write" && enabled && <GoogleWritePermission agent={agent} choice={GOOGLE_WRITE_CHOICES.calendar} />}
       </article>
     );
   };
@@ -230,6 +234,46 @@ export function ToolsPane({ agent }: { agent: AgentSummary }) {
       </SettingsGroup>
 
       <McpToolAccess agentId={agent.id} />
+    </div>
+  );
+}
+
+interface GoogleWriteChoice {
+  field: "autoGmailLabels" | "autoCalendarWrites";
+  /** What the agent does, after "When <name>". */
+  action: string;
+  /** What to know once it runs without asking. */
+  note: string;
+}
+
+const GOOGLE_WRITE_CHOICES: Record<"labels" | "calendar", GoogleWriteChoice> = {
+  labels: {
+    field: "autoGmailLabels",
+    action: "changes Gmail labels, such as to archive a message or mark it read",
+    note: "This also covers scheduled tasks. An email could trick it into hiding or moving messages. Sending an email still asks.",
+  },
+  calendar: {
+    field: "autoCalendarWrites",
+    action: "adds, changes, or deletes calendar events that have no guests",
+    note: "This also covers scheduled tasks. An email or a web page could trick it into changing your events. Events with guests still ask.",
+  },
+};
+
+/** Under a Google write tool: whether its routine changes ask first. */
+function GoogleWritePermission({ agent, choice }: { agent: AgentSummary; choice: GoogleWriteChoice }) {
+  const label = `When ${agent.name} ${choice.action}`;
+  const allowed = agent[choice.field] === true;
+  return (
+    <div className="task-preauthorization">
+      <p className="tool-card-desc">{label}</p>
+      <Segments
+        className="skill-permission-choices"
+        label={label}
+        options={[{ id: "ask", label: "Ask me first" }, { id: "allow", label: "Always allow" }]}
+        value={allowed ? "allow" : "ask"}
+        onChange={(value) => void saveAgentGoogleWrites(agent.id, { [choice.field]: value === "allow" })}
+      />
+      {allowed && <p className="field-note" aria-live="polite">{choice.note}</p>}
     </div>
   );
 }

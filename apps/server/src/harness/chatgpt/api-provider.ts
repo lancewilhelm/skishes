@@ -16,6 +16,8 @@ export interface AvailableModel {
   info: ModelInfo;
   tools: boolean;
   images: boolean;
+  /** Whether the model itself reads PDFs. */
+  documents: boolean;
   /** The model's context window in tokens, when the host owner or the provider's model list says. */
   contextWindow?: number;
   /** The model's maximum output tokens, when the provider's model list says. */
@@ -95,6 +97,7 @@ export class ApiModelProvider {
         info: { id: preferred, name: preferred },
         tools: this.endpoint ? config.tools === true : true,
         images: this.endpoint ? config.images === true : true,
+        documents: this.readsDocuments(null),
         ...(config.contextWindow ? { contextWindow: config.contextWindow } : {}),
       });
     }
@@ -110,7 +113,7 @@ export class ApiModelProvider {
     if (this.id === "openai") return null;
     if (this.id === "anthropic") return (await import("./anthropic-codec.ts")).anthropicCodec;
     const { chatCodec, createChatCodec } = await import("./chat-codec.ts");
-    return this.id === "openrouter" ? createChatCodec({ anthropicCache: true }) : chatCodec;
+    return this.id === "openrouter" ? createChatCodec({ anthropicCache: true, allowDocuments: true }) : chatCodec;
   }
 
   /**
@@ -134,8 +137,9 @@ export class ApiModelProvider {
     const tools = this.endpoint ? config.tools === true : this.id !== "openrouter" ||
       ("supported_parameters" in value && Array.isArray(value.supported_parameters) && value.supported_parameters.includes("tools"));
     const architecture = "architecture" in value ? value.architecture : null;
-    const routerImages = architecture && typeof architecture === "object" && "input_modalities" in architecture &&
-      Array.isArray(architecture.input_modalities) && architecture.input_modalities.includes("image");
+    const modalities = architecture && typeof architecture === "object" && "input_modalities" in architecture &&
+      Array.isArray(architecture.input_modalities) ? architecture.input_modalities : null;
+    const routerImages = modalities?.includes("image");
     const images = this.endpoint ? config.images === true : this.id !== "openrouter" || Boolean(routerImages);
     // The owner's number wins, because a server can report the model's limit and load less than that.
     const contextWindow = config.contextWindow ?? contextWindowOf(value);
@@ -155,12 +159,22 @@ export class ApiModelProvider {
       },
       tools,
       images,
+      documents: this.readsDocuments(modalities),
       ...(contextWindow ? { contextWindow } : {}),
       ...(maxOutputTokens ? { maxOutputTokens } : {}),
       ...(adaptiveThinking ? { adaptiveThinking } : {}),
       ...(budgetThinking ? { budgetThinking } : {}),
       ...(budgetOnlyEffort ? { budgetOnlyEffort } : {}),
     };
+  }
+
+  /**
+   * OpenRouter also takes PDFs for models that cannot read them, but it then converts each one with a
+   * paid service for every request. Skishes sends PDFs only to OpenRouter models that list file input.
+   */
+  private readsDocuments(modalities: readonly unknown[] | null): boolean {
+    if (this.endpoint) return false;
+    return this.id !== "openrouter" || modalities?.includes("file") === true;
   }
 
   private call(path: string, config: StoredModelProvider, signal: AbortSignal, body?: Record<string, unknown>): Promise<Response> {

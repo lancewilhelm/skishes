@@ -6,6 +6,7 @@ import { SkishesClient, type ApprovalPendingRequest } from "@skishes/protocol";
 import { resolvePaths } from "../src/config.ts";
 import { MCP_FIXTURE_ALICE_TOKEN, MCP_FIXTURE_BOB_TOKEN, MCP_FIXTURE_ENDPOINT, serveMcpAccountFixture } from "./fixtures/mcp-account.ts";
 import { MCP_OAUTH_ENDPOINT, serveMcpOAuthFixture } from "./fixtures/mcp-oauth.ts";
+import { callTool, toolNames } from "./fixtures/skishes-tools.ts";
 import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 import { CODEX, createTestApp, GateHarness, testHosts } from "./fixtures/test-app.ts";
 import { routeTools, unwrapUseTool } from "../src/harness/chatgpt/tool-router.ts";
@@ -936,4 +937,62 @@ test("a rejected server leaves no connection or folder", async () => {
   expect((await client.getThread(thread.id)).messages.at(-1)!.text).toContain("did not approve this server. They said: Not yet.");
   expect((await client.mcpSettings()).connections).toEqual([]);
   expect(existsSync(join(paths.people, "default", "mcp"))).toBe(false);
+});
+
+test("an agent reads resources and prompts only on a connection where it has a granted tool", async () => {
+  const fixture = serveMcpAccountFixture(undefined, { content: true });
+  defer(() => fixture.close());
+  const harness = new GateHarness();
+  const { app, client } = start({ harnesses: [harness], mcpTransport: fixture.transport });
+  await client.setMcpHostEnabled(true);
+  await client.setMcpPersonEnabled("default", true);
+  const alice = await connected(client, { ...setup, name: "Alice", token: MCP_FIXTURE_ALICE_TOKEN });
+  const bob = await connected(client, { ...setup, name: "Bob", token: MCP_FIXTURE_BOB_TOKEN });
+  const thread = await client.createThread({ agentId: "default" });
+  const turn = await harness.send(client, thread.id, "What is in my notes?");
+  const names = ["mcp_list_resources", "mcp_read_resource", "mcp_list_prompts", "mcp_get_prompt"];
+  const reads = (connectionId: string) => [
+    callTool(turn, "mcp_list_resources", { connectionId }),
+    callTool(turn, "mcp_read_resource", { connectionId, uri: "notes://today" }),
+    callTool(turn, "mcp_list_prompts", { connectionId }),
+    callTool(turn, "mcp_get_prompt", { connectionId, name: "greet", arguments: { who: "Sam" } }),
+  ];
+  const contentRequests = () => fixture.requests.filter(({ method }) => /^(resources|prompts)\//.test(method));
+  async function refused(connectionId: string) {
+    const before = contentRequests().length;
+    for (const result of await Promise.all(reads(connectionId))) expect(result).toMatchObject({ isError: true, text: expect.stringContaining("unavailable") });
+    expect(contentRequests()).toHaveLength(before);
+  }
+
+  for (const name of names) expect(toolNames(turn)).not.toContain(name);
+  await refused(alice.id);
+
+  await client.setMcpGrants("default", alice.id, [alice.tools[0]!.name]);
+  const offered = turn.skishesTools!.list().filter(({ name }) => names.includes(name));
+  expect(offered.map(({ name }) => name)).toEqual(names);
+  expect(JSON.stringify(offered)).toContain(alice.id);
+  expect(JSON.stringify(offered)).not.toContain(bob.id);
+  const [resources, resource, prompts, prompt] = await Promise.all(reads(alice.id));
+  expect(resources!.data.resources).toEqual([{ uri: "notes://today", name: "Today" }]);
+  expect(resource!.data.output.text).toContain("Alice's notes for today.");
+  expect(resource!.activity).toMatchObject({ title: "Read a resource on Alice" });
+  expect(prompts!.data.prompts).toEqual([{ name: "greet", arguments: [{ name: "who", required: true }] }]);
+  expect(prompt!.data.output.text).toBe("[user] Greet Sam.");
+  expect(contentRequests().every(({ account }) => account === "Alice")).toBe(true);
+  // What a server returns is outside content, as a tool's result is.
+  expect(app.store.outsideReadKinds(thread.id)).toEqual(["mcp"]);
+  expect(app.store.outsideReadsWithText(thread.id, "notes for today")).toHaveLength(1);
+  expect(await callTool(turn, "mcp_get_prompt", { connectionId: alice.id, name: "greet", arguments: { who: 5 } })).toMatchObject({ isError: true });
+
+  await refused(bob.id);
+  await refused("no-such-connection");
+  await client.setMcpGrants("default", alice.id, []);
+  await refused(alice.id);
+  await client.setMcpGrants("default", alice.id, [alice.tools[0]!.name]);
+  // A tool that changed loses its grant, and the connection's content goes with it.
+  fixture.reviseTool();
+  await client.refreshMcpConnection(alice.id);
+  await refused(alice.id);
+  harness.release();
+  await app.chat.idle();
 });

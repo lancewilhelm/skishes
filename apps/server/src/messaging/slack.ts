@@ -7,7 +7,9 @@ import {
   type MessagingAdapter,
   type Posted,
   type ReplyTarget,
+  type SharedChannels,
   SocketAdapter,
+  withoutMention,
 } from "./adapter.ts";
 
 const API = "https://slack.com/api";
@@ -20,11 +22,13 @@ export class SlackAdapter extends SocketAdapter implements MessagingAdapter {
   /** Slack takes far longer messages, but a shorter part reads better and fits a markdown block. */
   readonly maxLength = 3900;
   private bot: { userId: string; name: string } | null = null;
+  private readonly names = new Map<string, string | null>();
 
   constructor(
     private readonly options: {
       botToken: string;
       appToken: string;
+      channels?: SharedChannels;
       apiBase?: string | null;
       editIntervalMs?: number;
       fetchImpl?: FetchLike;
@@ -82,6 +86,23 @@ export class SlackAdapter extends SocketAdapter implements MessagingAdapter {
       return new Uint8Array(await res.arrayBuffer());
     }
     throw new Error("Slack sent too many redirects for a file.");
+  }
+
+  /** A Slack event names only the speaker's ID. Without the `users:read` scope, there is no name. */
+  async displayName(userId: string): Promise<string | null> {
+    const known = this.names.get(userId);
+    if (known !== undefined) return known;
+    const name = await this.lookUpName(userId).catch(() => null);
+    this.names.set(userId, name);
+    return name;
+  }
+
+  private async lookUpName(userId: string): Promise<string | null> {
+    // Slack's read methods take their arguments in the address, not as JSON.
+    const { user } = (await this.call(`users.info?user=${encodeURIComponent(userId)}`, this.options.botToken)) as {
+      user?: { name?: string; real_name?: string; profile?: { display_name?: string } };
+    };
+    return user?.profile?.display_name || user?.real_name || user?.name || null;
   }
 
   /** Whether an address is on Slack, or on the stand-in for its API that a test uses. */
@@ -168,28 +189,54 @@ export class SlackAdapter extends SocketAdapter implements MessagingAdapter {
 
   private onEvent(payload: any): void {
     const event = payload?.event;
-    if (event?.type !== "message" || event.channel_type !== "im") return;
+    const direct = event?.type === "message" && event.channel_type === "im";
+    if (!direct && event?.type !== "message" && event?.type !== "app_mention") return;
     // Skip the bot's own posts, other bots, and edits or deletions.
     if (event.bot_id || event.user === this.bot?.userId) return;
     if (event.subtype && event.subtype !== "file_share") return;
     const channel = String(event.channel);
     const root = String(event.thread_ts ?? event.ts);
-    this.listener?.event({
-      kind: "message",
-      id: `event:${payload.event_id}`,
+    const message = {
+      kind: "message" as const,
       userId: String(event.user ?? ""),
-      text: String(event.text ?? ""),
       files: (Array.isArray(event.files) ? event.files : []).map((file: any) => ({
         name: String(file.name ?? "file"),
         mimeType: typeof file.mimetype === "string" ? file.mimetype : null,
         size: typeof file.size === "number" ? file.size : null,
         url: String(file.url_private_download ?? file.url_private),
       })),
-      // A top-level message starts a new Skishes thread. A reply in a Slack thread continues its thread.
-      replyKey: event.thread_ts ? `thread:${channel}:${root}` : null,
-      latestKey: null,
-      binds: [`thread:${channel}:${root}`],
       reply: { channelId: channel, threadId: root },
+    };
+    const text = String(event.text ?? "");
+    if (direct) {
+      this.listener?.event({
+        ...message,
+        id: `event:${payload.event_id}`,
+        text,
+        // A top-level message starts a new Skishes thread. A reply in a Slack thread continues its thread.
+        replyKey: event.thread_ts ? `thread:${channel}:${root}` : null,
+        latestKey: null,
+        binds: [`thread:${channel}:${root}`],
+      });
+      return;
+    }
+
+    // Only the channels that the person listed get an answer.
+    const { channels } = this.options;
+    if (!this.bot || !event.user || !channels?.channelIds.includes(channel)) return;
+    const mention = new RegExp(`[ \\t]*<@${this.bot.userId}(?:\\|[^>]*)?>[ \\t]*`, "g");
+    const mentioned = event.type === "app_mention" || mention.test(text);
+    if (channels.mentionOnly && !mentioned) return;
+    this.listener?.event({
+      ...message,
+      // Slack sends a mention as both a message and an app_mention, with different event IDs.
+      id: `message:${channel}:${event.ts}`,
+      text: withoutMention(text, mention),
+      // The whole channel shares one Skishes thread, and each answer goes in the message's Slack thread.
+      replyKey: null,
+      latestKey: `channel:${channel}`,
+      binds: [`channel:${channel}`],
+      shared: { channelId: channel, speaker: null, mentioned },
     });
   }
 

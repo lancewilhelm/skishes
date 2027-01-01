@@ -4,7 +4,9 @@ import { dirname, extname, join } from "node:path";
 import {
   APP_RECORD_COLLECTION,
   MAX_APP_NAME_LENGTH,
+  MAX_APP_ORIGINS,
   isAppRecordId,
+  type AppPermissions,
   type AppRecord,
   type AppRecordCollection,
   type AppSource,
@@ -13,6 +15,8 @@ import {
 } from "@skishes/protocol";
 import type { Agent } from "./agents.ts";
 import type { EventBus } from "./bus.ts";
+import { lanAuthority } from "./command-proxy.ts";
+import { isLoopbackHost } from "./config.ts";
 import { mkdirAt, openAt, openFolder, renameInto } from "./pinned-fs.ts";
 import type { AppDisposition, AppKey, LatestAppVersion, Store } from "./store.ts";
 
@@ -22,6 +26,7 @@ const MAX_APP_BYTES = 5 * 1024 * 1024;
 const MAX_NOTE_LENGTH = 80;
 const MAX_RECORD_BYTES = 64 * 1024;
 const MAX_RECORDS = 10_000;
+const MAX_APP_MCP_TOOLS = 50;
 /** The most record data that one app holds, as the sum of its records' JSON, so that one list stays small. */
 const MAX_APP_DATA_BYTES = 20 * 1024 * 1024;
 const AGENT_CHANGED = "The agent changed this page while you were editing. Copy your changes, then reopen the source.";
@@ -49,6 +54,40 @@ interface AppFile {
   slug: string;
   html: string;
   sha256: string;
+}
+
+/**
+ * An origin that a person lets an app's page reach: `https://host[:port]`, or `http://` for a
+ * loopback or private IPv4 address, because anyone on the way could read or change other plain
+ * HTTP. The result goes into a Content-Security-Policy header, so the host may hold only letters,
+ * digits, dots, and hyphens. `new URL` alone would let through `*`, `;`, and quotes.
+ */
+function checkOrigin(value: unknown): string {
+  const text = typeof value === "string" ? value.trim() : "";
+  const url = /^https?:\/\/[a-z0-9.-]+(?::\d{1,5})?\/?$/i.test(text) ? URL.parse(text) : null;
+  if (!url || !/^[a-z0-9.-]+$/.test(url.hostname) || url.port === "0") {
+    throw new AppError(400, "An allowed address looks like https://api.example.com or https://api.example.com:8443, without a path or a wildcard.");
+  }
+  if (url.protocol === "http:" && !isLoopbackHost(url.hostname) && !isPrivateAddress(url.hostname, url.port || "80")) {
+    throw new AppError(400, "An http:// address must be on this computer or a private IP address, such as http://192.168.1.20:8080. Use https:// for anything else.");
+  }
+  return url.origin;
+}
+
+function isPrivateAddress(host: string, port: string): boolean {
+  try {
+    lanAuthority(`${host}:${port}`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A list from a permissions request, with each item once. A missing list is empty. */
+function checkList(value: unknown, max: number, what: string): unknown[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > max) throw new AppError(400, `Give a list of up to ${max} ${what}.`);
+  return value;
 }
 
 /** The app's default name: the text of its `<title>`, or the slug when it has none. */
@@ -207,7 +246,7 @@ export class Apps {
   list(agent: AppAgent): AppSummary[] {
     const { files, latest, settings } = this.snapshot(agent, "");
     return files
-      .map((file) => summary(agent, file, latest.get(file.slug)!, settings.get(file.slug)))
+      .map((file) => this.summary(agent, file, latest.get(file.slug)!, settings.get(file.slug)))
       .sort((a, b) => a.name.localeCompare(b.name) || a.slug.localeCompare(b.slug));
   }
 
@@ -225,7 +264,7 @@ export class Apps {
       this.store.setAppName(key, name);
       this.changed(agent);
     }
-    return summary(agent, file, latest, { kind: "renamed", name });
+    return this.summary(agent, file, latest, { kind: "renamed", name });
   }
 
   delete(agent: AppAgent, slug: string): void {
@@ -233,6 +272,7 @@ export class Apps {
     if (this.store.appSetting(key)?.kind === "deleted") return;
     if (!readAppFile(agent.workspace, slug)) throw new AppError(404, "There is no such page.");
     this.store.deleteApp(key);
+    this.forgetPermissions(permissionsKey(agent, slug));
     this.changed(agent);
   }
 
@@ -335,6 +375,59 @@ export class Apps {
     }
   }
 
+  /** What the person lets the app's page reach. Nothing until they choose something. */
+  permissions(agent: AppAgent, slug: string): Required<AppPermissions> {
+    this.appKey(agent, slug);
+    return this.savedPermissions(agent, slug);
+  }
+
+  /**
+   * Replaces what an app's page may reach. Only the person's own request may call this: no agent
+   * tool does. `checkTool` refuses an MCP tool that the agent was not granted. A tool that is
+   * already on the list stays without a check, so that the rest can change while MCP is off.
+   * `ownAddress` finds the addresses of Skishes itself, which no page may call.
+   */
+  setPermissions(
+    agent: AppAgent,
+    slug: string,
+    input: { allowedOrigins?: unknown; allowedMcpTools?: unknown },
+    checks: { checkTool: (alias: string) => void; ownAddress: (origin: URL) => boolean },
+  ): Required<AppPermissions> {
+    const before = this.permissions(agent, slug);
+    const allowedOrigins = [...new Set(checkList(input.allowedOrigins, MAX_APP_ORIGINS, "addresses").map(checkOrigin))];
+    if (allowedOrigins.some((origin) => checks.ownAddress(new URL(origin)))) {
+      throw new AppError(400, "A page cannot reach Skishes itself.");
+    }
+    const allowedMcpTools = [...new Set(checkList(input.allowedMcpTools, MAX_APP_MCP_TOOLS, "MCP tools").map((alias) => {
+      if (typeof alias !== "string") throw new AppError(400, "Name each MCP tool by its alias.");
+      if (!before.allowedMcpTools.includes(alias)) checks.checkTool(alias);
+      return alias;
+    }))];
+    const permissions = { allowedOrigins, allowedMcpTools };
+    const key = permissionsKey(agent, slug);
+    if (allowedOrigins.length || allowedMcpTools.length) this.store.saveHostSetting(key, permissions);
+    else this.forgetPermissions(key);
+    this.changed(agent);
+    return permissions;
+  }
+
+  private savedPermissions(agent: AppAgent, slug: string): Required<AppPermissions> {
+    const saved = this.store.hostSetting(permissionsKey(agent, slug));
+    return { allowedOrigins: [], allowedMcpTools: [], ...(saved ? (JSON.parse(saved) as AppPermissions) : {}) };
+  }
+
+  /** Deletes the saved permissions under one key. A key without a slug names all of the agent's apps. */
+  private forgetPermissions(key: string): void {
+    const match = key.endsWith("/") ? "substr(key, 1, length(?1))" : "key";
+    this.store.db.run(`DELETE FROM host_settings WHERE ${match} = ?1`, [key]);
+  }
+
+  private summary(agent: AppAgent, file: AppFile, latest: LatestAppVersion, setting: AppDisposition | undefined): AppSummary {
+    const permissions = this.savedPermissions(agent, file.slug);
+    const some = permissions.allowedOrigins.length > 0 || permissions.allowedMcpTools.length > 0;
+    return { ...summary(agent, file, latest, setting), ...(some ? { permissions } : {}) };
+  }
+
   /** The collections of an app's records, with how many records each one holds. */
   recordCollections(agent: AppAgent, slug: string): AppRecordCollection[] {
     return this.store.listAppRecordCollections(this.appKey(agent, slug));
@@ -386,6 +479,7 @@ export class Apps {
     this.store.deleteAppVersionsForAgent(agentId, personId);
     this.store.deleteAppRecordsForAgent(agentId, personId);
     this.store.deleteAppSettingsForAgent(agentId, personId);
+    this.forgetPermissions(permissionsKey({ id: agentId, personId }, ""));
   }
 
   /**
@@ -455,7 +549,7 @@ export class Apps {
     const file = appFile(slug, Buffer.from(html));
     const saved = this.save(agent, file, "person", note);
     this.changed(agent);
-    return summary(agent, file, saved, this.store.appSetting(appKey(agent, slug)));
+    return this.summary(agent, file, saved, this.store.appSetting(appKey(agent, slug)));
   }
 
   private save(agent: AppAgent, file: AppFile, author: AppVersion["author"], note: string): LatestAppVersion {
@@ -519,6 +613,11 @@ function checkRecordData(value: unknown): string {
 
 function appKey(agent: AppAgent, slug: string): AppKey {
   return { personId: agent.personId, agentId: agent.id, slug };
+}
+
+/** The host setting that keeps an app's permissions. An empty slug gives the start of the keys of all of the agent's apps. */
+function permissionsKey(agent: Pick<AppAgent, "personId" | "id">, slug: string): string {
+  return `app-permissions:${agent.personId}/${agent.id}/${slug}`;
 }
 
 function displayName(file: AppFile, setting: AppDisposition | undefined): string {

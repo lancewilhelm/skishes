@@ -29,6 +29,8 @@ interface SocketData {
 }
 
 const DIRECT_MESSAGES = 1 << 12;
+const GUILD_MESSAGES = 1 << 9;
+const MESSAGE_CONTENT = 1 << 15;
 
 export class FakeDiscord extends FakeService {
   readonly botId = "900000000000000001";
@@ -45,6 +47,8 @@ export class FakeDiscord extends FakeService {
   /** Hold the REST receipt after the Gateway has already shown a post. */
   postReceipt: Promise<void> | null = null;
   resumes = 0;
+  /** The intents that the bot last connected with. */
+  intents = 0;
   readonly files = new Map<string, { bytes: Uint8Array; type: string }>();
   private readonly server: Server<SocketData>;
   private readonly sessions = new Map<string, Session>();
@@ -118,6 +122,41 @@ export class FakeDiscord extends FakeService {
     };
     this.messages.push(message);
     this.dispatch("MESSAGE_CREATE", messageEvent(message));
+    return message;
+  }
+
+  /**
+   * Someone writes in a server channel. As on Discord, the bot hears it only with the intent for server
+   * messages, and gets the text only when the message mentions it or the bot has the content intent.
+   */
+  sendChannel(
+    channelId: string,
+    userId: string,
+    content: string,
+    options: { nick?: string; forwards?: string; event?: Record<string, unknown> } = {},
+  ): FakeDiscordMessage {
+    const message: FakeDiscordMessage = {
+      id: this.id(),
+      channel_id: channelId,
+      author: { id: userId, username: `user-${userId}` },
+      content,
+      components: [],
+      attachments: [],
+      history: [content],
+      ...(options.forwards ? { message_reference: { message_id: options.forwards, channel_id: "elsewhere" } } : {}),
+    };
+    this.messages.push(message);
+    if (!(this.intents & GUILD_MESSAGES)) return message;
+    const mentioned = content.includes(`<@${this.botId}>`);
+    this.dispatch("MESSAGE_CREATE", {
+      ...messageEvent(message),
+      content: mentioned || this.intents & MESSAGE_CONTENT ? content : "",
+      type: 0,
+      guild_id: "800000000000000001",
+      member: { nick: options.nick ?? null },
+      mentions: mentioned ? [{ id: this.botId }] : [],
+      ...options.event,
+    });
     return message;
   }
 
@@ -207,6 +246,7 @@ export class FakeDiscord extends FakeService {
         ws.close(4014, "Disallowed intent(s).");
         return;
       }
+      this.intents = frame.d.intents;
       const session: Session = { id: `session-${this.id()}`, seq: 0, sent: [], socket: ws };
       // One bot has one session, as with a single shard.
       this.sessions.clear();
@@ -349,6 +389,8 @@ export class FakeDiscord extends FakeService {
               : {}),
           }),
         );
+      case "channel":
+        return Response.json(this.sendChannel(String(body.channelId), String(body.userId), String(body.content), body.nick ? { nick: String(body.nick) } : {}));
       case "press":
         return Response.json({ interactionId: this.pressButton(String(body.userId), String(body.messageId), String(body.customId)) });
       case "command":

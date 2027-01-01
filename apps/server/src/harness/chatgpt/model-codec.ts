@@ -9,6 +9,14 @@ export interface FunctionCall extends LoopItem {
   arguments: string;
 }
 
+/** A PDF in a user message, in the form that the Responses API takes. The other codecs translate it. */
+export interface InputFile {
+  type: "input_file";
+  filename: string;
+  /** A `data:application/pdf;base64,` URL. */
+  file_data: string;
+}
+
 export interface ModelRequest {
   model: string;
   instructions: string;

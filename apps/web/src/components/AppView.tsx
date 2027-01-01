@@ -97,7 +97,8 @@ export function AppView({ agentId, slug }: { agentId: string; slug: string }) {
             <AppSourceEditor agentId={agentId} slug={slug} />
           ) : (
             <AppFrame
-              key={viewing === null ? `current-${app.version}` : `version-${viewing}`}
+              // The page's policy comes with its load, so a change to its permissions loads it again.
+              key={viewing === null ? `current-${app.version}-${JSON.stringify(app.permissions ?? null)}` : `version-${viewing}`}
               agentId={agentId}
               slug={slug}
               version={viewing}
@@ -146,10 +147,12 @@ type RecordsCall =
   | { op: "put"; collection: string; id: string | undefined; data: unknown }
   | { op: "delete"; collection: string; id: string };
 
+const OLD_VERSION_MCP = "This is an old version, so it cannot use MCP tools.";
+
 type RecordsReply = { ok: true; result: unknown } | { ok: false; error: string };
 
 /**
- * Answers the records calls of the page in `frame` with Skishes' API for this app, and tells
+ * Answers the records and MCP calls of the page in `frame` with Skishes' API for this app, and tells
  * the page when the app's records change. The page is untrusted. The bridge takes a hello
  * from the frame with this load's `token`, and the message port in the latest hello then
  * carries every call, answer, and notice. A page that the frame goes to next has neither the
@@ -177,6 +180,13 @@ function useRecordsBridge(
       port?.close();
       port = channel;
       channel.onmessage = (message) => {
+        const mcp = readMcpRequest(message.data);
+        if (mcp) {
+          void answerMcpCall(mcp, token, agentId, slug, readOnly).then((reply) =>
+            channel.postMessage({ type: "skishes:mcp-result", requestId: mcp.requestId, ...reply }),
+          );
+          return;
+        }
         const request = readRecordsRequest(message.data);
         if (!request) return;
         if (typeof request.call !== "string") used.add(request.call.collection);
@@ -231,6 +241,28 @@ function readRecordsRequest(message: unknown): { requestId: number; call: Record
     call = "skishes.records has only list, put, delete, and onChange.";
   }
   return { requestId, call };
+}
+
+/** An MCP call from the page, or null when the message is not one. The host checks the alias and the arguments. */
+function readMcpRequest(message: unknown): { requestId: number; alias: unknown; args: unknown } | null {
+  if (typeof message !== "object" || message === null) return null;
+  const { type, requestId, alias, args } = message as Record<string, unknown>;
+  return type === "skishes:mcp" && typeof requestId === "number" ? { requestId, alias, args } : null;
+}
+
+async function answerMcpCall(
+  { alias, args }: { alias: unknown; args: unknown },
+  token: string,
+  agentId: string,
+  slug: string,
+  readOnly: boolean,
+): Promise<RecordsReply> {
+  if (readOnly) return { ok: false, error: OLD_VERSION_MCP };
+  try {
+    return { ok: true, result: await api.callAppMcp(agentId, slug, { token, alias: alias as string, args: args as Record<string, unknown> }) };
+  } catch (error) {
+    return { ok: false, error: errorMessage(error, "Skishes could not reach the MCP tool.") };
+  }
 }
 
 async function answerRecordsCall(call: RecordsCall | string, agentId: string, slug: string, readOnly: boolean): Promise<RecordsReply> {

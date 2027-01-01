@@ -31,6 +31,22 @@ export interface InboundFile {
   url: string;
 }
 
+/** The server channels that the person let a bot answer in. With no channels, it answers only direct messages. */
+export interface SharedChannels {
+  channelIds: readonly string[];
+  /** Whether a message there has to mention the bot. */
+  mentionOnly: boolean;
+}
+
+/** Where a message in a shared channel came from. */
+export interface SharedOrigin {
+  channelId: string;
+  /** The speaker's name, when the event has it. */
+  speaker: string | null;
+  /** Whether the message mentioned the bot. */
+  mentioned: boolean;
+}
+
 /**
  * What a person did in a bot conversation, the same for every platform. Every event has the
  * platform's own ID for it, which Skishes records so that a redelivery is handled once.
@@ -49,6 +65,8 @@ export type InboundEvent =
       binds: string[];
       /** Where the answer goes. */
       reply: ReplyTarget;
+      /** Set for a message in a shared channel, which other people can read and write. */
+      shared?: SharedOrigin;
     }
   | {
       /** Start a fresh conversation, such as Discord's `/new`. */
@@ -99,6 +117,8 @@ export interface MessagingAdapter {
   /** The person's direct message with the bot. */
   direct(userId: string): Promise<ReplyTarget>;
   download(file: InboundFile): Promise<Uint8Array>;
+  /** Looks up a speaker's name when the platform's events do not carry it. */
+  displayName?(userId: string): Promise<string | null>;
   /** Formats the small step summary line under an answer. */
   footnote(line: string): string;
 }
@@ -167,6 +187,11 @@ export abstract class SocketAdapter {
 /** Waits before the next reconnect: 1 s, 2 s, 4 s, up to a minute, with some jitter. */
 export function backoffMs(attempt: number): number {
   return Math.min(60_000, 1000 * 2 ** attempt) + Math.floor(Math.random() * 500);
+}
+
+/** Removes a bot's own mention from a message, and the comma or colon after one that opens it. */
+export function withoutMention(text: string, mention: RegExp): string {
+  return text.replace(mention, " ").replace(/^\s*[,:]?\s*/, "").trimEnd();
 }
 
 /** Splits text into parts no longer than `max`, at a line break or a space where it can. */

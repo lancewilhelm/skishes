@@ -41,6 +41,8 @@ export interface SteeringInput {
   sentAt?: string;
   /** Image uploads in this message, which `TurnRequest.images.file` can find. */
   imageIds: readonly string[];
+  /** PDF uploads in this message, which `TurnRequest.documents.file` can find. */
+  documentIds?: readonly string[];
 }
 
 export interface TurnRequest {
@@ -86,6 +88,11 @@ export interface TurnRequest {
   images?: {
     ids: readonly string[];
     file(id: string): { path: string; mimeType: string } | null;
+  };
+  /** PDF uploads in this message and a lookup scoped to this conversation. */
+  documents?: {
+    ids: readonly string[];
+    file(id: string): { path: string; name: string } | null;
   };
   input: string;
   /**

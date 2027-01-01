@@ -280,20 +280,6 @@ Hermes Agent reached everyday quality with its own loop.
 **What settles it.** Comparing Skishes' answers and tool use with separate Codex and Hermes Agent runs on the
 same everyday tasks.
 
-## Can a saved app page call an MCP tool?
-
-**Why it matters.** Scheduled tasks can now run granted MCP tools (running tools marked
-**Always allow** unattended, and asking with an expiring approval card for others), and
-scheduled scripts still have no MCP access. Saved app pages also have no way to call a
-connected MCP server, such as a tracker or a notes app.
-
-**What we know.** App pages run in an opaque-origin sandbox with no host credentials. Exposing
-MCP tools to a page would need a scoped bridge and clear approval rules so page code cannot
-invoke arbitrary granted tools silently.
-
-**What settles it.** A household app page that needs live MCP data, and a design for how the
-person approves which tools a specific app page may call.
-
 ## Should Skishes publish an OAuth client metadata document for MCP servers?
 
 **Why it matters.** The 2026-07-28 MCP spec deprecates dynamic client registration and says

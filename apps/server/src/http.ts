@@ -40,6 +40,7 @@ import {
   type AgentMemorySettings,
   type PersonMemorySettings,
   type AgentSummary,
+  type AppMcpCallResult,
   type EffectiveAccess,
   type HostAccessEntry,
   type HostAccessGrant,
@@ -82,12 +83,13 @@ import { contentDisposition, isInlineMime } from "./attachments.ts";
 import { AuthError, isLocalRequest, streamScope, type AuthContext, type AuthService } from "./auth.ts";
 import type { EventBus } from "./bus.ts";
 import { ChatError, type ChatService, MAX_MESSAGE_PAGE_SIZE } from "./chat.ts";
-import { normalizeHostEntry, VERSION } from "./config.ts";
+import { isLoopbackHost, normalizeHostEntry, VERSION } from "./config.ts";
 import { fontRoutes } from "./fonts.ts";
 import type { HarnessAdapter } from "./harness/types.ts";
-import { McpClientError } from "./mcp/client.ts";
+import { McpClientError, McpOutcomeUnknownError } from "./mcp/client.ts";
 import { readMcpToolNames, type McpConnections } from "./mcp/connections.ts";
 import { McpAuthError, type McpServer } from "./mcp/server.ts";
+import type { RunContext } from "./mcp/tokens.ts";
 import type { MemoryBackend } from "./memory.ts";
 import type { ConnectionService } from "./messaging/connections.ts";
 import type { ModelEndpoints } from "./model-endpoints.ts";
@@ -103,7 +105,7 @@ import type { PendingRequestService } from "./requests.ts";
 import type { Scheduler } from "./scheduler.ts";
 import { SecretError, type SecretStore } from "./secrets.ts";
 import type { SpeechWorker } from "./speech-setup.ts";
-import { type Store, vaultKey, VaultLockedError } from "./store.ts";
+import { MCP_UNKNOWN_OUTCOMES, mcpOutcomeKey, type Store, vaultKey, VaultLockedError } from "./store.ts";
 import { PasscodeError, type Vaults } from "./vault.ts";
 import { MAX_KEEP_BACKUPS } from "./update-backups.ts";
 import { UpdateError, type Updater } from "./updater.ts";
@@ -180,8 +182,17 @@ const VOICE_CALL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 const WIDGET_CSP =
   "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
   "img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'";
+/**
+ * The widget policy, widened to the origins that the person allowed for one app. Nothing else
+ * changes: the page keeps its opaque origin, so its requests never carry Skishes' cookies.
+ */
+function appCsp(origins: readonly string[]): string {
+  if (!origins.length) return WIDGET_CSP;
+  const list = origins.join(" ");
+  return `${WIDGET_CSP.replace("img-src data: blob:", `img-src 'self' data: blob: ${list}`)}; connect-src ${list}`;
+}
 /** The policy of a page that may not leave its frame. `default-src` covers `frame-src`, and `base-uri` allows `SEALED_BASE`. */
-const SEALED_CSP = WIDGET_CSP.replace("base-uri 'none'", "base-uri about:");
+const sealedCsp = (csp: string) => csp.replace("base-uri 'none'", "base-uri about:");
 /** Keeps `#part` links inside a sealed page. Otherwise they would point at the page around it. */
 const SEALED_BASE = '<base href="about:srcdoc">';
 /**
@@ -222,9 +233,30 @@ const WIDGET_SCRIPT =
 const LEADING_DOCTYPE = /^(?:\uFEFF?(?:\s|<!--(?:(?!-->)[\s\S])*-->)*<!doctype[^>]*>)?/i;
 /** A bridge token, which the web app makes at random for each load of an app's frame. */
 const BRIDGE_TOKEN = /^[A-Za-z0-9_-]{16,64}$/;
+/** How many loads of app pages can call MCP tools. The oldest load goes first. */
+const MAX_APP_LOADS = 1_000;
+/** How many MCP calls of one tool can wait for the one before them. */
+const MAX_WAITING_APP_CALLS = 16;
+/** As in `skishes-tools.ts`: how many unanswered MCP calls Skishes remembers, and the longest arguments that it keeps as they are. */
+const MAX_UNKNOWN_OUTCOMES = 200;
+const MAX_SAVED_ARGS = 4000;
+
+/** The app that one load of a page belongs to, and the session that loaded it. */
+interface AppLoad {
+  session: string;
+  personId: string;
+  agentId: string;
+  slug: string;
+}
+
+/** The well-formed bridge token in a page's address, or null. */
+function bridgeTokenOf(req: Request): string | null {
+  const param = new URL(req.url).searchParams.get("bridge");
+  return param !== null && BRIDGE_TOKEN.test(param) ? param : null;
+}
 
 /**
- * `window.skishes.records` for an app's page that the web app loaded with `?bridge=<token>`.
+ * `window.skishes.records` and `window.skishes.callMcp` for an app's page that the web app loaded with `?bridge=<token>`.
  * The bridge sends the token to the web app with one end of a new message channel, and every
  * call, answer, and change notice then uses that channel. The web app makes a new token for
  * each load and accepts it once, so a page that the frame goes to next cannot reach the
@@ -232,23 +264,24 @@ const BRIDGE_TOKEN = /^[A-Za-z0-9_-]{16,64}$/;
  * every call fails.
  */
 function appBridgeScript(req: Request): string {
-  const param = new URL(req.url).searchParams.get("bridge");
-  const token = param !== null && BRIDGE_TOKEN.test(param) ? param : null;
+  const token = bridgeTokenOf(req);
   return (
     `<script>(()=>{const token=${JSON.stringify(token)};let next=0,port=null;const pending=new Map(),listeners=new Set();` +
     "if(token&&parent!==window){const channel=new MessageChannel();port=channel.port1;" +
     "port.onmessage=(event)=>{const m=event.data;if(!m||typeof m!==\"object\")return;" +
-    "if(m.type===\"skishes:records-result\"){const p=pending.get(m.requestId);if(!p)return;pending.delete(m.requestId);" +
+    "if(m.type===\"skishes:records-result\"||m.type===\"skishes:mcp-result\"){const p=pending.get(m.requestId);if(!p)return;pending.delete(m.requestId);" +
     "if(m.ok)p.resolve(m.result);else p.reject(new Error(String(m.error)));}" +
     "else if(m.type===\"skishes:records-changed\"&&typeof m.collection===\"string\"){for(const listener of listeners){try{listener(m.collection)}catch(error){console.error(error)}}}};" +
     "parent.postMessage({type:\"skishes:bridge\",token},\"*\",[channel.port2]);}" +
-    "const call=(op,collection,id,data)=>new Promise((resolve,reject)=>{" +
+    "const send=(message)=>new Promise((resolve,reject)=>{" +
     "if(!port)return reject(new Error(\"Open this page in Skishes to use its data.\"));" +
-    "const requestId=++next;port.postMessage({type:\"skishes:records\",requestId,op,collection,id,data});pending.set(requestId,{resolve,reject});});" +
+    "const requestId=++next;port.postMessage({...message,requestId});pending.set(requestId,{resolve,reject});});" +
+    "const call=(op,collection,id,data)=>send({type:\"skishes:records\",op,collection,id,data});" +
     "window.skishes={records:{list:(collection)=>call(\"list\",collection)," +
     "put:(collection,data,id)=>call(\"put\",collection,id,data)," +
     "delete:(collection,id)=>call(\"delete\",collection,id).then(()=>{})," +
-    "onChange:(listener)=>{listeners.add(listener);return()=>listeners.delete(listener)}}};window.staf=window.skishes;})();</script>"
+    "onChange:(listener)=>{listeners.add(listener);return()=>listeners.delete(listener)}}," +
+    "callMcp:(alias,args={})=>send({type:\"skishes:mcp\",alias,args})};window.staf=window.skishes;})();</script>"
   );
 }
 
@@ -305,6 +338,111 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       const session = streamScope(ctx);
       return options.store.asViewer({ session, vaults: options.vaults.unlockedBy(session) }, () => handler(req, server, ctx));
     });
+
+  /** The loads of current app pages, by bridge token. A restart forgets them, and the page loads again. */
+  const appLoads = new Map<string, AppLoad>();
+  const rememberAppLoad = (req: Request, load: AppLoad) => {
+    const token = bridgeTokenOf(req);
+    if (!token) return;
+    appLoads.delete(token);
+    appLoads.set(token, load);
+    if (appLoads.size > MAX_APP_LOADS) appLoads.delete(appLoads.keys().next().value!);
+  };
+
+  /** The address of Skishes itself, under any of the names that it answers to. */
+  const isOwnAddress = (req: Request, server: Server<undefined>) => (url: URL): boolean => {
+    const port = Number(url.port || (url.protocol === "https:" ? 443 : 80));
+    return url.origin === URL.parse(requestOrigin(req))?.origin ||
+      (!!options.publicUrl && url.origin === URL.parse(options.publicUrl)?.origin) ||
+      (port === server.port && (isLoopbackHost(url.hostname) || allowedHosts.has(url.hostname)));
+  };
+
+  /**
+   * An app page's MCP call runs as the agent in the person's feed, so that the person's MCP
+   * switches and the agent's grants apply as they do there.
+   */
+  const appMcpRun = (agent: Agent, personId: string): RunContext => ({
+    personId,
+    agentId: agent.id,
+    agentName: agent.name,
+    threadId: chat.getFeed(agent.id, personId).thread.id,
+    messageId: "",
+    trigger: "chat",
+    taskId: null,
+  });
+
+  /** Whether a call of this tool in any of the agent's conversations got no answer, so that it may have run. */
+  const hasUnknownOutcome = (run: RunContext, alias: string): boolean => {
+    if (options.store.mcpUnknownOutcome(mcpOutcomeKey(run.personId, run.threadId, alias))) return true;
+    const saved = JSON.parse(options.store.hostSetting(MCP_UNKNOWN_OUTCOMES) ?? "[]") as Array<[key: string, args: string]>;
+    return saved.some(([key]) => {
+      const [personId, threadId, tool] = key.split(":");
+      if (personId !== run.personId || tool !== alias) return false;
+      // The person can no longer settle a call from a conversation that is gone.
+      const thread = options.store.getThread(threadId!);
+      return thread !== null && (thread.agentId === run.agentId || thread.memberIds?.includes(run.agentId) === true);
+    });
+  };
+
+  /** The last call of each agent's MCP tool from a page, and how many calls wait or run. */
+  const appCalls = new Map<string, { last: Promise<unknown>; count: number }>();
+  /** Runs calls of one tool one after another, so that each one knows whether the one before it got an answer. */
+  const inTurn = async <T>(key: string, call: () => Promise<T>): Promise<T> => {
+    const queue = appCalls.get(key) ?? { last: Promise.resolve(), count: 0 };
+    if (queue.count > MAX_WAITING_APP_CALLS) throw new ChatError(429, "Too many calls of this tool are waiting. Try again later.");
+    queue.count++;
+    appCalls.set(key, queue);
+    const result = queue.last.then(call);
+    queue.last = result.catch(() => {});
+    try {
+      return await result;
+    } finally {
+      if (--queue.count === 0) appCalls.delete(key);
+    }
+  };
+
+  /**
+   * Runs an MCP tool for an app's page. The page cannot ask the person, so it gets only tools that
+   * the person allowed for this page and that the agent may run without asking, and never a tool
+   * whose earlier call may have run without an answer.
+   */
+  const callAppMcp = (agent: Agent, slug: string, ctx: AuthContext, body: Record<string, unknown>): Promise<AppMcpCallResult> => {
+    const { token, alias, args } = body;
+    const load = typeof token === "string" ? appLoads.get(token) : undefined;
+    if (!load || load.session !== streamScope(ctx) || load.personId !== ctx.person.id || load.agentId !== agent.id || load.slug !== slug) {
+      throw new ChatError(403, "This page's load is out of date. Reload the page.");
+    }
+    if (typeof alias !== "string") throw new ChatError(400, "Name the MCP tool by its alias.");
+    if (!isRecord(args)) throw new ChatError(400, "The arguments of an MCP call must be a JSON object.");
+    return inTurn(`${ctx.person.id}:${agent.id}:${alias}`, async () => {
+      if (!options.apps.permissions(agent, slug).allowedMcpTools.includes(alias)) {
+        throw new ChatError(403, "You have not allowed this page to use that MCP tool.");
+      }
+      const run = appMcpRun(agent, ctx.person.id);
+      const prepared = options.mcpConnections.prepareCall(run, alias);
+      if (!prepared.alwaysAllowed) {
+        throw new ChatError(403, `${prepared.tool.name} asks for approval before each call, so a page cannot use it.`);
+      }
+      if (hasUnknownOutcome(run, alias)) {
+        throw new ChatError(403, `An earlier call of ${prepared.tool.name} may have run without an answer, so a page cannot use it. Ask ${agent.name} to run it in that conversation, or in the feed if a page made the call, where you can approve it.`);
+      }
+      try {
+        // The call goes on when the page closes, because stopping it would leave its outcome unknown.
+        const result = await options.mcpConnections.invoke(run, prepared, args);
+        return { isError: result.isError, data: result.data, ...(result.attachments?.length ? { omittedFiles: result.attachments.length } : {}) };
+      } catch (error) {
+        if (error instanceof McpOutcomeUnknownError) {
+          const sent = JSON.stringify(args);
+          options.store.rememberMcpUnknownOutcome(
+            mcpOutcomeKey(run.personId, run.threadId, alias),
+            sent.length > MAX_SAVED_ARGS ? `sha256:${new Bun.CryptoHasher("sha256").update(sent).digest("hex")}` : sent,
+            MAX_UNKNOWN_OUTCOMES,
+          );
+        }
+        throw error;
+      }
+    });
+  };
 
   // Callers that ask while a harness is already being checked share that check.
   const probes = new Map<string, Promise<HarnessInfo>>();
@@ -976,7 +1114,9 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       GET: api((req, _server, ctx) => {
         const slug = req.params.slug!;
         const agent = ownAgent(req.params.id!, ctx);
-        return pageResponse(found(options.apps.page(agent, slug)), `${slug}.html`, agent, appBridgeScript(req));
+        const page = found(options.apps.page(agent, slug));
+        rememberAppLoad(req, { session: streamScope(ctx), personId: ctx.person.id, agentId: agent.id, slug });
+        return pageResponse(page, `${slug}.html`, agent, appBridgeScript(req), options.apps.permissions(agent, slug).allowedOrigins);
       }),
       PATCH: api(async (req, _server, ctx) => {
         const body = await readJson(req);
@@ -992,6 +1132,25 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         if (!Number.isSafeInteger(body.baseVersion)) throw new ChatError(400, "Name the version that the edit started from.");
         const agent = ownAgent(req.params.id!, ctx);
         return json(options.apps.saveSource(agent, req.params.slug!, body.html, body.baseVersion as number));
+      }),
+    },
+    "/api/agents/:id/apps/:slug/permissions": {
+      GET: api((req, _server, ctx) => json(options.apps.permissions(ownAgent(req.params.id!, ctx), req.params.slug!))),
+      PUT: api(async (req, server, ctx) => {
+        const body = await readJson(req);
+        const agent = ownAgent(req.params.id!, ctx);
+        return json(options.apps.setPermissions(agent, req.params.slug!, body, {
+          checkTool: (alias) => void options.mcpConnections.prepareCall(appMcpRun(agent, ctx.person.id), alias),
+          ownAddress: isOwnAddress(req, server),
+        }));
+      }),
+    },
+    "/api/agents/:id/apps/:slug/mcp": {
+      POST: api(async (req, server, ctx) => {
+        const body = await readJson(req);
+        // An MCP tool can take minutes, and its own time limit ends the call.
+        server.timeout(req, 0);
+        return json(await callAppMcp(ownAgent(req.params.id!, ctx), req.params.slug!, ctx, body));
       }),
     },
     "/api/agents/:id/apps/:slug/records": {
@@ -1070,7 +1229,11 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return json(
           options.connections.update(
             req.params.id!,
-            pickFields(body, { enabled: "boolean", deliverScheduled: "boolean", botToken: "string", appToken: "string" }),
+            {
+              ...pickFields(body, { enabled: "boolean", deliverScheduled: "boolean", channelMentionOnly: "boolean", botToken: "string", appToken: "string" }),
+              // The service checks the list, so that a wrong one is an error and not ignored.
+              ...(body.allowedChannelIds !== undefined ? { allowedChannelIds: body.allowedChannelIds as string[] } : {}),
+            },
             ctx.person.id,
           ),
         );
@@ -1925,6 +2088,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
       skillPermission: agent.skillPermission,
       webPermission: agent.webPermission,
       ...(agent.newWorkAllowed ? { newWorkAllowed: true } : {}),
+      ...(agent.autoGmailLabels ? { autoGmailLabels: true } : {}),
+      ...(agent.autoCalendarWrites ? { autoCalendarWrites: true } : {}),
       ...(agent.computer ? { computerEnabled: true } : {}),
       network: agent.access.network,
       builtInTools: agent.access.builtInTools,
@@ -2012,6 +2177,8 @@ export function startHttp(options: HttpOptions): Server<undefined> {
     readField(body, edit, "notifications", isFlag, "notifications must be true or false.");
     readField(body, edit, "skillPermission", (value) => value === null || isSkillPermission(value), 'skillPermission must be "use", "ask", "own", "library", or null.');
     readField(body, edit, "newWorkAllowed", isFlag, "newWorkAllowed must be true or false.");
+    readField(body, edit, "autoGmailLabels", isFlag, "autoGmailLabels must be true or false.");
+    readField(body, edit, "autoCalendarWrites", isFlag, "autoCalendarWrites must be true or false.");
     readField(body, edit, "webPermission", (value) => value === null || isWebPermission(value), 'webPermission must be "ask", "allow", or null.');
     readField(body, edit, "skills", (value) => Array.isArray(value) && value.every(isText), "Skills must be a list of skill names.");
     return edit;
@@ -2091,7 +2258,8 @@ function readRange(header: string | null, size: number): { start: number; end: n
 }
 
 /**
- * Serves an agent's HTML as a sandboxed page, in an opaque origin with no network. An app's page
+ * Serves an agent's HTML as a sandboxed page, in an opaque origin with no network except the
+ * `origins` that the person allowed for an app. An app's page
  * also gets its `bridge` script right after its doctype, before its own scripts, so that they
  * can use `window.skishes` at once. No referrer leaves the page, so the address of the page,
  * with its bridge token, never reaches the next page that the frame shows.
@@ -2100,7 +2268,7 @@ function readRange(header: string | null, size: number): { start: number; end: n
  * agent's commands have no internet access, or the agent is private, the page goes inside a frame
  * that cannot be moved.
  */
-function pageResponse(html: string, name: string, agent: Agent | null, bridge = ""): Response {
+function pageResponse(html: string, name: string, agent: Agent | null, bridge = "", origins: readonly string[] = []): Response {
   const sealed = !agent?.access.network || agent.locked;
   const start = (sealed ? SEALED_BASE : "") + bridge;
   const page = (start ? html.replace(LEADING_DOCTYPE, (doctype) => doctype + start) : html) + WIDGET_THEME_STYLE + WIDGET_SCRIPT;
@@ -2111,7 +2279,7 @@ function pageResponse(html: string, name: string, agent: Agent | null, bridge = 
       "content-disposition": contentDisposition(name, true),
       "x-content-type-options": "nosniff",
       "cache-control": PRIVATE_FILE_CACHE,
-      "content-security-policy": sealed ? SEALED_CSP : WIDGET_CSP,
+      "content-security-policy": sealed ? sealedCsp(appCsp(origins)) : appCsp(origins),
     },
   });
 }

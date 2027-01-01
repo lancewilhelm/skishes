@@ -243,18 +243,19 @@ function claudeConversation(files: Record<string, Buffer>) {
   return {
     items: () => store.loopItems(sessionId!),
     addHistory: (items: unknown[]) => store.appendLoopItems(sessionId!, items),
-    async send(mode: string[], input: string, ids: string[] = []) {
+    async send(mode: string[], input: string, ids: string[] = [], pdfIds: string[] = []) {
       let text = "";
       const loop = new ChatGptLoopAdapter({ history: store, subscription: new ClaudeSubscription([...claudeFixture, ...mode]) });
       const outcome = await loop.runTurn(turnRequest({
         input, cwd, sessionId,
         images: { ids, file: (id) => files[id] ? { path: join(root, id), mimeType: "image/png" } : null },
+        documents: { ids: pdfIds, file: (id) => files[id] ? { path: join(root, id), name: `${id}.pdf` } : null },
         emit: (event) => {
           if (event.type === "session") sessionId = event.sessionId;
           if (event.type === "text") text += event.text;
         },
       }));
-      const seen = text ? JSON.parse(text) as { images: Array<{ type: string; data: string }>; omitted: number } : null;
+      const seen = text ? JSON.parse(text) as { images: Array<{ type: string; data: string }>; documents: Array<{ title: string; type: string; data: string }>; omitted: number } : null;
       return { outcome, seen };
     },
   };
@@ -309,6 +310,75 @@ test("Claude Subscription goes on without an image that Claude Code cannot read"
   expect(outcome).toMatchObject({ status: "completed" });
   expect(seen!.images).toEqual([]);
   expect(JSON.stringify(chat.items())).toContain("an attached image was removed");
+});
+
+const pdf = (size = 100) => Buffer.concat([Buffer.from("%PDF-1.7\n"), Buffer.alloc(size - 9, "x")]);
+
+test("Claude Subscription sends PDFs as documents, and leaves out older or larger ones to fit 2 MiB", async () => {
+  const files = { large: pdf(1_300_000), first: pdf(800_000), second: pdf(700_000) };
+  const chat = claudeConversation(files);
+  const one = await chat.send(["describe"], "Read this.", [], ["large", "first"]);
+  expect(one.outcome).toMatchObject({ status: "completed" });
+  expect(one.seen!.documents).toEqual([{ title: "first.pdf", type: "application/pdf", data: files.first.toString("base64") }]);
+  expect(one.seen!.omitted).toBe(1);
+  const two = await chat.send(["describe"], "And this.", [], ["second"]);
+  expect(two.seen!.documents.map(({ title }) => title)).toEqual(["second.pdf"]);
+  expect(two.seen!.omitted).toBe(2);
+});
+
+test("Claude Subscription drops the newest PDF before it fails on a long conversation", async () => {
+  const chat = claudeConversation({ small: noisePng(20, 20), newest: pdf(1_100_000), older: pdf(100_000) });
+  await chat.send(["describe"], "Hi", [], ["older"]);
+  chat.addHistory([{ type: "message", role: "user", content: [{ type: "input_text", text: "word ".repeat(200_000) }] }]);
+  const { outcome, seen } = await chat.send(["describe"], "Read this.", ["small"], ["newest"]);
+  expect(outcome).toMatchObject({ status: "completed" });
+  expect(seen!.documents).toEqual([]);
+  expect(seen!.images).toHaveLength(1);
+  // Nothing was removed from the saved conversation, so a model with more room still gets the PDFs.
+  expect(JSON.stringify(chat.items()).split("skishes_document")).toHaveLength(3);
+});
+
+test("Claude Subscription goes on without a PDF that Claude Code rejects", async () => {
+  const { outcome, seen } = await claudeConversation({ broken: pdf() }).send(["describe", "damaged-pdf"], "Read this.", [], ["broken"]);
+  expect(outcome).toMatchObject({ status: "completed" });
+  expect(seen!.documents).toEqual([]);
+});
+
+test("PDFs go only to API models that read them", async () => {
+  const { root, store, settings, workspace } = tempStore();
+  writeFileSync(join(root, "lease"), pdf());
+  const endpoint = settings.addEndpoint({ name: "Workstation", baseUrl: "http://127.0.0.1:9/v1", model: "local" });
+  for (const id of ["openai", "anthropic", "openrouter"] as const) settings.configure(id, { apiKey: "fixture-key", model: "fixture" });
+  const sent = async (id: string, model: string) => {
+    let body = "";
+    const provider = new ApiModelProvider(id, settings, (async (input, init) => {
+      if (String(input).endsWith("/models")) {
+        return Response.json({ data: [
+          { id: "gpt-reader", architecture: { input_modalities: ["text", "image", "file"] } },
+          { id: "gpt-other", architecture: { input_modalities: ["text", "image"] } },
+        ] });
+      }
+      body = String(init?.body);
+      return wireAnswer(id === "openai" || id === "anthropic" ? id : "openrouter")();
+    }) as typeof fetch);
+    const loop = new ChatGptLoopAdapter({ provider, history: store });
+    expect(await loop.runTurn(turnRequest({
+      input: "Read.", cwd: workspace, model,
+      documents: { ids: ["lease"], file: () => ({ path: join(root, "lease"), name: "lease.pdf" }) },
+    }))).toMatchObject({ status: "completed" });
+    return body;
+  };
+  const data = pdf().toString("base64");
+  const file_data = `data:application/pdf;base64,${data}`;
+  expect(await sent("openai", "gpt-reader")).toContain(JSON.stringify({ type: "input_file", filename: "lease.pdf", file_data }));
+  expect(await sent("anthropic", "gpt-reader")).toContain(JSON.stringify({ type: "document", source: { type: "base64", media_type: "application/pdf", data }, title: "lease.pdf" }));
+  expect(await sent("openrouter", "gpt-reader")).toContain(JSON.stringify({ type: "file", file: { filename: "lease.pdf", file_data } }));
+  // OpenRouter would convert the PDF with a paid service for a model that cannot read it.
+  for (const [id, model] of [["openrouter", "gpt-other"], ["openrouter", "fixture"], [endpoint, "local"]] as const) {
+    const body = await sent(id, model);
+    expect(body).not.toContain(data);
+    expect(body).toContain("PDF attachment was omitted");
+  }
 });
 
 test("Claude Subscription stops Claude Code only when its output stalls", async () => {

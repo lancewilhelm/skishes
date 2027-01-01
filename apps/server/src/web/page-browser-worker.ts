@@ -1,9 +1,10 @@
 import { mkdirSync } from "node:fs";
 import { startCommandRelay } from "../command-relay.ts";
 import { cdp, waitFor } from "../computers/cdp.ts";
+import { hostGone, MAC_CHROMIUM_FLAGS, readMacArgs, waitForDevtools } from "../computers/mac-worker.ts";
 import { isPlaceholderText, SHELL_TEXT } from "./page-shell.ts";
 
-const PROFILE = "/home/skishes/chromium";
+const LINUX_PROFILE = "/home/skishes/chromium";
 const PROXY_PORT = 3128;
 const PAGE_MS = 15_000;
 const MAX_HTML = 5 * 1024 * 1024;
@@ -12,20 +13,26 @@ const MAX_HTML = 5 * 1024 * 1024;
 export type BrowserPage = { url: string } & ({ status: number; html: string } | { error: string });
 
 /** Opens pages in Chromium without a screen, inside the sandbox, and prints each as one line of JSON. */
-export async function runPageBrowser([chromium, ...urls]: string[]): Promise<number> {
+export async function runPageBrowser(args: string[]): Promise<number> {
+  const mac = readMacArgs(args);
+  const [chromium, ...urls] = mac ? [mac.chromium, ...mac.rest] : args;
   if (!chromium || urls.length === 0) return 2;
-  const relay = await startCommandRelay("/run/skishes-computer/proxy.sock", PROXY_PORT);
-  mkdirSync(PROFILE, { recursive: true, mode: 0o700 });
+  const profile = mac ? `${mac.home}/chromium` : LINUX_PROFILE;
+  const relay = mac ? null : await startCommandRelay("/run/skishes-computer/proxy.sock", PROXY_PORT);
+  mkdirSync(profile, { recursive: true, mode: 0o700 });
   const browser = Bun.spawn([
-    chromium, "--headless=new", `--user-data-dir=${PROFILE}`, "--remote-debugging-port=0", "--disable-setuid-sandbox",
+    chromium, "--headless=new", `--user-data-dir=${profile}`, `--remote-debugging-port=${mac?.devtoolsPort ?? 0}`,
+    ...(mac ? MAC_CHROMIUM_FLAGS : ["--disable-setuid-sandbox"]),
     "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
     "--disable-sync", "--disable-extensions", "--disable-component-update", "--disable-dev-shm-usage", "--disable-gpu",
-    "--window-size=1280,1600", "--disable-quic", "--mute-audio", `--proxy-server=http://127.0.0.1:${PROXY_PORT}`,
+    "--window-size=1280,1600", "--disable-quic", "--mute-audio", `--proxy-server=http://127.0.0.1:${mac?.proxyPort ?? PROXY_PORT}`,
     "--proxy-bypass-list=<-loopback>", "about:blank",
   ], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+  if (mac) void hostGone().then(() => { browser.kill("SIGKILL"); process.exit(1); });
   try {
-    const portFile = await waitFor(() => Bun.file(`${PROFILE}/DevToolsActivePort`).text(), () => browser.exitCode !== null);
-    const port = Number(portFile.split("\n")[0]);
+    const exited = () => browser.exitCode !== null;
+    const port = mac ? await waitForDevtools(mac.devtoolsPort, exited)
+      : Number((await waitFor(() => Bun.file(`${profile}/DevToolsActivePort`).text(), exited)).split("\n")[0]);
     await Promise.all(urls.map(async (url) => {
       const page = await open(port, url).catch((error: unknown) => ({ error: error instanceof Error ? error.message : "Chromium could not open the page." }));
       await Bun.write(Bun.stdout, `${JSON.stringify({ url, ...page } satisfies BrowserPage)}\n`);
@@ -33,7 +40,7 @@ export async function runPageBrowser([chromium, ...urls]: string[]): Promise<num
     return 0;
   } finally {
     browser.kill("SIGKILL");
-    relay.close();
+    relay?.close();
   }
 }
 

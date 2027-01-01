@@ -607,6 +607,81 @@ function sentEmail(call: FakeGoogleCall) {
   return { raw, boundary, parts };
 }
 
+describe("always allowing Gmail label changes", () => {
+  const ARCHIVE = { messageIds: ["msg-1"], removeLabelIds: ["INBOX"] };
+  const EMAIL = { to: "friend@example.com", subject: "Hi", body: "Hello" };
+  const pendingIn = async (client: ReturnType<typeof startApp>["client"], threadId: string) =>
+    ((await client.getThread(threadId)).pendingRequests ?? []).filter((request) => request.status === "pending");
+
+  test("the card offers it, it covers waiting label cards, and sending still asks", async () => {
+    const { app, client, google, thread, turn, finish } = await mailTurn();
+    const modified = () => google.calls.filter((call) => call.url.endsWith("/modify")).length;
+    const sent = () => google.calls.filter((call) => call.url.endsWith("/messages/send")).length;
+    const labels = [callTool(turn, "gmail_modify_labels", ARCHIVE), callTool(turn, "gmail_modify_labels", ARCHIVE)];
+    const send = callTool(turn, "gmail_send_message", EMAIL);
+    await Bun.sleep(40);
+    const cards = await pendingIn(client, thread.id);
+    expect(cards).toHaveLength(3);
+    const offered = cards.filter((card) => card.kind === "approval" && card.always);
+    expect(offered.map((card) => card.toolName)).toEqual(["gmail_modify_labels", "gmail_modify_labels"]);
+    await client.approvePendingRequest(offered[0]!.id, { always: "autoGmailLabels" });
+    for (const call of labels) expect((await call).data).toMatchObject({ modified: true, approved: true });
+    expect(app.agents.get("default")).toMatchObject({ autoGmailLabels: true, autoCalendarWrites: false });
+
+    const waiting = await pendingIn(client, thread.id);
+    expect(waiting.map((card) => card.toolName)).toEqual(["gmail_send_message"]);
+    await client.rejectPendingRequest(waiting[0]!.id);
+    expect((await send).data).toMatchObject({ sent: false, approved: false });
+
+    expect((await callTool(turn, "gmail_modify_labels", ARCHIVE)).data).toMatchObject({ modified: true, preauthorized: true });
+    expect([modified(), sent()]).toEqual([3, 0]);
+
+    // The agent cannot set the choice itself, and the person can take it back.
+    await client.updateAgent("default", { autoGmailLabels: false });
+    expect((await callTool(turn, "update_my_profile", { autoGmailLabels: true })).isError).toBe(true);
+    await expect(client.updateAgent("default", { autoGmailLabels: "yes" as never })).rejects.toMatchObject({ status: 400 });
+    const again = callTool(turn, "gmail_modify_labels", ARCHIVE);
+    await client.rejectPendingRequest((await pendingApproval(client, thread.id)).id);
+    expect((await again).data).toMatchObject({ modified: false, approved: false });
+    expect(modified()).toBe(3);
+    await finish();
+  });
+
+  test("scheduled runs and scripts change labels alone, and still cannot send alone", async () => {
+    const { client, harness, google, workspace, finish } = await mailTurn();
+    await finish();
+    const schedule = { type: "interval", everyMinutes: 15 } as const;
+    const scripted = async (name: string, tool: string, args: unknown) => {
+      writeFileSync(join(workspace, name), `#!/bin/sh\nset -eu\nskishes tool ${tool} '${JSON.stringify(args)}' > /dev/null\n`, { mode: 0o755 });
+      const { id } = await client.createScheduledTask("default", { name, script: `./${name}`, schedule });
+      return async () => {
+        await client.runScheduledTask(id);
+        return (await client.listScheduledTasks("default")).find((task) => task.id === id)!;
+      };
+    };
+    const label = await scripted("label.sh", "gmail_modify_labels", ARCHIVE);
+    const send = await scripted("send.sh", "gmail_send_message", EMAIL);
+    expect((await label()).lastRunError).toContain("cannot be called from a background script");
+    await client.updateAgent("default", { autoGmailLabels: true });
+    expect(await label()).toMatchObject({ lastRunStatus: "complete", lastRunError: null });
+    expect((await send()).lastRunError).toContain("cannot be called from a background script");
+    expect(google.calls.filter((call) => call.url.endsWith("/modify"))).toHaveLength(1);
+
+    const task = await client.createScheduledTask("default", { name: "Tidy", prompt: "Tidy my mail", schedule });
+    const next = harness.nextTurn();
+    void client.runScheduledTask(task.id);
+    const run = await next;
+    expect((await callTool(run, "gmail_modify_labels", ARCHIVE)).data).toMatchObject({ modified: true, preauthorized: true });
+    const sending = callTool(run, "gmail_send_message", EMAIL);
+    const card = await pendingApproval(client, run.skishesTools!.run.threadId);
+    expect(card).toMatchObject({ toolName: "gmail_send_message" });
+    await client.rejectPendingRequest(card.id);
+    expect((await sending).data.approved).toBe(false);
+    expect(google.calls.some((call) => call.url.endsWith("/messages/send"))).toBe(false);
+    await finish();
+  });
+});
+
 describe("Gmail pages and attachments", () => {
   test("gmail_search reads the next page with pageToken", async () => {
     const { google, turn, finish } = await mailTurn();

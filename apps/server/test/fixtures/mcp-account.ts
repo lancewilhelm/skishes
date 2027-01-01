@@ -9,7 +9,8 @@ interface McpFixtureRequest {
   account: string;
 }
 
-export function serveMcpAccountFixture(record?: (request: McpFixtureRequest) => void | Promise<void>) {
+/** With `content`, the server also offers a resource and a prompt. */
+export function serveMcpAccountFixture(record?: (request: McpFixtureRequest) => void | Promise<void>, options: { content?: boolean } = {}) {
   const requests: McpFixtureRequest[] = [];
   let revision = 1;
   const serverInfo = { name: "account-fixture", version: "1.0.0" };
@@ -36,7 +37,15 @@ export function serveMcpAccountFixture(record?: (request: McpFixtureRequest) => 
         return Response.json({ jsonrpc: "2.0", id, result: { ...result,
           resultType: "complete", _meta: { "io.modelcontextprotocol/serverInfo": serverInfo } } });
       }
-      if (method === "server/discover") return reply({ supportedVersions: ["2026-07-28"], capabilities: { tools: {} }, ttlMs: 0, cacheScope: "private" });
+      if (method === "server/discover") return reply({ supportedVersions: ["2026-07-28"], capabilities: { tools: {}, ...(options.content ? { resources: {}, prompts: {} } : {}) }, ttlMs: 0, cacheScope: "private" });
+      if (options.content) {
+        const args = (params ?? {}) as { uri?: string; arguments?: Record<string, string> };
+        const cache = { ttlMs: 0, cacheScope: "private" };
+        if (method === "resources/list") return reply({ resources: [{ uri: "notes://today", name: "Today" }], ...cache });
+        if (method === "resources/read") return reply({ contents: [{ uri: args.uri, text: `${account}'s notes for today.` }], ...cache });
+        if (method === "prompts/list") return reply({ prompts: [{ name: "greet", arguments: [{ name: "who", required: true }] }], ...cache });
+        if (method === "prompts/get") return reply({ messages: [{ role: "user", content: { type: "text", text: `Greet ${args.arguments?.who}.` } }] });
+      }
       if (method === "tools/list") return reply({ tools: [{
         name: "current_account",
         description: "Return the connected account's name.",

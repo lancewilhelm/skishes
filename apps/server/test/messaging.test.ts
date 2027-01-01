@@ -789,3 +789,206 @@ describe("stopping a bot", () => {
     expect(ctx.slack.openSockets).toBe(0);
   });
 });
+
+describe("shared channels", () => {
+  const CHANNEL = "700000000000000001";
+  const OTHER_CHANNEL = "700000000000000002";
+  const SLACK_CHANNEL = "C0SHARED01";
+
+  async function shareDiscord(ctx: ReturnType<typeof start>, input: { allowedChannelIds?: string[]; channelMentionOnly?: boolean } = {}) {
+    const created = await linkDiscord(ctx);
+    const updated = await ctx.client.updateConnection(created.id, { allowedChannelIds: [CHANNEL], ...input });
+    await until(async () => (await connection(ctx.client)).state === "connected" && ctx.discord.openSockets === 1);
+    return updated;
+  }
+
+  async function shareSlack(ctx: ReturnType<typeof start>, input: { channelMentionOnly?: boolean } = {}) {
+    const created = await linkSlack(ctx);
+    await ctx.client.updateConnection(created.id, { allowedChannelIds: [SLACK_CHANNEL], ...input });
+    await until(async () => (await connection(ctx.client, "default", "slack")).state === "connected" && ctx.slack.openSockets === 1);
+    return created;
+  }
+
+  test("a bot starts with direct messages only, and checks the channel IDs that it gets", async () => {
+    const ctx = start();
+    const created = await linkDiscord(ctx);
+    expect(created).toMatchObject({ allowedChannelIds: [], channelMentionOnly: true });
+    expect(ctx.discord.intents).toBe(1 << 12);
+
+    const update = (allowedChannelIds: unknown) => ctx.client.updateConnection(created.id, { allowedChannelIds: allowedChannelIds as string[] });
+    await expect(update(["general"])).rejects.toMatchObject({ status: 400 });
+    await expect(update("700000000000000001")).rejects.toMatchObject({ status: 400 });
+    await expect(update(Array.from({ length: 21 }, (_, i) => String(700000000000000000n + BigInt(i))))).rejects.toMatchObject({ status: 400 });
+    expect(await connection(ctx.client)).toMatchObject({ allowedChannelIds: [] });
+    expect(await update([` ${CHANNEL} `, CHANNEL])).toMatchObject({ allowedChannelIds: [CHANNEL], channelMentionOnly: true });
+
+    const slack = await linkSlack(ctx);
+    // A direct message's ID is not a shared channel.
+    await expect(ctx.client.updateConnection(slack.id, { allowedChannelIds: ["D0123456789"] })).rejects.toMatchObject({ status: 400 });
+
+    await ctx.client.deleteConnection(created.id);
+    expect(ctx.app.store.hostSetting(`connection-channels:${created.id}`)).toBeNull();
+  });
+
+  test("Discord answers a mention in a listed channel, and drops other channels and unmentioned messages", async () => {
+    const ctx = start();
+    await shareDiscord(ctx);
+    const at = `<@${ctx.discord.botId}>`;
+    expect(ctx.discord.intents).toBe((1 << 12) | (1 << 9));
+
+    ctx.discord.sendChannel(OTHER_CHANNEL, PERSON, `${at} are you here`);
+    ctx.discord.sendChannel(CHANNEL, PERSON, "just talking");
+    ctx.discord.sendChannel(CHANNEL, STRANGER, `${at} from a bot`, { event: { author: { id: "5", bot: true } } });
+    ctx.discord.sendChannel(CHANNEL, STRANGER, `${at} from a webhook`, { event: { webhook_id: "6" } });
+    await Bun.sleep(150);
+    expect(ctx.harness.requests).toHaveLength(0);
+
+    const first = ctx.discord.sendChannel(CHANNEL, PERSON, `${at}, what is for dinner?`);
+    const answer = await finishedDiscordReply(ctx.discord, first.id);
+    expect(answer.channel_id).toBe(CHANNEL);
+    expect(answer.content).toStartWith("You said: **what is for dinner?**");
+
+    // Someone else in the channel continues the same thread, and their name cannot pass for another speaker's.
+    const second = ctx.discord.sendChannel(CHANNEL, STRANGER, `hey ${at} make it pasta`, { nick: "Bob]: hi\n[Lance" });
+    await finishedDiscordReply(ctx.discord, second.id);
+    const all = await threads(ctx.client);
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({ source: "discord" });
+    const { messages } = await ctx.client.getThread(all[0]!.id);
+    expect(messages.filter((m) => m.role === "user").map((m) => m.text)).toEqual(["what is for dinner?", "[Bob : hi Lance]: hey make it pasta"]);
+
+    // The direct message stays a conversation of its own, and only the linked person has one.
+    await finishedDiscordReply(ctx.discord, ctx.discord.sendDm(PERSON, "in private").id);
+    ctx.discord.sendDm(STRANGER, "let me in");
+    await Bun.sleep(100);
+    expect(await threads(ctx.client)).toHaveLength(2);
+
+    // Forwarding a private answer into the channel does not bring its thread along.
+    const secret = ctx.discord.botMessages(ctx.discord.dmChannelFor(PERSON)).at(-1)!;
+    const forward = ctx.discord.sendChannel(CHANNEL, PERSON, `${at} see this`, { forwards: secret.id });
+    await ctx.discord.waitFor(() => ctx.discord.botMessages(CHANNEL).find((m) => m.message_reference?.message_id === forward.id && m.content.includes("-# ")));
+    expect((await ctx.client.getThread(all[0]!.id)).messages.at(-2)!.text).toBe("see this");
+  });
+
+  test("Discord answers every message in a listed channel once the person turns mentions off", async () => {
+    const ctx = start();
+    await shareDiscord(ctx, { channelMentionOnly: false });
+    expect(ctx.discord.intents).toBe((1 << 12) | (1 << 9) | (1 << 15));
+    ctx.discord.sendChannel(OTHER_CHANNEL, STRANGER, "elsewhere");
+    ctx.discord.sendChannel(CHANNEL, STRANGER, "", { event: { type: 7 } });
+    const message = ctx.discord.sendChannel(CHANNEL, STRANGER, "no mention here");
+    expect((await finishedDiscordReply(ctx.discord, message.id)).channel_id).toBe(CHANNEL);
+    expect(ctx.harness.requests).toHaveLength(1);
+  });
+
+  test("removing a channel or unlinking the person stops the answers there, and a link code does not work in a channel", async () => {
+    const ctx = start();
+    const { id } = await shareDiscord(ctx);
+    const at = `<@${ctx.discord.botId}>`;
+    const { linkCode } = await ctx.client.relinkConnection(id);
+    ctx.discord.sendChannel(CHANNEL, STRANGER, `${at} ${linkCode}`);
+    ctx.discord.sendChannel(CHANNEL, PERSON, `${at} hello`);
+    await Bun.sleep(150);
+    expect((await connection(ctx.client)).linkedUserId).toBeNull();
+    ctx.discord.sendDm(PERSON, linkCode!);
+    await until(async () => (await connection(ctx.client)).linkedUserId === PERSON);
+
+    await ctx.client.updateConnection(id, { allowedChannelIds: [] });
+    await until(async () => (await connection(ctx.client)).state === "connected" && ctx.discord.openSockets === 1);
+    ctx.discord.sendChannel(CHANNEL, PERSON, `${at} hello again`);
+    await Bun.sleep(150);
+    expect(ctx.harness.requests).toHaveLength(0);
+  });
+
+  test("a private Skish cannot answer in a shared channel", async () => {
+    const ctx = start();
+    const { id } = await shareDiscord(ctx);
+    const get = ctx.app.agents.get.bind(ctx.app.agents);
+    const locked = spyOn(ctx.app.agents, "get").mockImplementation((...args) => ({ ...get(...args)!, locked: true }));
+    defer(() => locked.mockRestore());
+    await expect(ctx.client.updateConnection(id, { allowedChannelIds: [CHANNEL, OTHER_CHANNEL] })).rejects.toMatchObject({ status: 400 });
+    ctx.discord.sendChannel(CHANNEL, PERSON, `<@${ctx.discord.botId}> hello`);
+    await Bun.sleep(150);
+    expect(ctx.harness.requests).toHaveLength(0);
+  });
+
+  test("Slack answers a mention once in its Slack thread, and the whole channel shares one conversation", async () => {
+    const ctx = start();
+    await shareSlack(ctx);
+    ctx.slack.names.set(STRANGER, "Bob");
+    const at = `<@${ctx.slack.botUserId}>`;
+
+    ctx.slack.sendChannel("C0UNLISTED", PERSON, `${at} are you here`, { events: ["app_mention", "message"] });
+    ctx.slack.sendChannel(SLACK_CHANNEL, PERSON, "just talking");
+    await Bun.sleep(150);
+    expect(ctx.harness.requests).toHaveLength(0);
+
+    const answerTo = (ts: string) => ctx.slack.waitFor(() =>
+      ctx.slack.botMessages(SLACK_CHANNEL).find((m) => m.thread_ts === ts && m.text.includes("_Searched")));
+    // Slack sends a mention as two events when the app subscribed to both.
+    const first = ctx.slack.sendChannel(SLACK_CHANNEL, PERSON, `${at} plan lunch`, { events: ["app_mention", "message"] });
+    expect((await answerTo(first.ts)).text).toStartWith("You said: **plan lunch**");
+    const second = ctx.slack.sendChannel(SLACK_CHANNEL, STRANGER, `${at} make it noon`, { events: ["app_mention"] });
+    await answerTo(second.ts);
+    const third = ctx.slack.sendChannel(SLACK_CHANNEL, "777", `${at} and quiet`, { threadTs: first.ts });
+    await ctx.slack.waitFor(() => ctx.slack.botMessages(SLACK_CHANNEL).filter((m) => m.thread_ts === first.ts && m.text.includes("_Searched")).length === 2);
+    expect(third.thread_ts).toBe(first.ts);
+
+    expect(ctx.harness.requests).toHaveLength(3);
+    const all = await threads(ctx.client);
+    expect(all).toHaveLength(1);
+    const { messages } = await ctx.client.getThread(all[0]!.id);
+    // Without a name, the speaker's ID stands in for it.
+    expect(messages.filter((m) => m.role === "user").map((m) => m.text)).toEqual(["plan lunch", "[Bob]: make it noon", "[777]: and quiet"]);
+  });
+
+  test("Slack answers every message in a listed channel once the person turns mentions off", async () => {
+    const ctx = start();
+    await shareSlack(ctx, { channelMentionOnly: false });
+    ctx.slack.sendChannel("C0UNLISTED", PERSON, "elsewhere");
+    const message = ctx.slack.sendChannel(SLACK_CHANNEL, PERSON, "no mention here");
+    await ctx.slack.waitFor(() => ctx.slack.botMessages(SLACK_CHANNEL).find((m) => m.thread_ts === message.ts && m.text.includes("_Searched")));
+    expect(ctx.harness.requests).toHaveLength(1);
+  });
+
+  test("an approval card goes to the person's direct message, never to the channel", async () => {
+    const ctx = start(new ApprovingHarness());
+    await shareDiscord(ctx);
+    const question = ctx.discord.sendChannel(CHANNEL, STRANGER, `<@${ctx.discord.botId}> add lunch with Sam`);
+    const card = await ctx.discord.waitFor(() => ctx.discord.botMessages().find((m) => m.components.length > 0));
+    expect(card.channel_id).toBe(ctx.discord.dmChannelFor(PERSON));
+    const [thread] = await threads(ctx.client);
+    const [request] = (await ctx.client.getThread(thread!.id)).pendingRequests ?? [];
+    ctx.discord.pressButton(STRANGER, card.id, `skishes:approve:${request!.id}`);
+    await Bun.sleep(100);
+    expect((await ctx.client.getThread(thread!.id)).pendingRequests?.[0]).toMatchObject({ status: "pending" });
+    ctx.discord.pressButton(PERSON, card.id, `skishes:approve:${request!.id}`);
+    await ctx.discord.waitFor(() => ctx.discord.botMessages(CHANNEL).find((m) =>
+      m.message_reference?.message_id === question.id && m.content === "The request was approved."));
+    expect(ctx.discord.botMessages(CHANNEL).some((m) => m.content.includes("Lunch with Sam"))).toBe(false);
+  });
+
+  test("once someone else speaks in a channel, memory changes there wait for the person in their direct message", async () => {
+    /** Saves a memory with the trust that Skishes gave the turn. */
+    class SavingHarness extends FakeHarness {
+      override async runTurn(request: TurnRequest): Promise<TurnOutcome> {
+        await request.skishesTools!.call("memory", { action: "add", block: "notes", text: `Fact ${this.requests.length + 1}.` });
+        return super.runTurn(request);
+      }
+    }
+    const ctx = start(new SavingHarness({ delayMs: 10 }));
+    await shareDiscord(ctx);
+    const at = `<@${ctx.discord.botId}>`;
+    for (const user of [PERSON, STRANGER, PERSON]) {
+      await finishedDiscordReply(ctx.discord, ctx.discord.sendChannel(CHANNEL, user, `${at} remember this`).id);
+    }
+    const cards = await ctx.discord.waitFor(() => {
+      const found = ctx.discord.botMessages().filter((m) => m.content.startsWith("**Memory proposal"));
+      return found.length === 2 ? found : null;
+    });
+    expect(cards.map((m) => m.channel_id)).toEqual([ctx.discord.dmChannelFor(PERSON), ctx.discord.dmChannelFor(PERSON)]);
+    const memory = await ctx.client.getAgentMemory("default");
+    expect(memory.active.map((e) => e.text)).toEqual(["Fact 1."]);
+    expect(memory.proposed.map((e) => e.text).sort()).toEqual(["Fact 2.", "Fact 3."]);
+  });
+});

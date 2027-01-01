@@ -12,6 +12,9 @@ import { FakeHarness } from "../src/harness/fake.ts";
 import { browserClient } from "./fixtures/browser-client.ts";
 import { callTool } from "./fixtures/skishes-tools.ts";
 import { seedDefaultAgent, testHosts } from "./fixtures/test-app.ts";
+import { createMcpTransport } from "../src/mcp/client.ts";
+import { mcpOutcomeKey } from "../src/store.ts";
+import { MCP_FIXTURE_ENDPOINT, serveMcpAccountFixture } from "./fixtures/mcp-account.ts";
 import { AppError, Apps } from "../src/apps.ts";
 import { EventBus } from "../src/bus.ts";
 import { lstatSync, renameSync, unlinkSync } from "node:fs";
@@ -132,6 +135,7 @@ function writeDuringNextSnapshot(app: App, path: string, html: string): () => bo
 
 interface BridgePage {
   skishes: {
+    callMcp(alias: string, args?: Record<string, unknown>): Promise<unknown>;
     records: {
       list(collection: string): Promise<unknown>;
       put(collection: string, data: unknown, id?: string): Promise<unknown>;
@@ -1076,5 +1080,200 @@ describe("app data", () => {
     store.putAppRecord(key, "cards", "taxes", JSON.stringify({ title: "Taxes" }));
     expect(store.listAppRecords(key, "cards")).toMatchObject([{ id: "taxes", data: { title: "Taxes" } }]);
     store.close();
+  });
+});
+
+const LOAD_TOKEN = "Abc_def-0123456789xyzXYZ01234567";
+
+const cspOf = async (url: string) => (await fetch(url)).headers.get("content-security-policy")!;
+
+describe("what an app's page may reach", () => {
+  test("a page has no network until the person allows an origin, and then only that origin", async () => {
+    const { app, client, workspace } = start();
+    writeApp(workspace, "board", BOARD);
+    await turn(app, client, "Make me a board");
+    const url = client.appUrl("default", "board");
+    const before = await cspOf(url);
+    expect(before).toContain("default-src 'none'");
+    expect(before).toContain("img-src data: blob:;");
+    expect(before).not.toContain("connect-src");
+    expect(await client.getAppPermissions("default", "board")).toEqual({ allowedOrigins: [], allowedMcpTools: [] });
+    expect((await client.listApps("default"))[0]).not.toHaveProperty("permissions");
+
+    const event = await eventAfter(client, "apps.changed", async () => {
+      expect(await client.setAppPermissions("default", "board", {
+        allowedOrigins: ["https://API.example.com/", "https://api.example.com", "http://192.168.1.20:8080", "http://127.0.0.1:9"],
+      })).toEqual({ allowedOrigins: ["https://api.example.com", "http://192.168.1.20:8080", "http://127.0.0.1:9"], allowedMcpTools: [] });
+    });
+    expect(event).toMatchObject({ agentId: "default" });
+    const list = "https://api.example.com http://192.168.1.20:8080 http://127.0.0.1:9";
+    const res = await fetch(url);
+    expectSandboxed(res);
+    const directives = res.headers.get("content-security-policy")!.split("; ");
+    expect(directives).toContain(`connect-src ${list}`);
+    expect(directives).toContain(`img-src 'self' data: blob: ${list}`);
+    expect(directives).toContain("default-src 'none'");
+    expect(directives).toContain("form-action 'none'");
+    expect((await client.listApps("default"))[0]!.permissions?.allowedOrigins).toHaveLength(3);
+    // An old version keeps the default.
+    expect(await cspOf(client.appUrl("default", "board", 1))).toBe(before);
+
+    await client.setAppPermissions("default", "board", {});
+    expect(await cspOf(url)).toBe(before);
+  });
+
+  test("an address that is a pattern, another scheme, or Skishes itself is refused", async () => {
+    const { app, client, workspace } = start();
+    writeApp(workspace, "board", BOARD);
+    await turn(app, client, "Make me a board");
+    const port = app.url.port;
+    for (const origin of [
+      "*", "https://*", "https://*.example.com", "https:", "data:", "data:text/html,x", "javascript:alert(1)", "blob:https://example.com",
+      "ws://example.com", "ftp://example.com", "http://example.com", "http://8.8.8.8", "http://169.254.169.254", "https://example.com/path", "https://example.com?x=1",
+      "https://user@example.com", "https://example.com;script-src *", "https://example.com https://other.example", "https://example.com'", "https://example.com:0",
+      "https://example.com:99999", "https://[::1]:80", "'self'", "", 5, null, `http://127.0.0.1:${port}`, `http://localhost:${port}`, `http://127.0.0.2:${port}`,
+    ]) {
+      await expect(client.setAppPermissions("default", "board", { allowedOrigins: [origin as string] })).rejects.toMatchObject({ status: 400 });
+    }
+    const many = Array.from({ length: 11 }, (_, n) => `https://a${n}.example.com`);
+    await expect(client.setAppPermissions("default", "board", { allowedOrigins: many })).rejects.toMatchObject({ status: 400 });
+    await expect(client.setAppPermissions("default", "missing", {})).rejects.toMatchObject({ status: 404 });
+    expect(await client.getAppPermissions("default", "board")).toEqual({ allowedOrigins: [], allowedMcpTools: [] });
+    const headless = await fetch(`${client.appUrl("default", "board")}/permissions`, { method: "PUT", body: "{}" });
+    expect(headless.status).toBe(403);
+  });
+
+  test("a sealed page gets the same allowance, and deleting an app forgets only its own", async () => {
+    const { app, client, workspace } = start();
+    writeApp(workspace, "board", BOARD);
+    writeApp(workspace, "board-2", BOARD);
+    await turn(app, client, "Make me boards");
+    app.agents.update("default", { network: false });
+    for (const slug of ["board", "board-2"]) await client.setAppPermissions("default", slug, { allowedOrigins: ["https://api.example.com"] });
+    const csp = await cspOf(client.appUrl("default", "board"));
+    expect(csp).toContain("base-uri about:");
+    expect(csp).toContain("connect-src https://api.example.com");
+
+    const key = (slug: string) => `app-permissions:default/default/${slug}`;
+    await client.deleteApp("default", "board");
+    expect(app.store.hostSetting(key("board"))).toBeNull();
+    expect(app.store.hostSetting(key("board-2"))).not.toBeNull();
+    new Apps(app.store, new EventBus()).deleteForAgent("default", "default");
+    expect(app.store.hostSetting(key("board-2"))).toBeNull();
+  });
+});
+
+/** A host with one app and one granted MCP tool. While `silent` is set, the server does the work and sends no answer. */
+async function startWithMcp() {
+  const fixture = serveMcpAccountFixture();
+  hosts.defer(() => fixture.close());
+  const server = { silent: false };
+  const mcpTransport = createMcpTransport({ fetch: async (_address, init) => {
+    const response = await fetch(fixture.url, init);
+    if (!server.silent || !String(init?.body).includes('"tools/call"')) return response;
+    await response.arrayBuffer();
+    throw new TypeError("The connection closed.");
+  } });
+  const host = hosts.start({ harnessOverride: "fake", harnesses: [new FakeHarness()], mcpTransport });
+  const { client, app } = host;
+  writeApp(join(host.paths.people, "default", "agents", "default", "workspace"), "board", BOARD);
+  await turn(app, client, "Make me a board");
+  await client.setMcpHostEnabled(true);
+  await client.setMcpPersonEnabled("default", true);
+  const connected = await client.connectMcp({ name: "Account", endpoint: MCP_FIXTURE_ENDPOINT });
+  if (connected.status !== "connected") throw new Error("The fixture asked for a sign-in.");
+  const { alias, name } = connected.connection.tools[0]!;
+  const grant = (always: boolean) => client.setMcpGrants("default", connected.connection.id, [name], always ? [name] : []);
+  const load = (token = LOAD_TOKEN) => fetch(`${client.appUrl("default", "board")}?bridge=${token}`);
+  const call = (token = LOAD_TOKEN, args: unknown = {}) =>
+    client.callAppMcp("default", "board", { token, alias, args: args as Record<string, unknown> });
+  const calls = () => fixture.requests.filter(({ method }) => method === "tools/call").length;
+  return { ...host, server, alias, grant, load, call, calls };
+}
+
+describe("an app page's MCP calls", () => {
+  test("a page calls a tool that the person allowed for it and that the agent runs without asking", async () => {
+    const { client, alias, grant, load, call, calls } = await startWithMcp();
+    await expect(client.setAppPermissions("default", "board", { allowedMcpTools: [alias] })).rejects.toMatchObject({ status: 403 });
+    await grant(true);
+    await load();
+    await expect(call()).rejects.toMatchObject({ status: 403, message: expect.stringContaining("not allowed this page") });
+    await client.setAppPermissions("default", "board", { allowedMcpTools: [alias] });
+    expect(await call()).toMatchObject({ isError: false, data: { structuredContent: { account: "Anonymous" } } });
+    expect(calls()).toBe(1);
+
+    await expect(call(LOAD_TOKEN, "text")).rejects.toMatchObject({ status: 400 });
+    // The choice to ask first, the person's MCP switch, and a removal all apply to the next call.
+    await grant(false);
+    await expect(call()).rejects.toMatchObject({ status: 403, message: expect.stringContaining("asks for approval") });
+    await grant(true);
+    await client.setMcpPersonEnabled("default", false);
+    await expect(call()).rejects.toMatchObject({ status: 403 });
+    await client.setMcpPersonEnabled("default", true);
+    await client.setAppPermissions("default", "board", {});
+    await expect(call()).rejects.toMatchObject({ status: 403 });
+    expect(calls()).toBe(1);
+  });
+
+  test("a call needs the token of a load of the app's current page", async () => {
+    const { client, alias, grant, load, call, calls } = await startWithMcp();
+    await grant(true);
+    await client.setAppPermissions("default", "board", { allowedMcpTools: [alias] });
+    await expect(call()).rejects.toMatchObject({ status: 403, message: expect.stringContaining("Reload") });
+    await fetch(`${client.appUrl("default", "board", 1)}?bridge=${LOAD_TOKEN}`);
+    await expect(call()).rejects.toMatchObject({ status: 403 });
+    await load();
+    await expect(call("another-token-0123456789")).rejects.toMatchObject({ status: 403 });
+    expect(calls()).toBe(0);
+    await call();
+    expect(calls()).toBe(1);
+  });
+
+  test("after a call that may have run without an answer, no page can send another", async () => {
+    const { app, client, server, alias, grant, load, call, calls } = await startWithMcp();
+    await grant(true);
+    await client.setAppPermissions("default", "board", { allowedMcpTools: [alias] });
+    await load();
+    server.silent = true;
+    // The second call waits for the first, so it is refused as well and not sent.
+    const both = await Promise.allSettled([call(), call()]);
+    expect(both.map((item) => item.status)).toEqual(["rejected", "rejected"]);
+    expect((both[0] as PromiseRejectedResult).reason).toMatchObject({ status: 504 });
+    expect((both[1] as PromiseRejectedResult).reason).toMatchObject({ status: 403, message: expect.stringContaining("may have run") });
+    expect(calls()).toBe(1);
+    server.silent = false;
+    await expect(call()).rejects.toMatchObject({ status: 403 });
+    expect(calls()).toBe(1);
+
+    const feed = (await client.getFeed("default")).thread.id;
+    app.store.forgetMcpUnknownOutcome(mcpOutcomeKey("default", feed, alias));
+    await call();
+    expect(calls()).toBe(2);
+
+    // An unanswered call in another of the agent's conversations counts too.
+    const thread = app.store.createThread({ title: "Other", agentId: "default", harness: "fake", model: null, effort: null, fast: false });
+    app.store.rememberMcpUnknownOutcome(mcpOutcomeKey("default", thread.id, alias), "{}", 200);
+    await expect(call()).rejects.toMatchObject({ status: 403, message: expect.stringContaining("may have run") });
+    app.store.deleteThread(thread.id);
+    await call();
+    expect(calls()).toBe(3);
+  });
+
+  test("the page's bridge sends a call over its channel and gets the answer there", async () => {
+    const { load } = await startWithMcp();
+    const page = runBridge(await (await load()).text());
+    const web = page.posted[0]!.ports[0]!;
+    const sent: unknown[] = [];
+    web.onmessage = ({ data }) => {
+      sent.push(data);
+      web.postMessage({ type: "skishes:mcp-result", requestId: data.requestId, ...(data.alias === "good" ? { ok: true, result: { isError: false, data: {} } } : { ok: false, error: "Refused." }) });
+    };
+    expect(await page.skishes.callMcp("good", { a: 1 })).toEqual({ isError: false, data: {} });
+    expect(await page.skishes.callMcp("bad").catch((error: Error) => error.message)).toBe("Refused.");
+    expect(sent).toEqual([
+      { type: "skishes:mcp", requestId: 1, alias: "good", args: { a: 1 } },
+      { type: "skishes:mcp", requestId: 2, alias: "bad", args: {} },
+    ]);
+    web.close();
   });
 });

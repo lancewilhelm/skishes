@@ -38,6 +38,7 @@ import type { EventBus } from "./bus.ts";
 import { SHARED_SUMMARY_INSTRUCTIONS, SUMMARY_INSTRUCTIONS, SUMMARY_TIMEOUT_MS, summaryInput, summaryInputLength, summaryParts } from "./compaction.ts";
 import { customEmojiInstructions, explainReaction } from "./emoji.ts";
 import { prepareProviderSwitchHistory } from "./harness/chatgpt/adapter.ts";
+import { isModelDocument } from "./harness/chatgpt/documents.ts";
 import type { InstructionParts } from "./context-composition.ts";
 import type { HarnessAdapter, HarnessEvent, SteeringInput, TurnOutcome } from "./harness/types.ts";
 import type { OutsideContent, RunContext, RunTrigger } from "./mcp/tokens.ts";
@@ -1921,6 +1922,7 @@ export class ChatService {
         input,
         sentAt: sentAtNote(new Date(userMessage.createdAt)),
         imageIds: attachments.filter((item) => isModelImage(item.mimeType)).map((item) => item.id),
+        documentIds: attachments.filter((item) => isModelDocument(item.mimeType)).map((item) => item.id),
       },
     };
   }
@@ -2335,6 +2337,7 @@ export class ChatService {
       ...(withHistory ? { inputWithHistory: withHistory } : {}),
       ...(seedHistory ? { seedHistory } : {}),
       imageIds: pendingAttachments.filter((attachment) => isModelImage(attachment.mimeType)).map((attachment) => attachment.id),
+      documentIds: pendingAttachments.filter((attachment) => isModelDocument(attachment.mimeType)).map((attachment) => attachment.id),
       message: assistantMessage,
       // Only an answer to the person's own typed message takes their steering.
       steerable: trigger === "chat" && !options.delegation && !options.voiceCallId && !shared,
@@ -2478,6 +2481,7 @@ export class ChatService {
     inputWithHistory?: string;
     seedHistory?: readonly unknown[];
     imageIds: string[];
+    documentIds: string[];
     message: Message;
     /** Whether the person's steering messages may join this turn. */
     steerable: boolean;
@@ -2634,6 +2638,14 @@ export class ChatService {
                 const attachment = this.store.getAttachment(id);
                 if (!attachment || attachment.threadId !== threadId || !isModelImage(attachment.mimeType)) return null;
                 return { path: resolveAttachmentPath(this.attachmentsDir, attachment.storagePath), mimeType: attachment.mimeType };
+              },
+            },
+            documents: {
+              ids: input.documentIds,
+              file: (id: string) => {
+                const attachment = this.store.getAttachment(id);
+                if (!attachment || attachment.threadId !== threadId || !isModelDocument(attachment.mimeType)) return null;
+                return { path: resolveAttachmentPath(this.attachmentsDir, attachment.storagePath), name: attachment.name };
               },
             },
             input: input.input,
