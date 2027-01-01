@@ -1567,9 +1567,9 @@ Skishes runs every agent through its own loop. See [decisions.md](decisions.md).
    inside bubblewrap when the page needs its scripts to run. Both reach only public addresses. Skishes asks them in the owner's order
    and passes on only what the one before could not answer. It never contacts a provider that is
    not in the order. This works independently of the command sandbox's network setting.
-   A page that shows only a short stub without its scripts, such as "Loading…", counts as not read, so the next
+   A page that shows only a short stub or script-required shell without its scripts, such as "Loading…" or a prompt to enable JavaScript, opens in Chromium (and still counts as not read if Chromium cannot fill it in), so the next
    provider tries it. When none reads more, the agent gets the stub, marked as only a stub. PDFs and Office files say
-   what they are and go to the next provider too. The owner's own Firecrawl server follows redirects inside the home
+   what they are and go to the next provider too. When a normal search loses results to blocked sites and finishes short of the requested count, Skishes asks the next configured provider to top up deduplicated results; searches that lose nothing to blocked sites still stop at the first provider that answered. The owner's own Firecrawl server follows redirects inside the home
    network, so Skishes refuses its text when the address that it reports for the page is not public.
    `web_fetch` shows 3,000 characters of each page by default and up to 20,000, within the 40,000 of one call. A cut
    page ends with a line such as `[Showing characters 0–3000 of 52140. To read on, call web_fetch with start=3000.]`,
@@ -2636,16 +2636,19 @@ asks only in a secure context. `skishes computer install` in a terminal on the h
 
 Each agent starts with **Computer** off in its **Tools** settings. A person's grant,
 a ready runtime, and agent networking are all required before Skishes offers the `computer`
-tool to a model. The tool can open and inspect a public website, click a page control,
-fill a text field, and scroll. `inspect` returns 8,000 characters of the page's text at a time and
-the first 60 controls from the top of the window down. It is available to turns that use a model with tools.
+tool to a model. The tool can open and inspect a website, click a page control,
+fill a text field or pick a `<select>` option, press keyboard keys (including `Escape`),
+scroll, and list or switch browser tabs. `inspect` returns 8,000 characters of the page's text
+at a time and 60 controls per page (with `controlsFrom` to read further controls when a page has
+more than 60). It is available to turns that use a model with tools.
 Background scripts cannot call it.
 
 Skishes starts Chromium on a virtual Linux display inside bubblewrap. The computer has
-its own process and network namespaces. All web traffic goes through Skishes' public
-web proxy. The browser profile stays in the agent's `computer/` folder, which is
-outside its workspace. It contains browser state. The Skishes database, host home, and
-other agents' files are outside the desktop's mount set.
+its own process and network namespaces. All web traffic goes through Skishes' web proxy, which
+allows public addresses and the person's explicit local-network grants from `command-access.json`
+(and restarts the browser when those grants change). The browser profile stays in the agent's
+`computer/` folder, which is outside its workspace. It contains browser state. The Skishes
+database, host home, and other agents' files are outside the desktop's mount set.
 
 One computer runs at a time. One turn controls it at a time, and another agent can use
 its own computer once that turn ends. Skishes stops the active browser after ten minutes
