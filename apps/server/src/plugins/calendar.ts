@@ -76,10 +76,11 @@ export class Calendar {
     return parseCalendar(await this.json(`/users/me/calendarList/${encodeURIComponent(calendarId)}`, {}, personId));
   }
 
+  /** Lists one page of events. It returns the time range too, because the next page needs the same one. */
   async listEvents(
-    input: { calendarId: string; timeMin?: string; timeMax?: string; query?: string; maxResults?: number },
+    input: { calendarId: string; timeMin?: string; timeMax?: string; query?: string; maxResults?: number; pageToken?: string },
     personId = DEFAULT_PERSON_ID,
-  ): Promise<CalendarEvent[]> {
+  ): Promise<{ events: CalendarEvent[]; timeMin: string; timeMax: string; nextPageToken?: string }> {
     const timeMin = input.timeMin ?? new Date().toISOString();
     const timeMax = input.timeMax ?? new Date(Date.parse(timeMin) + DEFAULT_WINDOW_MS).toISOString();
     const params = new URLSearchParams({
@@ -90,12 +91,18 @@ export class Calendar {
       maxResults: String(input.maxResults ?? 25),
     });
     if (input.query) params.set("q", input.query);
-    const data = await this.json<{ items?: Array<Record<string, unknown>> }>(
+    if (input.pageToken) params.set("pageToken", input.pageToken);
+    const data = await this.json<{ items?: Array<Record<string, unknown>>; nextPageToken?: string }>(
       `${eventsPath(input.calendarId)}?${params.toString()}`,
       {},
       personId,
     );
-    return (data.items ?? []).map((item) => parseEvent(item, input.calendarId));
+    return {
+      events: (data.items ?? []).map((item) => parseEvent(item, input.calendarId)),
+      timeMin,
+      timeMax,
+      ...(data.nextPageToken ? { nextPageToken: data.nextPageToken } : {}),
+    };
   }
 
   async getEvent(calendarId: string, eventId: string, personId = DEFAULT_PERSON_ID): Promise<CalendarEvent> {

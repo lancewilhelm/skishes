@@ -1,3 +1,4 @@
+import { MAX_ATTACHMENT_BYTES, sanitizeFilename } from "../attachments.ts";
 import { ChatError } from "../chat.ts";
 import { DEFAULT_PERSON_ID } from "../store.ts";
 import type { GoogleAccount } from "./google.ts";
@@ -7,6 +8,10 @@ export const UNTRUSTED_EMAIL_NOTICE =
 
 const DEFAULT_MAX_BODY_CHARS = 12_000;
 const MAX_BODY_CHARS = 40_000;
+/** The most that the attachments of one email hold together. Base64 adds a third, and Gmail refuses an email above 35 MB. */
+export const MAX_EMAIL_ATTACHMENTS_BYTES = 20 * 1024 * 1024;
+/** Most file systems refuse a longer name. It also leaves room for a suffix. */
+const MAX_FILENAME_BYTES = 180;
 
 interface GmailMessageSummary {
   id: string;
@@ -21,6 +26,8 @@ interface GmailMessageSummary {
 }
 
 interface GmailAttachmentMeta {
+  /** What getAttachment needs. Gmail leaves it out for a small part that it sends inside the message. */
+  attachmentId?: string;
   filename: string;
   mimeType: string;
   sizeBytes: number;
@@ -43,6 +50,12 @@ interface GmailLabelInfo {
   messagesUnread?: number;
 }
 
+export interface EmailAttachment {
+  filename: string;
+  mimeType: string;
+  bytes: Uint8Array;
+}
+
 interface GmailComposeInput {
   to: string;
   cc?: string;
@@ -51,6 +64,7 @@ interface GmailComposeInput {
   body: string;
   replyToMessageId?: string;
   threadId?: string;
+  attachments?: readonly EmailAttachment[];
 }
 
 /** Gmail's REST API, called through the person's Google connection. */
@@ -76,13 +90,15 @@ export class Gmail {
       maxResults?: number;
       labelIds?: string[];
       includeSpamTrash?: boolean;
+      pageToken?: string;
     },
     personId = DEFAULT_PERSON_ID,
-  ): Promise<{ messages: GmailMessageSummary[]; resultSizeEstimate: number }> {
+  ): Promise<{ messages: GmailMessageSummary[]; resultSizeEstimate: number; nextPageToken?: string }> {
     const maxResults = Math.min(25, Math.max(1, Math.trunc(input.maxResults ?? 10)));
     const params = new URLSearchParams({ maxResults: String(maxResults) });
     if (input.query?.trim()) params.set("q", input.query.trim());
     if (input.includeSpamTrash) params.set("includeSpamTrash", "true");
+    if (input.pageToken) params.set("pageToken", input.pageToken);
     for (const labelId of input.labelIds ?? []) {
       if (labelId.trim()) params.append("labelIds", labelId.trim());
     }
@@ -90,6 +106,7 @@ export class Gmail {
     const list = await this.gmailJson<{
       messages?: Array<{ id: string; threadId: string }>;
       resultSizeEstimate?: number;
+      nextPageToken?: string;
     }>(`/messages?${params.toString()}`, {}, personId);
 
     const ids = (list.messages ?? []).slice(0, maxResults);
@@ -103,6 +120,7 @@ export class Gmail {
     return {
       messages: summaries,
       resultSizeEstimate: list.resultSizeEstimate ?? summaries.length,
+      ...(list.nextPageToken ? { nextPageToken: list.nextPageToken } : {}),
     };
   }
 
@@ -118,6 +136,38 @@ export class Gmail {
       personId,
     );
     return parseFullMessage(raw, limit);
+  }
+
+  /**
+   * Downloads one attachment. Gmail returns only its bytes, so the name and type come from the
+   * message, which also lets Skishes refuse a file that is too large before it downloads it.
+   */
+  async getAttachment(
+    messageId: string,
+    attachmentId: string,
+    personId = DEFAULT_PERSON_ID,
+  ): Promise<EmailAttachment> {
+    const { attachments } = await this.getMessage(messageId, undefined, personId);
+    const listed = attachments.find((item) => item.attachmentId === attachmentId);
+    if (listed) checkAttachmentSize(listed.sizeBytes);
+    const data = await this.gmailJson<{ size?: unknown; data?: unknown }>(
+      `/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(attachmentId)}`,
+      {},
+      personId,
+    );
+    if (typeof data.size === "number") checkAttachmentSize(data.size);
+    if (typeof data.data !== "string") throw new ChatError(502, "Gmail returned no data for this attachment.");
+    // Check the length before decoding, which makes a second copy.
+    checkAttachmentSize(Math.floor((data.data.replace(/=+$/, "").length * 3) / 4));
+    const bytes = new Uint8Array(Buffer.from(data.data, "base64url"));
+    // An ID from an earlier read can still work when this read listed another one. Then only the size can identify the file.
+    const sameSize = attachments.filter((item) => item.sizeBytes === bytes.byteLength);
+    const meta = listed ?? (sameSize.length === 1 ? sameSize[0] : undefined);
+    return {
+      filename: safeFilename(meta?.filename ?? "attachment"),
+      mimeType: meta?.mimeType ?? "application/octet-stream",
+      bytes,
+    };
   }
 
   async getThread(
@@ -278,9 +328,14 @@ export class Gmail {
     if (inReplyTo) lines.push(`In-Reply-To: ${inReplyTo}`);
     if (references) lines.push(`References: ${references}`);
     lines.push("MIME-Version: 1.0");
-    lines.push('Content-Type: text/plain; charset="UTF-8"');
-    lines.push("");
-    lines.push(input.body.replace(/\r?\n/g, "\r\n"));
+    const body = input.body.replace(/\r?\n/g, "\r\n");
+    if (input.attachments?.length) {
+      lines.push(...mixedParts(body, input.attachments));
+    } else {
+      lines.push('Content-Type: text/plain; charset="UTF-8"');
+      lines.push("");
+      lines.push(body);
+    }
 
     const raw = Buffer.from(lines.join("\r\n"), "utf8").toString("base64url");
     return { raw, ...(threadId ? { threadId } : {}) };
@@ -293,6 +348,65 @@ export class Gmail {
   ): Promise<T> {
     return this.account.fetchJson<T>("gmail", path, init, personId);
   }
+}
+
+function checkAttachmentSize(bytes: number): void {
+  if (bytes > MAX_ATTACHMENT_BYTES) throw new ChatError(413, "This attachment is larger than 25 MB, so Skishes did not download it.");
+}
+
+/**
+ * A filename that is safe as a path segment, in a mail header, and on an approval card: no folders,
+ * no leading dot, and no control or invisible characters, which could hide the real extension.
+ */
+export function safeFilename(raw: string): string {
+  const name = sanitizeFilename(raw.toWellFormed().replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "")).replace(/^[.\s]+/, "") || "attachment";
+  const ext = /\.[a-z0-9]{1,16}$/i.exec(name)?.[0] ?? "";
+  let stem = name.slice(0, name.length - ext.length);
+  while (Buffer.byteLength(stem + ext) > MAX_FILENAME_BYTES) stem = [...stem].slice(0, -1).join("");
+  return stem + ext;
+}
+
+/** The Content-Type header and the parts of an email with attachments. All parts are base64, so none can contain the boundary. */
+function mixedParts(body: string, attachments: readonly EmailAttachment[]): string[] {
+  if (attachments.reduce((sum, item) => sum + item.bytes.byteLength, 0) > MAX_EMAIL_ATTACHMENTS_BYTES) {
+    throw new ChatError(413, "The attachments of one email can be at most 20 MB together.");
+  }
+  const boundary = `skishes_${crypto.randomUUID()}`;
+  const lines = [
+    `Content-Type: multipart/mixed; boundary="${boundary}"`,
+    "",
+    `--${boundary}`,
+    'Content-Type: text/plain; charset="UTF-8"',
+    "Content-Transfer-Encoding: base64",
+    "",
+    base64Lines(Buffer.from(body, "utf8")),
+  ];
+  for (const item of attachments) {
+    const name = safeFilename(item.filename);
+    const ascii = name.replace(/[^\x20-\x7e]|["\\]/gu, "_");
+    const encoded = encodeURIComponent(name).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+    lines.push(
+      `--${boundary}`,
+      `Content-Type: ${attachmentMime(item.mimeType)}`,
+      "Content-Transfer-Encoding: base64",
+      `Content-Disposition: attachment; filename="${ascii}"${ascii === name ? "" : `;\r\n filename*=UTF-8''${encoded}`}`,
+      "",
+      base64Lines(item.bytes),
+    );
+  }
+  lines.push(`--${boundary}--`, "");
+  return lines;
+}
+
+/** A plain type/subtype. The mail standard does not allow base64 for message and multipart types. */
+function attachmentMime(mimeType: string): string {
+  const valid = /^[a-z0-9][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+-]*$/i.test(mimeType) && !/^(message|multipart)\//i.test(mimeType);
+  return valid ? mimeType : "application/octet-stream";
+}
+
+/** Base64 in lines of 76 characters, the longest that mail allows. */
+function base64Lines(bytes: Uint8Array): string {
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64").replace(/.{76}(?=.)/g, "$&\r\n");
 }
 
 function sanitizeHeaderValue(value: string): string {
@@ -382,6 +496,7 @@ function walkMimePart(
 
   if (filename) {
     attachments.push({
+      ...(typeof body?.attachmentId === "string" && body.attachmentId ? { attachmentId: body.attachmentId } : {}),
       filename,
       mimeType: mimeType || "application/octet-stream",
       sizeBytes: typeof body?.size === "number" ? body.size : 0,

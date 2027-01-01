@@ -145,6 +145,7 @@ const FIXED_TITLES: Record<string, readonly [StepKind, string, string]> = {
   fleet_read_thread: ["search", "Reading another agent's thread", "Read another agent's thread"],
   gmail_get_message: ["tool", "Reading a Gmail message", "Read a Gmail message"],
   gmail_get_thread: ["tool", "Reading a Gmail thread", "Read a Gmail thread"],
+  gmail_download_attachment: ["file", "Downloading a Gmail attachment", "Downloaded a Gmail attachment"],
   gmail_list_labels: ["tool", "Listing Gmail labels", "Listed Gmail labels"],
   gmail_modify_labels: ["tool", "Requesting approval to update Gmail labels", "Requested approval to update Gmail labels"],
   calendar_list_calendars: ["tool", "Listing calendars", "Listed calendars"],

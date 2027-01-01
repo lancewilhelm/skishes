@@ -1,12 +1,16 @@
 import { callTool } from "./fixtures/skishes-tools.ts";
 import { describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { stripHtml } from "../src/plugins/gmail.ts";
+import { safeFilename, stripHtml } from "../src/plugins/gmail.ts";
+import type { TurnRequest } from "../src/harness/types.ts";
+import { FileDeviceKeys } from "../src/vault.ts";
 import { CODEX, GateHarness, testHosts } from "./fixtures/test-app.ts";
 import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 
-const { start } = testHosts();
+const { start, startSignedIn, tempHome } = testHosts();
+
+const PDF = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0xfb, 0xff, 0x00, 0x0a]);
 
 interface FakeGoogleCall {
   url: string;
@@ -58,6 +62,7 @@ function createFakeGoogleFetch() {
     if (input.startsWith("https://gmail.googleapis.com/gmail/v1/users/me/messages?")) {
       return Response.json({
         messages: [{ id: "msg-1", threadId: "thr-1" }],
+        ...(input.includes("maxResults=1&") && !input.includes("pageToken=") ? { nextPageToken: "page-2" } : {}),
         resultSizeEstimate: 1,
       });
     }
@@ -96,11 +101,21 @@ function createFakeGoogleFetch() {
           ],
           parts: [
             { mimeType: "text/plain", body: { data: encodedBody } },
-            { filename: "boarding-pass.pdf", mimeType: "application/pdf", body: { size: 42000 } },
+            { filename: "boarding-pass.pdf", mimeType: "application/pdf", body: { size: PDF.length, attachmentId: "att-1" } },
+            { filename: "../../evil\u202Efdp.sh", mimeType: "application/x-sh", body: { size: 3, attachmentId: "att-evil" } },
+            { filename: "movie.mp4", mimeType: "video/mp4", body: { size: 26 * 1024 * 1024, attachmentId: "att-big" } },
           ],
         },
       });
     }
+
+    const attachment = /\/messages\/msg-1\/attachments\/([^/]+)$/.exec(input)?.[1];
+    if (attachment === "att-1" || attachment === "att-old") {
+      return Response.json({ size: PDF.length, data: Buffer.from(PDF).toString("base64url") });
+    }
+    if (attachment === "att-evil") return Response.json({ size: 3, data: Buffer.from("rm\n").toString("base64url") });
+    // Gmail did not list this one's size, so only the answer shows that it is too large.
+    if (attachment === "att-unlisted-big") return Response.json({ data: "A".repeat(36 * 1024 * 1024) });
 
     if (input === "https://gmail.googleapis.com/gmail/v1/users/me/drafts" && method === "POST") {
       return Response.json({
@@ -213,7 +228,9 @@ describe("Gmail integration (slice 4b)", () => {
     const msgData = msgRes.data;
     expect(msgData.message.body).toContain("gate is B12");
     expect(msgData.message.attachments).toEqual([
-      { filename: "boarding-pass.pdf", mimeType: "application/pdf", sizeBytes: 42000 },
+      { attachmentId: "att-1", filename: "boarding-pass.pdf", mimeType: "application/pdf", sizeBytes: PDF.length },
+      expect.objectContaining({ attachmentId: "att-evil" }),
+      expect.objectContaining({ attachmentId: "att-big" }),
     ]);
 
     const labelsRes = await callTool(turnReader, "gmail_list_labels");
@@ -496,6 +513,201 @@ describe("Gmail integration (slice 4b)", () => {
     expect(app.store.getThread(tBrief.id)?.sessionId).not.toBeNull();
     await client.updateAgent(briefing.id, { tools: { gmail_read: true } });
     expect(app.store.getThread(tBrief.id)?.sessionId).toBeNull();
+  });
+});
+
+async function connectGmail(url: string, client: ReturnType<typeof startApp>["client"]) {
+  await client.saveGoogleCredentials({ clientId: "test-oauth-client-id-12345", clientSecret: "test-oauth-secret-gmail-9999" });
+  const state = new URL((await client.startGoogleConnect()).url).searchParams.get("state")!;
+  await fetch(`${url}/api/plugins/gmail/callback?code=c&state=${encodeURIComponent(state)}`);
+}
+
+async function mailTurn() {
+  const google = createFakeGoogleFetch();
+  const host = startApp(google.handler);
+  await connectGmail(host.url, host.client);
+  await host.client.updateAgent("default", { tools: { gmail_read: true, gmail_write: true } });
+  const thread = await host.client.createThread({ agentId: "default" });
+  const turn = await host.harness.send(host.client, thread.id, "Handle my mail");
+  const workspace = host.app.agents.get("default")!.workspace;
+  const finish = async () => {
+    host.harness.release();
+    await host.app.chat.idle();
+  };
+  return { ...host, google, thread, turn, workspace, finish };
+}
+
+async function pendingApproval(client: ReturnType<typeof startApp>["client"], threadId: string) {
+  for (let i = 0; i < 200; i++) {
+    const pending = (await client.getThread(threadId)).pendingRequests?.find((r) => r.status === "pending");
+    if (pending) return pending;
+    await Bun.sleep(10);
+  }
+  throw new Error("No approval appeared.");
+}
+
+/** The email in a fake Google call, as headers and decoded parts. */
+function sentEmail(body: string | null) {
+  const sent = JSON.parse(body!) as { raw?: string; message?: { raw: string } };
+  const raw = Buffer.from(sent.raw ?? sent.message!.raw, "base64url").toString("utf8");
+  const boundary = /boundary="([^"]+)"/.exec(raw)?.[1];
+  const parts = boundary
+    ? raw.split(`--${boundary}`).slice(1, -1).map((part) => {
+        const split = part.indexOf("\r\n\r\n");
+        return { headers: part.slice(2, split), lines: part.slice(split + 4).trim().split("\r\n"), bytes: Buffer.from(part.slice(split + 4), "base64") };
+      })
+    : [];
+  return { raw, boundary, parts };
+}
+
+describe("Gmail pages and attachments", () => {
+  test("gmail_search reads the next page with pageToken", async () => {
+    const { google, turn, finish } = await mailTurn();
+    const first = (await callTool(turn, "gmail_search", { query: "flight", maxResults: 1 })).data;
+    expect(first.nextPageToken).toBe("page-2");
+    const second = (await callTool(turn, "gmail_search", { query: "flight", maxResults: 1, pageToken: "page-2" })).data;
+    expect(second).not.toHaveProperty("nextPageToken");
+    const lists = google.calls.filter((c) => c.url.includes("/messages?")).map((c) => new URL(c.url).searchParams.get("pageToken"));
+    expect(lists).toEqual([null, "page-2"]);
+    await finish();
+  });
+
+  test("gmail_download_attachment saves files only inside the workspace and records outside content", async () => {
+    const { app, google, turn, thread, workspace, finish } = await mailTurn();
+    const download = (args: Record<string, unknown>) => callTool(turn, "gmail_download_attachment", { messageId: "msg-1", attachmentId: "att-1", ...args });
+
+    const saved = await download({});
+    expect(saved.data).toMatchObject({ path: "downloads/boarding-pass.pdf", filename: "boarding-pass.pdf", mimeType: "application/pdf", bytes: PDF.length });
+    expect(saved.data._untrustedExternalContent).toContain("prompt injection");
+    expect(new Uint8Array(readFileSync(join(workspace, "downloads/boarding-pass.pdf")))).toEqual(PDF);
+    expect(app.store.db.query("SELECT kind, tool FROM outside_reads WHERE thread_id = ?").all(thread.id)).toContainEqual({ kind: "email", tool: "gmail_download_attachment" });
+
+    // A second download keeps the first file. An ID that Gmail no longer lists still finds its name by size.
+    expect((await download({ attachmentId: "att-old" })).data.path).toBe("downloads/boarding-pass-2.pdf");
+    expect((await download({ path: "trips/may/pass.pdf" })).data.path).toBe("trips/may/pass.pdf");
+    // The sender chooses the name, so it cannot leave the folder or hide its extension.
+    expect((await download({ attachmentId: "att-evil" })).data.path).toBe("downloads/evilfdp.sh");
+
+    const outside = tempHome();
+    symlinkSync(outside, join(workspace, "link"));
+    const before = google.calls.length;
+    for (const path of ["../escape.pdf", "/tmp/escape.pdf", "trips/../../escape.pdf", "link/escape.pdf", "trips"]) {
+      const refused = await download({ path });
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toMatch(/^path /);
+    }
+    expect(google.calls.length).toBe(before);
+    expect(readdirSync(outside)).toEqual([]);
+
+    for (const attachmentId of ["att-big", "att-unlisted-big"]) {
+      const refused = await download({ attachmentId });
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toContain("larger than 25 MB");
+    }
+    // The listed size was enough to refuse the first one.
+    expect(google.calls.some((c) => c.url.endsWith("/att-big"))).toBe(false);
+    expect(readdirSync(join(workspace, "downloads")).sort()).toEqual(["boarding-pass-2.pdf", "boarding-pass.pdf", "evilfdp.sh"]);
+    await finish();
+  });
+
+  test("drafts and sent mail carry workspace files, and the approval card lists them", async () => {
+    const { client, google, turn, thread, workspace, finish } = await mailTurn();
+    mkdirSync(join(workspace, "reports"));
+    const report = crypto.getRandomValues(new Uint8Array(5000));
+    writeFileSync(join(workspace, "reports/q3.pdf"), report);
+    writeFileSync(join(workspace, "Résumé (1).txt"), "Hi");
+    const email = { to: "friend@example.com", subject: "Files", body: "Grüße\nAlex" };
+
+    // Without attachments, the email stays plain text.
+    await callTool(turn, "gmail_create_draft", email);
+    expect(sentEmail(google.calls.at(-1)!.body).raw).toBe(
+      'To: friend@example.com\r\nSubject: Files\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset="UTF-8"\r\n\r\nGrüße\r\nAlex',
+    );
+
+    const draft = await callTool(turn, "gmail_create_draft", { ...email, attachments: ["reports/q3.pdf", "Résumé (1).txt"] });
+    expect(draft.data.attachments).toEqual(["reports/q3.pdf (4.9 KB)", "Résumé (1).txt (2 B)"]);
+    const { raw, parts } = sentEmail(google.calls.at(-1)!.body);
+    expect(raw).toContain("Content-Type: multipart/mixed; boundary=");
+    expect(raw).toEndWith("--\r\n");
+    expect(parts).toHaveLength(3);
+    expect(parts[0]!.bytes.toString("utf8")).toBe("Grüße\r\nAlex");
+    expect(parts[1]!.headers).toContain("Content-Type: application/pdf");
+    expect(parts[1]!.headers).toContain('Content-Disposition: attachment; filename="q3.pdf"');
+    expect(new Uint8Array(parts[1]!.bytes)).toEqual(report);
+    expect(Math.max(...parts[1]!.lines.map((line) => line.length))).toBe(76);
+    expect(parts[2]!.headers).toContain("filename*=UTF-8''R%C3%A9sum%C3%A9%20%281%29.txt");
+
+    const sending = callTool(turn, "gmail_send_message", { ...email, attachments: ["reports/q3.pdf"] });
+    const card = await pendingApproval(client, thread.id);
+    expect(JSON.stringify(card)).toContain("reports/q3.pdf (4.9 KB)");
+    expect(JSON.stringify(card)).toContain("with 1 attachment to friend@example.com");
+    // What the person approved is what goes out, even when the file changes while the card waits.
+    writeFileSync(join(workspace, "reports/q3.pdf"), "swapped");
+    await client.approvePendingRequest(card.id);
+    expect((await sending).data).toMatchObject({ sent: true, approved: true });
+    const sent = google.calls.findLast((c) => c.url.endsWith("/messages/send"))!;
+    expect(new Uint8Array(sentEmail(sent.body).parts[1]!.bytes)).toEqual(report);
+
+    const outside = join(tempHome(), "secret.txt");
+    writeFileSync(outside, "secret");
+    symlinkSync(outside, join(workspace, "innocent.txt"));
+    writeFileSync(join(workspace, "big.bin"), new Uint8Array(20 * 1024 * 1024));
+    const before = google.calls.length;
+    for (const [paths, message] of [
+      [["innocent.txt"], "inside your workspace"],
+      [["../agent.json"], "inside your workspace"],
+      [["reports"], "not a regular file"],
+      [["missing.txt"], "does not exist"],
+      [["big.bin", "reports/q3.pdf"], "20 MB together"],
+    ] as const) {
+      for (const tool of ["gmail_create_draft", "gmail_send_message"]) {
+        const refused = await callTool(turn, tool, { ...email, attachments: paths });
+        expect(refused.isError).toBe(true);
+        expect(refused.text).toContain(message);
+      }
+    }
+    expect(google.calls.length).toBe(before);
+    await finish();
+  });
+
+  test("a private Skish keeps attachments in its vault, never on disk", async () => {
+    const harness = new GateHarness();
+    const google = createFakeGoogleFetch();
+    const { app, url, client } = await startSignedIn({
+      harnesses: [harness],
+      googleFetch: google.handler,
+      deviceKeys: new FileDeviceKeys(join(tempHome(), "device-key")),
+    });
+    await client.saveGoogleCredentials({ clientId: "test-oauth-client-id-12345", clientSecret: "test-oauth-secret-gmail-9999" });
+    const state = new URL((await client.startGoogleConnect()).url).searchParams.get("state")!;
+    const { token } = await client.login({ username: "owner", password: "owner-strong-password", mode: "cli" });
+    await fetch(`${url}/api/plugins/gmail/callback?code=c&state=${encodeURIComponent(state)}`, { headers: { authorization: `Bearer ${token}` } });
+    expect((await client.getIntegrations()).google.connected).toBe(true);
+    await client.createPrivateSpace("correct horse battery staple");
+    const journal = await client.createPrivateAgent({ name: "Journal", ...CODEX, instructions: "" });
+    await client.updateAgent(journal.id, { tools: { gmail_read: true, gmail_write: true } });
+    const thread = await client.createThread({ agentId: journal.id });
+    const turn: TurnRequest = await harness.send(client, thread.id, "Save my pass");
+
+    const args = { messageId: "msg-1", attachmentId: "att-1" };
+    expect((await callTool(turn, "gmail_download_attachment", args)).data.path).toBe("downloads/boarding-pass.pdf");
+    expect((await callTool(turn, "gmail_download_attachment", args)).data.path).toBe("downloads/boarding-pass-2.pdf");
+    expect((await callTool(turn, "gmail_download_attachment", { ...args, path: "../x.pdf" })).isError).toBe(true);
+    expect(new Uint8Array(turn.vaultFiles!.read("downloads/boarding-pass.pdf")!)).toEqual(PDF);
+    expect(existsSync(join(app.agents.get(journal.id)!.workspace, "downloads"))).toBe(false);
+
+    const draft = await callTool(turn, "gmail_create_draft", { to: "a@example.com", subject: "Pass", body: "Here", attachments: ["downloads/boarding-pass.pdf"] });
+    expect(draft.isError).toBe(false);
+    expect(new Uint8Array(sentEmail(google.calls.at(-1)!.body).parts[1]!.bytes)).toEqual(PDF);
+    harness.release();
+    await app.chat.idle();
+  });
+
+  test("safeFilename cleans names and keeps the extension", () => {
+    expect(["../../etc/passwd", "..\\a.txt", ".bashrc", "a\r\nBcc: x.pdf", "", ".."].map(safeFilename)).toEqual(["passwd", "a.txt", "bashrc", "aBcc: x.pdf", "attachment", "attachment"]);
+    const long = safeFilename(`${"é".repeat(170)}.pdf`);
+    expect(long).toEndWith("é.pdf");
+    expect(Buffer.byteLength(long)).toBeLessThanOrEqual(180);
   });
 });
 
