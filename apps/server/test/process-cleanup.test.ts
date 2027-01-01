@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgentShell } from "../src/agent-shell.ts";
+import { AgentShell, MAX_BACKGROUND_PROCESSES, stopBackgroundProcesses } from "../src/agent-shell.ts";
 import { RunScopes } from "../src/run-scope.ts";
 import { resolveScriptRunner } from "../src/script-runner.ts";
 
@@ -191,5 +191,93 @@ describe.if(CONFINED)("process cleanup with host access", () => {
     );
 
     expect(await stillWriting(join(workspace, "beat"))).toBe(false);
+  }, 20_000);
+});
+
+const counter = (file: string) => `i=0; while :; do i=$((i+1)); echo $i > ${file}; sleep 0.03; done`;
+const background = { signal: new AbortController().signal, initialMs: 50 };
+
+describe.if(CONFINED)("background processes", () => {
+  test("one outlives its turn and other commands, and a stop ends it with the process that it detached", async () => {
+    const { workspace, shell } = setup();
+    const first = shell();
+    const { id, status } = await first.startBackground(`${escapee("beat")}; ${counter("main-beat")}`, background);
+    expect(status).toBe("running");
+    await waitFor(join(workspace, "main-beat"));
+    first.close();
+
+    const second = shell();
+    await second.run("true", options());
+    expect(await stillWriting(join(workspace, "main-beat"))).toBe(true);
+    expect(await stillWriting(join(workspace, "beat"))).toBe(true);
+    expect(second.listBackground()).toMatchObject([{ id, status: "running" }]);
+
+    expect(await second.stopBackground(id)).toMatchObject({ status: "exited", exitCode: null, stopped: "You stopped it." });
+    expect(await stillWriting(join(workspace, "main-beat"))).toBe(false);
+    expect(await stillWriting(join(workspace, "beat"))).toBe(false);
+  }, 20_000);
+
+  test("at most four run at a time, also when they start together, and stopAll ends them all", async () => {
+    const { workspace, shell } = setup();
+    const agent = shell();
+    const started = await Promise.allSettled(
+      Array.from({ length: MAX_BACKGROUND_PROCESSES + 1 }, (_, n) => agent.startBackground(counter(`beat-${n}`), background)),
+    );
+    expect(started.filter((item) => item.status === "rejected")).toHaveLength(1);
+    await expect(shell().startBackground("true", background)).rejects.toThrow("already running");
+    for (let n = 0; n < MAX_BACKGROUND_PROCESSES; n++) await waitFor(join(workspace, `beat-${n}`));
+
+    await agent.stopBackground(agent.listBackground()[0]!.id);
+    await agent.startBackground(counter("beat-again"), background);
+    await waitFor(join(workspace, "beat-again"));
+    await agent.stopAll();
+    expect(agent.listBackground().filter((item) => item.status === "running")).toEqual([]);
+    for (const name of ["beat-1", "beat-2", "beat-3", "beat-again"]) expect(await stillWriting(join(workspace, name))).toBe(false);
+  }, 20_000);
+
+  test("the host's shutdown stops every agent's processes, and only its own", async () => {
+    const host = setup();
+    const other = setup();
+    await host.shell().startBackground(counter("beat"), background);
+    await other.shell().startBackground(counter("beat"), background);
+    await waitFor(join(host.workspace, "beat"));
+    await waitFor(join(other.workspace, "beat"));
+    await stopBackgroundProcesses(host.scopes);
+    expect(await stillWriting(join(host.workspace, "beat"))).toBe(false);
+    expect(await stillWriting(join(other.workspace, "beat"))).toBe(true);
+    await stopBackgroundProcesses(other.scopes);
+  }, 20_000);
+
+  test("one stops when its time is up, when its workspace goes away, and when the agent loses access that it had", async () => {
+    const { root, workspace, shell } = setup();
+    const agent = shell({ network: true });
+    const ended = async (id: string) => {
+      for (let i = 0; i < 300 && agent.backgroundOutput(id).status === "running"; i++) await Bun.sleep(20);
+      return agent.backgroundOutput(id).stopped;
+    };
+    const timed = await agent.startBackground("sleep 60", { ...background, lifetimeMs: 200 });
+    expect(await ended(timed.id)).toBe("Its time was up.");
+
+    const networked = await agent.startBackground("sleep 60", background);
+    shell({ network: true });
+    expect(agent.backgroundOutput(networked.id).status).toBe("running");
+    shell({ network: false });
+    expect(await ended(networked.id)).toBe("This agent's access changed.");
+
+    const homeless = await agent.startBackground("sleep 60", background);
+    renameSync(workspace, join(root, "moved"));
+    expect(await ended(homeless.id)).toBe("Its workspace is gone.");
+  }, 20_000);
+
+  test("a turn that stops while a process starts stops the process too", async () => {
+    const { workspace, shell } = setup();
+    const stop = new AbortController();
+    const agent = shell();
+    const starting = agent.startBackground(counter("beat"), { signal: stop.signal, initialMs: 10_000 });
+    await waitFor(join(workspace, "beat"));
+    stop.abort();
+    await expect(starting).rejects.toThrow();
+    expect(await stillWriting(join(workspace, "beat"))).toBe(false);
+    expect(agent.listBackground()).toMatchObject([{ status: "exited", stopped: "The turn stopped." }]);
   }, 20_000);
 });

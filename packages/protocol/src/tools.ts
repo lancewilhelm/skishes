@@ -266,7 +266,7 @@ export const ALL_BUILT_IN_TOOLS: BuiltInTools = { web: true, shell: true, files:
 /** The tool names that the model sees for each built-in tool. */
 export const BUILT_IN_TOOL_NAMES: Record<BuiltInToolId, readonly string[]> = {
   web: ["web_search", "web_fetch"],
-  shell: ["terminal"],
+  shell: ["terminal", "background_process"],
   files: ["read_file", "write_file", "patch", "search_files"],
 };
 

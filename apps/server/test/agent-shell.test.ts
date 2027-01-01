@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { ALL_BUILT_IN_TOOLS } from "@skishes/protocol";
-import { AgentShell } from "../src/agent-shell.ts";
+import { AgentShell, MAX_BACKGROUND_OUTPUT_BYTES } from "../src/agent-shell.ts";
 import { resolvePath, runTool, type ToolContext } from "../src/harness/chatgpt/tools.ts";
 import { prepareStdioServer, validateStdioServer } from "../src/mcp/stdio.ts";
 import { hostLimits } from "../src/host-places.ts";
@@ -426,5 +426,60 @@ describe("where commands find programs", () => {
     const refused = await shell.run("private-tool", options);
     expect(refused.exitCode).not.toBe(0);
     expect(refused.output).not.toContain("ran private-tool");
+  });
+});
+
+describe("the background_process tool", () => {
+  function setup(runner = TEST_SCRIPT_RUNNER) {
+    const { workspace, home } = makeFolders();
+    const shell = new AgentShell(runner, { workspace, home, writable: [], network: false });
+    defer(async () => {
+      await shell.stopAll();
+      shell.close();
+    });
+    const context: ToolContext = {
+      shell, builtInTools: ALL_BUILT_IN_TOOLS, roots: [workspace, home], home, signal: new AbortController().signal,
+    };
+    return { shell, call: (args: Record<string, unknown>) => runTool("background_process", args, context) };
+  }
+
+  test.if(CONFINED)("starts a process, reads its output as it grows, lists it, and stops it", async () => {
+    const { shell, call } = setup();
+    const started = await call({ action: "start", command: "echo ready; i=0; while :; do i=$((i+1)); echo tick $i; sleep 0.1; done" });
+    expect(started.failed).toBe(false);
+    expect(started.output).toContain("ready");
+    const { id } = shell.listBackground()[0]!;
+    expect(started.output).toContain(`${id}: running`);
+    for (let n = 0; n < 200 && !shell.backgroundOutput(id).output.includes("tick 15"); n++) await Bun.sleep(20);
+    expect((await call({ action: "output", id })).output).toContain("tick 15");
+    expect((await call({ action: "list" })).output).toContain("echo ready");
+    expect((await call({ action: "stop", id })).output).toContain("You stopped it.");
+    expect((await call({ action: "output", id })).output).toContain("exited");
+  }, 20_000);
+
+  test.if(CONFINED)("reports a command that ends at once, with its exit code", async () => {
+    const { call } = setup();
+    expect(await call({ action: "start", command: "echo oops >&2; exit 3" })).toMatchObject({
+      failed: true, output: expect.stringMatching(/^oops\n\nbg-[0-9a-f]{8}: exited after \d+ s with exit code 3\.$/),
+    });
+  });
+
+  test.if(CONFINED)("keeps only the newest output, without half a character at the cut", async () => {
+    const { shell } = setup();
+    const { id } = await shell.startBackground("i=0; while [ $i -lt 9000 ]; do i=$((i+1)); echo 'ééééééé'; done; echo last", { signal: new AbortController().signal, initialMs: 10_000 });
+    const { output, status } = shell.backgroundOutput(id);
+    expect(status).toBe("exited");
+    expect(output).toStartWith("… (");
+    expect(output).toEndWith("last\n");
+    expect(output).not.toContain("\ufffd");
+    expect(Buffer.byteLength(output)).toBeLessThan(MAX_BACKGROUND_OUTPUT_BYTES + 100);
+  }, 20_000);
+
+  test("refuses without a sandbox, as terminal does, and takes none of the agent's places", async () => {
+    const { shell, call } = setup({ kind: "refused", reason: "No sandbox here." });
+    expect(await call({ action: "start", command: "true" })).toEqual({ output: "Error: No sandbox here.", detail: "No sandbox here.", failed: true });
+    expect(shell.listBackground()).toEqual([]);
+    expect(await call({ action: "stop", id: "bg-none" })).toMatchObject({ failed: true });
+    expect(await call({ action: "pause" })).toMatchObject({ failed: true });
   });
 });

@@ -1,4 +1,4 @@
-// The records that a personal app keeps, shared by the host, the web app, and the CLI.
+// The records that a personal app keeps and what its page may reach, shared by the host, the web app, and the CLI.
 
 /** A collection name for app records: lowercase letters, digits, `_`, and `-`, up to 40 characters. */
 export const APP_RECORD_COLLECTION = /^[a-z0-9][a-z0-9_-]{0,39}$/;
@@ -35,4 +35,35 @@ export interface AppRecordCollection {
 /** A write that replaces the whole record. */
 export interface PutAppRecordRequest {
   data: Record<string, unknown>;
+}
+
+/** The most origins that one app's page may reach. */
+export const MAX_APP_ORIGINS = 10;
+
+/**
+ * What the person lets an app's page reach beyond its own records. Both lists are empty until the
+ * person fills them. An agent cannot change them.
+ */
+export interface AppPermissions {
+  /** Origins that the page may fetch from and load images from, such as `https://api.example.com`. */
+  allowedOrigins?: string[];
+  /** Aliases of the agent's MCP tools that the page may call with `window.skishes.callMcp`. */
+  allowedMcpTools?: string[];
+}
+
+/** One MCP call from an app's page. */
+export interface AppMcpCallRequest {
+  /** The bridge token of the page's current load. */
+  token: string;
+  alias: string;
+  args: Record<string, unknown>;
+}
+
+/** An MCP server's answer to an app's page. */
+export interface AppMcpCallResult {
+  /** Whether the tool itself reported an error. */
+  isError: boolean;
+  data: Record<string, unknown>;
+  /** How many images or files the answer also had, which the page does not get. */
+  omittedFiles?: number;
 }

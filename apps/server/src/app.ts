@@ -13,6 +13,7 @@ import { SkillLibrary } from "./skills.ts";
 import { AuthService } from "./auth.ts";
 import { SharedHostPlaces } from "./host-places.ts";
 import { effectiveAccess, migrateFullAccess, readCommandAccess } from "./command-access.ts";
+import { stopBackgroundProcesses } from "./agent-shell.ts";
 import { RunScopes } from "./run-scope.ts";
 import type { AccessSubject } from "./skishes-tools.ts";
 import { EventBus } from "./bus.ts";
@@ -693,6 +694,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
       await speech.stop();
       await searchStopped;
       await Promise.all(list.map((harness) => harness.close()));
+      await stopBackgroundProcesses(runScopes);
       // Every command and script swept its own processes when it stopped. This catches any
       // that slipped through, while this host still holds the folder.
       runScopes.sweepHost();

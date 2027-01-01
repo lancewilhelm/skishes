@@ -90,7 +90,7 @@ import type {
   WorkspaceListing,
   WorkspaceSearchResult,
 } from "./types.ts";
-import type { AppRecord, AppRecordCollection, PutAppRecordRequest } from "./app-records.ts";
+import type { AppMcpCallRequest, AppMcpCallResult, AppPermissions, AppRecord, AppRecordCollection, PutAppRecordRequest } from "./app-records.ts";
 import type {
   ApplyUpdateRequest,
   PruneBackupsRequest,
@@ -803,6 +803,21 @@ export class SkishesClient {
 
   deleteAppRecord(agentId: string, slug: string, collection: string, id: string): Promise<void> {
     return this.request("DELETE", recordPath(agentId, slug, collection, id));
+  }
+
+  /** What the person lets an app's page reach. */
+  getAppPermissions(agentId: string, slug: string): Promise<Required<AppPermissions>> {
+    return this.request("GET", `${appPath(agentId, slug)}/permissions`);
+  }
+
+  /** Replaces what an app's page may reach. A list that is left out becomes empty. */
+  setAppPermissions(agentId: string, slug: string, input: AppPermissions): Promise<Required<AppPermissions>> {
+    return this.request("PUT", `${appPath(agentId, slug)}/permissions`, input);
+  }
+
+  /** Runs an MCP tool for an app's page, when the person allowed it for that page. */
+  callAppMcp(agentId: string, slug: string, input: AppMcpCallRequest): Promise<AppMcpCallResult> {
+    return this.request("POST", `${appPath(agentId, slug)}/mcp`, input);
   }
 
   /** The address of an app's sandboxed page: the current file, or one saved version. */

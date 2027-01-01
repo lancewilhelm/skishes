@@ -1,6 +1,7 @@
 // Types shared by the Skishes host, the web app, and the CLI.
 // Keep this file free of Bun, Node, and DOM-specific imports.
 
+import type { AppPermissions } from "./app-records.ts";
 import type { AgentAvatar } from "./avatar.ts";
 import type { PasscodeStrength } from "./passcode.ts";
 import type { Palette } from "./palette.ts";
@@ -359,6 +360,8 @@ export interface AppSummary {
   version: number;
   /** When the latest version was saved. */
   updatedAt: number;
+  /** What the person lets the page reach. Missing when that is nothing. */
+  permissions?: AppPermissions;
 }
 
 export interface RenameAppRequest {
