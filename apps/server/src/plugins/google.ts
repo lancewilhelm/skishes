@@ -39,7 +39,12 @@ interface GoogleEndpoints {
   token: string;
   /** The REST base URL of each service's API. */
   apis: Record<GoogleServiceId, string>;
+  /** Gmail's base URL for uploads, which takes an email of up to 35 MB. The REST one refuses large requests. */
+  gmailUpload: string;
 }
+
+/** The most that Skishes reads of one answer. An attachment of 25 MB takes about 34 MB as base64 in JSON. */
+const MAX_RESPONSE_BYTES = 40 * 1024 * 1024;
 
 /**
  * Google's endpoints, or a fake Google's when `base` is set (SKISHES_GOOGLE_API_BASE). The fake serves
@@ -52,6 +57,7 @@ export function googleEndpoints(base?: string | null): GoogleEndpoints {
       auth: `${root}/o/oauth2/v2/auth`,
       token: `${root}/token`,
       apis: { gmail: `${root}/gmail/v1/users/me`, calendar: `${root}/calendar/v3` },
+      gmailUpload: `${root}/upload/gmail/v1/users/me`,
     };
   }
   return {
@@ -61,6 +67,7 @@ export function googleEndpoints(base?: string | null): GoogleEndpoints {
       gmail: "https://gmail.googleapis.com/gmail/v1/users/me",
       calendar: "https://www.googleapis.com/calendar/v3",
     },
+    gmailUpload: "https://gmail.googleapis.com/upload/gmail/v1/users/me",
   };
 }
 
@@ -390,11 +397,29 @@ export class GoogleAccount {
    * Calls one of a service's REST endpoints with the person's access token and returns the JSON
    * body. Fails without calling Google when the person has not granted that service.
    */
-  async fetchJson<T = Record<string, unknown>>(
+  fetchJson<T = Record<string, unknown>>(
     service: GoogleServiceId,
     path: string,
     init: RequestInit = {},
     personId = DEFAULT_PERSON_ID,
+  ): Promise<T> {
+    return this.requestJson<T>(service, `${this.endpoints.apis[service]}${path}`, init, personId);
+  }
+
+  /** Like `fetchJson`, for Gmail's upload endpoint. The caller sets the content type of the body. */
+  fetchGmailUploadJson<T = Record<string, unknown>>(
+    path: string,
+    init: RequestInit,
+    personId = DEFAULT_PERSON_ID,
+  ): Promise<T> {
+    return this.requestJson<T>("gmail", `${this.endpoints.gmailUpload}${path}`, init, personId);
+  }
+
+  private async requestJson<T>(
+    service: GoogleServiceId,
+    url: string,
+    init: RequestInit,
+    personId: string,
   ): Promise<T> {
     const name = serviceName(service);
     if (!this.hasService(service, personId)) {
@@ -406,7 +431,7 @@ export class GoogleAccount {
       );
     }
     const token = await this.getValidAccessToken(personId);
-    const res = await this.fetchImpl(`${this.endpoints.apis[service]}${path}`, {
+    const res = await this.fetchImpl(url, {
       ...init,
       headers: {
         authorization: `Bearer ${token}`,
@@ -415,7 +440,7 @@ export class GoogleAccount {
       },
     });
     if (res.status === 204) return {} as T;
-    const text = await res.text();
+    const text = await readBoundedText(res, name);
     let parsed: Record<string, unknown> = {};
     if (text) {
       try {
@@ -574,6 +599,29 @@ export class GoogleAccount {
       if (item.createdAt < cutoff) this.pendingStates.delete(key);
     }
   }
+}
+
+/** Reads an answer as text, and stops as soon as it is larger than `MAX_RESPONSE_BYTES`. */
+async function readBoundedText(res: Response, name: string): Promise<string> {
+  const tooLarge = () =>
+    new ChatError(413, `${name} sent an answer larger than ${MAX_RESPONSE_BYTES / 1024 / 1024} MB, so Skishes stopped reading it.`);
+  const reader = res.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    if (Number(res.headers.get("content-length") ?? 0) > MAX_RESPONSE_BYTES) throw tooLarge();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_RESPONSE_BYTES) throw tooLarge();
+      chunks.push(value);
+    }
+  } finally {
+    void reader.cancel().catch(() => {});
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
 }
 
 /** Google's error text from a token response, or `fallback`. */

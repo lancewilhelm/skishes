@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
-// A small fake Google for verification: OAuth consent and tokens, the Gmail profile, and Google
-// Calendar's calendar list and events. A Skishes host started with SKISHES_GOOGLE_API_BASE set to this
+// A small fake Google for verification: OAuth consent and tokens, a small Gmail inbox that accepts
+// sent mail and drafts, and Google Calendar's calendar list and events. A Skishes host started with SKISHES_GOOGLE_API_BASE set to this
 // server's URL sends every Google call here instead of to Google.
 //
 //   bun fake-google.ts [--port N] [--email address]
@@ -101,6 +101,34 @@ function gmailApi(path: string): Response {
   return mail ? Response.json(gmailMessage(mail)) : notFound();
 }
 
+/** Accepts a sent email or a draft, as JSON or as a multipart upload, and keeps nothing. */
+async function gmailWrite(req: Request, url: URL, path: string, upload: boolean): Promise<Response> {
+  let resource: { threadId?: string; raw?: string; message?: { threadId?: string; raw?: string } };
+  let hasEmail = false;
+  try {
+    if (upload) {
+      const boundary = /^multipart\/related; boundary="?([^";]+)"?$/.exec(req.headers.get("content-type") ?? "")?.[1];
+      const parts = boundary ? (await req.text()).split(`--${boundary}`) : [];
+      if (url.searchParams.get("uploadType") !== "multipart" || parts.length !== 4) return badRequest();
+      resource = JSON.parse(parts[1]!.slice(parts[1]!.indexOf("\r\n\r\n")));
+      hasEmail = /^\r\nContent-Type: message\/rfc822\r\n\r\n\S/i.test(parts[2]!);
+    } else {
+      resource = await req.json();
+      hasEmail = Boolean(path === "/drafts" ? resource.message?.raw : resource.raw);
+    }
+  } catch {
+    return badRequest();
+  }
+  if (!hasEmail) return badRequest();
+  const id = `msg-${++counter}`;
+  const message = { id, threadId: (path === "/drafts" ? resource.message?.threadId : resource.threadId) ?? `thread-${id}` };
+  return Response.json(path === "/drafts" ? { id: `draft-${counter}`, message } : message);
+}
+
+function badRequest(): Response {
+  return Response.json({ error: { code: 400, message: "Bad Request" } }, { status: 400 });
+}
+
 function notFound(): Response {
   return Response.json({ error: { code: 404, message: "Not Found" } }, { status: 404 });
 }
@@ -111,6 +139,8 @@ async function handleApi(req: Request, url: URL): Promise<Response> {
   }
   const path = url.pathname;
   if (path.startsWith("/gmail/v1/users/me/") && req.method === "GET") return gmailApi(path.slice("/gmail/v1/users/me".length));
+  const write = /^(\/upload)?\/gmail\/v1\/users\/me(\/drafts|\/messages\/send)$/.exec(path);
+  if (write && req.method === "POST") return gmailWrite(req, url, write[2]!, write[1] !== undefined);
   if (path.startsWith("/calendar/v3")) return calendarApi(req, url, path.slice("/calendar/v3".length), email, events, () => ++counter);
   return notFound();
 }

@@ -16,16 +16,22 @@ interface FakeGoogleCall {
   url: string;
   method: string;
   body: string | null;
+  contentType: string | null;
+  authorization: string | null;
 }
+
+const UPLOAD = "https://gmail.googleapis.com/upload/gmail/v1/users/me";
 
 function createFakeGoogleFetch() {
   const calls: FakeGoogleCall[] = [];
+  const hugeStream = { chunks: 0, cancelled: false };
   let tokenCounter = 0;
 
   const handler = async (input: string, init?: RequestInit): Promise<Response> => {
     const method = (init?.method ?? "GET").toUpperCase();
-    const body = typeof init?.body === "string" ? init.body : null;
-    calls.push({ url: input, method, body });
+    const body = typeof init?.body === "string" ? init.body : init?.body instanceof Uint8Array ? Buffer.from(init.body).toString("utf8") : null;
+    const headers = new Headers(init?.headers);
+    calls.push({ url: input, method, body, contentType: headers.get("content-type"), authorization: headers.get("authorization") });
 
     if (input === "https://oauth2.googleapis.com/token") {
       tokenCounter++;
@@ -117,14 +123,34 @@ function createFakeGoogleFetch() {
     // Gmail did not list this one's size, so only the answer shows that it is too large.
     if (attachment === "att-unlisted-big") return Response.json({ data: "A".repeat(36 * 1024 * 1024) });
 
-    if (input === "https://gmail.googleapis.com/gmail/v1/users/me/drafts" && method === "POST") {
+    if (attachment === "att-huge-length") {
+      return new Response("{}", { headers: { "content-length": String(41 * 1024 * 1024) } });
+    }
+    if (attachment === "att-huge-stream") {
+      const chunk = new Uint8Array(1024 * 1024).fill(0x20);
+      return new Response(
+        new ReadableStream({
+          pull(controller) {
+            hugeStream.chunks++;
+            // Far more than the limit, so a reader without one fails the test and still ends.
+            if (hugeStream.chunks > 100) controller.close();
+            else controller.enqueue(chunk);
+          },
+          cancel() {
+            hugeStream.cancelled = true;
+          },
+        }),
+      );
+    }
+
+    if ([`${UPLOAD}/drafts?uploadType=multipart`, "https://gmail.googleapis.com/gmail/v1/users/me/drafts"].includes(input) && method === "POST") {
       return Response.json({
         id: "draft-1",
         message: { id: "msg-draft-1", threadId: "thr-1" },
       });
     }
 
-    if (input === "https://gmail.googleapis.com/gmail/v1/users/me/messages/send" && method === "POST") {
+    if ([`${UPLOAD}/messages/send?uploadType=multipart`, "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"].includes(input) && method === "POST") {
       return Response.json({ id: "msg-sent-1", threadId: "thr-1" });
     }
 
@@ -135,7 +161,7 @@ function createFakeGoogleFetch() {
     return Response.json({ error: { message: `Unhandled fake Google URL: ${method} ${input}` } }, { status: 404 });
   };
 
-  return { calls, handler };
+  return { calls, handler, hugeStream };
 }
 
 function startApp(googleFetch: (input: string, init?: RequestInit) => Promise<Response>) {
@@ -546,10 +572,31 @@ async function pendingApproval(client: ReturnType<typeof startApp>["client"], th
   throw new Error("No approval appeared.");
 }
 
+/** The JSON and the email of a multipart upload. */
+function uploadParts(call: FakeGoogleCall) {
+  const boundary = /^multipart\/related; boundary="([^"]+)"$/.exec(call.contentType ?? "")![1]!;
+  const parts = call.body!.split(`--${boundary}`);
+  expect(parts).toHaveLength(4);
+  expect([parts[0], parts[3]]).toEqual(["", "--\r\n"]);
+  const [json, mail] = ["application/json; charset=UTF-8", "message/rfc822"].map((type, i) => {
+    const start = `\r\nContent-Type: ${type}\r\n\r\n`;
+    expect(parts[i + 1]).toStartWith(start);
+    expect(parts[i + 1]).toEndWith("\r\n");
+    return parts[i + 1]!.slice(start.length, -2);
+  });
+  return { metadata: JSON.parse(json!), raw: mail! };
+}
+
 /** The email in a fake Google call, as headers and decoded parts. */
-function sentEmail(body: string | null) {
-  const sent = JSON.parse(body!) as { raw?: string; message?: { raw: string } };
-  const raw = Buffer.from(sent.raw ?? sent.message!.raw, "base64url").toString("utf8");
+function sentEmail(call: FakeGoogleCall) {
+  let raw: string;
+  if (call.url.startsWith(UPLOAD)) {
+    raw = uploadParts(call).raw;
+  } else {
+    expect(call.contentType).toBe("application/json");
+    const sent = JSON.parse(call.body!) as { raw?: string; message?: { raw: string } };
+    raw = Buffer.from(sent.raw ?? sent.message!.raw, "base64url").toString("utf8");
+  }
   const boundary = /boundary="([^"]+)"/.exec(raw)?.[1];
   const parts = boundary
     ? raw.split(`--${boundary}`).slice(1, -1).map((part) => {
@@ -620,13 +667,15 @@ describe("Gmail pages and attachments", () => {
 
     // Without attachments, the email stays plain text.
     await callTool(turn, "gmail_create_draft", email);
-    expect(sentEmail(google.calls.at(-1)!.body).raw).toBe(
+    expect(google.calls.at(-1)!.url).toBe("https://gmail.googleapis.com/gmail/v1/users/me/drafts");
+    expect(sentEmail(google.calls.at(-1)!).raw).toBe(
       'To: friend@example.com\r\nSubject: Files\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset="UTF-8"\r\n\r\nGrüße\r\nAlex',
     );
 
     const draft = await callTool(turn, "gmail_create_draft", { ...email, attachments: ["reports/q3.pdf", "Résumé (1).txt"] });
     expect(draft.data.attachments).toEqual(["reports/q3.pdf (4.9 KB)", "Résumé (1).txt (2 B)"]);
-    const { raw, parts } = sentEmail(google.calls.at(-1)!.body);
+    expect(google.calls.at(-1)!.url).toBe(`${UPLOAD}/drafts?uploadType=multipart`);
+    const { raw, parts } = sentEmail(google.calls.at(-1)!);
     expect(raw).toContain("Content-Type: multipart/mixed; boundary=");
     expect(raw).toEndWith("--\r\n");
     expect(parts).toHaveLength(3);
@@ -645,8 +694,8 @@ describe("Gmail pages and attachments", () => {
     writeFileSync(join(workspace, "reports/q3.pdf"), "swapped");
     await client.approvePendingRequest(card.id);
     expect((await sending).data).toMatchObject({ sent: true, approved: true });
-    const sent = google.calls.findLast((c) => c.url.endsWith("/messages/send"))!;
-    expect(new Uint8Array(sentEmail(sent.body).parts[1]!.bytes)).toEqual(report);
+    const sent = google.calls.findLast((c) => c.url === `${UPLOAD}/messages/send?uploadType=multipart`)!;
+    expect(new Uint8Array(sentEmail(sent).parts[1]!.bytes)).toEqual(report);
 
     const outside = join(tempHome(), "secret.txt");
     writeFileSync(outside, "secret");
@@ -667,6 +716,42 @@ describe("Gmail pages and attachments", () => {
       }
     }
     expect(google.calls.length).toBe(before);
+    await finish();
+  });
+
+  test("a reply with attachments is uploaded into its thread", async () => {
+    const { client, google, turn, thread, workspace, finish } = await mailTurn();
+    writeFileSync(join(workspace, "pass.pdf"), PDF);
+    const reply = { to: "friend@example.com", subject: "Re: Your flight", body: "Attached", replyToMessageId: "msg-1", attachments: ["pass.pdf"] };
+
+    expect((await callTool(turn, "gmail_create_draft", reply)).data).toMatchObject({ draftId: "draft-1", threadId: "thr-1" });
+    const draft = google.calls.at(-1)!;
+    expect(draft).toMatchObject({ url: `${UPLOAD}/drafts?uploadType=multipart`, method: "POST" });
+    expect(draft.authorization).toStartWith("Bearer access-");
+    expect(uploadParts(draft).metadata).toEqual({ message: { threadId: "thr-1" } });
+
+    const sending = callTool(turn, "gmail_send_message", reply);
+    await client.approvePendingRequest((await pendingApproval(client, thread.id)).id);
+    expect((await sending).data).toMatchObject({ sent: true, messageId: "msg-sent-1" });
+    const sent = google.calls.at(-1)!;
+    expect(sent).toMatchObject({ url: `${UPLOAD}/messages/send?uploadType=multipart`, method: "POST" });
+    const { metadata, raw } = uploadParts(sent);
+    expect(metadata).toEqual({ threadId: "thr-1" });
+    expect(raw).toStartWith("To: friend@example.com\r\n");
+    expect(raw).toContain("In-Reply-To: <flight-1@air.example>\r\n");
+    expect(new Uint8Array(sentEmail(sent).parts[1]!.bytes)).toEqual(PDF);
+    await finish();
+  });
+
+  test("an answer above 40 MB is refused before it fills the memory", async () => {
+    const { google, turn, finish } = await mailTurn();
+    for (const attachmentId of ["att-huge-length", "att-huge-stream"]) {
+      const refused = await callTool(turn, "gmail_download_attachment", { messageId: "msg-1", attachmentId });
+      expect(refused.isError).toBe(true);
+      expect(refused.text).toContain("larger than 40 MB");
+    }
+    expect(google.hugeStream.cancelled).toBe(true);
+    expect(google.hugeStream.chunks).toBeLessThan(45);
     await finish();
   });
 
@@ -698,7 +783,7 @@ describe("Gmail pages and attachments", () => {
 
     const draft = await callTool(turn, "gmail_create_draft", { to: "a@example.com", subject: "Pass", body: "Here", attachments: ["downloads/boarding-pass.pdf"] });
     expect(draft.isError).toBe(false);
-    expect(new Uint8Array(sentEmail(google.calls.at(-1)!.body).parts[1]!.bytes)).toEqual(PDF);
+    expect(new Uint8Array(sentEmail(google.calls.at(-1)!).parts[1]!.bytes)).toEqual(PDF);
     harness.release();
     await app.chat.idle();
   });
