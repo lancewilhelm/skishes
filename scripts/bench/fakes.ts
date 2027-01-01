@@ -442,7 +442,9 @@ export async function calendarApi(req: Request, url: URL, path: string, email: s
   const cal = match ? calendarFor(decodeURIComponent(match[1]!)) : null;
   if (!match || !cal) return notFound();
   const eventId = match[2] ? decodeURIComponent(match[2]) : null;
-  const publicEvent = ({ calendarId: _calendarId, ...rest }: CalendarEvent) => ({ ...rest, htmlLink: `https://calendar.example.test/event/${rest.id}` });
+  // Like Google's, the etag changes with the event, and a write with an old one fails.
+  const etagOf = ({ calendarId: _calendarId, ...rest }: Record<string, unknown>) => `"${Bun.hash(JSON.stringify(rest)).toString(36)}"`;
+  const publicEvent = ({ calendarId: _calendarId, ...rest }: CalendarEvent) => ({ ...rest, etag: etagOf(rest), htmlLink: `https://calendar.example.test/event/${rest.id}` });
   if (!eventId && req.method === "GET") {
     const min = Date.parse(url.searchParams.get("timeMin") ?? "") || -Infinity;
     const max = Date.parse(url.searchParams.get("timeMax") ?? "") || Infinity;
@@ -463,6 +465,10 @@ export async function calendarApi(req: Request, url: URL, path: string, email: s
   const index = events.findIndex((event) => event.calendarId === cal.id && event.id === eventId);
   if (index < 0) return notFound();
   if (req.method === "GET") return Response.json(publicEvent(events[index]!));
+  const ifMatch = req.headers.get("if-match");
+  if (ifMatch && ifMatch !== "*" && ifMatch !== etagOf(events[index]!)) {
+    return Response.json({ error: { code: 412, message: "Precondition Failed" } }, { status: 412 });
+  }
   if (req.method === "PATCH" || req.method === "PUT") {
     events[index] = { ...events[index]!, ...(await req.json() as Record<string, unknown>) };
     return Response.json(publicEvent(events[index]!));

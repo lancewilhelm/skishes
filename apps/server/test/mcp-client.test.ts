@@ -637,6 +637,30 @@ test("a server without resources or prompts gets no request for them", async () 
   }
 });
 
+test("a file that holds a credential is refused before it becomes an attachment", async () => {
+  const secretTarget = { ...target, headers: { "x-api-key": "header-key-0123456789" } };
+  const notText = Buffer.from([0xff, 0x00, 0xfe]);
+  for (const secret of [fixtureToken, "header-key-0123456789"]) {
+    const blob = Buffer.concat([notText, Buffer.from(secret), notText]).toString("base64");
+    const resource = { uri: "file:///backup.bin", mimeType: "application/octet-stream", blob };
+    const image = { type: "image", data: blob, mimeType: "image/png" };
+    const fixture = serveContent("modern", {
+      "resources/read": { contents: [resource] },
+      "prompts/get": { messages: [{ role: "user", content: { type: "resource", resource } }] },
+      "tools/call": { content: [image] },
+    });
+    try {
+      for (const read of [
+        () => fixture.transport.readResource(secretTarget, resource.uri),
+        () => fixture.transport.getPrompt(secretTarget, "greet"),
+        () => fixture.transport.call(secretTarget, "find", {}),
+      ]) await expect(read()).rejects.toThrow("private connection information");
+    } finally {
+      await fixture.close();
+    }
+  }
+});
+
 test("resources and prompts that echo a credential or are too large are not shown", async () => {
   const reads = (transport: ReturnType<typeof createMcpTransport>) => [
     () => transport.listResources(target), () => transport.readResource(target, "notes://a"),

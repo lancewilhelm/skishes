@@ -1025,7 +1025,7 @@ test("an agent reads resources and prompts only on a connection where it has a g
   for (const name of names) expect(toolNames(turn)).not.toContain(name);
   await refused(alice.id);
 
-  await client.setMcpGrants("default", alice.id, [alice.tools[0]!.name]);
+  await client.setMcpGrants("default", alice.id, [alice.tools[0]!.name], [alice.tools[0]!.name]);
   const offered = turn.skishesTools!.list().filter(({ name }) => names.includes(name));
   expect(offered.map(({ name }) => name)).toEqual(names);
   expect(JSON.stringify(offered)).toContain(alice.id);
@@ -1051,6 +1051,62 @@ test("an agent reads resources and prompts only on a connection where it has a g
   fixture.reviseTool();
   await client.refreshMcpConnection(alice.id);
   await refused(alice.id);
+  harness.release();
+  await app.chat.idle();
+});
+
+test("a resource or prompt read asks first until the person always allows a tool on that connection", async () => {
+  const fixture = serveMcpAccountFixture(undefined, { content: true });
+  defer(() => fixture.close());
+  const harness = new GateHarness();
+  const { app, client } = start({ harnesses: [harness], mcpTransport: fixture.transport });
+  await client.setMcpHostEnabled(true);
+  await client.setMcpPersonEnabled("default", true);
+  const { id: connectionId, tools } = await connected(client, { ...setup, name: "Alice", token: MCP_FIXTURE_ALICE_TOKEN });
+  const tool = tools[0]!.name;
+  await client.setMcpGrants("default", connectionId, [tool]);
+  const thread = await client.createThread({ agentId: "default" });
+  const turn = await harness.send(client, thread.id, "What is in my notes?");
+  const sent = () => fixture.requests.filter(({ method }) => method === "resources/read" || method === "prompts/get").length;
+  const readResource = () => callTool(turn, "mcp_read_resource", { connectionId, uri: "notes://today" });
+  const getPrompt = () => callTool(turn, "mcp_get_prompt", { connectionId, name: "greet", arguments: { who: "Sam" } });
+
+  // A list sends nothing that the agent wrote.
+  expect(await callTool(turn, "mcp_list_resources", { connectionId })).toMatchObject({ isError: false });
+  for (const [read, toolName, row] of [
+    [readResource, "mcp_read_resource", { label: "Resource", value: "notes://today" }],
+    [getPrompt, "mcp_get_prompt", { label: "Arguments", value: '{"who":"Sam"}' }],
+  ] as const) {
+    const before = sent();
+    const rejected = read();
+    const card = await pending(client, thread.id) as ApprovalPendingRequest;
+    expect(card).toMatchObject({ kind: "approval", toolName, summary: expect.stringContaining(MCP_FIXTURE_ENDPOINT) });
+    expect(card.details).toContainEqual(row);
+    expect(sent()).toBe(before);
+    await client.rejectPendingRequest(card.id);
+    expect(await rejected).toMatchObject({ isError: true, text: expect.stringContaining("did not approve") });
+    expect(sent()).toBe(before);
+
+    const approved = read();
+    await client.approvePendingRequest((await pending(client, thread.id)).id);
+    expect(await approved).toMatchObject({ isError: false });
+    expect(sent()).toBe(before + 1);
+  }
+
+  // Taking the grant away while the card is open stops the read.
+  const revoked = readResource();
+  const open = await pending(client, thread.id);
+  await client.setMcpGrants("default", connectionId, []);
+  await client.approvePendingRequest(open.id);
+  expect(await revoked).toMatchObject({ isError: true, text: expect.stringContaining("unavailable") });
+  expect(sent()).toBe(2);
+
+  // The conversation has read outside content by now, and a trusted connection still needs no card.
+  await client.setMcpGrants("default", connectionId, [tool], [tool]);
+  expect(app.store.outsideReadKinds(thread.id)).toEqual(["mcp"]);
+  expect(await readResource()).toMatchObject({ isError: false });
+  expect(await getPrompt()).toMatchObject({ isError: false });
+  expect((await client.getThread(thread.id)).pendingRequests ?? []).toHaveLength(5);
   harness.release();
   await app.chat.idle();
 });

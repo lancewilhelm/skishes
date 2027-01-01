@@ -48,7 +48,13 @@ export interface CalendarEvent {
   description?: string;
   descriptionTruncated?: boolean;
   attendees: CalendarAttendee[];
+  /** Google left guests out of `attendees`, so the list does not show everyone. */
+  attendeesOmitted?: boolean;
   organizer: string | null;
+  /** Whether this calendar organizes the event. Missing when Google named no organizer. */
+  organizerSelf?: boolean;
+  /** Google's revision of the event, which changes with every edit. */
+  etag?: string;
   htmlLink?: string;
   recurringEventId?: string;
 }
@@ -124,32 +130,52 @@ export class Calendar {
     return parseEvent(raw, calendarId);
   }
 
+  /** Changes an event. With `ifMatch`, only while the event still has that etag. */
   async updateEvent(
     calendarId: string,
     eventId: string,
     input: CalendarEventInput,
     notifyAttendees: boolean,
     personId = DEFAULT_PERSON_ID,
+    ifMatch?: string,
   ): Promise<CalendarEvent> {
-    const raw = await this.json(
+    const raw = await this.write(
       `${eventsPath(calendarId)}/${encodeURIComponent(eventId)}?${sendUpdates(notifyAttendees)}`,
       { method: "PATCH", body: JSON.stringify(eventBody(input)) },
       personId,
+      ifMatch,
     );
     return parseEvent(raw, calendarId);
   }
 
+  /** Deletes an event. With `ifMatch`, only while the event still has that etag. */
   async deleteEvent(
     calendarId: string,
     eventId: string,
     notifyAttendees: boolean,
     personId = DEFAULT_PERSON_ID,
+    ifMatch?: string,
   ): Promise<void> {
-    await this.json(
+    await this.write(
       `${eventsPath(calendarId)}/${encodeURIComponent(eventId)}?${sendUpdates(notifyAttendees)}`,
       { method: "DELETE" },
       personId,
+      ifMatch,
     );
+  }
+
+  /** Sends a change to one event. With `ifMatch`, Google refuses it when the event has changed since. */
+  private async write(path: string, init: RequestInit, personId: string, ifMatch?: string): Promise<Record<string, unknown>> {
+    if (ifMatch === undefined) return this.json(path, init, personId);
+    try {
+      return await this.json(path, { ...init, headers: { "if-match": ifMatch } }, personId);
+    } catch (error) {
+      if (!(error instanceof ChatError) || error.status !== 412) throw error;
+      throw new ChatError(
+        412,
+        "The event changed on Google Calendar after Skishes read it, so Skishes did not change or delete it. Read the event again with calendar_get_event before you try again.",
+      );
+    }
   }
 
   private json<T = Record<string, unknown>>(path: string, init: RequestInit, personId: string): Promise<T> {
@@ -267,7 +293,7 @@ function parseEvent(raw: Record<string, unknown>, calendarId: string): CalendarE
   const description = str(raw.description);
   const truncated = description !== undefined && description.length > MAX_DESCRIPTION_CHARS;
   const attendees = Array.isArray(raw.attendees) ? (raw.attendees as Array<Record<string, unknown>>) : [];
-  const organizer = (raw.organizer ?? {}) as Record<string, unknown>;
+  const organizer = raw.organizer as Record<string, unknown> | null | undefined;
   return {
     id: String(raw.id ?? ""),
     calendarId,
@@ -292,7 +318,11 @@ function parseEvent(raw: Record<string, unknown>, calendarId: string): CalendarE
         ...(item.organizer === true ? { organizer: true } : {}),
         ...(item.optional === true ? { optional: true } : {}),
       })),
-    organizer: str(organizer.displayName) ?? str(organizer.email) ?? null,
+    ...(raw.attendeesOmitted === true ? { attendeesOmitted: true } : {}),
+    organizer: str(organizer?.displayName) ?? str(organizer?.email) ?? null,
+    // Google sends `self` only when it is true.
+    ...(organizer ? { organizerSelf: organizer.self === true } : {}),
+    ...(str(raw.etag) ? { etag: str(raw.etag)! } : {}),
     ...(str(raw.htmlLink) ? { htmlLink: str(raw.htmlLink)! } : {}),
     ...(str(raw.recurringEventId) ? { recurringEventId: str(raw.recurringEventId)! } : {}),
   };

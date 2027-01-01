@@ -703,8 +703,8 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number; q
         try {
           const result = await client.callTool({ name, arguments: args }, { ...request, toolDefinition: definition.value });
           entry.answered = true;
-          const output = normalizeResult(result);
-          if (Buffer.byteLength(checkForSecrets(output.data, secretsOf(target))) > MAX_TOOL_RESULT_BYTES) {
+          const output = normalizeResult(result, secretsOf(target));
+          if (Buffer.byteLength(checkForSecrets(shownOutput(output), secretsOf(target))) > MAX_TOOL_RESULT_BYTES) {
             throw new McpClientError("The MCP tool result is too large to show.");
           }
           return output;
@@ -772,7 +772,7 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number; q
     return read(target, CALL_TIMEOUT_MS, "resource", async (client, request) => {
       if (!client.getServerCapabilities()?.resources) throw new McpClientError("This MCP server does not offer resources.", 400);
       const { contents } = await client.readResource({ uri }, { ...request, cacheMode: "bypass" });
-      return normalizeResult({ content: contents.map((resource) => ({ type: "resource" as const, resource })) });
+      return normalizeResult({ content: contents.map((resource) => ({ type: "resource" as const, resource })) }, secretsOf(target));
     }, shownOutput);
   }
 
@@ -797,7 +797,7 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number; q
       if (!client.getServerCapabilities()?.prompts) throw new McpClientError("This MCP server does not offer prompts.", 400);
       const { description, messages } = await client.getPrompt({ name, arguments: args }, request);
       const output = normalizeResult({ content: messages.map(({ role, content }) =>
-        content.type === "text" ? { ...content, text: `[${role}] ${content.text}` } : content) });
+        content.type === "text" ? { ...content, text: `[${role}] ${content.text}` } : content) }, secretsOf(target));
       return description ? { ...output, data: { description, ...output.data } } : output;
     }, shownOutput);
   }
@@ -905,15 +905,27 @@ function secretsOf(target: McpConnectionTarget): string[] {
   return [target.token, ...Object.values(target.headers ?? {})].filter((value): value is string => !!value);
 }
 
+const SECRET_RETURNED = "The MCP server returned private connection information.";
+
 function checkForSecrets(value: unknown, secrets: string[]): string {
   const serialized = JSON.stringify(value);
   if (secrets.some((secret) => serialized.includes(secret) || serialized.includes(JSON.stringify(secret).slice(1, -1)))) {
-    throw new McpClientError("The MCP server returned private connection information.");
+    throw new McpClientError(SECRET_RETURNED);
   }
   return serialized;
 }
 
-function normalizeResult(result: Pick<CallToolResult, "content" | "structuredContent" | "isError">): McpToolOutput {
+/** Checks a decoded file for the same secrets, which its base64 form hides from a check of the text. */
+function checkBytesForSecrets(bytes: Uint8Array, secrets: string[]): void {
+  const file = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  // A search of the bytes finds a secret in any kind of file, also next to bytes that are not text.
+  const found = secrets.flatMap((secret) => [secret, JSON.stringify(secret).slice(1, -1)])
+    .some((secret) => file.includes(secret, 0, "utf8") || file.includes(secret, 0, "latin1"));
+  if (found) throw new McpClientError(SECRET_RETURNED);
+}
+
+/** Splits a result into text for the model and files. It throws when a file holds one of `secrets`. */
+function normalizeResult(result: Pick<CallToolResult, "content" | "structuredContent" | "isError">, secrets: string[]): McpToolOutput {
   const text: string[] = [];
   const attachments: McpAttachment[] = [];
   let attachedBytes = 0;
@@ -924,6 +936,7 @@ function normalizeResult(result: Pick<CallToolResult, "content" | "structuredCon
       omitted += 1;
       return;
     }
+    checkBytesForSecrets(bytes, secrets);
     attachedBytes += bytes.byteLength;
     attachments.push({ name, mimeType, bytes });
   };
