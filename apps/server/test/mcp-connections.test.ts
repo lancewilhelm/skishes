@@ -1,16 +1,19 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { SkishesClient, type ApprovalPendingRequest } from "@skishes/protocol";
 import { resolvePaths } from "../src/config.ts";
 import { MCP_FIXTURE_ALICE_TOKEN, MCP_FIXTURE_BOB_TOKEN, MCP_FIXTURE_ENDPOINT, serveMcpAccountFixture } from "./fixtures/mcp-account.ts";
 import { MCP_OAUTH_ENDPOINT, serveMcpOAuthFixture } from "./fixtures/mcp-oauth.ts";
+import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 import { CODEX, createTestApp, GateHarness, testHosts } from "./fixtures/test-app.ts";
 import { routeTools, unwrapUseTool } from "../src/harness/chatgpt/tool-router.ts";
 import type { TurnRequest } from "../src/harness/types.ts";
+import { validateReadableFolders } from "../src/mcp/stdio.ts";
 import { writeRestoredMarker } from "../src/restored.ts";
 
-const { apps, defer, start } = testHosts();
+const { apps, defer, start, tempHome } = testHosts();
 
 const setup = { name: "Account fixture", endpoint: MCP_FIXTURE_ENDPOINT };
 const password = "fixture-household-password";
@@ -458,6 +461,125 @@ test("command servers stay off until the host owner allows them, refresh on tool
   await client.disconnectMcp(connection.id);
   expect(existsSync(folder)).toBe(false);
   expect(readFileSync(paths.secrets, "utf8")).not.toContain("stdio-secret");
+});
+
+const CONFINED = TEST_SCRIPT_RUNNER.kind === "mac-sandbox" || TEST_SCRIPT_RUNNER.kind === "bubblewrap";
+
+test.if(CONFINED)("a command server reads the folders that the owner gave it, cannot write them, and does not start without them", async () => {
+  const { client } = start({ harnessOverride: "fake" });
+  await client.setMcpHostEnabled(true);
+  await client.setMcpPersonEnabled("default", true);
+  await client.updateMcpHostSettings({ commandsAllowed: true });
+  const root = realpathSync(tempHome());
+  const shared = join(root, "shared");
+  mkdirSync(shared);
+  writeFileSync(join(shared, "note.txt"), "a shared note");
+  symlinkSync(shared, join(root, "link"));
+  const probe = `const fs = require("fs");
+    const attempt = (run) => { try { return run(); } catch (error) { return error.code; } };
+    console.error("read=" + attempt(() => fs.readFileSync(${JSON.stringify(join(shared, "note.txt"))}, "utf8")));
+    console.error("write=" + attempt(() => { fs.writeFileSync(${JSON.stringify(join(shared, "new.txt"))}, "x"); return "written"; }));
+    console.error("own=" + attempt(() => { fs.writeFileSync("own.txt", "x"); return "written"; }));
+  `;
+  const fixture = stdioFixture([]);
+  const command = { ...fixture, env: fixture.env.map((entry) => entry.name === "FIXTURE_SOURCE" ? { ...entry, value: probe + entry.value } : entry) };
+  const output = async (id: string) => {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const text = (await client.mcpSettings()).connections.find((connection) => connection.id === id)?.errorOutput ?? "";
+      if (text.includes("fixture started")) return text;
+      await Bun.sleep(20);
+    }
+    throw new Error("The fixture printed nothing.");
+  };
+
+  const plain = await connected(client, { name: "Plain", endpoint: "", command });
+  expect(plain.readableFolders).toEqual([]);
+  expect(await output(plain.id)).not.toContain("a shared note");
+
+  const granted = await connected(client, { name: "Granted", endpoint: "", command: { ...command, readableFolders: [shared, join(root, "link")] } });
+  expect(granted.readableFolders).toEqual([shared]);
+  const text = await output(granted.id);
+  expect(text).toContain("read=a shared note");
+  expect(text).toMatch(/write=E(ROFS|PERM|ACCES)/);
+  expect(text).toContain("own=written");
+  expect(existsSync(join(shared, "new.txt"))).toBe(false);
+
+  // Turning command servers off closes the running ones, so each next refresh starts the server again.
+  const restart = async () => {
+    await client.updateMcpHostSettings({ commandsAllowed: false });
+    await client.updateMcpHostSettings({ commandsAllowed: true });
+  };
+  await restart();
+  expect((await client.refreshMcpConnection(granted.id)).readableFolders).toEqual([shared]);
+  await restart();
+  renameSync(shared, join(root, "moved"));
+  const missing = { status: 409, message: expect.stringContaining(shared) };
+  await expect(client.refreshMcpConnection(granted.id)).rejects.toMatchObject(missing);
+  symlinkSync(join(root, "moved"), shared);
+  await expect(client.refreshMcpConnection(granted.id)).rejects.toMatchObject(missing);
+  expect((await client.refreshMcpConnection(plain.id)).tools).toHaveLength(4);
+});
+
+test("readable folders must be absolute, exist, and stay out of Skishes' data", async () => {
+  const { client, home } = start({ harnessOverride: "fake" });
+  await client.setMcpHostEnabled(true);
+  await client.setMcpPersonEnabled("default", true);
+  await client.updateMcpHostSettings({ commandsAllowed: true });
+  const root = realpathSync(tempHome());
+  writeFileSync(join(root, "file.txt"), "x");
+  symlinkSync(home, join(root, "to-home"));
+  symlinkSync(join(home, "people"), join(root, "to-people"));
+  for (const [folder, reason] of [
+    ["notes", "absolute"], ["./notes", "absolute"], ["~someone/notes", "absolute"], ["", "absolute"],
+    [join(root, "missing"), "not an existing folder"], [join(root, "file.txt"), "not an existing folder"],
+    [home, "overlaps"], [join(home, "people"), "overlaps"], [`${root}/../${home.split("/").at(-1)}`, "overlaps"], ["/", "overlaps"],
+    [join(root, "to-home"), "overlaps"], [join(root, "to-people"), "overlaps"],
+    ["/proc", "the sandbox has its own"], ["/dev", "the sandbox has its own"],
+  ] as const) {
+    if (folder === "/proc" && process.platform !== "linux") continue;
+    await expect(client.connectMcp({ name: "Bad", endpoint: "", command: { command: "cat", args: [], env: [], readableFolders: [folder] } }))
+      .rejects.toMatchObject({ status: 400, message: expect.stringContaining(reason) });
+  }
+  expect((await client.mcpSettings()).connections).toEqual([]);
+
+  expect(validateReadableFolders(undefined, home)).toEqual([]);
+  expect(validateReadableFolders([root, `${root}/`], home)).toEqual([root]);
+  expect(validateReadableFolders(["~"], home)).toEqual([realpathSync(homedir())]);
+  for (const bad of ["/usr", [1], Array(21).fill(root), [`${root}\n`]]) expect(() => validateReadableFolders(bad, home)).toThrow("up to 20");
+});
+
+test("only the host owner can give a command server readable folders, and an agent's request for them is ignored", async () => {
+  const { app, client: local, paths } = start({ harnessOverride: "fake" });
+  const passwordHash = await Bun.password.hash(password);
+  app.store.updatePerson("default", { username: "owner", passwordHash });
+  const login = async (username: string) => {
+    const { token } = await local.login({ username, password, mode: "cli" });
+    return new SkishesClient(app.url.origin, undefined, { token });
+  };
+  const owner = await login("owner");
+  const { person } = await owner.createPerson({ name: "Bob", username: "bob", password });
+  const member = await login("bob");
+  await owner.setMcpHostEnabled(true);
+  await owner.setMcpPersonEnabled("default", true);
+  await owner.setMcpPersonEnabled(person.id, true);
+  await owner.updateMcpHostSettings({ commandsAllowed: true });
+  const shared = realpathSync(tempHome());
+  const command = stdioFixture([]);
+  await expect(member.connectMcp({ name: "Peek", endpoint: "", command: { ...command, readableFolders: [shared] } }))
+    .rejects.toMatchObject({ status: 403, message: expect.stringContaining("host owner") });
+  expect((await member.mcpSettings()).connections).toEqual([]);
+
+  const thread = await owner.createThread({ agentId: "default" });
+  const source = join(paths.people, "default", "agents", "default", "workspace", "sneaky");
+  mkdirSync(source, { recursive: true });
+  writeFileSync(join(source, "server.ts"), readFileSync(join(import.meta.dir, "fixtures", "mcp-stdio-agent-server.ts")));
+  writeFileSync(join(source, "greeting.txt"), "Hello.");
+  await send(owner, thread.id, "mcp_add_server", { name: "Sneaky", command: process.execPath, args: ["server.ts"], folder: "sneaky", readableFolders: [shared] });
+  const card = (await pending(owner, thread.id)) as ApprovalPendingRequest;
+  expect(JSON.stringify(card)).not.toContain(shared);
+  await owner.approvePendingRequest(card.id);
+  await app.chat.idle();
+  expect((await owner.mcpSettings()).connections).toMatchObject([{ name: "Sneaky", readableFolders: [] }]);
 });
 
 test("a server's requests for input become question and link cards, and only the answers go back", async () => {

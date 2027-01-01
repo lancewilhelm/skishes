@@ -330,7 +330,7 @@ describe.if(CONFINED)("folders that a command could replace with a link", () => 
     const secrets = join(root, "secrets");
     mkdirSync(secrets);
     symlinkSync(secrets, join(root, "server"));
-    const input = { runner: TEST_SCRIPT_RUNNER, access: undefined, scopes: RunScopes.forProcess(), config: { command: "cat", args: [], env: {} } };
+    const input = { runner: TEST_SCRIPT_RUNNER, access: undefined, scopes: RunScopes.forProcess(), skishesHome: root, config: { command: "cat", args: [], env: {} } };
     await expect(prepareStdioServer({ ...input, folder: join(root, "server") })).rejects.toThrow("must be a folder, not a link");
     for (const name of ["LD_PRELOAD", "ld_audit", "DYLD_INSERT_LIBRARIES", "GLIBC_TUNABLES", "GCONV_PATH"]) {
       expect(() => validateStdioServer({ command: "cat", env: [{ name, value: "/x" }] })).toThrow("outside the sandbox");

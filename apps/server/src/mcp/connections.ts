@@ -29,7 +29,7 @@ import type { RunScopes } from "../run-scope.ts";
 import type { ScriptRunner } from "../script-runner.ts";
 import { accessTokenOf, McpOAuth, McpSignInRequiredError, type ManualOAuthClient } from "./oauth.ts";
 import { hideSecrets, hideSecretsIn, writeServerFiles, type ServerFile } from "./server-files.ts";
-import { describeStdioServer, prepareStdioServer, validateStdioServer, type StdioServerConfig } from "./stdio.ts";
+import { describeStdioServer, prepareStdioServer, validateReadableFolders, validateStdioServer, type StdioServerConfig } from "./stdio.ts";
 import type { RunContext } from "./tokens.ts";
 
 type ChatScope = Pick<RunContext, "personId" | "agentId"> & Partial<Pick<RunContext, "threadId" | "trigger">>;
@@ -54,6 +54,8 @@ interface ConnectionConfig {
   /** A command server's command and arguments. Its variables' values are secret. */
   command?: string;
   args?: string[];
+  /** Real paths of the folders that a command server may read. */
+  readableFolders?: string[];
   envNames?: string[];
 }
 
@@ -68,7 +70,7 @@ type SignIn =
 
 /** Why a sandboxed command often fails to start, for the person who added it. */
 const SANDBOX_HINT = "The sandbox lets a command server read only system folders, such as /usr and /opt/homebrew, and its own folder. "
-  + "Install the command there or run a package with npx or uvx. To run a server that needs more of this computer, serve it over HTTP and add it as a local server.";
+  + "Install the command there, run a package with npx or uvx, or have the host owner add the server in Settings → MCP servers with the readable folders that it needs. To run a server that needs more of this computer, serve it over HTTP and add it as a local server.";
 
 export const MCP_OAUTH_CALLBACK_PATH = "/api/integrations/mcp/oauth/callback";
 
@@ -97,6 +99,8 @@ export class McpConnections {
         runner: () => ScriptRunner;
         access: (personId: string) => CommandAccess | undefined;
         folder: (personId: string, connectionId: string) => string;
+        /** Skishes' data folder, which no readable folder may overlap. */
+        skishesHome: string;
         scopes: RunScopes;
       };
       /**
@@ -249,9 +253,10 @@ export class McpConnections {
     oauthClient?: ManualOAuthClient;
     /**
      * A server that runs as a command, instead of `endpoint`. `files`, from a server that an agent
-     * wrote and the person approved, go into the server's folder before it starts.
+     * wrote and the person approved, go into the server's folder before it starts. Only the host
+     * owner may give `readableFolders`, in Settings, so callers must not pass an agent's.
      */
-    command?: { command: unknown; args?: unknown; env?: unknown; files?: readonly ServerFile[] };
+    command?: { command: unknown; args?: unknown; env?: unknown; readableFolders?: unknown; files?: readonly ServerFile[] };
   }, options: { signal?: AbortSignal; checkSetupAccess?: () => void; origin?: string | null } = {}): Promise<McpConnectResult> {
     const beforeSend = () => {
       options.signal?.throwIfAborted();
@@ -290,11 +295,12 @@ export class McpConnections {
     return { status: "connected", connection: summary(this.connection(personId, id)) };
   }
 
-  private async connectCommand(personId: string, rawName: unknown, raw: { command: unknown; args?: unknown; env?: unknown; files?: readonly ServerFile[] },
+  private async connectCommand(personId: string, rawName: unknown, raw: { command: unknown; args?: unknown; env?: unknown; readableFolders?: unknown; files?: readonly ServerFile[] },
     options: { signal?: AbortSignal; beforeSend: () => void }): Promise<McpConnectResult> {
     if (!this.commandsAllowed()) throw new McpClientError("Command MCP servers are off for this host. The host owner can allow them in Settings → Access.", 403);
     const { name } = readMcpConnection({ name: rawName, endpoint: "https://command.invalid/" });
-    const config = validateStdioServer(raw);
+    const readableFolders = validateReadableFolders(raw.readableFolders, this.options.stdio.skishesHome);
+    const config: StdioServerConfig = { ...validateStdioServer(raw), ...(readableFolders.length ? { readableFolders } : {}) };
     const id = crypto.randomUUID();
     const beforeSend = () => {
       options.beforeSend();
@@ -319,7 +325,7 @@ export class McpConnections {
     beforeSend();
     const env = Object.keys(config.env).length ? { env: config.env } : null;
     this.save(personId, { id, name, endpoint: describeStdioServer(config), auth: "none", headers: {}, transport: "stdio", tools: catalog(id, disclosed),
-      config: { command: config.command, args: config.args, ...(env ? { envNames: Object.keys(config.env) } : {}) } }, env);
+      config: { command: config.command, args: config.args, ...(readableFolders.length ? { readableFolders } : {}), ...(env ? { envNames: Object.keys(config.env) } : {}) } }, env);
     return { status: "connected", connection: summary(this.connection(personId, id)) };
   }
 
@@ -334,6 +340,7 @@ export class McpConnections {
         access,
         scopes: this.options.stdio.scopes,
         folder: this.options.stdio.folder(personId, id),
+        skishesHome: this.options.stdio.skishesHome,
         config,
         // The output can reach the agent in an error, so the server's secret values are hidden.
         onStderr: (text: string) => this.errorOutput.set(key, hideSecrets((this.errorOutput.get(key) ?? "") + text, Object.values(config.env)).slice(-MAX_ERROR_OUTPUT)),
@@ -555,7 +562,8 @@ export class McpConnections {
       if ((config.envNames ?? []).some((name) => !env[name]) || !config.command) {
         throw new McpClientError("A setting for this command server is missing. Add the server again.", 409);
       }
-      const stdio = this.stdioServer(personId, connection.id, { command: config.command, args: config.args ?? [], env });
+      const stdio = this.stdioServer(personId, connection.id, { command: config.command, args: config.args ?? [], env,
+        ...(config.readableFolders ? { readableFolders: config.readableFolders } : {}) });
       // A server can print or return its own variables. Hide their values from the agent.
       const values = Object.values(env);
       try {
@@ -766,6 +774,7 @@ function summary(row: ConnectionRow): McpConnectionSummary {
     signInRequired: row.sign_in_required === 1,
     headerNames: configOf(row).headerNames ?? [],
     envNames: configOf(row).envNames ?? [],
+    readableFolders: configOf(row).readableFolders ?? [],
     transport: row.transport,
     tools: toolsOf(row).map(({ name, description, alias }) => ({ name, description, alias })),
   };

@@ -1294,15 +1294,21 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const clientSecret = typeof body.oauthClientSecret === "string" ? body.oauthClientSecret.trim() : "";
         if (clientId.length > 512 || clientSecret.length > 2048) throw new McpClientError("The OAuth client ID or secret is too long.", 400);
         if (clientSecret && !clientId) throw new McpClientError("Enter the OAuth client ID that goes with the secret.", 400);
+        const command = body.command && typeof body.command === "object"
+          ? body.command as { command: unknown; args?: unknown; env?: unknown; readableFolders?: unknown }
+          : null;
+        // A folder grant opens the host user's files, which belong to the owner, as with an agent's folders in agent.json.
+        const folders = command?.readableFolders;
+        if (folders !== undefined && !(Array.isArray(folders) && folders.length === 0) && ctx.person.role !== "owner") {
+          throw new AuthError(403, "Only the host owner can give a command server readable folders.");
+        }
         const result = await options.mcpConnections.connect(ctx.person.id, {
           name: body.name,
           endpoint: body.endpoint,
           token: body.token as string | undefined,
           ...(body.headers ? { headers: body.headers as Array<{ name: unknown; value: unknown }> } : {}),
-          // Only an approved mcp_add_server installs files, so Settings passes the command alone.
-          ...(body.command && typeof body.command === "object"
-            ? { command: (({ command, args, env }) => ({ command, args, env }))(body.command as { command: unknown; args?: unknown; env?: unknown }) }
-            : {}),
+          // Only an approved mcp_add_server installs files, so Settings never passes any.
+          ...(command ? { command: { command: command.command, args: command.args, env: command.env, readableFolders: folders } } : {}),
           ...(clientId ? { oauthClient: { clientId, ...(clientSecret ? { clientSecret } : {}) } } : {}),
         }, { signal: req.signal, origin: requestOrigin(req) });
         return json(result, result.status === "connected" ? 201 : 200);

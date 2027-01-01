@@ -226,6 +226,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
       runner: () => (mcpRunner ??= options.scriptRunner ?? resolveScriptRunner()),
       access: (personId) => readCommandAccess(paths.people, personId),
       folder: (personId, connectionId) => join(paths.people, personId, "mcp", connectionId),
+      skishesHome: paths.home,
       scopes: runScopes,
     },
     held: () => held(),

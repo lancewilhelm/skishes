@@ -1,10 +1,12 @@
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute, join, resolve } from "node:path";
 import { prepareProxy } from "../agent-shell.ts";
 import type { CommandAccess } from "../command-proxy.ts";
+import { within } from "../host-places.ts";
 import { bubblewrapShellCommand, LINUX_SCRIPT_PATH } from "../linux-script-runner.ts";
 import { MAC_SCRIPT_PATH, macShellCommand } from "../mac-script-runner.ts";
-import { ownFolder } from "../real-folders.ts";
+import { existingFolders, ownFolder } from "../real-folders.ts";
 import type { RunScopes } from "../run-scope.ts";
 import type { ScriptRunner } from "../script-runner.ts";
 import { McpClientError, type McpStdioCommand } from "./client.ts";
@@ -14,7 +16,14 @@ export interface StdioServerConfig {
   command: string;
   args: string[];
   env: Record<string, string>;
+  /** Real paths of folders that the host owner lets the server read, from `validateReadableFolders`. */
+  readableFolders?: string[];
 }
+
+export const MAX_READABLE_FOLDERS = 20;
+
+/** Folders that the sandbox makes for itself. The host's own would replace them. */
+const SANDBOX_FOLDERS = ["/proc", "/sys", "/dev"];
 
 const RESERVED_ENV = new Set([
   "PATH", "HOME", "TMPDIR", "LANG", "TERM", "USER", "SHELL", "PWD",
@@ -57,6 +66,55 @@ export function validateStdioServer(input: { command: unknown; args?: unknown; e
   return { command, args: args.map((arg) => arg), env };
 }
 
+/**
+ * Checks the folders that the host owner lets a command server read, and returns their real paths.
+ * A folder that overlaps Skishes' data is refused, like an agent's folder grants (see agents.ts).
+ */
+export function validateReadableFolders(raw: unknown, skishesHome: string): string[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw) || raw.length > MAX_READABLE_FOLDERS
+    || !raw.every((folder): folder is string => typeof folder === "string" && folder.length <= 4096 && !/[\u0000-\u001f\u007f]/u.test(folder))) {
+    throw new McpClientError(`Give up to ${MAX_READABLE_FOLDERS} readable folders, one path per line.`, 400);
+  }
+  return [...new Set(raw.map((entry) => readableFolder(entry.trim(), skishesHome)))];
+}
+
+function readableFolder(folder: string, skishesHome: string): string {
+  const expanded = folder === "~" ? homedir() : folder.replace(/^~(?=\/)/, () => homedir());
+  if (!isAbsolute(expanded)) throw new McpClientError(`Readable folders must be absolute paths, not "${folder}".`, 400);
+  const path = resolve(expanded);
+  checkOverlap(folder, path, skishesHome);
+  let target: string;
+  try {
+    target = realpathSync(path);
+    if (!statSync(target).isDirectory()) throw new Error("not a folder");
+  } catch {
+    throw new McpClientError(`"${folder}" is not an existing folder.`, 400);
+  }
+  checkOverlap(folder, target, skishesHome);
+  return target;
+}
+
+function checkOverlap(folder: string, path: string, skishesHome: string): void {
+  for (const home of [resolve(skishesHome), realpathSync(skishesHome)]) {
+    if (within(path, home) || within(home, path)) throw new McpClientError(`"${folder}" overlaps Skishes' data folder, ${home}.`, 400);
+  }
+  if (path === "/tmp" || SANDBOX_FOLDERS.some((own) => within(path, own))) {
+    throw new McpClientError(`"${folder}" cannot be a readable folder, because the sandbox has its own ${path}.`, 400);
+  }
+}
+
+/** Checks the saved folders again, because one can be deleted, unmounted, or replaced by a link after it was added. */
+function currentFolders(folders: readonly string[], skishesHome: string): string[] {
+  const present = existingFolders(folders);
+  const missing = folders.filter((folder) => !present.includes(folder));
+  if (missing.length) {
+    throw new McpClientError(`This command server cannot start, because these readable folders are missing or now lead elsewhere: ${missing.join(", ")}. `
+      + "Put them back, or disconnect the server and add it again.", 409);
+  }
+  return validateReadableFolders(present, skishesHome);
+}
+
 /** How Settings shows a command server, without its secret variables. */
 export function describeStdioServer(config: Pick<StdioServerConfig, "command" | "args">): string {
   return [config.command, ...config.args].map((part) => /^[A-Za-z0-9_@%+=:,./-]+$/.test(part) ? part : `'${part.replaceAll("'", "'\\''")}'`).join(" ");
@@ -64,8 +122,8 @@ export function describeStdioServer(config: Pick<StdioServerConfig, "command" | 
 
 /**
  * Wraps a command server in the sandbox that agents' commands use. It can read the system
- * folders, write only its own folder, and reach the network only through the host's proxy,
- * with the person's local-network grants.
+ * folders and the folders in `readableFolders`, write only its own folder, and reach the network
+ * only through the host's proxy, with the person's local-network grants.
  *
  * A command server always runs in the sandbox. Host access is a grant that the host owner gives
  * to one agent (see command-access.ts), and a connection belongs to a person and serves every
@@ -80,6 +138,8 @@ export async function prepareStdioServer(input: {
   access: CommandAccess | undefined;
   scopes: RunScopes;
   folder: string;
+  /** Skishes' data folder, which no readable folder may overlap. */
+  skishesHome: string;
   config: StdioServerConfig;
   onStderr?: (text: string) => void;
 }): Promise<McpStdioCommand> {
@@ -89,6 +149,7 @@ export async function prepareStdioServer(input: {
   }
   // Settings that were saved before this check existed.
   Object.keys(config.env).forEach(checkLoaderEnv);
+  const readable = config.readableFolders?.length ? currentFolders(config.readableFolders, input.skishesHome) : [];
   mkdirSync(input.folder, { recursive: true, mode: 0o700 });
   const folder = ownFolder(input.folder);
   mkdirSync(join(folder, "tmp"), { recursive: true, mode: 0o700 });
@@ -104,7 +165,7 @@ export async function prepareStdioServer(input: {
   };
   try {
     proxy = await prepareProxy(mac, access?.lan ?? []);
-    const paths = { workspace: folder, home: folder, temp, writable: [], readable: [], network: true, hostCommands: false, hostLimited: false };
+    const paths = { workspace: folder, home: folder, temp, writable: [], readable, network: true, hostCommands: false, hostLimited: false };
     const argv = runner.kind === "bubblewrap"
       ? bubblewrapShellCommand(runner.bwrap, paths, folder, script, proxy.relay)
       : macShellCommand(paths, script, proxy.macPort, scope.seatbelt());
