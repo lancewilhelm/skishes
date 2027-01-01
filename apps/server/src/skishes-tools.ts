@@ -1298,6 +1298,14 @@ function resultText(value: unknown, lines: string[] = []): string[] {
 /** How many MCP calls with an unknown outcome Skishes remembers, to warn on their next approval. */
 const MAX_UNKNOWN_OUTCOMES = 200;
 
+/** The longest MCP arguments that an approval card shows, in characters. A call without a card may send more. */
+const MAX_REVIEWED_ARGS = 4000;
+
+/** What Skishes saves of a call's arguments to recognize the same call. A digest stands in for long ones. */
+function savedArgs(args: string): string {
+  return args.length > MAX_REVIEWED_ARGS ? `sha256:${new Bun.CryptoHasher("sha256").update(args).digest("hex")}` : args;
+}
+
 export class SkishesTools {
   constructor(private readonly deps: SkishesToolsDeps) {}
 
@@ -1502,7 +1510,7 @@ export class SkishesTools {
       if (!isMcpToolEnabled(name, agent.tools)) return false;
       if (temporary && TEMPORARY_CHAT_BLOCKED_TOOLS.has(name)) return false;
       if (name === "image_generate" && !imageGenReady) return false;
-      if ((name === "mcp_connect" || name === "mcp_add_server" || name === "mcp_grant_tools") && !mcpAvailable) return false;
+      if ((name === "mcp_connect" || name === "mcp_add_server" || name === "mcp_grant_tools") && !mcp?.setupAvailable(scope)) return false;
       if ((name === "start_group" || name === "suggest_group") && this.deps.chat.groupProblem(scope, name === "suggest_group")) return false;
       if (name === "start_thread" && this.deps.chat.threadProblem(scope)) return false;
       if (name === "ask_questions" && scope.trigger !== undefined && scope.trigger !== "chat") return false;
@@ -1745,7 +1753,7 @@ export class SkishesTools {
   private async handleMcpConnect(run: RunContext, args: ToolArguments): Promise<Record<string, unknown>> {
     const mcp = this.deps.mcpConnections;
     if (!mcp) throw new ToolInputError("MCP is unavailable.");
-    mcp.requireChat(run);
+    mcp.requireSetup(run);
     const input = readMcpConnection({ name: args.name, endpoint: args.endpoint }, mcp.localAllowed());
     const decision = await this.deps.requests.requestSecret(run, {
       toolName: "mcp_connect",
@@ -1762,7 +1770,7 @@ export class SkishesTools {
       signal: run.signal,
       checkSetupAccess: () => {
         this.requireToolAccess(run, "mcp_connect");
-        mcp.requireChat(run);
+        mcp.requireSetup(run);
       },
     });
     if (result.status === "sign-in") {
@@ -1785,7 +1793,7 @@ export class SkishesTools {
   private async handleMcpAddServer(run: RunContext, args: ToolArguments): Promise<Record<string, unknown>> {
     const mcp = this.deps.mcpConnections;
     if (!mcp) throw new ToolInputError("MCP is unavailable.");
-    mcp.requireChat(run);
+    mcp.requireSetup(run);
     if (!mcp.commandsAllowed()) {
       throw new ToolInputError("Command MCP servers are off for this host. Ask the host owner to turn on Allow command MCP servers in Settings → Access.");
     }
@@ -1840,7 +1848,7 @@ export class SkishesTools {
       signal: run.signal,
       checkSetupAccess: () => {
         this.requireToolAccess(run, "mcp_add_server");
-        mcp.requireChat(run);
+        mcp.requireSetup(run);
       },
     });
     if (result.status !== "connected") throw new ToolInputError("The server asked for a sign-in, which command servers do not use.");
@@ -1864,7 +1872,7 @@ export class SkishesTools {
       always: [{
         id: "tools",
         label: "Always allow",
-        description: `${agentName} gets ${proposed.tools.length === 1 ? "this tool" : `these ${proposed.tools.length} tools`} and runs ${proposed.tools.length === 1 ? "it" : "them"} in your chats without asking first, with any arguments that it chooses, including tools that change things. ` +
+        description: `${agentName} gets ${proposed.tools.length === 1 ? "this tool" : `these ${proposed.tools.length} tools`} and runs ${proposed.tools.length === 1 ? "it" : "them"} in your chats and scheduled tasks without asking first, with any arguments that it chooses, including tools that change things. ` +
           `Skishes asks again for a tool that ${server} changes. You can turn this off under Tools in ${agentName}'s settings.`,
       }],
     });
@@ -1881,17 +1889,17 @@ export class SkishesTools {
     run.signal?.throwIfAborted();
     const prepared = mcp.prepareCall(run, alias);
     const shownArgs = JSON.stringify(args);
-    if (shownArgs.length > 4000) throw new ToolInputError("Use fewer arguments so the person can review the MCP call.");
-    const outcomeKey = mcpOutcomeKey(run.personId, run.threadId, alias);
+    const outcomeKey = mcpOutcomeKey(run.personId, run.threadId, alias, run.trigger === "schedule" ? run.taskId : null);
     const earlier = this.deps.store.mcpUnknownOutcome(outcomeKey);
     // A tool that the person allowed without asking skips the card, unless an earlier call may have run.
     const askFirst = earlier || !prepared.alwaysAllowed;
+    if (askFirst && shownArgs.length > MAX_REVIEWED_ARGS) throw new ToolInputError("Use fewer arguments so the person can review the MCP call.");
     const granted = askFirst ? mcp.grantedTools(run, prepared.connection.id) : [];
     const decision = askFirst ? await this.deps.requests.requestApproval(run, {
       toolName: alias,
       title: `Run ${prepared.tool.name} on ${prepared.connection.name}`,
       summary: earlier
-        ? `An earlier ${earlier.args === shownArgs ? "attempt of this same call" : `call of ${prepared.tool.name}`} in this conversation reached ${prepared.connection.name}, and Skishes got no answer. It may have run. Approve only if running it again is safe. Send these arguments to ${prepared.connection.endpoint}.`
+        ? `An earlier ${earlier.args === savedArgs(shownArgs) ? "attempt of this same call" : `call of ${prepared.tool.name}`} in ${run.trigger === "schedule" ? "a run of this task" : "this conversation"} reached ${prepared.connection.name}, and Skishes got no answer. It may have run. Approve only if running it again is safe. Send these arguments to ${prepared.connection.endpoint}.`
         : `Send these arguments to ${prepared.connection.endpoint}.`,
       details: [
         { label: "Connection", value: `${prepared.connection.name}, your own connection` },
@@ -1901,7 +1909,9 @@ export class SkishesTools {
       ],
       ...(earlier ? {} : { always: this.mcpAlwaysOptions(run, prepared, granted) }),
     }) : { decision: "approved" as const };
-    if (decision.decision !== "approved") throw new ToolInputError("The person did not approve this MCP call.");
+    if (decision.decision !== "approved") {
+      throw new ToolInputError(decision.decision === "expired" && decision.note ? decision.note : "The person did not approve this MCP call.");
+    }
     if (decision.always) {
       mcp.alwaysAllow(run, prepared.connection.id, decision.always === "server" ? granted.map(({ tool }) => tool) : [prepared.tool]);
     }
@@ -1914,7 +1924,7 @@ export class SkishesTools {
       this.deps.store.forgetMcpUnknownOutcome(outcomeKey);
     } catch (error) {
       if (!(error instanceof McpOutcomeUnknownError)) throw error;
-      this.deps.store.rememberMcpUnknownOutcome(outcomeKey, shownArgs, MAX_UNKNOWN_OUTCOMES);
+      this.deps.store.rememberMcpUnknownOutcome(outcomeKey, savedArgs(shownArgs), MAX_UNKNOWN_OUTCOMES);
       return {
         kind: "error",
         message: `Outcome unknown. ${error.message} Tell the person that it may have run. Do not call this tool again to retry unless the person asks. A new call needs their approval again, and Skishes warns them about this attempt.`,
@@ -1950,7 +1960,7 @@ export class SkishesTools {
     const options: ApprovalAlwaysOption[] = [{
       id: "tool",
       label: "Always allow",
-      description: `${agentName} runs ${tool} on ${server} in your chats without asking first, with any arguments that it chooses. ` +
+      description: `${agentName} runs ${tool} on ${server} in your chats and scheduled tasks without asking first, with any arguments that it chooses. ` +
         `Skishes asks again if ${server} changes this tool, or if an earlier call may have run without an answer. You can turn this off under Tools in ${agentName}'s settings.`,
     }];
     if (granted.some((item) => item.tool.name !== tool && !item.alwaysAllowed)) {
@@ -1958,7 +1968,7 @@ export class SkishesTools {
       options.push({
         id: "server",
         label: `Allow all ${server} tools`,
-        description: `${agentName} runs ${all} tools that you granted it on ${server} (${granted.map((item) => item.tool.name).join(", ")}) in your chats without asking first, with any arguments that it chooses, including tools that change things. ` +
+        description: `${agentName} runs ${all} tools that you granted it on ${server} (${granted.map((item) => item.tool.name).join(", ")}) in your chats and scheduled tasks without asking first, with any arguments that it chooses, including tools that change things. ` +
           `Tools that you grant later still ask first, and Skishes asks again for a tool that ${server} changes. You can turn this off under Tools in ${agentName}'s settings.`,
       });
     }

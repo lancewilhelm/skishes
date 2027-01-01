@@ -51,6 +51,7 @@ export function serveMcpAccountFixture(record?: (request: McpFixtureRequest) => 
 
   return {
     requests,
+    url: new URL("/mcp", server.url),
     reviseTool: () => { revision += 1; },
     transport: createMcpTransport({ fetch: (input, init) => {
       if (String(input) !== MCP_FIXTURE_ENDPOINT) throw new Error("Only the synthetic MCP endpoint is supported by this fixture.");
