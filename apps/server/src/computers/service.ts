@@ -20,6 +20,8 @@ let workerBundle: Promise<string> | undefined;
 
 type RunningComputer = {
   agent: Agent;
+  /** The private addresses that the browser's proxy allows, as they were when it started. */
+  lan: readonly string[];
   controller: AbortController;
   startup: Promise<DesktopProcess>;
   idle: ReturnType<typeof setTimeout> | null;
@@ -43,7 +45,7 @@ export class ComputerError extends Error {
 /** What the service needs from the machine. Tests replace it, because they have no virtual display. */
 export interface ComputerHost {
   programs: () => ComputerPrograms | null;
-  start: (agent: Agent, programs: ComputerPrograms, signal: AbortSignal) => Promise<DesktopProcess>;
+  start: (agent: Agent, programs: ComputerPrograms, signal: AbortSignal, lan: readonly string[]) => Promise<DesktopProcess>;
 }
 
 /** Owns computer setup and the one active desktop budget for this Skishes host. */
@@ -54,6 +56,8 @@ export class ComputerService {
     private readonly store: Store,
     private readonly agents: Agents,
     private readonly host: ComputerHost = { programs: computerPrograms, start: startDesktop },
+    /** The private addresses that a person's browsers may reach, besides the public internet. */
+    private readonly lanGrants: (personId: string) => readonly string[] = () => [],
   ) {}
 
   private readonly installer = new ComputerInstaller();
@@ -208,9 +212,13 @@ export class ComputerService {
     return result;
   }
 
-  /** The active computer, after stopping another agent's when nobody uses it. The caller checks whose it is. */
+  /**
+   * The active computer. When nobody uses it, another agent's is stopped first, and so is one that started with
+   * other local network grants than the person has now. The caller checks whose it is.
+   */
   private async claim(agent: Agent, signal?: AbortSignal): Promise<RunningComputer> {
-    if (this.active && !this.matches(agent) && !this.active.turn && !this.active.control) {
+    const active = this.active;
+    if (active && !active.turn && !active.control && (!this.matches(agent) || active.lan.join() !== this.lanGrants(agent.personId).join())) {
       await this.stop();
       signal?.throwIfAborted();
       const current = this.agents.get(agent.id, agent.personId);
@@ -272,8 +280,9 @@ export class ComputerService {
     const programs = this.host.programs();
     if (!programs) throw new ComputerError(409, "Install the computer packages in Labs first.");
     const controller = new AbortController();
-    const startup = this.host.start(agent, programs, controller.signal);
-    const slot: RunningComputer = { agent, controller, startup, idle: null, running: false, working: false, turn: null, control: null };
+    const lan = this.lanGrants(agent.personId);
+    const startup = this.host.start(agent, programs, controller.signal, lan);
+    const slot: RunningComputer = { agent, lan, controller, startup, idle: null, running: false, working: false, turn: null, control: null };
     this.active = slot;
     void startup.then(
       (desktop) => {
@@ -297,7 +306,7 @@ export class ComputerService {
   }
 }
 
-async function startDesktop(agent: Agent, programs: ComputerPrograms, signal: AbortSignal): Promise<DesktopProcess> {
+async function startDesktop(agent: Agent, programs: ComputerPrograms, signal: AbortSignal, lan: readonly string[]): Promise<DesktopProcess> {
   const directory = makeHostTemp("computer");
   const profile = join(realpathSync(agent.dir), "computer");
   let proxy: Awaited<ReturnType<typeof startCommandProxy>> | undefined;
@@ -330,7 +339,7 @@ async function startDesktop(agent: Agent, programs: ComputerPrograms, signal: Ab
       await Bun.write(join(directory, "worker.js"), await workerBundle);
     }
     signal.throwIfAborted();
-    proxy = await startCommandProxy(join(directory, "proxy.sock"), []);
+    proxy = await startCommandProxy(join(directory, "proxy.sock"), lan);
     signal.throwIfAborted();
     proc = Bun.spawn(bubblewrapComputerCommand(programs.bwrap, profile, directory, runtime, [
       "/run/skishes", compiled ? "__computer-worker" : `${CONTROL_PATH}/worker.js`, programs.xvfb, programs.chromium,

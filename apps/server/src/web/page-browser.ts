@@ -23,20 +23,20 @@ export function hasPageBrowser(): boolean {
 
 /**
  * Opens pages in a sandboxed Chromium that has no screen, no sign-ins, and a new profile each time. Like an agent's
- * computer, it reaches the network only through a proxy that refuses private addresses.
+ * computer, it reaches the network only through a proxy that refuses private addresses, except those in `lan`.
  */
 export class PageBrowser {
   private last: Promise<unknown> = Promise.resolve();
 
   /** One Chromium runs at a time, because each needs hundreds of megabytes. */
-  open(urls: string[], signal: AbortSignal): Promise<BrowserPage[]> {
-    const next = this.last.then(() => run(urls, signal));
+  open(urls: string[], signal: AbortSignal, lan: readonly string[] = []): Promise<BrowserPage[]> {
+    const next = this.last.then(() => run(urls, signal, lan));
     this.last = next.catch(() => {});
     return next;
   }
 }
 
-async function run(urls: string[], signal: AbortSignal): Promise<BrowserPage[]> {
+async function run(urls: string[], signal: AbortSignal, lan: readonly string[]): Promise<BrowserPage[]> {
   signal.throwIfAborted();
   const found = programs();
   if (!found) throw new Error("Chromium or bubblewrap is not installed.");
@@ -52,7 +52,7 @@ async function run(urls: string[], signal: AbortSignal): Promise<BrowserPage[]> 
         .catch((error: unknown) => { workerBundle = undefined; throw error; });
       await Bun.write(join(control, "worker.js"), await workerBundle);
     }
-    proxy = await startCommandProxy(join(control, "proxy.sock"), []);
+    proxy = await startCommandProxy(join(control, "proxy.sock"), lan);
     const child = Bun.spawn(bubblewrapComputerCommand(found.bwrap, profile, control, realpathSync(process.execPath), [
       "/run/skishes", compiled ? "__page-browser" : "/run/skishes-computer/worker.js", found.chromium, ...urls,
     ]), {

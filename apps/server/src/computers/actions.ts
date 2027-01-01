@@ -1,13 +1,20 @@
 import { COMPUTER_KEYS, type ComputerInput } from "@skishes/protocol";
 
+/** The keys that an agent can press. Escape is not a viewer key, because it closes the viewer for the person. */
+export const AGENT_KEYS = [...COMPUTER_KEYS, "Escape"] as const;
+export type AgentKey = (typeof AGENT_KEYS)[number];
+
 export type ComputerAction =
   | { action: "open"; url: string }
-  | { action: "inspect"; from: number }
+  | { action: "inspect"; from: number; controlsFrom: number }
   | { action: "click"; element: number }
   | { action: "fill"; element: number; text: string }
-  | { action: "scroll"; direction: "up" | "down" };
+  | { action: "scroll"; direction: "up" | "down" }
+  | { action: "key"; key: AgentKey; shift: boolean }
+  | { action: "tabs" }
+  | { action: "select_tab"; tab: number };
 
-/** What a press or typing would act on. The person approves exactly this, so the page must still show it afterward. */
+/** What a press, a key, or typing would act on. The person approves exactly this, so the page must still show it afterward. */
 export interface ComputerTarget {
   /** The site's host name, with its port when it is not the usual one. */
   site: string;
@@ -66,6 +73,13 @@ export function readComputerInput(raw: unknown): ComputerInput[] {
   });
 }
 
+/** An optional position to read on from, which starts at 0. */
+function readOffset(value: unknown, problem: string): number {
+  if (value === undefined) return 0;
+  if (!Number.isSafeInteger(value) || (value as number) < 0) throw new Error(problem);
+  return value as number;
+}
+
 export function readComputerAction(raw: unknown): ComputerAction {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error("Send a computer action.");
   const args = raw as Record<string, unknown>;
@@ -74,12 +88,15 @@ export function readComputerAction(raw: unknown): ComputerAction {
       return { action: "open", url: readWebAddress(args.url) };
     }
     case "inspect":
-      if (args.from !== undefined && !(Number.isInteger(args.from) && (args.from as number) >= 0)) throw new Error("Start from a character number.");
-      return { action: "inspect", from: (args.from as number | undefined) ?? 0 };
+      return {
+        action: "inspect",
+        from: readOffset(args.from, "Start from a character number."),
+        controlsFrom: readOffset(args.controlsFrom, "Start from a control number, such as moreElementsFrom."),
+      };
     case "click":
     case "fill": {
       const element = args.element;
-      if (typeof element !== "number" || !Number.isInteger(element) || element < 1 || element > 60) {
+      if (typeof element !== "number" || !Number.isSafeInteger(element) || element < 1) {
         throw new Error("Use an element number from inspect.");
       }
       if (args.action === "click") return { action: "click", element };
@@ -89,7 +106,18 @@ export function readComputerAction(raw: unknown): ComputerAction {
     case "scroll":
       if (args.direction !== "up" && args.direction !== "down") throw new Error("Scroll up or down.");
       return { action: "scroll", direction: args.direction };
+    case "key": {
+      const key = AGENT_KEYS.find((known) => known === args.key);
+      if (!key) throw new Error(`Choose one of these keys: ${AGENT_KEYS.join(", ")}.`);
+      if (args.shift !== undefined && typeof args.shift !== "boolean") throw new Error("Set shift to true or false.");
+      return { action: "key", key, shift: args.shift === true };
+    }
+    case "tabs":
+      return { action: "tabs" };
+    case "select_tab":
+      if (typeof args.tab !== "number" || !Number.isSafeInteger(args.tab) || args.tab < 1) throw new Error("Use a tab number from tabs.");
+      return { action: "select_tab", tab: args.tab };
     default:
-      throw new Error("Choose open, inspect, click, fill, or scroll.");
+      throw new Error("Choose open, inspect, click, fill, scroll, key, tabs, or select_tab.");
   }
 }

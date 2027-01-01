@@ -1,4 +1,4 @@
-import { readComputerAction, readComputerTarget } from "./computers/actions.ts";
+import { AGENT_KEYS, readComputerAction, readComputerTarget } from "./computers/actions.ts";
 import type { ComputerService } from "./computers/service.ts";
 import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
@@ -1171,16 +1171,20 @@ const HOST_ACCESS_TOOL: ToolDefinition = {
 
 const COMPUTER_TOOL: ToolDefinition = {
   name: "computer",
-  description: "Use this agent’s watchable browser. Open a public website, then inspect the page. Use element numbers from the latest inspection to click or fill a text field. Inspect again after navigation or scrolling. When a page has moreTextFrom, inspect again with that number in `from` to read on. The person can sign in to a site here, so use this browser for a page that web_fetch cannot read, such as Reddit. When a site wants a sign-in or a check that a person is there, do not try it yourself: end your answer and ask the person to choose Watch computer, then Take control, and to write to you when they are done. Links open at once, but the person approves each press of a button and all typing.",
+  description: "Use this agent’s watchable browser. Open a public website, or a local address that the person’s network grants name, then inspect the page. Use element numbers from inspect to click, to fill a text field, or to choose an option of a SELECT with fill, by its label or value. Inspect again after navigation or scrolling. When a page has moreTextFrom, inspect again with that number in `from` to read on. When it has moreElementsFrom, inspect again with that number in `controlsFrom` for the next controls; the earlier numbers keep working. Use key to press a key in the control that has the focus, such as Enter after fill, or Escape to close a menu. Use tabs to list the open tabs, and select_tab to work in another one. The person can sign in to a site here, so use this browser for a page that web_fetch cannot read, such as Reddit. When a site wants a sign-in or a check that a person is there, do not try it yourself: end your answer and ask the person to choose Watch computer, then Take control, and to write to you when they are done. Links open at once, but the person approves each press of a button or key and all typing.",
   inputSchema: {
     type: "object",
     properties: {
-      action: { enum: ["open", "inspect", "click", "fill", "scroll"] },
+      action: { enum: ["open", "inspect", "click", "fill", "scroll", "key", "tabs", "select_tab"] },
       url: { type: "string" },
       element: { type: "integer" },
-      text: { type: "string" },
+      text: { type: "string", description: "For fill: the text to type, or the option to choose." },
       direction: { enum: ["up", "down"] },
       from: { type: "integer", description: "For inspect: the character of the page's text to start from." },
+      controlsFrom: { type: "integer", description: "For inspect: how many controls to skip. Use moreElementsFrom." },
+      key: { enum: [...AGENT_KEYS], description: "For key: the key to press." },
+      shift: { type: "boolean", description: "For key: hold Shift." },
+      tab: { type: "integer", description: "For select_tab: a tab number from the latest tabs." },
     },
     required: ["action"],
   },
@@ -1380,17 +1384,18 @@ export class SkishesTools {
       const typing = action.action === "fill";
       const decision = await this.deps.requests.requestApproval(run, {
         toolName: COMPUTER_TOOL.name,
-        title: typing ? `Type on ${target.site}` : `Press a button on ${target.site}`,
+        title: `${typing ? "Type" : action.action === "key" ? "Press a key" : "Press a button"} on ${target.site}`,
         summary: "This happens in the Skish's browser, as you if you signed in to the site there. Choose Watch computer to see the page.",
         details: [
-          { label: typing ? "Field" : "Button", value: target.label || "It has no name" },
+          ...(action.action === "key" ? [{ label: "Key", value: `${action.shift ? "Shift+" : ""}${action.key}` }] : []),
+          { label: typing ? "Field" : action.action === "key" ? "Goes to" : "Button", value: target.label || "It has no name" },
           ...(typing ? [{ label: "Text", value: action.text }] : []),
           ...this.outsideRow(run),
         ],
         always: [{
           id: "answer",
           label: "Allow for this answer",
-          description: `The Skish can press buttons and type on ${target.site} until this answer ends, without asking.`,
+          description: `The Skish can press buttons and keys and type on ${target.site} until this answer ends, without asking.`,
         }],
       });
       if (decision.decision !== "approved") {

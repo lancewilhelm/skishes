@@ -375,15 +375,17 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
       `Moved full command access for ${personId} to each agent that had it: ${agentIds.length ? agentIds.join(", ") : "none, because networking was off for all of them"}. Review it in Settings → Access.`,
     );
   }
-  /** Where an agent's commands run and what they reach, for settings and approval cards. */
-  const accessFor = (agent: AccessSubject) => {
-    let lan: readonly string[] = [];
+  /** A person's local network grants. A broken file grants nothing. */
+  const lanGrants = (personId: string): readonly string[] => {
     try {
-      lan = commandAccess(agent.personId)?.lan ?? [];
-    } catch {}
-    return effectiveAccess(agent, lan, scriptRunner);
+      return commandAccess(personId)?.lan ?? [];
+    } catch {
+      return [];
+    }
   };
-  const computers = new ComputerService(store, agents, options.computerHost);
+  /** Where an agent's commands run and what they reach, for settings and approval cards. */
+  const accessFor = (agent: AccessSubject) => effectiveAccess(agent, lanGrants(agent.personId), scriptRunner);
+  const computers = new ComputerService(store, agents, options.computerHost, lanGrants);
   const speech = new SpeechWorker(options.paths.home);
   const runTokens = new RunTokenStore();
   const memory = new MemoryService(store, agents, bus, { dates: process.env.SKISHES_BENCH_MEMORY_DATES !== "0" });
