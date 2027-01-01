@@ -853,6 +853,23 @@ describe("Skishes' agent loop tools", () => {
     expect(await search).toMatchObject({ output: "Error: The search stopped.", failed: true });
   });
 
+  test("lets a command ask for up to 30 minutes, and stops there when it asks for more", async () => {
+    const timeouts: number[] = [];
+    const context = {
+      roots: ["/"], home: "/", signal: new AbortController().signal, builtInTools: ALL_BUILT_IN_TOOLS,
+      shell: {
+        run: async (_command: string, options: { timeoutMs: number }) => {
+          timeouts.push(options.timeoutMs);
+          return { output: "", exitCode: 0, timedOut: false };
+        },
+      },
+    } as unknown as Parameters<typeof runTool>[2];
+    for (const timeout of [undefined, 1_200, 1_800, 1_801]) {
+      expect((await runTool("terminal", { command: "make", ...(timeout ? { timeout } : {}) }, context)).failed).toBe(false);
+    }
+    expect(timeouts).toEqual([180_000, 1_200_000, 1_800_000, 1_800_000]);
+  });
+
   test("ends a search whose pattern takes too long, while the host keeps working", async () => {
     const workspace = agentWorkspace();
     writeFileSync(join(workspace, "a.txt"), "aab\n");
@@ -1144,6 +1161,12 @@ describe("Skishes' agent loop tools", () => {
       error: "Skishes stopped the turn after 3 rounds.",
     });
     expect(endless.calls).toHaveLength(3);
+
+    const byDefault = new ChatGptLoopAdapter({ auth: endlessAuth, history: store, fetch: endless.fetch, sandbox: TEST_SCRIPT_RUNNER });
+    expect(await byDefault.runTurn(turn({ cwd: workspace }).request)).toMatchObject({
+      status: "failed",
+      error: "Skishes stopped the turn after 120 rounds.",
+    });
 
     const contWarn = fakeOpenAi({
       "/backend-api/codex/responses": (_body, call) => {

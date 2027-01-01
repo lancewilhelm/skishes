@@ -4,7 +4,7 @@ import {
   DEFAULT_ANTHROPIC_MAX_TOKENS,
   encodeAnthropic,
 } from "../src/harness/chatgpt/anthropic-codec.ts";
-import type { LoopItem } from "../src/harness/chatgpt/model-codec.ts";
+import type { LoopItem, ModelSettings } from "../src/harness/chatgpt/model-codec.ts";
 
 const sse = (events: unknown[]) => events.map((event) => `event: message\r\ndata: ${JSON.stringify(event)}\r\n\r\n`).join("");
 function stream(events: unknown[]): Response {
@@ -82,6 +82,30 @@ describe("Anthropic Messages codec", () => {
     expect(encoded.max_tokens).toBe(32_000);
     expect(encoded.cache_control).toEqual({ type: "ephemeral" });
     expect(JSON.stringify({ messages: encoded.messages, tools: encoded.tools })).not.toContain("cache_control");
+  });
+
+  test("turns effort into a thinking budget for models without adaptive thinking", () => {
+    const encode = (settings: ModelSettings, maxOutputTokens?: number) => encodeAnthropic({
+      model: "claude-test", instructions: "System", allowTools: true, tools: [], input: [],
+      ...(maxOutputTokens ? { maxOutputTokens } : {}),
+    }, settings);
+    const budget = (effort: string, maxOutputTokens?: number) => encode({ budgetThinking: true, effort }, maxOutputTokens).thinking;
+    const enabled = (budget_tokens: number) => ({ type: "enabled", budget_tokens });
+
+    expect(DEFAULT_ANTHROPIC_MAX_TOKENS).toBe(32_768);
+    expect(["low", "medium", "high"].map((effort) => budget(effort))).toEqual([2_048, 8_192, 16_384].map(enabled));
+    expect(["xhigh", "max"].map((effort) => budget(effort, 128_000))).toEqual([enabled(32_768), enabled(32_768)]);
+    // The budget always leaves room for the answer, and a limit with no room turns thinking off.
+    expect(budget("max")).toEqual(enabled(24_576));
+    expect(budget("high", 8_192)).toEqual(enabled(4_096));
+    expect(budget("high", 2_047)).toBeUndefined();
+
+    expect(encode({ budgetThinking: true, effort: "high" }).output_config).toEqual({ effort: "high" });
+    expect(encode({ budgetThinking: true, budgetOnlyEffort: true, effort: "high" })).not.toContainKey("output_config");
+    expect(encode({ budgetThinking: true })).not.toContainAnyKeys(["thinking", "output_config"]);
+    expect(encode({ adaptiveThinking: true, budgetThinking: true, effort: "high" })).toMatchObject({
+      thinking: { type: "adaptive" }, output_config: { effort: "high" },
+    });
   });
 
   test("streams text and tool activity, persists blocks in order, and counts cached tokens", async () => {

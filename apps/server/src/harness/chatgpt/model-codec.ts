@@ -32,6 +32,10 @@ export interface ModelSettings {
   fast?: boolean;
   /** Whether to turn on adaptive thinking, for models that accept it. */
   adaptiveThinking?: boolean;
+  /** Whether `effort` sets a fixed thinking budget, for models that have no adaptive thinking. */
+  budgetThinking?: boolean;
+  /** Whether `effort` sets only the thinking budget, because the model refuses an effort setting. */
+  budgetOnlyEffort?: boolean;
 }
 
 export interface ModelRound {

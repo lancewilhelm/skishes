@@ -22,10 +22,17 @@ export interface AvailableModel {
   maxOutputTokens?: number;
   /** Whether the model accepts adaptive thinking, when the provider's model list says. */
   adaptiveThinking?: boolean;
+  /** Whether the model accepts only a fixed thinking budget, when the provider's model list says. */
+  budgetThinking?: boolean;
+  /** Whether `info.efforts` are Skishes' own levels, which set the budget and are not sent as an effort. */
+  budgetOnlyEffort?: boolean;
 }
 
 /** Anthropic's effort levels, lowest first. */
 const ANTHROPIC_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+
+/** The levels that Skishes offers for a model with a thinking budget but no effort levels of its own. */
+const BUDGET_EFFORTS = ["low", "medium", "high"];
 
 /**
  * Anthropic models that take `speed: "fast"` on a plain Messages request. The model list does
@@ -133,9 +140,12 @@ export class ApiModelProvider {
     // The owner's number wins, because a server can report the model's limit and load less than that.
     const contextWindow = config.contextWindow ?? contextWindowOf(value);
     const maxOutputTokens = this.id === "anthropic" ? anthropicMaxOutputTokensOf(value) : undefined;
-    const efforts = this.id === "anthropic" ? anthropicEffortsOf(value) : [];
+    const ownEfforts = this.id === "anthropic" ? anthropicEffortsOf(value) : [];
     const fast = this.id === "anthropic" && ANTHROPIC_FAST_MODELS.has(value.id);
     const adaptiveThinking = this.id === "anthropic" && supported(capability(value, "thinking", "types", "adaptive"));
+    const budgetThinking = this.id === "anthropic" && !adaptiveThinking && supported(capability(value, "thinking", "types", "enabled"));
+    const budgetOnlyEffort = budgetThinking && !ownEfforts.length;
+    const efforts = budgetOnlyEffort ? BUDGET_EFFORTS : ownEfforts;
     return {
       info: {
         id: value.id,
@@ -148,6 +158,8 @@ export class ApiModelProvider {
       ...(contextWindow ? { contextWindow } : {}),
       ...(maxOutputTokens ? { maxOutputTokens } : {}),
       ...(adaptiveThinking ? { adaptiveThinking } : {}),
+      ...(budgetThinking ? { budgetThinking } : {}),
+      ...(budgetOnlyEffort ? { budgetOnlyEffort } : {}),
     };
   }
 

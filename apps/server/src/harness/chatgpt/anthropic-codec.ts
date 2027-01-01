@@ -1,8 +1,15 @@
 import type { TokenUsage } from "@skishes/protocol";
 import { readEvents, type FunctionCall, type LoopItem, type ModelCallbacks, type ModelCodec, type ModelRequest, type ModelRound, type ModelSettings } from "./model-codec.ts";
 
-export const DEFAULT_ANTHROPIC_MAX_TOKENS = 16_384;
-export const MAX_ANTHROPIC_OUTPUT_TOKENS = 64_000;
+export const DEFAULT_ANTHROPIC_MAX_TOKENS = 32_768;
+export const MAX_ANTHROPIC_OUTPUT_TOKENS = 128_000;
+
+/** Thinking tokens for each effort level, for models that take a fixed budget. */
+const THINKING_BUDGETS: Record<string, number> = { low: 2_048, medium: 8_192, high: 16_384, xhigh: 32_768, max: 32_768 };
+/** Anthropic refuses a smaller budget. */
+const MIN_THINKING_BUDGET = 1_024;
+/** Thinking counts toward `max_tokens`, so this much stays free for the answer, or half of a smaller limit. */
+const ANSWER_RESERVE = 8_192;
 
 type ObjectValue = Record<string, unknown>;
 type Thinking = { type: "thinking"; thinking: string; signature: string } | { type: "redacted_thinking"; data: string };
@@ -27,6 +34,14 @@ function thinking(value: unknown): Thinking | undefined {
   if (block?.type === "redacted_thinking" && typeof block.data === "string") {
     return { type: "redacted_thinking", data: block.data };
   }
+}
+
+/** The thinking budget for an effort level, or undefined when `maxTokens` leaves no room for one. */
+function thinkingBudget(effort: string, maxTokens: number): number | undefined {
+  const wanted = THINKING_BUDGETS[effort];
+  if (wanted === undefined) return undefined;
+  const budget = Math.min(wanted, maxTokens - Math.min(ANSWER_RESERVE, Math.ceil(maxTokens / 2)));
+  return budget >= MIN_THINKING_BUDGET ? budget : undefined;
 }
 
 export function encodeAnthropic(input: ModelRequest, settings: ModelSettings = {}) {
@@ -65,15 +80,20 @@ export function encodeAnthropic(input: ModelRequest, settings: ModelSettings = {
       if (block) append("assistant", [block]);
     }
   }
+  const maxTokens = input.maxOutputTokens ?? DEFAULT_ANTHROPIC_MAX_TOKENS;
+  const budget = !settings.adaptiveThinking && settings.budgetThinking && settings.effort
+    ? thinkingBudget(settings.effort, maxTokens)
+    : undefined;
   return {
     model: input.model,
-    max_tokens: input.maxOutputTokens ?? DEFAULT_ANTHROPIC_MAX_TOKENS,
+    max_tokens: maxTokens,
     cache_control: { type: "ephemeral" },
     system: input.instructions,
     messages,
     stream: true,
     ...(settings.adaptiveThinking ? { thinking: { type: "adaptive" } } : {}),
-    ...(settings.effort ? { output_config: { effort: settings.effort } } : {}),
+    ...(budget ? { thinking: { type: "enabled", budget_tokens: budget } } : {}),
+    ...(settings.effort && !settings.budgetOnlyEffort ? { output_config: { effort: settings.effort } } : {}),
     ...(settings.fast ? { speed: "fast" } : {}),
     ...(input.allowTools && input.tools.length ? { tools: input.tools.map((tool) => ({ name: tool.name, ...(tool.description ? { description: tool.description } : {}), input_schema: tool.parameters })) } : {}),
   };

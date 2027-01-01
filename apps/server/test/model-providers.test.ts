@@ -614,7 +614,7 @@ test("an agent on a Local model that was never set up moves to the default provi
   expect((await client.listHarnesses()).some((harness) => harness.id === "local")).toBe(false);
 });
 
-test("Anthropic sends cache_control and max_tokens from /v1/models (clamped to 64,000, defaulting to 16,384)", async () => {
+test("Anthropic sends cache_control and max_tokens from /v1/models (clamped to 128,000, defaulting to 32,768)", async () => {
   const { store, settings, workspace } = tempStore();
   settings.configure("anthropic", { apiKey: "fixture-key", model: "claude-default" });
   const posted: Array<Record<string, unknown>> = [];
@@ -624,7 +624,8 @@ test("Anthropic sends cache_control and max_tokens from /v1/models (clamped to 6
         data: [
           { id: "claude-default", display_name: "Default" },
           { id: "claude-medium", display_name: "Medium", max_tokens: 32_000 },
-          { id: "claude-huge", display_name: "Huge", max_tokens: 128_000 },
+          { id: "claude-large", display_name: "Large", max_tokens: 128_000 },
+          { id: "claude-huge", display_name: "Huge", max_tokens: 200_000 },
         ],
       });
     }
@@ -636,10 +637,11 @@ test("Anthropic sends cache_control and max_tokens from /v1/models (clamped to 6
 
   await loop.runTurn(baseTurn("claude-default"));
   await loop.runTurn(baseTurn("claude-medium"));
+  await loop.runTurn(baseTurn("claude-large"));
   await loop.runTurn(baseTurn("claude-huge"));
   await loop.complete({ model: "claude-medium", instructions: "Summarize.", input: "Text.", signal: new AbortController().signal });
 
-  expect(posted.map((body) => body.max_tokens)).toEqual([16_384, 32_000, 64_000, 32_000]);
+  expect(posted.map((body) => body.max_tokens)).toEqual([32_768, 32_000, 128_000, 128_000, 32_000]);
   for (const body of posted) {
     expect(body.cache_control).toEqual({ type: "ephemeral" });
     expect(body).not.toContainAnyKeys(["thinking", "output_config", "speed"]);
@@ -676,6 +678,13 @@ test("Anthropic offers the effort levels and fast mode that each model supports"
               thinking: { supported: true, types: { adaptive: level(false), enabled: level(true) } },
             },
           },
+          {
+            id: "claude-opus-4-5", display_name: "Claude Opus 4.5", max_tokens: 64_000,
+            capabilities: {
+              effort: { supported: true, low: level(true), medium: level(true), high: level(true), xhigh: null, max: level(false) },
+              thinking: { supported: true, types: { adaptive: level(false), enabled: level(true) } },
+            },
+          },
         ],
       });
     }
@@ -690,7 +699,8 @@ test("Anthropic offers the effort levels and fast mode that each model supports"
       efforts: ["low", "medium", "high", "xhigh", "max"], fast: true, fastNote: "Up to 2.5x faster output, at twice the price",
     },
     { id: "claude-opus-4-6", name: "Claude Opus 4.6", efforts: ["low", "medium", "high", "max"] },
-    { id: "claude-haiku-4-5", name: "Claude Haiku 4.5" },
+    { id: "claude-haiku-4-5", name: "Claude Haiku 4.5", efforts: ["low", "medium", "high"] },
+    { id: "claude-opus-4-5", name: "Claude Opus 4.5", efforts: ["low", "medium", "high"] },
   ]);
 
   const turn = (model: string, effort: string | null, fast: boolean): TurnRequest => turnRequest({
@@ -699,12 +709,18 @@ test("Anthropic offers the effort levels and fast mode that each model supports"
   await loop.runTurn(turn("claude-opus-5-5", "xhigh", true));
   await loop.runTurn(turn("claude-opus-4-6", "xhigh", true));
   await loop.runTurn(turn("claude-haiku-4-5", "high", false));
+  await loop.runTurn(turn("claude-haiku-4-5", null, false));
+  await loop.runTurn(turn("claude-opus-4-5", "medium", false));
 
   expect(posted[0]).toMatchObject({ thinking: { type: "adaptive" }, output_config: { effort: "xhigh" }, speed: "fast" });
   // Opus 4.6 offers no xhigh and no fast mode, so Skishes leaves both out and keeps adaptive thinking.
   expect(posted[1]).toMatchObject({ thinking: { type: "adaptive" } });
   expect(posted[1]).not.toContainAnyKeys(["output_config", "speed"]);
-  expect(posted[2]).not.toContainAnyKeys(["thinking", "output_config", "speed"]);
+  // Haiku 4.5 refuses an effort setting, so the level only sets its thinking budget.
+  expect(posted[2]).toMatchObject({ thinking: { type: "enabled", budget_tokens: 16_384 } });
+  expect(posted[2]).not.toContainAnyKeys(["output_config", "speed"]);
+  expect(posted[3]).not.toContainAnyKeys(["thinking", "output_config", "speed"]);
+  expect(posted[4]).toMatchObject({ thinking: { type: "enabled", budget_tokens: 8_192 }, output_config: { effort: "medium" } });
 });
 
 test("OpenRouter marks Anthropic models with cache_control while non-Anthropic and local models stay plain", async () => {
@@ -752,7 +768,7 @@ test("OpenRouter marks Anthropic models with cache_control while non-Anthropic a
   expect(JSON.stringify(localBodies[0]!.messages)).not.toContain("cache_control");
 });
 
-test("Anthropic continues on max_tokens for text and truncated tool calls, and stops after three continuations", async () => {
+test("Anthropic continues on max_tokens for text and truncated tool calls, and stops after six continuations", async () => {
   const { store, settings, workspace } = tempStore();
   settings.configure("anthropic", { apiKey: "fixture-key", model: "claude-test" });
 
@@ -829,8 +845,8 @@ test("Anthropic continues on max_tokens for text and truncated tool calls, and s
     status: "failed",
     error: expect.stringContaining("output limit"),
   });
-  expect(truncatedCalls).toBe(4);
-  expect(cappedEvents.filter((event) => event.type === "text").map((event) => event.text).join("")).toBe("Chunk 1 Chunk 2 Chunk 3 Chunk 4 ");
+  expect(truncatedCalls).toBe(7);
+  expect(cappedEvents.filter((event) => event.type === "text").map((event) => event.text).join("")).toBe("Chunk 1 Chunk 2 Chunk 3 Chunk 4 Chunk 5 Chunk 6 Chunk 7 ");
 
   let toolCutCalls = 0;
   const toolCutProvider = new ApiModelProvider("anthropic", settings, (async (input) => {
@@ -847,7 +863,7 @@ test("Anthropic continues on max_tokens for text and truncated tool calls, and s
     status: "failed",
     error: expect.stringContaining("output limit"),
   });
-  expect(toolCutCalls).toBe(4);
+  expect(toolCutCalls).toBe(7);
 
   await expect(cappedLoop.complete({
     model: null,
@@ -975,6 +991,24 @@ test("API providers retry transient 529 and rate-limit 429, skip retries on quot
   expect(await longRetryLoop.runTurn(turnReq())).toMatchObject({ status: "failed" });
   expect(longRetryCalls).toBe(1);
   expect(retryHeaderWaits).toEqual([]);
+
+  let minuteRetryCalls = 0;
+  const minuteRetryWaits: number[] = [];
+  const minuteRetryProvider = new ApiModelProvider("anthropic", settings, (async (input) => {
+    if (String(input).endsWith("/models")) return Response.json({ data: [{ id: "claude-test" }] });
+    if (++minuteRetryCalls > 1) return wireAnswer("anthropic")();
+    return Response.json(
+      { type: "error", error: { type: "rate_limit_error", message: "Slow down" } },
+      { status: 429, headers: { "retry-after": "60" } },
+    );
+  }) as typeof fetch);
+  const minuteRetryLoop = new ChatGptLoopAdapter({
+    provider: minuteRetryProvider,
+    history: store,
+    sleep: async (ms) => { minuteRetryWaits.push(ms); },
+  });
+  expect(await minuteRetryLoop.runTurn(turnReq())).toMatchObject({ status: "completed" });
+  expect(minuteRetryWaits).toEqual([60_000]);
 
   let negativeHeaderCalls = 0;
   const negativeHeaderProvider = new ApiModelProvider("anthropic", settings, (async (input) => {
