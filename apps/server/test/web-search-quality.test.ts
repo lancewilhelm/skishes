@@ -176,6 +176,63 @@ describe("spam sites", () => {
     expect(await web.call("web_search", { query: "ndaa" }, signal)).toContain("The search found no pages. [Skishes left out 1 result");
   });
 
+  describe("a thin answer", () => {
+    /** Searches with this computer, then Exa, then Firecrawl. A null answer is a failure. */
+    async function search(local: string[], exa: string[] | null, firecrawl: string[] = []) {
+      const config = tempConfig();
+      config.useLocal(true);
+      config.configure("firecrawl", { apiKey: "fc-key" });
+      config.setOrder(["local", "exa", "firecrawl"]);
+      const asked: string[] = [];
+      const web = fakeWeb({
+        config,
+        local: {
+          id: "local",
+          search: async () => { asked.push("local"); return local.map((url) => ({ url, text: `URL: ${url}` })); },
+          read: async () => ({ pages: [], unread: [] }),
+        },
+        fetch: fakeFetch((request) => {
+          if (request.url.includes("firecrawl")) {
+            asked.push("firecrawl");
+            return Response.json({ success: true, data: { web: firecrawl.map((url) => ({ url, title: "Page", description: "Text." })) } });
+          }
+          asked.push("exa");
+          if (!exa) return new Response(null, { status: 500 });
+          const text = exa.map((url) => `Title: Page\nURL: ${url}\nHighlights:\nText.`).join("\n\n---\n\n");
+          return Response.json({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text }] } });
+        }),
+      });
+      const output = await web.call("web_search", { query: "ndaa", num_results: 3 }, signal);
+      return { asked, output, urls: [...output.matchAll(/^URL: (.*)$/gm)].map((match) => match[1]!) };
+    }
+    const spam = ["https://ndaa.ai/1", "https://ndaa.ai/2"];
+    const real = (...names: string[]) => names.map((name) => `https://${name}.example/`);
+
+    test("that lost nothing to blocked sites does not ask another provider", async () => {
+      const { asked, urls } = await search(real("a"), real("b"));
+      expect(asked).toEqual(["local"]);
+      expect(urls).toEqual(real("a"));
+    });
+
+    test("that lost pages is filled up from the next provider, without repeats and only as far as needed", async () => {
+      const { asked, urls, output } = await search([...spam, ...real("a")], ["https://www.a.example/?utm_source=x", ...real("b", "c", "d")].slice(0, 3), real("e"));
+      expect(asked).toEqual(["local", "exa"]);
+      expect(urls).toEqual(real("a", "b", "c"));
+      expect(output).not.toContain("left out");
+    });
+
+    test("goes on while providers fail or lose pages too, and counts the same spam once", async () => {
+      const failed = await search([...spam, ...real("a")], null, real("b"));
+      expect(failed.asked).toEqual(["local", "exa", "firecrawl"]);
+      expect(failed.urls).toEqual(real("a", "b"));
+      expect(failed.output).toContain("left out 2 results");
+      const spammed = await search([...spam, ...real("a")], [spam[0]!, ...real("b")]);
+      expect(spammed.asked).toEqual(["local", "exa", "firecrawl"]);
+      expect(spammed.urls).toEqual(real("a", "b"));
+      expect(spammed.output).toContain("left out 2 results");
+    });
+  });
+
   test("the owner's list refuses what is not a domain", () => {
     expect(() => tempConfig().setBlockedSites(["not a domain"])).toThrow("is not a domain");
     expect(() => tempConfig().setBlockedSites("ndaa.ai")).toThrow();

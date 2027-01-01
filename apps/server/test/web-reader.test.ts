@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { deflateSync, gzipSync } from "node:zlib";
 import { LocalProvider, retryAfter } from "../src/web/local.ts";
 import { PageCache } from "../src/web/page-cache.ts";
-import type { BrowserPage } from "../src/web/page-browser-worker.ts";
+import { isSettled, type BrowserPage } from "../src/web/page-browser-worker.ts";
+import { needsScripts } from "../src/web/page-shell.ts";
 import { pageText } from "../src/web/page-text.ts";
 import type { PagesRead, WebPage } from "../src/web/provider.ts";
 import { fakeFetch, fakeWeb, tempConfig } from "./fixtures/web-search.ts";
@@ -97,6 +98,78 @@ describe("a page that shows only a stub without its scripts", () => {
     const result = await readOne(provider, "https://app.example/");
     expect(inBrowser).toEqual(["https://app.example/"]);
     expect("reason" in result && result.stub?.text).toBe("Loading, please wait…");
+  });
+});
+
+describe("a page that looks long enough, but that scripts write", () => {
+  const url = "https://app.example/";
+  const menu = `<div>${"Products for teams, families, and bars that play music every day. ".repeat(6)}</div>`;
+  const script = `<script src="/app.js"></script>`;
+  const real = { [url]: { url, status: 200, html: html(`<article><p>${story.repeat(4)}</p></article>`) } };
+  const shells = {
+    "a request to turn scripts on": html(`${menu}<p>You need to enable JavaScript to run this app.</p>${script}`),
+    "a loading line": html(`${menu}<div id="root"><div>Loading...</div></div>${script}`),
+    "an empty root": html(`<noscript>Please enable JavaScript.</noscript>${menu}<div id="root" class="app"></div>${script}`),
+  };
+
+  for (const [name, page] of Object.entries(shells)) {
+    test(`opens in the browser: ${name}`, async () => {
+      expect((await pageText(page, url, signal)).markdown.length).toBeGreaterThanOrEqual(200);
+      const { provider, inBrowser } = reader({ [url]: () => answer(page) }, real);
+      const result = await readOne(provider, url);
+      expect(inBrowser).toEqual([url]);
+      // The real page is shorter than the menu, and still counts.
+      expect("text" in result && result.text).toBe(story.repeat(4).trim());
+    });
+  }
+
+  test("stays a stub when the browser shows the same notice, or cannot open it", async () => {
+    const page = shells["a request to turn scripts on"];
+    const tries: Record<string, BrowserPage>[] = [{ [url]: { url, status: 200, html: page } }, {}];
+    for (const opened of tries) {
+      const result = await readOne(reader({ [url]: () => answer(page) }, opened).provider, url);
+      expect("reason" in result && result.stub?.text).toContain("enable JavaScript");
+    }
+  });
+
+  test("a short page with an empty root is read when the browser finds no more", async () => {
+    const page = shells["an empty root"];
+    const result = await readOne(reader({ [url]: () => answer(page) }, { [url]: { url, status: 200, html: page } }).provider, url);
+    expect("text" in result && result.text).toContain("Products for teams");
+  });
+
+  test("a normal page stays out of the browser, also when it writes about scripts or loading", async () => {
+    const pages = {
+      "https://a.example/short": html(`<article><p>${story.repeat(4)}</p></article>${script}`),
+      "https://a.example/filled": html(`<div id="root"><article><p>${story.repeat(4)}</p></article></div>${script}`),
+      "https://a.example/words": html(`<article><p>${story.repeat(4)}Loading records takes a minute, and JavaScript is a language.</p></article>${script}`),
+      "https://a.example/long": html(`<article><p>${story.repeat(30)}</p><p>Please enable JavaScript to comment.</p></article><div id="app"></div>${script}`),
+      "https://a.example/plain": html(`<article><p>${story.repeat(4)}</p><p>This game requires JavaScript.</p></article>`),
+    };
+    const { provider, inBrowser } = reader(Object.fromEntries(Object.entries(pages).map(([address, page]) => [address, () => answer(page)])));
+    const { pages: read } = await provider.read(Object.keys(pages), 3_000, signal);
+    expect(read).toHaveLength(5);
+    expect(inBrowser).toEqual([]);
+  });
+
+  test("a hostile page does not keep the check busy", () => {
+    const started = performance.now();
+    for (const part of ["<div ", "<div id=root>", "<script ", "<app-root ", "<div id=root " + " ".repeat(300)]) {
+      needsScripts(`<script>${part.repeat(Math.floor(2_000_000 / part.length))}`, "short");
+    }
+    expect(performance.now() - started).toBeLessThan(3_000);
+  });
+
+  test("the browser waits while a page only loads, and not once its content stands still", () => {
+    const moment = (text: string) => ({ ready: true, length: text.length, text: text.slice(0, 1_500), status: 200 });
+    const shown = story.repeat(4);
+    expect(isSettled(moment(shown), shown.length)).toBe(true);
+    expect(isSettled(moment(shown), shown.length - 1)).toBe(false);
+    for (const wait of [`${shown}\nLoading…`, `${shown}\nPlease enable JavaScript to continue.`]) {
+      expect(isSettled(moment(wait), wait.length)).toBe(false);
+    }
+    const long = `${story.repeat(30)}\nLoading…`;
+    expect(isSettled(moment(long), long.length)).toBe(true);
   });
 });
 
