@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import type { ShellPaths } from "./agent-shell.ts";
 import { isFolder, type HostLimits } from "./host-places.ts";
 import type { ConfinedPaths } from "./script-runner.ts";
@@ -116,6 +117,96 @@ export function macShellCommand(paths: ShellPaths, command: string, proxyPort?: 
     ...paths.readable.flatMap((folder, index) => ["-D", `${readable[index]}=${folder}`]),
   ];
   return ["/usr/bin/sandbox-exec", ...bindings, ...(marks?.params ?? []), "-p", policyWithReads + kept + (marks?.rules ?? ""), "/bin/sh", "-c", command];
+}
+
+/**
+ * The profile for a browser that reads pages or serves as an agent's computer. It may read the system, fonts, and
+ * the browser's own app, and may read and write only its profile and its control folder, which holds its temporary
+ * files. The host user's files and Skishes' data stay out of reach. Chromium's own sandbox cannot start inside
+ * this one, so this profile also limits the processes that show the pages.
+ */
+const BROWSER_PROFILE = `
+(version 1)
+(deny default)
+(import "dyld-support.sb")
+(allow process-fork process-exec)
+(allow signal process-info* (target same-sandbox))
+(allow sysctl-read)
+(allow ipc-posix-sem ipc-posix-shm)
+(allow iokit-get-properties)
+(allow iokit-open (iokit-registry-entry-class "IOSurfaceRootUserClient") (iokit-registry-entry-class "RootDomainUserClient"))
+(allow mach-register (global-name-prefix "com.google.Chrome.") (global-name-prefix "com.google.chrome.") (global-name-prefix "org.chromium.Chromium."))
+(allow mach-lookup
+  (global-name-prefix "com.google.Chrome.") (global-name-prefix "com.google.chrome.") (global-name-prefix "org.chromium.Chromium.")
+  (global-name "com.apple.system.opendirectoryd.libinfo" "com.apple.system.notification_center" "com.apple.system.logger" "com.apple.logd"
+    "com.apple.CoreServices.coreservicesd" "com.apple.coreservices.launchservicesd" "com.apple.lsd.mapdb"
+    "com.apple.fonts" "com.apple.FontObjectsServer" "com.apple.windowserver.active" "com.apple.CARenderServer"
+    "com.apple.SystemConfiguration.configd" "com.apple.PowerManagement.control"
+    "com.apple.trustd" "com.apple.trustd.agent"))
+(allow file-read-metadata)
+(allow file-read* file-map-executable
+  (subpath "/bin" "/usr/bin" "/usr/lib" "/usr/share" "/System" "/Library/Fonts" "/Library/ColorSync"
+    "/private/etc/ssl" "/private/var/db/timezone" "/private/var/select"
+    "/Applications/Google Chrome.app" "/Applications/Chromium.app")
+  (literal "/" "/dev/null" "/dev/zero" "/dev/urandom" "/dev/random" "/private/etc/hosts" "/private/etc/localtime"))
+(allow file-write-data (literal "/dev/null" "/dev/zero"))
+(deny file-read* file-write* file-map-executable (subpath (param "USER_HOME") (param "SKISHES_HOME")))
+(allow file-read-metadata (path-ancestors (param "PROFILE") (param "CONTROL") (param "RUNTIME") (param "CHROMIUM") (param "CHROMIUM_REAL")))
+(allow file-read* file-map-executable (literal (param "RUNTIME") (param "CHROMIUM") (param "CHROMIUM_REAL")))
+(allow file-read* file-write* file-map-executable (subpath (param "PROFILE") (param "CONTROL")))
+(allow network-bind network-inbound (local unix-socket (subpath (param "CONTROL"))))
+(allow network-outbound (remote unix-socket (subpath (param "CONTROL"))))
+`;
+
+export interface MacBrowserPaths {
+  /** The browser's program, such as the one in /Applications/Google Chrome.app. */
+  chromium: string;
+  /** The folder that keeps the browser's profile and downloads. */
+  profile: string;
+  /** The worker's temporary folder, with the host's socket in it. */
+  control: string;
+  /** Bun or the Skishes binary, which runs the worker. */
+  runtime: string;
+  userHome: string;
+  skishesHome: string;
+  /** The loopback port of the proxy, the browser's only way to the network. */
+  proxyPort: number;
+  /** The loopback port where the browser takes commands from its worker. */
+  devtoolsPort: number;
+}
+
+/** The command that runs a browser and its worker under Apple's sandbox. */
+export function macBrowserCommand(paths: MacBrowserPaths, command: string[]): string[] {
+  const chromiumReal = realPath(paths.chromium);
+  const params: Record<string, string> = {
+    PROFILE: paths.profile,
+    CONTROL: paths.control,
+    RUNTIME: paths.runtime,
+    CHROMIUM: paths.chromium,
+    CHROMIUM_REAL: chromiumReal,
+    USER_HOME: realPath(paths.userHome),
+    SKISHES_HOME: realPath(paths.skishesHome),
+  };
+  // An app outside /Applications also needs its frameworks and helpers.
+  const app = /^.*?\.app(?=\/)/.exec(chromiumReal)?.[0];
+  if (app) params.APP = app;
+  const policy =
+    BROWSER_PROFILE +
+    (app ? `(allow file-read* file-map-executable (subpath (param "APP")))\n` : "") +
+    `(allow network-outbound (remote tcp "localhost:${paths.proxyPort}") (remote tcp "localhost:${paths.devtoolsPort}"))\n` +
+    `(allow network-bind network-inbound (local tcp "localhost:${paths.devtoolsPort}"))\n` +
+    NO_APPS_RULES +
+    keepInPlace(['(param "PROFILE")', '(param "CONTROL")']);
+  return ["/usr/bin/sandbox-exec", ...Object.entries(params).flatMap(([key, value]) => ["-D", `${key}=${value}`]), "-p", policy, ...command];
+}
+
+/** Seatbelt checks real paths, and a path that does not exist yet has no other name. */
+function realPath(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
 }
 
 /**

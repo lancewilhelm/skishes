@@ -12,7 +12,10 @@ export type ComputerAction =
   | { action: "scroll"; direction: "up" | "down" }
   | { action: "key"; key: AgentKey; shift: boolean }
   | { action: "tabs" }
-  | { action: "select_tab"; tab: number };
+  | { action: "select_tab"; tab: number }
+  | { action: "screenshot" }
+  | { action: "downloads" }
+  | { action: "save_download"; filename: string; path?: string };
 
 /** What a press, a key, or typing would act on. The person approves exactly this, so the page must still show it afterward. */
 export interface ComputerTarget {
@@ -73,6 +76,18 @@ export function readComputerInput(raw: unknown): ComputerInput[] {
   });
 }
 
+/** What Chromium adds to the name of a file that it is still downloading. */
+export const PARTIAL_DOWNLOAD = ".crdownload";
+
+/** The name of one file in the downloads folder. It cannot lead to another folder. */
+export function readDownloadName(value: unknown): string {
+  if (typeof value !== "string" || !value || value === "." || value === ".." || /[/\\\0]/.test(value) || Buffer.byteLength(value) > 255) {
+    throw new Error("Use a filename from downloads, without a folder.");
+  }
+  if (value.endsWith(PARTIAL_DOWNLOAD)) throw new Error("This download is not complete yet.");
+  return value;
+}
+
 /** An optional position to read on from, which starts at 0. */
 function readOffset(value: unknown, problem: string): number {
   if (value === undefined) return 0;
@@ -117,7 +132,17 @@ export function readComputerAction(raw: unknown): ComputerAction {
     case "select_tab":
       if (typeof args.tab !== "number" || !Number.isSafeInteger(args.tab) || args.tab < 1) throw new Error("Use a tab number from tabs.");
       return { action: "select_tab", tab: args.tab };
+    case "screenshot":
+      return { action: "screenshot" };
+    case "downloads":
+      return { action: "downloads" };
+    case "save_download": {
+      const filename = readDownloadName(args.filename);
+      if (args.path === undefined) return { action: "save_download", filename };
+      if (typeof args.path !== "string" || !args.path.trim() || args.path.length > 1_024) throw new Error("Give a file path inside your workspace.");
+      return { action: "save_download", filename, path: args.path };
+    }
     default:
-      throw new Error("Choose open, inspect, click, fill, scroll, key, tabs, or select_tab.");
+      throw new Error("Choose open, inspect, click, fill, scroll, key, tabs, select_tab, screenshot, downloads, or save_download.");
   }
 }

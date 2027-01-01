@@ -1,12 +1,14 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SkishesClient, type ApprovalPendingRequest } from "@skishes/protocol";
 import { readComputerAction, readComputerInput } from "../src/computers/actions.ts";
-import { PasswordNeeded, runAsRoot } from "../src/computers/install.ts";
+import { macChromium, macSetup, PasswordNeeded, runAsRoot } from "../src/computers/install.ts";
 import type { ComputerHost, DesktopProcess } from "../src/computers/service.ts";
 import { FakeHarness } from "../src/harness/fake.ts";
 import type { TurnRequest } from "../src/harness/types.ts";
+import { readMacArgs, writeMacArgs } from "../src/computers/mac-worker.ts";
+import { macBrowserCommand } from "../src/mac-script-runner.ts";
 import { testHosts } from "./fixtures/test-app.ts";
 
 const { apps, start, tempHome } = testHosts();
@@ -77,6 +79,7 @@ function fakeComputer() {
           if (path === "/input") return Response.json({ url: "https://example.com/", password: true });
           if (path === "/frame") return new Response("picture");
           if (["click", "fill", "key"].includes(body.action.action) && !body.approved) return Response.json({ needsApproval: { site: "example.com", label: "Send" } });
+          if (body.action.action === "screenshot") return Response.json({ url: "https://example.com/", width: 1, height: 1, image: { mimeType: "image/jpeg", data: "/9j/" } });
           return Response.json(body.action.action === "inspect" ? { text: "Page text" } : { changed: true });
         },
       };
@@ -182,6 +185,121 @@ test("a browser gets the person's local network grants, and starts again when th
   await inspect();
   expect(computer.lans).toEqual([[], ["192.168.1.20:8080"], []]);
   expect(computer.stops()).toBe(2);
+});
+
+test("a screenshot reaches the model as a picture, and its bytes stay out of the text result", async () => {
+  const { app, ask } = await computerApp();
+  const results: unknown[] = [];
+  await ask(async (call) => { results.push(await call("computer", { action: "screenshot" })); });
+  await app.chat.idle();
+  expect(results).toEqual([{
+    kind: "success", data: { url: "https://example.com/", width: 1, height: 1 },
+    image: { mimeType: "image/jpeg", bytes: Buffer.from("/9j/", "base64") },
+  }]);
+});
+
+test("an agent lists downloads and copies one into its workspace, but never a link or a large file", async () => {
+  const { app, home, client, computer, ask } = await computerApp();
+  const agentDir = join(home, "people/default/agents/default");
+  const folder = join(agentDir, "computer/downloads");
+  const run = async (...actions: Array<Record<string, unknown>>) => {
+    const results: any[] = [];
+    await ask(async (call) => { for (const action of actions) results.push(await call("computer", action)); });
+    await app.chat.idle();
+    return results;
+  };
+  expect(await run({ action: "downloads" }, { action: "save_download", filename: "report.csv" }))
+    .toMatchObject([{ data: { downloads: [] } }, { kind: "error", message: expect.stringContaining("no such download") }]);
+
+  mkdirSync(join(folder, "folder"), { recursive: true });
+  writeFileSync(join(folder, "report.csv"), "a,b");
+  writeFileSync(join(folder, "video.mp4.crdownload"), "part");
+  writeFileSync(join(home, "secret.txt"), "secret");
+  symlinkSync(join(home, "secret.txt"), join(folder, "link.txt"));
+  writeFileSync(join(folder, "large.bin"), "");
+  truncateSync(join(folder, "large.bin"), 25 * 1024 * 1024 + 1);
+  const [list] = await run({ action: "downloads" });
+  expect(list.data.downloads.toSorted((a: any, b: any) => a.filename.localeCompare(b.filename)))
+    .toEqual([{ filename: "large.bin", bytes: 25 * 1024 * 1024 + 1 }, { filename: "report.csv", bytes: 3 }]);
+  expect(list.data.unfinished).toBe(1);
+
+  const save = (filename: string, path?: string) => ({ action: "save_download", filename, ...(path ? { path } : {}) });
+  const saved = await run(save("report.csv"), save("report.csv"), save("report.csv", "in/data.csv"));
+  expect(saved.map(({ data }) => data.path)).toEqual(["downloads/report.csv", "downloads/report-2.csv", "in/data.csv"]);
+  expect(readFileSync(join(agentDir, "workspace/in/data.csv"), "utf8")).toBe("a,b");
+
+  const refused = await run(save("link.txt"), save("large.bin"), save("folder"), save("../../../secret.txt"), save("video.mp4.crdownload"), save("report.csv", "../out.csv"));
+  expect(refused.map(({ kind }) => kind)).toEqual(Array(6).fill("error"));
+  expect(refused.map(({ message }) => message).join("\n")).toMatch(/is a link[^]*too large[^]*not a regular file[^]*without a folder[^]*not complete[^]*inside your workspace/);
+  expect(existsSync(join(agentDir, "out.csv"))).toBe(false);
+
+  // While the person has control, the agent cannot see what they download.
+  await client.controlAgentComputer("default", true);
+  expect(await run({ action: "downloads" }, save("report.csv"))).toMatchObject([{ kind: "error" }, { kind: "error" }]);
+  await client.controlAgentComputer("default", false);
+
+  // A link in place of the folder leads nowhere.
+  renameSync(folder, `${folder}-old`);
+  symlinkSync(home, folder);
+  expect(await run({ action: "downloads" }, save("secret.txt"))).toMatchObject([{ kind: "error" }, { kind: "error" }]);
+  expect(computer.actions()).toEqual([]);
+});
+
+test("macOS uses an installed Chrome or Chromium, and says how to get one", () => {
+  const only = (...paths: string[]) => (path: string) => paths.includes(path);
+  const chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+  expect(macChromium({}, only("/opt/homebrew/bin/chromium", chrome))).toBe(chrome);
+  expect(macChromium({}, only("/usr/local/bin/chromium"))).toBe("/usr/local/bin/chromium");
+  expect(macChromium({ SKISHES_CHROMIUM_BIN: "/opt/c" }, only("/opt/c", chrome))).toBe("/opt/c");
+  expect(macChromium({ SKISHES_CHROMIUM_BIN: "chromium" }, () => true)).toBeNull();
+  expect(macSetup({}, only(chrome))).toEqual({ state: "ready" });
+  expect(macSetup({}, only())).toMatchObject({ state: "unsupported", reason: expect.stringContaining("brew install --cask chromium") });
+  expect(macSetup({ SKISHES_CHROMIUM_BIN: "/gone" }, only(chrome))).toMatchObject({ reason: expect.stringContaining("SKISHES_CHROMIUM_BIN") });
+});
+
+test("the macOS browser profile opens only its folders, its app, and two loopback ports", () => {
+  const paths = {
+    chromium: "/Users/x/Apps/Chromium.app/Contents/MacOS/Chromium", profile: "/Users/x/.skishes/a/computer", control: "/private/tmp/skishes-1/computer-1",
+    runtime: "/Users/x/.bun/bin/bun", userHome: "/Users/x", skishesHome: "/Users/x/.skishes", proxyPort: 4001, devtoolsPort: 4002,
+  };
+  const command = macBrowserCommand(paths, [paths.runtime, "worker.js"]);
+  expect(command[0]).toBe("/usr/bin/sandbox-exec");
+  expect(command.slice(-2)).toEqual([paths.runtime, "worker.js"]);
+  for (const param of ["PROFILE=/Users/x/.skishes/a/computer", "SKISHES_HOME=/Users/x/.skishes", "USER_HOME=/Users/x", "APP=/Users/x/Apps/Chromium.app"]) expect(command).toContain(param);
+  const profile = command[command.indexOf("-p") + 1]!;
+  const lines = profile.split("\n");
+  expect(profile).toContain("(deny default)");
+  // The last matching rule wins, so the browser's own folders come after the rule that closes the home folder.
+  const denied = lines.indexOf('(deny file-read* file-write* file-map-executable (subpath (param "USER_HOME") (param "SKISHES_HOME")))');
+  const opened = lines.indexOf('(allow file-read* file-write* file-map-executable (subpath (param "PROFILE") (param "CONTROL")))');
+  expect(denied).toBeGreaterThan(0);
+  expect(opened).toBeGreaterThan(denied);
+  expect(lines.filter((line) => line.startsWith("(allow") && line.includes("file-write"))).toEqual(['(allow file-write-data (literal "/dev/null" "/dev/zero"))', lines[opened]!]);
+  expect(lines.filter((line) => line.startsWith("(allow network"))).toEqual([
+    '(allow network-bind network-inbound (local unix-socket (subpath (param "CONTROL"))))',
+    '(allow network-outbound (remote unix-socket (subpath (param "CONTROL"))))',
+    '(allow network-outbound (remote tcp "localhost:4001") (remote tcp "localhost:4002"))',
+    '(allow network-bind network-inbound (local tcp "localhost:4002"))',
+  ]);
+  const opens = [...profile].filter((char) => char === "(").length;
+  expect([...profile].filter((char) => char === ")").length).toBe(opens);
+});
+
+test("a worker on macOS gets its paths and ports as arguments", () => {
+  const args = { chromium: "/c", home: "/h", control: "/x", proxyPort: 1, devtoolsPort: 2 };
+  expect(readMacArgs([...writeMacArgs(args), "https://a.example/"])).toEqual({ ...args, rest: ["https://a.example/"] });
+  expect(readMacArgs(["/usr/bin/Xvfb", "/usr/bin/chromium"])).toBeNull();
+  expect(() => readMacArgs(["--mac", "/c", "/h", "/x", "0", "2"])).toThrow();
+});
+
+test("screenshot and download actions are read, and a filename cannot leave the folder", () => {
+  expect(readComputerAction({ action: "screenshot" })).toEqual({ action: "screenshot" });
+  expect(readComputerAction({ action: "downloads" })).toEqual({ action: "downloads" });
+  expect(readComputerAction({ action: "save_download", filename: "a b.pdf", path: "x/a.pdf" })).toEqual({ action: "save_download", filename: "a b.pdf", path: "x/a.pdf" });
+  for (const filename of [undefined, "", ".", "..", "../a", "/etc/passwd", "a\\b", "a\0b", "a".repeat(256), "a.pdf.crdownload"]) {
+    expect(() => readComputerAction({ action: "save_download", filename })).toThrow();
+  }
+  expect(() => readComputerAction({ action: "save_download", filename: "a", path: " " })).toThrow();
 });
 
 test("an action is read with its defaults, and a wrong one is refused", () => {

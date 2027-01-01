@@ -15,6 +15,7 @@ import {
   summaryPartsFromLoopItems,
 } from "../../compaction.ts";
 import { resolveScriptRunner, type ScriptRunner } from "../../script-runner.ts";
+import type { ToolImage } from "../../skishes-tools.ts";
 import { AnswerText, reasoningTitle, showsAsStep } from "../activities.ts";
 import type { HarnessAdapter, HarnessEvent, TurnOutcome, TurnRequest, TurnUsageReport } from "../types.ts";
 import type { StoredModelProvider } from "../../model-provider-settings.ts";
@@ -38,6 +39,7 @@ import {
   imageReference,
   inputWithImages,
   stripImageReferences,
+  toolImageMessage,
   type PreparedImages,
 } from "./images.ts";
 import { readEvents, type FunctionCall, type LoopItem as Item, type ModelCallbacks, type ModelCodec, type ModelRequest, type ModelRound, type ModelSettings } from "./model-codec.ts";
@@ -674,6 +676,8 @@ export class ChatGptLoopAdapter implements HarnessAdapter {
           ]);
           const callOutcome = await runCalls({ calls: response.calls, turn, parallelReads, tools, request, web, route });
           if (callOutcome.reacted) reactedThisTurn = true;
+          // A tool's output is text in every provider's format, so its picture follows all outputs of the round.
+          for (const image of callOutcome.images) turn.push(await toolImageMessage(image, imageLimits, preparedImages));
         }
         const checkpoint = compactionIndex(turn);
         const compactedThisRound = checkpoint >= roundItemsStart;
@@ -952,12 +956,13 @@ async function runCalls(input: {
   request: TurnRequest;
   web: WebSearch | undefined;
   route: ToolRoute;
-}): Promise<{ reacted: boolean }> {
+}): Promise<{ reacted: boolean; images: ToolImage[] }> {
   const { turn, parallelReads, tools, request, web, route } = input;
   // A use_tool call runs, shows, and takes turns as the tool that it names. Its output keeps
   // the call's own ID, so the history still matches what the model sent.
   const calls = input.calls.map(unwrapUseTool);
   let reacted = false;
+  const images: ToolImage[] = [];
   for (let index = 0; index < calls.length; ) {
     request.signal.throwIfAborted();
     let end = index + 1;
@@ -981,6 +986,7 @@ async function runCalls(input: {
     const outputs = await Promise.all(calls.slice(index, end).map(async (call) => {
       const result = await runCall(call, tools, request, web, route);
       if (call.name === "react" && !result.failed) reacted = true;
+      if (result.image) images.push(result.image);
       return {
         type: "function_call_output",
         call_id: call.call_id,
@@ -990,7 +996,7 @@ async function runCalls(input: {
     turn.push(...outputs);
     index = end;
   }
-  return { reacted };
+  return { reacted, images };
 }
 
 /**
@@ -1174,7 +1180,7 @@ export function contextFullnessCue(input: {
 }
 
 /** Runs one tool call and shows it as a step, unless it is a reaction. Returns what the model reads. */
-async function runCall(call: FunctionCall, context: ToolContext, request: TurnRequest, web?: WebSearch, route?: ToolRoute): Promise<{ output: string; failed: boolean }> {
+async function runCall(call: FunctionCall, context: ToolContext, request: TurnRequest, web?: WebSearch, route?: ToolRoute): Promise<{ output: string; failed: boolean; image?: ToolImage }> {
   const args = parseArguments(call.arguments);
   const parsedArgs = typeof args === "string" ? {} : args;
   const shown = showsAsStep(call.name);
@@ -1206,7 +1212,7 @@ async function runCall(call: FunctionCall, context: ToolContext, request: TurnRe
       },
     });
   }
-  return { output: result.output, failed: result.failed };
+  return { output: result.output, failed: result.failed, ...(result.image ? { image: result.image } : {}) };
 }
 
 function agentTargetOf(call: FunctionCall): string | null {
@@ -1223,7 +1229,7 @@ async function executeTool(
   web: WebSearch | undefined,
   personId: string | undefined,
   route?: ToolRoute,
-): Promise<ToolResult & { activity?: Partial<Activity> }> {
+): Promise<ToolResult & { activity?: Partial<Activity>; image?: ToolImage }> {
   if (route && name === LOAD_TOOLS) return route.load(args);
   if (name === USE_TOOL) {
     const detail = "use_tool needs the name of a tool that load_tools returned, and its arguments.";
@@ -1256,7 +1262,7 @@ async function executeTool(
   if (!skishesTools || fileTool) return runTool(name, args, context);
   const result = await skishesTools.call(name, args);
   return result.kind === "success"
-    ? { output: JSON.stringify(result.data), failed: false, ...(result.activity ? { activity: result.activity } : {}) }
+    ? { output: JSON.stringify(result.data), failed: false, ...(result.activity ? { activity: result.activity } : {}), ...(result.image ? { image: result.image } : {}) }
     : { output: `Error: ${result.message}`, failed: true, ...(result.activity ? { activity: result.activity } : {}) };
 }
 

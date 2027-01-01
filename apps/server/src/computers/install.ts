@@ -1,5 +1,6 @@
-import { readFileSync } from "node:fs";
+import { accessSync, constants, readFileSync, statSync } from "node:fs";
 import { userInfo } from "node:os";
+import { isAbsolute } from "node:path";
 import type { ComputerSetup } from "@skishes/protocol";
 
 const SYSTEM_PATH = "/usr/sbin:/usr/bin:/sbin:/bin";
@@ -17,13 +18,53 @@ const packagePlans = {
   },
 };
 
+/** macOS has its own sandbox, and Chromium runs without a screen there, so only Linux needs `bwrap` and `xvfb`. */
 export interface ComputerPrograms {
-  bwrap: string;
+  bwrap: string | null;
   chromium: string;
-  xvfb: string;
+  xvfb: string | null;
+}
+
+const MAC_CHROMIUM = [
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/Applications/Chromium.app/Contents/MacOS/Chromium",
+  "/opt/homebrew/bin/chromium",
+  "/usr/local/bin/chromium",
+];
+const MAC_INSTALL_HINT = "Install Google Chrome in the Applications folder, or run brew install --cask chromium.";
+
+function isProgram(path: string): boolean {
+  try {
+    accessSync(path, constants.X_OK);
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** The Chromium or Chrome that a Mac has. SKISHES_CHROMIUM_BIN names another one, and then no other one counts. */
+export function macChromium(env: Record<string, string | undefined> = process.env, installed: (path: string) => boolean = isProgram): string | null {
+  const chosen = env.SKISHES_CHROMIUM_BIN;
+  if (chosen) return isAbsolute(chosen) && installed(chosen) ? chosen : null;
+  return MAC_CHROMIUM.find(installed) ?? null;
+}
+
+/** Whether a Mac has a browser, or what its owner has to do first. */
+export function macSetup(env: Record<string, string | undefined> = process.env, installed?: (path: string) => boolean): ComputerSetup {
+  if (macChromium(env, installed)) return { state: "ready" };
+  return {
+    state: "unsupported",
+    reason: env.SKISHES_CHROMIUM_BIN
+      ? "SKISHES_CHROMIUM_BIN does not name a program on this Mac. Set it to the full path of Chrome or Chromium, or remove it."
+      : `This Mac has no Chrome or Chromium. ${MAC_INSTALL_HINT}`,
+  };
 }
 
 export function computerPrograms(): ComputerPrograms | null {
+  if (process.platform === "darwin") {
+    const chromium = macChromium();
+    return chromium ? { bwrap: null, chromium, xvfb: null } : null;
+  }
   if (process.platform !== "linux") return null;
   const path = { PATH: SYSTEM_PATH };
   const bwrap = Bun.which("bwrap", path);
@@ -51,6 +92,7 @@ export class ComputerInstaller {
   private password: { reason?: string } | null = null;
 
   status(): ComputerSetup {
+    if (process.platform === "darwin") return macSetup();
     const plan = packagePlan();
     if (this.installing && plan) return { state: "installing", packages: plan.packages };
     if (computerPrograms()) return { state: "ready" };
@@ -59,7 +101,7 @@ export class ComputerInstaller {
         state: "unsupported",
         reason: process.platform === "linux"
           ? "Package installation from Labs is available on Debian and Arch Linux. Install Chromium, Xvfb, and bubblewrap on this host to use an existing runtime."
-          : "Agent computers run on a Linux Skishes host.",
+          : "Agent computers run on a Linux or macOS Skishes host.",
       };
     }
     if (this.password) return { state: "password", packages: plan.packages, account: userInfo().username, ...this.password };
@@ -92,6 +134,7 @@ type InstallAccess = { interactive: true } | { interactive?: false; password?: s
 /** The fixed distro package plan runs only from the owner install action or the interactive CLI. */
 export async function installComputerPackages(access: InstallAccess): Promise<void> {
   if (computerPrograms()) return;
+  if (process.platform === "darwin") throw new Error(`Skishes does not install programs on a Mac. ${MAC_INSTALL_HINT}`);
   const plan = packagePlan();
   if (!plan) throw new Error("Install Chromium, Xvfb, and bubblewrap on a supported Linux host.");
   for (const command of plan.commands(plan.packages)) await runAsRoot(command, access);

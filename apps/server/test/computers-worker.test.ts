@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readComputerAction, type ComputerTarget } from "../src/computers/actions.ts";
 import { cdp, waitFor } from "../src/computers/cdp.ts";
-import { BrowserTabs, runAction } from "../src/computers/worker.ts";
+import { BrowserTabs, keepDownloads, runAction } from "../src/computers/worker.ts";
 
 const signal = () => AbortSignal.timeout(8_000);
 
@@ -84,6 +84,16 @@ const PAGE = `<!doctype html><title>Form</title>
     document.addEventListener('keydown', (event) => events.push(event.key + ':' + event.isTrusted));
   </script>`;
 
+const FRAMES = `<!doctype html><title>Frames</title><button>Outside</button>
+  <iframe id=same src="/inner" width=400 height=300></iframe>
+  <iframe title="Payment form" src="http://localhost:PORT/other" width=200 height=100></iframe>
+  <iframe src="http://localhost:PORT/tracker" width=1 height=1></iframe>
+  <iframe src="/inner" style="display:none"></iframe>`;
+const INNER = `<!doctype html><p>Inner text</p><input aria-label="Inner name"><select aria-label=Size><option>Small<option>Large</select>
+  <button onclick="this.textContent = 'Pressed'">Inner button</button><a href="/linked">Inner link</a><iframe src="/nested?1" width=200 height=100></iframe>`;
+/** Each page holds the next one, and the fifth is one level too deep. */
+const nested = (level: number) => `<!doctype html><button>Level ${level}</button>${level < 5 ? `<iframe src="/nested?${level + 1}" width=150 height=80></iframe>` : ""}`;
+
 const chromium = Bun.which("chromium") ?? Bun.which("google-chrome");
 
 // The scripts need a page with a layout, so these run where Chromium is installed.
@@ -113,7 +123,13 @@ describe.skipIf(!chromium)("in Chromium", () => {
   beforeAll(async () => {
     site = Bun.serve({
       port: 0, hostname: "127.0.0.1",
-      fetch: (req) => new Response(new URL(req.url).pathname === "/" ? PAGE.replace("PORT", String(site.port)) : "<title>Other</title><input aria-label=Inside>", { headers: { "content-type": "text/html" } }),
+      fetch: (req) => {
+        const { pathname, search } = new URL(req.url);
+        if (pathname === "/report") return new Response("a,b\n1,2\n", { headers: { "content-disposition": 'attachment; filename="report.csv"' } });
+        const page = pathname === "/" ? PAGE : pathname === "/frames" ? FRAMES : pathname === "/inner" ? INNER
+          : pathname === "/nested" ? nested(Number(search.slice(1))) : "<title>Other</title><input aria-label=Inside>";
+        return new Response(page.replaceAll("PORT", String(site.port)), { headers: { "content-type": "text/html" } });
+      },
     });
     profile = mkdtempSync(join(tmpdir(), "skishes-chromium-"));
     browser = Bun.spawn([chromium!, "--headless=new", "--no-sandbox", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "--no-first-run",
@@ -177,6 +193,58 @@ describe.skipIf(!chromium)("in Chromium", () => {
     // A press moves the focus, so that a key can follow it.
     await approve({ action: "click", element: 3 });
     expect((await act({ action: "key", key: "Enter" })).needsApproval.label).toBe("Button 1");
+  });
+
+  test("inspect reads same-origin frames, and click and fill work in them", async () => {
+    await load("/frames");
+    const page = await act({ action: "inspect" });
+    expect(page.elements.map(({ label }: { label: string }) => label))
+      .toEqual(["Outside", "Inner name", "Size", "Inner button", "Inner link", "Level 1", "Level 2"]);
+    expect(page.text).toContain("Inner text");
+    // Another site's frame and one that is too deep are named. Hidden frames and trackers are not.
+    expect(page.frames).toEqual([
+      { src: `http://localhost:${site.port}/other`, title: "Payment form" },
+      { src: `http://127.0.0.1:${site.port}/nested?3`, title: "" },
+    ]);
+    const inner = "document.getElementById('same').contentDocument";
+    const filled = await approve({ action: "fill", element: 2, text: "Ada" });
+    expect(filled).toEqual({ target: { site: `127.0.0.1:${site.port}`, label: "Inner name" }, result: { changed: true } });
+    expect(await evaluate(`${inner}.querySelector('input').value`)).toBe("Ada");
+    await approve({ action: "fill", element: 3, text: "Large" });
+    expect(await evaluate(`${inner}.querySelector('select').value`)).toBe("Large");
+    await approve({ action: "click", element: 4 });
+    expect(await evaluate(`${inner}.querySelector('button').textContent`)).toBe("Pressed");
+    expect((await act({ action: "key", key: "Enter" })).needsApproval.label).toBe("Pressed");
+    // A control of a frame that is gone does not work any more.
+    await evaluate("document.getElementById('same').remove()");
+    await expect(act({ action: "click", element: 4 })).rejects.toThrow("Inspect the page again");
+    await load("/frames");
+    await act({ action: "inspect" });
+    expect(await act({ action: "click", element: 5 })).toEqual({ url: `http://127.0.0.1:${site.port}/linked` });
+  });
+
+  test("a screenshot is a JPEG of the window", async () => {
+    await load();
+    const { image, ...shot } = await act({ action: "screenshot" });
+    expect(shot).toMatchObject({ url: `http://127.0.0.1:${site.port}/`, title: "Form" });
+    expect(image.mimeType).toBe("image/jpeg");
+    const { width, height, format } = await new Bun.Image(Buffer.from(image.data, "base64")).metadata();
+    expect({ width, height, format: String(format) }).toEqual({ width: shot.width, height: shot.height, format: "jpeg" });
+  });
+
+  test("downloads go to the folder that the worker chose", async () => {
+    const folder = join(profile, "kept");
+    const held = await keepDownloads(port, folder);
+    try {
+      await load();
+      expect((await act({ action: "open", url: `http://127.0.0.1:${site.port}/report` })).download).toContain("Use downloads");
+      await waitFor(async () => existsSync(join(folder, "report.csv")) ? "ready" : "", () => false);
+      expect(readdirSync(folder)).toEqual(["report.csv"]);
+      expect(readFileSync(join(folder, "report.csv"), "utf8")).toBe("a,b\n1,2\n");
+      expect(await evaluate("location.pathname")).toBe("/");
+    } finally {
+      held.close();
+    }
   });
 
   test("the agent moves between tabs, and a new one becomes active", async () => {

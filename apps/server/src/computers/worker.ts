@@ -2,25 +2,54 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { startCommandRelay } from "../command-relay.ts";
 import type { ComputerInput, ComputerInputResult } from "@skishes/protocol";
 import { cdp, waitFor } from "./cdp.ts";
+import { hostGone, MAC_CHROMIUM_FLAGS, readMacArgs, waitForDevtools } from "./mac-worker.ts";
 import { readComputerAction, readComputerInput, readComputerTarget, type AgentKey, type ComputerAction, type ComputerTarget } from "./actions.ts";
 
 const CONTROL = "/run/skishes-computer";
-const PROFILE = "/home/skishes/chromium";
+const HOME = "/home/skishes";
 const DISPLAY = ":99";
-const PORT_FILE = `${PROFILE}/DevToolsActivePort`;
 const PROXY_PORT = 3128;
 const TEXT_LENGTH = 8_000;
 const CONTROLS_LENGTH = 60;
 /** The most options that inspect lists for one select element. Fill accepts the others too. */
 const MAX_OPTIONS = 50;
+/** How many pages inside pages inspect enters, and how many levels deep. */
+const MAX_DOCUMENTS = 30;
+const MAX_FRAME_DEPTH = 3;
+/** The most frames that inspect lists because it cannot read them. */
+const MAX_FRAMES = 10;
+/** The JPEG qualities that a screenshot tries, until the picture is small enough. */
+const SCREENSHOT_QUALITIES = [75, 40];
+const MAX_SCREENSHOT_BYTES = 1024 * 1024;
 const WIDTH = 1280;
 const HEIGHT = 800;
 /** The narrowest window that Chromium makes, which sites show in their layout for phones. */
 const NARROW_WIDTH = 500;
 
 const INTERACTIVE_ELEMENTS = String.raw`
-  const controls = () => [...document.querySelectorAll('a[href], button, input:not([type=file]):not([type=password]), textarea, select, [role=button]')]
-    .filter(element => element.getClientRects().length && !element.disabled && element.getBoundingClientRect().bottom > 0);
+  // The page and the pages inside it that it may read, each with its distance from the top of the window.
+  const documents = (blocked = []) => {
+    const found = [{ doc: document, top: 0, depth: 0 }];
+    for (let index = 0; index < found.length; index++) {
+      const { doc, top, depth } = found[index];
+      for (const frame of doc.querySelectorAll('iframe, frame')) {
+        const box = frame.getBoundingClientRect();
+        // A frame that nobody can see is often a tracker.
+        if (!frame.getClientRects().length || frame.clientWidth < 2 || frame.clientHeight < 2) continue;
+        let inner = null;
+        try { inner = frame.contentDocument; } catch {}
+        if (inner && depth < ${MAX_FRAME_DEPTH} && found.length < ${MAX_DOCUMENTS}) found.push({ doc: inner, top: top + box.top + frame.clientTop, depth: depth + 1 });
+        else blocked.push({ src: String(frame.src || '').slice(0, 500), title: (frame.title || frame.name || '').trim().slice(0, 160) });
+      }
+    }
+    return found;
+  };
+  const controls = (pages) => pages.flatMap(({ doc, top }) =>
+    [...doc.querySelectorAll('a[href], button, input:not([type=file]):not([type=password]), textarea, select, [role=button]')]
+      .filter(element => element.getClientRects().length && !element.disabled && top + element.getBoundingClientRect().bottom > 0));
+  // Each page inside the page has its own classes, such as HTMLInputElement. A page that is gone has no window.
+  const viewOf = (element) => element.ownerDocument.defaultView;
+  const siteOf = (element) => viewOf(element)?.location.host || location.host;
   const lastInspection = Symbol.for('skishes.computer.inspection');
   // The text of a select element, and of a label around it, would include every option.
   const words = (element) => element.tagName !== 'SELECT' ? element.labels?.[0]?.innerText || element.innerText
@@ -33,7 +62,7 @@ const INTERACTIVE_ELEMENTS = String.raw`
     return { value: [...element.selectedOptions].map(optionLabel).join(', '), options: options.slice(0, ${MAX_OPTIONS}).map(optionLabel),
       ...(options.length > ${MAX_OPTIONS} ? { totalOptions: options.length } : {}) };
   };
-  const link = (element) => element instanceof HTMLAnchorElement && /^https?:$/.test(element.protocol) ? element.href : null;
+  const link = (element) => element instanceof viewOf(element).HTMLAnchorElement && /^https?:$/.test(element.protocol) ? element.href : null;
 `;
 
 /** Finds the element that has the focus, also inside a site's own components. */
@@ -55,7 +84,7 @@ const checkApproval = (approved: ComputerTarget | null) => `
 `;
 
 /** The script for one action. A press or typing without `approved` changes nothing and names its target instead. */
-function evaluateAction(action: Exclude<ComputerAction, { action: "open" | "tabs" | "select_tab" }>, approved: ComputerTarget | null): string {
+function evaluateAction(action: Exclude<ComputerAction, { action: "open" | "tabs" | "select_tab" | "screenshot" | "downloads" | "save_download" }>, approved: ComputerTarget | null): string {
   switch (action.action) {
     case "inspect":
       return `(async () => {
@@ -64,17 +93,20 @@ function evaluateAction(action: Exclude<ComputerAction, { action: "open" | "tabs
           await Promise.race([new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true })),
             new Promise(resolve => setTimeout(resolve, 2000))]);
         }
-        const all = controls();
+        const blocked = [];
+        const pages = documents(blocked);
+        const all = controls(pages);
         const from = ${action.controlsFrom};
         const elements = all.slice(from, from + ${CONTROLS_LENGTH});
         // A number keeps the element that it was last shown for, so reading on does not change the earlier ones.
         const shown = from > 0 && globalThis[lastInspection] || new Map();
         elements.forEach((element, index) => shown.set(from + index + 1, element));
         globalThis[lastInspection] = shown;
-        const text = document.body?.innerText || '';
+        const text = pages.map(({ doc }) => doc.body?.innerText || '').filter(part => part.trim()).join('\\n\\n');
         const end = ${action.from + TEXT_LENGTH};
         return { url: location.href, title: document.title, text: text.slice(${action.from}, end), ...(text.length > end ? { moreTextFrom: end } : {}),
           elements: elements.map((element, index) => ({ element: from + index + 1, tag: element.tagName, label: label(element), ...choices(element) })),
+          ...(blocked.length ? { frames: blocked.slice(0, ${MAX_FRAMES}) } : {}),
           ...(all.length > ${CONTROLS_LENGTH} ? { totalElements: all.length } : {}),
           ...(all.length > from + ${CONTROLS_LENGTH} ? { moreElementsFrom: from + ${CONTROLS_LENGTH} } : {}) };
       })()`;
@@ -91,7 +123,7 @@ function evaluateAction(action: Exclude<ComputerAction, { action: "open" | "tabs
           return {error: 'A password or file field has the focus. Click or fill a control from inspect first.'};
         }
         const onPage = !focused || ['BODY', 'HTML'].includes(focused.tagName);
-        const target = { site: location.host, label: onPage ? 'The page' : label(focused) || focused.tagName.toLowerCase() };
+        const target = { site: focused ? siteOf(focused) : location.host, label: onPage ? 'The page' : label(focused) || focused.tagName.toLowerCase() };
         ${checkApproval(approved)}
         return {press: true};
       })()`;
@@ -107,28 +139,29 @@ function evaluateAction(action: Exclude<ComputerAction, { action: "open" | "tabs
              const same = (option) => optionLabel(option).toLowerCase() === wanted.trim().toLowerCase();
              option = options.find(option => optionLabel(option) === wanted.trim()) ?? options.find(option => option.value === wanted) ?? options.find(same);
              if (!option) return {error: 'This control has no such option. Use one from inspect.'};
-           } else if (!(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) ||
+           } else if (!(element instanceof view.HTMLInputElement || element instanceof view.HTMLTextAreaElement) ||
               !['text','search','url','email','tel','number','textarea'].includes(element.type)) return {error: 'Choose a text field or a select from inspect.'};`;
       const operation = action.action === "click"
         // A real press moves the focus too, which a key after it needs.
         ? "element.focus(); element.click();"
         : `element.focus();
             if (option) element.selectedIndex = option.index;
-            else Object.getOwnPropertyDescriptor(element instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype,
+            else Object.getOwnPropertyDescriptor(element instanceof view.HTMLInputElement ? view.HTMLInputElement.prototype : view.HTMLTextAreaElement.prototype,
               'value')?.set?.call(element, wanted);
-            element.dispatchEvent(new Event('input', { bubbles: true }));
-            element.dispatchEvent(new Event('change', { bubbles: true }));`;
+            element.dispatchEvent(new view.Event('input', { bubbles: true }));
+            element.dispatchEvent(new view.Event('change', { bubbles: true }));`;
       // The person approves the option by the label that the page shows, whichever way the agent named it.
       const name = action.action === "fill" ? "option ? label(element) + ' → ' + optionLabel(option) : label(element)" : "label(element)";
       return `(() => {
         ${INTERACTIVE_ELEMENTS}
         const element = globalThis[lastInspection]?.get(${action.element});
-        if (!element?.isConnected || element.disabled || !element.getClientRects().length) {
+        const view = element && viewOf(element);
+        if (!view || !element.isConnected || element.disabled || !element.getClientRects().length) {
           return {error: 'Inspect the page again to find its current controls.'};
         }
         ${prepare}
         element.scrollIntoView({block:'center'});
-        const target = { site: location.host, label: ${name} };
+        const target = { site: siteOf(element), label: ${name} };
         ${checkApproval(approved)}
         ${operation}
         return {changed: true};
@@ -193,16 +226,62 @@ export class BrowserTabs {
   }
 }
 
-async function navigate(endpoint: string, url: string, signal: AbortSignal): Promise<{ url: string }> {
+async function navigate(endpoint: string, url: string, signal: AbortSignal): Promise<{ url: string; download?: string }> {
   const result = await cdp(endpoint, "Page.navigate", { url }, signal);
+  // Chromium reports a file that it downloads as a page that it did not open.
+  if (result.isDownload === true) return { url, download: "This address is a file, so the page did not change. Use downloads to find the file." };
   if (result.errorText) throw new Error(String(result.errorText));
   return { url };
+}
+
+/** A picture of what the window shows, as base64, with its size in CSS pixels. */
+async function screenshot(endpoint: string, signal: AbortSignal) {
+  const { result } = await cdp(endpoint, "Runtime.evaluate", {
+    expression: "({ url: location.href, title: document.title, width: innerWidth, height: innerHeight })", returnByValue: true,
+  }, signal) as { result?: { value?: Record<string, unknown> } };
+  for (const quality of SCREENSHOT_QUALITIES) {
+    const { data } = await cdp(endpoint, "Page.captureScreenshot", { format: "jpeg", quality, captureBeyondViewport: false }, signal);
+    if (typeof data !== "string" || !data) throw new Error("Chromium could not capture the screen.");
+    if (Buffer.byteLength(data, "base64") <= MAX_SCREENSHOT_BYTES) return { ...result?.value, image: { mimeType: "image/jpeg", data } };
+  }
+  throw new Error("The picture of this page is too large. Use inspect instead.");
+}
+
+/**
+ * Puts the browser's downloads in `folder`. Chromium forgets the folder when the connection that
+ * chose it closes, so this one stays open as long as the browser.
+ */
+export async function keepDownloads(port: number, folder: string): Promise<WebSocket> {
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const signal = AbortSignal.timeout(5_000);
+  const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${port}/json/version`, { signal })).json() as { webSocketDebuggerUrl: string };
+  const ws = new WebSocket(webSocketDebuggerUrl);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const fail = () => reject(new Error("Chromium did not accept the downloads folder."));
+      signal.addEventListener("abort", fail, { once: true });
+      ws.addEventListener("error", fail, { once: true });
+      ws.addEventListener("close", fail, { once: true });
+      ws.addEventListener("open", () => ws.send(JSON.stringify({ id: 1, method: "Browser.setDownloadBehavior", params: { behavior: "allow", downloadPath: folder } })), { once: true });
+      ws.addEventListener("message", (event) => {
+        const message = JSON.parse(String(event.data));
+        if (message.id === 1) message.error ? fail() : resolve();
+      });
+    });
+    return ws;
+  } catch (error) {
+    ws.close();
+    throw error;
+  }
 }
 
 export async function runAction(tabs: BrowserTabs, action: ComputerAction, approved: ComputerTarget | null, signal: AbortSignal): Promise<unknown> {
   if (action.action === "tabs") return tabs.list(signal);
   if (action.action === "select_tab") return tabs.select(action.tab, signal);
+  // The host reads the downloads folder itself, so these never need the browser.
+  if (action.action === "downloads" || action.action === "save_download") throw new Error("The host handles downloads.");
   const endpoint = await tabs.endpoint(signal);
+  if (action.action === "screenshot") return screenshot(endpoint, signal);
   if (action.action === "open") return navigate(endpoint, action.url, signal);
   const result = await cdp(endpoint, "Runtime.evaluate", {
     expression: evaluateAction(action, approved), returnByValue: true, awaitPromise: action.action === "inspect",
@@ -282,41 +361,57 @@ async function describeFocus(endpoint: string, signal: AbortSignal): Promise<Com
   return result?.value ?? { url: "", password: false };
 }
 
+/**
+ * Runs the browser and answers the host. On Linux, bubblewrap gives the worker fixed paths and its own network,
+ * and Xvfb gives it a screen. On macOS, the arguments name the paths and ports that the Seatbelt profile allows.
+ */
 export async function runComputerWorker(args: string[]): Promise<number> {
-  const [xvfb, chromium] = args;
-  if (!xvfb || !chromium) return 2;
-  const relay = await startCommandRelay(`${CONTROL}/proxy.sock`, PROXY_PORT);
-  mkdirSync(PROFILE, { recursive: true, mode: 0o700 });
-  mkdirSync("/tmp/.X11-unix", { mode: 0o1777 });
-  mkdirSync("/tmp/skishes-runtime", { mode: 0o700 });
-  rmSync(PORT_FILE, { force: true });
-  // GLX would load the graphics driver, and NVIDIA's crashes Xvfb when the sandbox hides its devices.
-  const display = Bun.spawn([xvfb, DISPLAY, "-screen", "0", `${WIDTH}x${HEIGHT}x24`, "-nolisten", "tcp", "-extension", "GLX"], {
-    stdin: "ignore", stdout: "ignore", stderr: "inherit",
-  });
-  let browser: Bun.Subprocess | undefined;
-  let server: Bun.Server<undefined> | undefined;
-  try {
-    await waitFor(async () => existsSync("/tmp/.X11-unix/X99") ? "ready" : "", () => display.exitCode !== null);
-    browser = Bun.spawn([
-      chromium, `--user-data-dir=${PROFILE}`, "--remote-debugging-port=0", "--disable-setuid-sandbox",
-      "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
-      "--disable-sync", "--disable-extensions", "--disable-component-update", "--disable-dev-shm-usage", "--disable-gpu",
-      `--window-size=${WIDTH},${HEIGHT}`, "--disable-quic", `--proxy-server=http://127.0.0.1:${PROXY_PORT}`,
-      "--proxy-bypass-list=<-loopback>", "about:blank",
-    ], {
-      env: { ...process.env, DISPLAY, XDG_RUNTIME_DIR: "/tmp/skishes-runtime" },
+  const mac = readMacArgs(args);
+  const [xvfb, linuxChromium] = args;
+  if (!mac && (!xvfb || !linuxChromium)) return 2;
+  const control = mac?.control ?? CONTROL;
+  const home = mac?.home ?? HOME;
+  const profile = `${home}/chromium`;
+  const portFile = `${profile}/DevToolsActivePort`;
+  const relay = mac ? null : await startCommandRelay(`${CONTROL}/proxy.sock`, PROXY_PORT);
+  mkdirSync(profile, { recursive: true, mode: 0o700 });
+  let display: Bun.Subprocess | undefined;
+  if (!mac) {
+    mkdirSync("/tmp/.X11-unix", { mode: 0o1777 });
+    mkdirSync("/tmp/skishes-runtime", { mode: 0o700 });
+    // GLX would load the graphics driver, and NVIDIA's crashes Xvfb when the sandbox hides its devices.
+    display = Bun.spawn([xvfb!, DISPLAY, "-screen", "0", `${WIDTH}x${HEIGHT}x24`, "-nolisten", "tcp", "-extension", "GLX"], {
       stdin: "ignore", stdout: "ignore", stderr: "inherit",
     });
-    const portFile = await waitFor(() => Bun.file(PORT_FILE).text(), () => browser?.exitCode !== null);
-    const port = Number(portFile.split("\n")[0]);
+  }
+  rmSync(portFile, { force: true });
+  let browser: Bun.Subprocess | undefined;
+  let server: Bun.Server<undefined> | undefined;
+  let downloads: WebSocket | undefined;
+  try {
+    if (display) await waitFor(async () => existsSync("/tmp/.X11-unix/X99") ? "ready" : "", () => display.exitCode !== null);
+    browser = Bun.spawn([
+      mac?.chromium ?? linuxChromium!, `--user-data-dir=${profile}`, `--remote-debugging-port=${mac?.devtoolsPort ?? 0}`,
+      ...(mac ? ["--headless=new", ...MAC_CHROMIUM_FLAGS] : ["--disable-setuid-sandbox"]),
+      "--no-first-run", "--no-default-browser-check", "--disable-background-networking",
+      "--disable-sync", "--disable-extensions", "--disable-component-update", "--disable-dev-shm-usage", "--disable-gpu",
+      `--window-size=${WIDTH},${HEIGHT}`, "--disable-quic", `--proxy-server=http://127.0.0.1:${mac?.proxyPort ?? PROXY_PORT}`,
+      "--proxy-bypass-list=<-loopback>", "about:blank",
+    ], {
+      env: mac ? process.env : { ...process.env, DISPLAY, XDG_RUNTIME_DIR: "/tmp/skishes-runtime" },
+      stdin: "ignore", stdout: "ignore", stderr: "inherit",
+    });
+    const exited = () => browser?.exitCode !== null;
+    const port = mac ? await waitForDevtools(mac.devtoolsPort, exited)
+      : Number((await waitFor(() => Bun.file(portFile).text(), exited)).split("\n")[0]);
     if (!Number.isInteger(port) || port < 1 || port > 65_535) throw new Error("Chromium did not provide its control port.");
+    downloads = await keepDownloads(port, `${home}/downloads`);
     const tabs = new BrowserTabs(port);
 
     let busy = false;
     let inputs: Promise<unknown> = Promise.resolve();
     server = Bun.serve({
-      unix: `${CONTROL}/worker.sock`,
+      unix: `${control}/worker.sock`,
       async fetch(req) {
         const path = new URL(req.url).pathname;
         if (req.method === "GET" && path === "/ready") return new Response(null, { status: 204 });
@@ -360,13 +455,14 @@ export async function runComputerWorker(args: string[]): Promise<number> {
         }
       },
     });
-    await Promise.race([browser.exited, display.exited]);
+    await Promise.race([browser.exited, ...(display ? [display.exited] : []), ...(mac ? [hostGone()] : [])]);
     return 0;
   } finally {
     server?.stop(true);
+    downloads?.close();
     browser?.kill();
-    display.kill();
-    relay.close();
+    display?.kill();
+    relay?.close();
   }
 }
 

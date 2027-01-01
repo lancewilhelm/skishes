@@ -772,6 +772,41 @@ describe("Skishes' agent loop tools", () => {
     expect(answerText).toEndWith("Done.");
   });
 
+  test("a tool's picture follows all outputs of its round, and its bytes are not saved", async () => {
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/6X9mioAAAAASUVORK5CYII=";
+    const { adapter, store, calls } = setup({
+      "/backend-api/codex/responses": (_body, call) => call > 1 ? sse(answer("A chart.")) : sse([
+        ...["shot_1", "list_1"].map((id) => ({
+          type: "response.output_item.done", item: { type: "function_call", id: `fc_${id}`, call_id: id, name: "computer", arguments: JSON.stringify({ action: id }) },
+        })),
+        { type: "response.completed", response: { model: "gpt-test", usage: { input_tokens: 1, output_tokens: 1 } } },
+      ]),
+    });
+    const skishesTools: TurnRequest["skishesTools"] = {
+      run: { personId: "default", agentId: "default", threadId: "t1", messageId: "m1", trigger: "chat", taskId: null },
+      list: () => [{ name: "computer", description: "Browser", inputSchema: { type: "object" } }],
+      call: async (_name, args) => ({
+        kind: "success", data: { url: "https://a.example/" },
+        ...(args.action === "shot_1" ? { image: { mimeType: "image/png", bytes: Buffer.from(png, "base64") } } : {}),
+      }),
+    };
+    const images = { ids: [], file: () => null };
+    const first = turn({ skishesTools, images });
+    expect((await adapter.runTurn(first.request)).status).toBe("completed");
+    const sent = calls.filter(({ path }) => path.endsWith("/responses"))[1]!.body.input.slice(-3);
+    expect(sent.slice(0, 2)).toMatchObject([
+      { type: "function_call_output", call_id: "shot_1", output: '{"url":"https://a.example/"}' },
+      { type: "function_call_output", call_id: "list_1" },
+    ]);
+    expect(sent[2]).toMatchObject({ role: "user", content: [{ type: "input_text" }, { type: "input_image", image_url: `data:image/png;base64,${png}` }] });
+
+    const session = first.events.find((event) => event.type === "session");
+    if (!session) throw new Error("The turn did not start a session.");
+    expect(JSON.stringify(store.loopItems(session.sessionId))).not.toContain(png);
+    await adapter.runTurn(turn({ sessionId: session.sessionId, skishesTools, images, input: "And now?" }).request);
+    expect(JSON.stringify(calls.at(-1)!.body.input)).toContain("image attachment was omitted");
+  });
+
   test("offers only the built-in tools that are on, and refuses a call to one that is off", async () => {
     const workspace = agentWorkspace();
     const { outputs, requests } = await runTools(
