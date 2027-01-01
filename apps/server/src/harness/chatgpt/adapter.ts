@@ -1351,7 +1351,7 @@ function environment(folders: ShellPaths, builtIn: BuiltInTools, places: { canAs
     `- Home folder, where packages that you install stay (for example \`python3 -m venv ~/venv\`, \`pip install --user\`, \`npm install\`): ${folders.home}`,
     ...folderLines,
     `- Network for commands: ${network}.`,
-    "- Each command's processes end when that command ends, including ones that it starts in the background. The temporary folder ($TMPDIR) lasts for this turn.",
+    "- Each `terminal` command's processes end when that command ends, including ones that it starts in the background. Use `background_process` when a server or watcher needs to stay running across commands. The temporary folder ($TMPDIR) lasts for this turn.",
     host
       ? "- The host owner lets your commands run directly on the host, with the host user's access to its files. File tools are scoped to the workspace, home folder, and granted folders."
         + (folders.hostLimited ? ` ${limitNote(places)}` : "")

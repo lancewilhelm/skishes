@@ -201,7 +201,7 @@ export const SKISHES_TOOL_CATALOG: readonly SkishesToolDefinition[] = [
   {
     id: "gmail_write",
     name: "Gmail (draft, label, send)",
-    description: "Writes drafts. Sending and labeling wait for your approval.",
+    description: "Writes drafts. Sending always asks first; labeling asks unless you turn on automatic labeling.",
     mcpTools: ["gmail_create_draft", "gmail_send_message", "gmail_modify_labels"],
     defaultEnabled: false,
     integration: "gmail",
@@ -217,7 +217,7 @@ export const SKISHES_TOOL_CATALOG: readonly SkishesToolDefinition[] = [
   {
     id: "calendar_write",
     name: "Google Calendar (propose changes)",
-    description: "Every change waits for your approval.",
+    description: "Changes ask first unless you allow automatic changes for events without guests.",
     mcpTools: ["calendar_create_event", "calendar_update_event", "calendar_delete_event"],
     defaultEnabled: false,
     integration: "calendar",

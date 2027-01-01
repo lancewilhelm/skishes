@@ -2639,15 +2639,18 @@ asks only in a secure context. `skishes computer install` in a terminal on the h
 
 Each agent starts with **Computer** off in its **Tools** settings. A person's grant,
 a ready runtime, and agent networking are all required before Skishes offers the `computer`
-tool to a model. The tool can open and inspect a website, click a page control,
-fill a text field or pick a `<select>` option, press keyboard keys (including `Escape`),
-scroll, and list or switch browser tabs. `inspect` returns 8,000 characters of the page's text
-at a time and 60 controls per page (with `controlsFrom` to read further controls when a page has
-more than 60). It is available to turns that use a model with tools.
-Background scripts cannot call it.
+tool to a model. The tool can open and inspect a website (including same-origin frames up to
+3 levels deep, listing cross-origin frames), take an ephemeral viewport `screenshot` for the
+current turn, click a page control, fill a text field or pick a `<select>` option, press
+keyboard keys (including `Escape`), scroll, list or switch browser tabs, and inspect or copy
+completed downloads into the workspace (`downloads` / `save_download`). `inspect` returns
+8,000 characters of the page's text at a time and 60 controls per page (with `controlsFrom`
+to read further controls when a page has more than 60). It is available to turns that use a
+model with tools. Background scripts cannot call it.
 
-Skishes starts Chromium on a virtual Linux display inside bubblewrap. The computer has
-its own process and network namespaces. All web traffic goes through Skishes' web proxy, which
+On Linux, Skishes starts Chromium on a virtual display inside bubblewrap with its own process
+and network namespaces; on macOS, Skishes detects Chrome or Chromium and runs it headless under
+a Seatbelt profile. All web traffic goes through Skishes' web proxy, which
 allows public addresses and the person's explicit local-network grants from `command-access.json`
 (and restarts the browser when those grants change). The browser profile stays in the agent's
 `computer/` folder, which is outside its workspace. It contains browser state. The Skishes
