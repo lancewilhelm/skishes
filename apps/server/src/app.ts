@@ -13,7 +13,7 @@ import { SkillLibrary } from "./skills.ts";
 import { AuthService } from "./auth.ts";
 import { SharedHostPlaces } from "./host-places.ts";
 import { effectiveAccess, migrateFullAccess, readCommandAccess } from "./command-access.ts";
-import { stopBackgroundProcesses } from "./agent-shell.ts";
+import { stopBackgroundProcesses, stopBackgroundProcessesIn } from "./agent-shell.ts";
 import { RunScopes } from "./run-scope.ts";
 import type { AccessSubject } from "./skishes-tools.ts";
 import { EventBus } from "./bus.ts";
@@ -158,6 +158,8 @@ export interface App {
   /** Private Skishes' vaults, and the passcode, recovery key, and passkeys of each. */
   vaults: Vaults;
   runTokens: RunTokenStore;
+  /** Which commands belong to this host. They also name its background processes. */
+  runScopes: RunScopes;
   /** The host log, which the owner reads under Settings → Logs. */
   log: HostLog;
   /** Whether this host is a restored copy that is still inactive, and the owner's switch to activate it. */
@@ -395,6 +397,11 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
   };
   /** Where an agent's commands run and what they reach, for settings and approval cards. */
   const accessFor = (agent: AccessSubject) => effectiveAccess(agent, lanGrants(agent.personId), scriptRunner);
+  /** Stops what an agent left running in the background, when it loses access or goes away. */
+  const stopAgentBackgroundProcesses = (personId: string, agentId: string) =>
+    stopBackgroundProcessesIn(runScopes, join(paths.people, personId, "agents", agentId));
+  const stopBackgroundProcessesForPerson = (personId: string) =>
+    stopBackgroundProcessesIn(runScopes, join(paths.people, personId));
   const computers = new ComputerService(store, agents, options.computerHost, lanGrants);
   const speech = new SpeechWorker(options.paths.home);
   const runTokens = new RunTokenStore();
@@ -476,6 +483,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     onBeforeDeletePerson: async (personId) => {
       connections.removeForPerson(personId);
       await chat.deleteThreadsOfPerson(personId);
+      await stopBackgroundProcessesForPerson(personId);
     },
   });
 
@@ -551,6 +559,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
   const deleteAgent = async (personId: string, id: string): Promise<void> => {
     connections.removeForAgent(id, personId);
     await chat.deleteThreadsOf(id, personId);
+    await stopAgentBackgroundProcesses(personId, id);
     if (store.isLocked(personId, id)) vaults.forget(personId, id);
     scheduler.deleteTasksForAgent(id, personId);
     memory.deleteForAgent(id, personId);
@@ -618,6 +627,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     store,
     vaults,
     deleteAgent,
+    stopBackgroundProcesses: stopAgentBackgroundProcesses,
     auth,
     chat,
     scheduler,
@@ -674,6 +684,7 @@ function startApp(options: AppOptions, hostLock: HostLock): App {
     agents,
     vaults,
     runTokens,
+    runScopes,
     log,
     host,
     async stop() {

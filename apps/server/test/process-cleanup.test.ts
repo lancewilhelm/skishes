@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentShell, MAX_BACKGROUND_PROCESSES, stopBackgroundProcesses } from "../src/agent-shell.ts";
+import { hostLimits } from "../src/host-places.ts";
 import { RunScopes } from "../src/run-scope.ts";
 import { resolveScriptRunner } from "../src/script-runner.ts";
 
@@ -268,6 +269,42 @@ describe.if(CONFINED)("background processes", () => {
     renameSync(workspace, join(root, "moved"));
     expect(await ended(homeless.id)).toBe("Its workspace is gone.");
   }, 20_000);
+
+  test("one stops when the person takes back a private place that it could use, and not when they widen it", async () => {
+    const { root, workspace, scopes } = setup();
+    const user = join(root, "user");
+    const place = join(user, ".config", "gh");
+    mkdirSync(place, { recursive: true });
+    const shell = (allowed: string[], level: "ask" | "full" = "ask") => {
+      const made = new AgentShell(
+        runner, { workspace, home: join(root, "home"), writable: [], network: true, hostCommands: true, hostLimited: true }, undefined, undefined, scopes,
+        (folders) => hostLimits({
+          grant: { source: "owner", grantedAt: null, level, protectSkishes: true, allowed }, allowed: [], folders, skishesHome: join(root, "skishes"), userHome: user,
+        }),
+      );
+      cleanup.push(() => made.close());
+      return made;
+    };
+    const readOnly = `read-only:${place}`;
+    const cases: Array<[before: AgentShell, after: () => AgentShell, status: "running" | "exited"]> = [
+      [shell([place]), () => shell([place]), "running"],
+      [shell([place]), () => shell([join(user, ".config")]), "running"],
+      [shell([place]), () => shell([], "full"), "running"],
+      [shell([readOnly]), () => shell([place]), "running"],
+      [shell([place]), () => shell([]), "exited"],
+      [shell([place]), () => shell([readOnly]), "exited"],
+      [shell([readOnly]), () => shell([]), "exited"],
+      [shell([], "full"), () => shell([place]), "exited"],
+    ];
+    for (const [before, after, status] of cases) {
+      const { id } = await before.startBackground("sleep 60", background);
+      expect(before.backgroundOutput(id).status).toBe("running");
+      after();
+      for (let i = 0; i < 50 && status === "exited" && before.backgroundOutput(id).status === "running"; i++) await Bun.sleep(20);
+      expect(before.backgroundOutput(id).status).toBe(status);
+      await before.stopAll();
+    }
+  }, 30_000);
 
   test("a turn that stops while a process starts stops the process too", async () => {
     const { workspace, shell } = setup();

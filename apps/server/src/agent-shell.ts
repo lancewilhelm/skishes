@@ -1,7 +1,8 @@
+import { describePlace, toReadOnlyPlace } from "@skishes/protocol";
 import { closeSync, constants, existsSync, mkdirSync, openSync, realpathSync, rmSync, writeSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { startCommandProxy, type CommandAccess } from "./command-proxy.ts";
-import { isFolder, type HostLimits } from "./host-places.ts";
+import { isFolder, within, type HostLimits } from "./host-places.ts";
 import { makeHostTemp } from "./host-temp.ts";
 import { bubblewrapHostCommand, bubblewrapShellCommand, LINUX_SCRIPT_PATH } from "./linux-script-runner.ts";
 import { MAC_SCRIPT_PATH, macHostCommand, macShellCommand } from "./mac-script-runner.ts";
@@ -83,6 +84,8 @@ export class BackgroundProcessError extends Error {}
 export class AgentShell {
   private prepared: ShellPaths | null = null;
   private commandCount = 0;
+  /** Which revocations this shell's access already takes into account (see `stopBackgroundProcessesIn`). */
+  private readonly madeAfter: number;
 
   constructor(
     private readonly runner: ScriptRunner,
@@ -93,6 +96,7 @@ export class AgentShell {
     /** Works out a host command's limits just before it runs. */
     private readonly limitsFor?: (folders: { writable: string[]; readable: string[] }) => HostLimits | null,
   ) {
+    this.madeAfter = revocations.get(this.scopes)?.count ?? 0;
     // A process from an earlier turn must not keep access that the person has taken away since.
     backgroundOf(this.scopes, folders.home)?.stopBeyond(this.grants());
   }
@@ -133,6 +137,10 @@ export class AgentShell {
     const refused = this.refusal();
     if (refused) throw new BackgroundProcessError(refused);
     options.signal.throwIfAborted();
+    // This turn still has the access that it started with, and the process would outlive the turn.
+    if (revokedSince(this.scopes, this.folders.home, this.madeAfter)) {
+      throw new BackgroundProcessError("This agent's access changed during this answer, so it cannot start a background process until its next answer.");
+    }
     const shared = this.paths();
     const entry = backgroundOf(this.scopes, this.folders.home, true).add(command, this.grants());
     const abort = () => void entry.stop("The turn stopped.");
@@ -208,6 +216,23 @@ export class AgentShell {
       writable,
       readable: [...writable, ...(readable ?? [])],
       lan: this.access?.lan ?? [],
+      hostPlaces: this.hostPlaces(),
+    };
+  }
+
+  /** The private places that the agent's limits open now, or null when its commands have no such limits. */
+  private hostPlaces(): HostPlaces | null {
+    if (!this.limited) return null;
+    const { workspace, home, writable, readable } = this.folders;
+    const limits = this.limitsFor?.({ writable: [workspace, home, ...writable], readable: readable ?? [] });
+    // Without limits, a limited command does not run, so nothing is open.
+    if (!limits) return { allowed: [], readOnlyAllowed: [] };
+    // Only an agent that asks has approved places, or a protected home folder when none is approved.
+    if (limits.home === null && !limits.approved.length) return null;
+    const readOnly = (place: string) => place.endsWith(READ_ONLY_SUFFIX);
+    return {
+      allowed: limits.approved.filter((place) => !readOnly(place)),
+      readOnlyAllowed: limits.approved.filter(readOnly).map((place) => place.slice(0, -READ_ONLY_SUFFIX.length)),
     };
   }
 
@@ -394,13 +419,34 @@ interface Grants {
   writable: readonly string[];
   readable: readonly string[];
   lan: readonly string[];
+  /** The approved private places of a host command that asks for them. Null when none are kept from it. */
+  hostPlaces: HostPlaces | null;
+}
+
+interface HostPlaces {
+  allowed: readonly string[];
+  readOnlyAllowed: readonly string[];
+}
+
+/** How `HostLimits.approved` marks a read-only place (see `describePlace`). */
+const READ_ONLY_SUFFIX = describePlace(toReadOnlyPlace(""));
+
+/** Whether every private place that `old` opens is still open in the same way or a wider one. */
+function placesStillOpen(old: HostPlaces | null, now: HostPlaces | null): boolean {
+  if (!now) return true;
+  if (!old) return false;
+  const covered = (place: string, places: readonly string[]) => places.some((other) => within(place, other));
+  return old.allowed.every((place) => covered(place, now.allowed)) &&
+    old.readOnlyAllowed.every((place) => covered(place, [...now.allowed, ...now.readOnlyAllowed]));
 }
 
 /** Whether everything that `old` allows is still allowed. */
 function stillGranted(old: Grants, now: Grants): boolean {
-  const within = (a: readonly string[], b: readonly string[]) => a.every((item) => b.includes(item));
+  const all = (a: readonly string[], b: readonly string[]) => a.every((item) => b.includes(item));
   return (!old.network || now.network) && (!old.host || now.host) && (old.limited || !now.limited) &&
-    within(old.writable, now.writable) && within(old.readable, now.readable) && within(old.lan, now.lan);
+    all(old.writable, now.writable) && all(old.readable, now.readable) && all(old.lan, now.lan) &&
+    // Sandboxed processes never had the host's private places.
+    (!old.host || placesStillOpen(old.hostPlaces, now.hostPlaces));
 }
 
 /**
@@ -422,6 +468,27 @@ function backgroundOf(scopes: RunScopes, home: string, make = false): Background
 /** Stops every agent's background processes. The host calls it when it shuts down. */
 export async function stopBackgroundProcesses(scopes: RunScopes): Promise<void> {
   await Promise.all([...(background.get(scopes)?.values() ?? [])].map((processes) => processes.stopAll("Skishes shut down.")));
+}
+
+/** Each host's revocations: how many there were, and the number of the latest one for each folder. */
+const revocations = new WeakMap<RunScopes, { count: number; latest: Map<string, number> }>();
+
+function revokedSince(scopes: RunScopes, home: string, count: number): boolean {
+  return [...(revocations.get(scopes)?.latest ?? [])].some(([folder, at]) => at > count && within(home, folder));
+}
+
+/**
+ * Stops the background processes of every agent whose home folder is `folder` or inside it, because
+ * the person took access away. A turn that is already running cannot start new ones, because it still
+ * has its old access. Sends the signals at once, and resolves when the processes are gone.
+ */
+export async function stopBackgroundProcessesIn(scopes: RunScopes, folder: string, reason = "This agent's access changed."): Promise<void> {
+  const revoked = revocations.get(scopes) ?? { count: 0, latest: new Map<string, number>() };
+  revocations.set(scopes, revoked);
+  revoked.latest.set(folder, ++revoked.count);
+  await Promise.all([...(background.get(scopes) ?? [])]
+    .filter(([home]) => within(home, folder))
+    .map(([, processes]) => processes.stopAll(reason)));
 }
 
 /** One agent's background processes. */

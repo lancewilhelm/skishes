@@ -6,7 +6,10 @@ import { accessRows, describeAccess, SkishesApiError, SkishesClient, type HostAc
 import { CODEX, testHosts } from "./fixtures/test-app.ts";
 import { callTool } from "./fixtures/skishes-tools.ts";
 import type { HarnessAdapter, TurnOutcome, TurnRequest } from "../src/harness/types.ts";
+import { AgentShell } from "../src/agent-shell.ts";
 import { Agents } from "../src/agents.ts";
+import { SharedHostPlaces } from "../src/host-places.ts";
+import { resolveScriptRunner } from "../src/script-runner.ts";
 import { effectiveAccess, migrateFullAccess, readCommandAccess } from "../src/command-access.ts";
 
 const { start, tempHome } = testHosts();
@@ -341,6 +344,63 @@ describe("host access", () => {
     expect(second.id).toBe(first.id);
     expect(second.access.hostAccess).toBeNull();
   });
+});
+
+const runner = resolveScriptRunner();
+describe.if(runner.kind === "mac-sandbox" || runner.kind === "bubblewrap")("background processes and lost access", () => {
+  test("each way to take access away stops the agent's processes before the request ends", async () => {
+    const { app, home, owner, alice, aliceClient } = await household(new RecordingHarness());
+    const agents = join(home, "people", "default", "agents");
+    /** The shell of a turn that starts now. */
+    const shellOf = (agentId: string, personId = "default") => {
+      const { workspace } = app.agents.get(agentId, personId)!;
+      return new AgentShell(runner, { workspace, home: join(workspace, "..", "home"), writable: [], network: false }, undefined, undefined, app.runScopes);
+    };
+    const start = async (shell: AgentShell) => {
+      const { id } = await shell.startBackground("sleep 60", { signal: new AbortController().signal, initialMs: 20 });
+      return () => shell.backgroundOutput(id).status;
+    };
+    const other = await owner.createAgent({ name: "Other", ...CODEX, instructions: "" });
+    const bystander = shellOf(other.id);
+    const untouched = await start(bystander);
+    const places = new SharedHostPlaces(join(home, "host-places.json"));
+    const ask = (allowed: string[]) =>
+      app.agents.setHostAccess("default", { source: "owner", grantedAt: null, level: "ask", protectSkishes: true, allowed });
+
+    const revocations: Array<[name: string, prepare: () => unknown, revoke: () => Promise<unknown>]> = [
+      ["network", () => {}, () => owner.updateAgent("default", { network: false })],
+      ["shell tool", () => {}, () => owner.updateAgent("default", { builtInTools: { shell: false } })],
+      ["private place", () => ask(["/one", "/two"]), () => owner.setHostAccess("default", "default", { level: "ask", allowed: ["/one"] })],
+      ["shared private place", () => places.save(["/three"]), () => owner.keepHostPlaces([])],
+      ["host access", () => {}, () => owner.setHostAccess("default", "default", { level: "none" })],
+    ];
+    for (const [name, prepare, revoke] of revocations) {
+      await prepare();
+      const shell = shellOf("default");
+      const status = await start(shell);
+      // A change that takes nothing away leaves the process alone.
+      await owner.updateAgent("default", { instructions: `Before ${name}.` });
+      expect([name, status()]).toEqual([name, "running"]);
+      await revoke();
+      expect([name, status()]).toEqual([name, "exited"]);
+      // The turn that was running still has its old access, so only the next turn can start another.
+      await expect(start(shell)).rejects.toThrow("access changed");
+      expect((await start(shellOf("default")))()).toBe("running");
+      await shellOf("default").stopAll();
+    }
+    expect(untouched()).toBe("running");
+
+    await owner.deleteAgent(other.id);
+    expect(untouched()).toBe("exited");
+    expect(existsSync(join(agents, other.id))).toBe(false);
+
+    const helper = await aliceClient.createAgent({ name: "Helper", ...CODEX, instructions: "" });
+    const member = await start(shellOf(helper.id, alice.id));
+    const kept = await start(shellOf("default"));
+    await owner.deletePerson(alice.id);
+    expect(member()).toBe("exited");
+    expect(kept()).toBe("running");
+  }, 60_000);
 });
 
 describe("the move from full access to per-agent host access", () => {
