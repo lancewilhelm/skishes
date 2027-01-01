@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { SkishesClient, type ApprovalPendingRequest } from "@skishes/protocol";
 import { resolvePaths } from "../src/config.ts";
 import { MCP_FIXTURE_ALICE_TOKEN, MCP_FIXTURE_BOB_TOKEN, MCP_FIXTURE_ENDPOINT, serveMcpAccountFixture } from "./fixtures/mcp-account.ts";
@@ -11,7 +11,9 @@ import { TEST_SCRIPT_RUNNER } from "./fixtures/script-runner.ts";
 import { CODEX, createTestApp, GateHarness, testHosts } from "./fixtures/test-app.ts";
 import { routeTools, unwrapUseTool } from "../src/harness/chatgpt/tool-router.ts";
 import type { TurnRequest } from "../src/harness/types.ts";
-import { validateReadableFolders } from "../src/mcp/stdio.ts";
+import { hostTempRoot, makeHostTemp } from "../src/host-temp.ts";
+import { prepareStdioServer, validateReadableFolders } from "../src/mcp/stdio.ts";
+import { RunScopes } from "../src/run-scope.ts";
 import { writeRestoredMarker } from "../src/restored.ts";
 
 const { apps, defer, start, tempHome } = testHosts();
@@ -547,6 +549,62 @@ test("readable folders must be absolute, exist, and stay out of Skishes' data", 
   expect(validateReadableFolders([root, `${root}/`], home)).toEqual([root]);
   expect(validateReadableFolders(["~"], home)).toEqual([realpathSync(homedir())]);
   for (const bad of ["/usr", [1], Array(21).fill(root), [`${root}\n`]]) expect(() => validateReadableFolders(bad, home)).toThrow("up to 20");
+});
+
+test("readable folders stay out of temporary folders when they are saved and when the server starts", async () => {
+  // Outside /tmp, so that the check of the data folder does not refuse /tmp first. Nothing writes here.
+  const home = import.meta.dir;
+  const root = realpathSync(tempHome());
+  const launch = (folder: string) => prepareStdioServer({
+    runner: { kind: "bubblewrap", bwrap: "/usr/bin/bwrap" }, access: undefined, scopes: RunScopes.forProcess(),
+    folder: join(root, "server"), skishesHome: home, config: { command: "cat", args: [], env: {}, readableFolders: [folder] },
+  });
+  const refused = async (folder: string, reason: string) => {
+    expect(() => validateReadableFolders([folder], home)).toThrow(reason);
+    // A saved folder is a real path, so the start checks the real path.
+    await expect(launch(realpathSync(folder))).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/temporary folder|the sandbox has its own/) });
+  };
+
+  const turn = makeHostTemp("turn");
+  defer(() => rmSync(turn, { recursive: true, force: true }));
+  const link = join(root, "to-turn");
+  symlinkSync(turn, link);
+  for (const folder of [hostTempRoot(), turn, link, dirname(hostTempRoot())]) await refused(folder, "overlaps Skishes' temporary folder");
+  await refused("/tmp", "the sandbox has its own");
+  // On macOS this is /private/tmp.
+  await refused(realpathSync("/tmp"), "cannot be a readable folder");
+  await refused(tmpdir(), "cannot be a readable folder");
+
+  // A temporary folder behind a link, like /tmp on macOS, is refused by both of its paths.
+  const realTemp = join(root, "private-tmp");
+  const notes = join(realTemp, "notes");
+  mkdirSync(notes, { recursive: true });
+  const linkedTemp = join(root, "tmp");
+  symlinkSync(realTemp, linkedTemp);
+  const before = process.env.TMPDIR;
+  process.env.TMPDIR = linkedTemp;
+  try {
+    expect(tmpdir()).toBe(linkedTemp);
+    await refused(linkedTemp, "the system's temporary folder");
+    await refused(realTemp, "the system's temporary folder");
+    expect(validateReadableFolders([join(linkedTemp, "notes")], home)).toEqual([notes]);
+  } finally {
+    if (before === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = before;
+  }
+
+  // Other folders inside a temporary folder still work, also directly in /tmp.
+  const unrelated = realpathSync(mkdtempSync("/tmp/readable-"));
+  defer(() => rmSync(unrelated, { recursive: true, force: true }));
+  for (const folder of [notes, unrelated]) {
+    expect(validateReadableFolders([folder], home)).toEqual([folder]);
+    const server = await launch(folder);
+    try {
+      expect(server.argv.join("\n")).toContain(folder);
+    } finally {
+      server.close?.();
+    }
+  }
 });
 
 test("only the host owner can give a command server readable folders, and an agent's request for them is ignored", async () => {

@@ -1,9 +1,10 @@
 import { mkdirSync, realpathSync, statSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { prepareProxy } from "../agent-shell.ts";
 import type { CommandAccess } from "../command-proxy.ts";
 import { within } from "../host-places.ts";
+import { hostTempRoot } from "../host-temp.ts";
 import { bubblewrapShellCommand, LINUX_SCRIPT_PATH } from "../linux-script-runner.ts";
 import { MAC_SCRIPT_PATH, macShellCommand } from "../mac-script-runner.ts";
 import { existingFolders, ownFolder } from "../real-folders.ts";
@@ -69,6 +70,7 @@ export function validateStdioServer(input: { command: unknown; args?: unknown; e
 /**
  * Checks the folders that the host owner lets a command server read, and returns their real paths.
  * A folder that overlaps Skishes' data is refused, like an agent's folder grants (see agents.ts).
+ * So is one that overlaps the host's temporary folder, and the system's temporary folder itself.
  */
 export function validateReadableFolders(raw: unknown, skishesHome: string): string[] {
   if (raw === undefined || raw === null) return [];
@@ -102,6 +104,23 @@ function checkOverlap(folder: string, path: string, skishesHome: string): void {
   if (path === "/tmp" || SANDBOX_FOLDERS.some((own) => within(path, own))) {
     throw new McpClientError(`"${folder}" cannot be a readable folder, because the sandbox has its own ${path}.`, 400);
   }
+  if (systemTempFolders().includes(path)) {
+    throw new McpClientError(`"${folder}" cannot be a readable folder, because it is the system's temporary folder. Choose a folder inside it.`, 400);
+  }
+  // This holds the files and tool tokens of running answers. It is always a real path, and the call makes it when it is missing.
+  const temp = hostTempRoot();
+  if (within(path, temp) || within(temp, path)) throw new McpClientError(`"${folder}" overlaps Skishes' temporary folder.`, 400);
+}
+
+/** The system's temporary folders, as written and as real paths. On macOS, /tmp leads to /private/tmp. */
+function systemTempFolders(): string[] {
+  return ["/tmp", resolve(tmpdir())].flatMap((path) => {
+    try {
+      return [path, realpathSync(path)];
+    } catch {
+      return [path];
+    }
+  });
 }
 
 /** Checks the saved folders again, because one can be deleted, unmounted, or replaced by a link after it was added. */
