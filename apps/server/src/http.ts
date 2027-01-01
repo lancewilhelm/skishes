@@ -58,6 +58,7 @@ import {
   type UpdateSettingsPatch,
   type UpdateThreadRequest,
   defaultModelChoice,
+  describePlace,
 } from "@skishes/protocol";
 import { requestHeader } from "./legacy.ts";
 import { closeSync, createReadStream, fstatSync, readSync } from "node:fs";
@@ -614,7 +615,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
               ? `The host owner moved ${agent.name}'s commands (${person.name}) back into the sandbox. It applies from the agent's next answer.`
               : `The host owner changed ${agent.name}'s host access (${person.name}). ` +
                 (next.level === "ask"
-                  ? `Its commands run on the host and ask before they open private places${next.allowed.length ? `, except ${next.allowed.join(", ")}` : ""}.`
+                  ? `Its commands run on the host and ask before they open private places${next.allowed.length ? `, except ${next.allowed.map(describePlace).join(", ")}` : ""}.`
                   : `Its commands run on the host with everything that the host user can reach${next.protectSkishes ? ", except Skishes' own data" : ", including Skishes' own data"}.`) +
                 " It applies from the agent's next answer.",
           );
@@ -648,7 +649,7 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         const before = options.hostPlaces.list();
         options.hostPlaces.save(before.filter((place) => allowed.includes(place)));
         const removed = before.filter((place) => !allowed.includes(place));
-        if (removed.length) options.log.record("info", "host", `The host owner stopped allowing ${removed.join(", ")} for all Skishes.`);
+        if (removed.length) options.log.record("info", "host", `The host owner stopped allowing ${removed.map(describePlace).join(", ")} for all Skishes.`);
         return json({ allowed: options.hostPlaces.list() });
       }),
     },

@@ -1,4 +1,4 @@
-import { accessRows, type HostAccessChange, type HostAccessEntry, type MissingFolder } from "@skishes/protocol";
+import { accessRows, describePlace, readOnlyPlace, type HostAccessChange, type HostAccessEntry, type MissingFolder } from "@skishes/protocol";
 import { useEffect, useState } from "react";
 import { confirmAction } from "../confirm.ts";
 import { fetchHostAccess, fetchHostPlaces, keepHostPlaces, openYou, removeMissingFolder, saveHostAccess, useAuth, useStore } from "../store.ts";
@@ -251,8 +251,11 @@ function PlaceList(props: { places: string[]; disabled: boolean; onRemove: (plac
     <ul className="host-places">
       {props.places.map((place) => (
         <li key={place}>
-          <span>{place === "keychain" ? "Keychain" : place === "apps" ? "Other apps" : place === "services" ? "Background services" : place}</span>
-          <button type="button" className="link" disabled={props.disabled} aria-label={`Stop allowing ${place}`} onClick={() => props.onRemove(place)}>
+          <span>
+            {place === "keychain" ? "Keychain" : place === "apps" ? "Other apps" : place === "services" ? "Background services" : readOnlyPlace(place) ?? place}
+            {readOnlyPlace(place) !== null ? " (read-only)" : place.startsWith("/") ? " (read and write)" : ""}
+          </span>
+          <button type="button" className="link" disabled={props.disabled} aria-label={`Stop allowing ${describePlace(place)}`} onClick={() => props.onRemove(place)}>
             Remove
           </button>
         </li>

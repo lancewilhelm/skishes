@@ -215,7 +215,7 @@ describe("host access", () => {
         const before = blocked(request);
         const call = callTool(request, "request_host_access", { places: [place], reason: "Find the key." }).catch((error: Error) => error.message);
         const card = app.requests.listForThread(request.skishesTools!.run.threadId).at(-1)!;
-        expect(card).toMatchObject({ kind: "approval", status: "pending", details: [{ label: "Place", value: place }] });
+        expect(card).toMatchObject({ kind: "approval", status: "pending", details: [{ label: "Place", value: place }, { label: "Access", value: "Read and write" }] });
         if (always === "reject") app.requests.reject(card.id);
         else app.requests.approve(card.id, undefined, "default", always ?? undefined);
         const result = await call;
@@ -259,6 +259,76 @@ describe("host access", () => {
     await app.chat.idle();
     expect(offered).toBe(false);
     expect(refusal).toMatchObject({ kind: "error" });
+  });
+
+  test("a read-only approval is shown, saved as read-only, and never turns into a writable one", async () => {
+    const harness = new RecordingHarness();
+    const { app, owner, home } = await household(harness);
+    await owner.setHostAccess("default", "default", { level: "ask" });
+    const place = realpathSync(readdirSync(homedir()).filter((name) => name.startsWith(".") && ![".bun", ".cargo", ".nvm", ".rustup"].includes(name))
+      .map((name) => join(homedir(), name)).find((path) => existsSync(path) && !homedir().startsWith(realpathSync(path)))!);
+    const saved = `read-only:${place}`;
+    const openAs = (request: TurnRequest) => request.skishesTools!.hostLimits!({ writable: [], readable: [] })!.open.filter((item) => item.path === place);
+
+    const inTurn = async (work: (request: TurnRequest) => Promise<void>) => {
+      let failure: unknown;
+      let ran = false;
+      harness.handlers.set("default", async (request) => {
+        try {
+          await work(request);
+          ran = true;
+        } catch (error) {
+          failure = error;
+        }
+      });
+      await owner.sendMessage((await owner.createThread({ agentId: "default" })).id, "Go.");
+      await app.chat.idle();
+      if (failure) throw failure;
+      expect(ran).toBe(true);
+    };
+    const ask = async (request: TurnRequest, mode: string, access: string, always?: string) => {
+      const call = callTool(request, "request_host_access", { places: [place], mode, reason: "Look." });
+      const card = app.requests.listForThread(request.skishesTools!.run.threadId).at(-1)!;
+      expect(card).toMatchObject({ status: "pending", details: [{ label: "Place", value: place }, { label: "Access", value: access }] });
+      if (access === "Read-only") expect(card).toMatchObject({ summary: expect.stringContaining("read, but not change,") });
+      app.requests.approve(card.id, undefined, "default", always);
+      expect((await call).data).toMatchObject({ opened: true, mode });
+    };
+    const refused = async (request: TurnRequest, mode: string) => {
+      const count = app.requests.listForThread(request.skishesTools!.run.threadId).length;
+      const result = await callTool(request, "request_host_access", { places: [place], mode, reason: "Look." });
+      expect(result.isError).toBe(true);
+      expect(app.requests.listForThread(request.skishesTools!.run.threadId)).toHaveLength(count);
+      return result.text;
+    };
+
+    await inTurn(async (request) => {
+      expect(await refused(request, "all")).toContain("mode must be");
+      await ask(request, "read-only", "Read-only");
+      expect(openAs(request)).toEqual([{ path: place, write: false }]);
+      expect(await refused(request, "read-only")).toContain("not blocked");
+      await ask(request, "writable", "Read and write");
+      expect(request.skishesTools!.hostLimits!({ writable: [], readable: [] })!.blocked).not.toContain(place);
+      expect(await refused(request, "read-only")).toContain("not blocked");
+    });
+    await inTurn(async (request) => {
+      expect(openAs(request)).toEqual([]);
+      await ask(request, "read-only", "Read-only", "agent");
+    });
+    expect(agentJson(home, "default", "default").hostAccess).toMatchObject({ allowed: [saved] });
+    await inTurn(async (request) => {
+      expect(openAs(request)).toEqual([{ path: place, write: false }]);
+      await ask(request, "writable", "Read and write", "agent");
+    });
+    // The writable approval replaces the read-only one.
+    expect(agentJson(home, "default", "default").hostAccess).toMatchObject({ allowed: [place] });
+
+    await owner.setHostAccess("default", "default", { level: "ask", allowed: [] });
+    await inTurn((request) => ask(request, "read-only", "Read-only", "all"));
+    expect(await owner.listHostPlaces()).toEqual({ allowed: [saved] });
+    // Settings cannot turn it into a writable one, only take it away.
+    expect(await owner.keepHostPlaces([saved, place])).toEqual({ allowed: [saved] });
+    expect(await owner.keepHostPlaces([])).toEqual({ allowed: [] });
   });
 
   test("a new agent that reuses a deleted agent's ID does not inherit its host access", async () => {

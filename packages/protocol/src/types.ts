@@ -936,8 +936,29 @@ export interface HostAccessGrant {
   level: HostAccessLevel;
   /** Whether Skishes' own data stays blocked. It always is at the "ask" level. */
   protectSkishes: boolean;
-  /** Private places that the host owner always allows this agent: full paths, or a name such as "keychain". */
+  /**
+   * Private places that the host owner always allows this agent: full paths, or a name such as
+   * "keychain". A path after "read-only:" can be read but not changed. See `readOnlyPlace`.
+   */
   allowed: string[];
+}
+
+const READ_ONLY_PLACE = "read-only:";
+
+/** How a list of allowed places saves a path that commands can read but not change. */
+export function toReadOnlyPlace(path: string): string {
+  return READ_ONLY_PLACE + path;
+}
+
+/** The path of an allowed place that is read-only, or null for one that commands can also change. */
+export function readOnlyPlace(place: string): string | null {
+  return place.startsWith(READ_ONLY_PLACE) ? place.slice(READ_ONLY_PLACE.length) : null;
+}
+
+/** An allowed place in words, such as "/home/sam/.config/gh (read-only)". */
+export function describePlace(place: string): string {
+  const path = readOnlyPlace(place);
+  return path === null ? place : `${path} (read-only)`;
 }
 
 export type HostAccessLevel = "ask" | "full";

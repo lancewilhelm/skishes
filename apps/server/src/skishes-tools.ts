@@ -21,6 +21,8 @@ import {
   LITTLE_FACES,
   LITTLE_SHAPES,
   parseAvatar,
+  describePlace,
+  toReadOnlyPlace,
   SKILL_PERMISSIONS,
   resolveEnabledTools,
   SKISHES_TOOL_CATALOG,
@@ -49,7 +51,7 @@ import {
 } from "@skishes/protocol";
 import { type Agent, type AgentAccess, type AgentEdit, type Agents, editsModel, summarizeAgentRole } from "./agents.ts";
 import { effectiveAccess } from "./command-access.ts";
-import { describeRequestedPlace, hostLimits, namedPlaces, type HostLimits, type SharedHostPlaces } from "./host-places.ts";
+import { addPlaces, describeRequestedPlace, hostLimits, namedPlaces, type HostLimits, type SharedHostPlaces } from "./host-places.ts";
 import type { HostLog } from "./host-log.ts";
 import { resolveScriptRunner } from "./script-runner.ts";
 import type { Apps } from "./apps.ts";
@@ -1190,11 +1192,13 @@ const HOST_ACCESS_TOOL: ToolDefinition = {
   description:
     "Ask the host owner to open private places on the host to your commands, which are blocked until they approve. " +
     "Ask only for what the person's request needs, as exactly as you can, such as one app's settings folder instead of everything. " +
-    `A place is a full path, or one of: ${namedPlaces().join(", ")}. The owner approves it for this answer or for good. If they refuse, do not look for another way in.`,
+    'Pass mode: "read-only" when you only need to inspect files, and "writable" only when you need to edit them. ' +
+    `A place is a full path, or one of: ${namedPlaces().join(", ")}, which cannot be read-only. The owner approves it for this answer or for good. If they refuse, do not look for another way in.`,
   inputSchema: {
     type: "object",
     properties: {
       places: { type: "array", items: { type: "string" }, description: "One to five places." },
+      mode: { enum: ["read-only", "writable"], description: "What your commands may do in all of these places. Without it, writable. A read-only place needs a new approval before you can change it." },
       reason: { type: "string", description: "What you will do there, and why the request needs it, in one short sentence for the person." },
     },
     required: ["places", "reason"],
@@ -1446,29 +1450,37 @@ export class SkishesTools {
     const reason = requireString(args.reason, "Say why you need these places.").trim().slice(0, 500);
     const wanted = Array.isArray(args.places) ? [...new Set(args.places.filter((place): place is string => typeof place === "string" && place.trim() !== ""))] : [];
     if (!wanted.length || wanted.length > 5) throw new ToolInputError("Ask for one to five places.");
+    const mode = args.mode ?? "writable";
+    if (mode !== "read-only" && mode !== "writable") throw new ToolInputError('mode must be "read-only" or "writable".');
+    const readOnly = mode === "read-only";
     const limits = this.hostLimits(run, { writable: [], readable: [] });
     if (!limits) throw new ToolInputError("Nothing is blocked for this agent.");
-    const checked = wanted.map((place) => describeRequestedPlace(place, limits, this.deps.skishesHome));
+    const checked = wanted.map((place) => describeRequestedPlace(place, limits, this.deps.skishesHome, { mode }));
     const problems = checked.flatMap((item) => ("problem" in item ? [`${item.place}: ${item.problem}`] : []));
     if (problems.length) throw new ToolInputError(problems.join("\n"));
     const places = checked.map((item) => item.place);
+    const saved = readOnly ? places.map(toReadOnlyPlace) : places;
+    const use = readOnly ? "read, but not change," : "read and change";
     const agentName = run.agentName ?? run.agentId;
     const these = places.length === 1 ? "this place" : `these ${places.length} places`;
     const decision = await this.deps.requests.requestApproval(run, {
       toolName: HOST_ACCESS_TOOL.name,
-      title: places.length === 1 ? "Open a private place on this computer" : `Open ${places.length} private places on this computer`,
-      summary: `${agentName} says: ${reason}\n\nApproving lets its commands read and change ${these} for the rest of this answer. What it reads goes to its model provider.`,
-      details: checked.map((item) => ({ label: "Place", value: "description" in item ? item.description : item.place })),
+      title: `${readOnly ? "Read" : "Open"} ${places.length === 1 ? "a private place" : `${places.length} private places`} on this computer`,
+      summary: `${agentName} says: ${reason}\n\nApproving lets its commands ${use} ${these} for the rest of this answer. What it reads goes to its model provider.`,
+      details: [
+        ...checked.map((item) => ({ label: "Place", value: "description" in item ? item.description : item.place })),
+        { label: "Access", value: readOnly ? "Read-only" : "Read and write" },
+      ],
       always: [
         {
           id: "agent",
           label: `Always for ${agentName}`,
-          description: `${agentName}'s commands can read and change ${these} from now on, without asking. You can take that back in Settings → Access.`,
+          description: `${agentName}'s commands can ${use} ${these} from now on, without asking. You can take that back in Settings → Access.`,
         },
         {
           id: "all",
           label: "Always for all Skishes",
-          description: `The commands of each of your Skishes that asks before it opens private places can read and change ${these} from now on. You can take that back in Settings → Access.`,
+          description: `The commands of each of your Skishes that asks before it opens private places can ${use} ${these} from now on. You can take that back in Settings → Access.`,
         },
       ],
     });
@@ -1478,19 +1490,19 @@ export class SkishesTools {
     // The owner may have changed the agent's access while the card was open.
     if (!this.canAskForPlaces(run)) throw new ToolInputError("This agent's host access changed while the request was open.");
     if (decision.always === "all") {
-      this.deps.hostPlaces.save([...this.deps.hostPlaces.list(), ...places]);
+      this.deps.hostPlaces.save(addPlaces(this.deps.hostPlaces.list(), saved));
     } else if (decision.always === "agent") {
       const grant = this.existingAgent(run.agentId, run.personId).hostAccess!;
-      this.deps.agents.setHostAccess(run.agentId, { ...grant, allowed: [...new Set([...grant.allowed, ...places])] }, run.personId);
+      this.deps.agents.setHostAccess(run.agentId, { ...grant, allowed: addPlaces(grant.allowed, saved) }, run.personId);
     } else {
       const opened = this.placesForAnswer.get(run.messageId) ?? new Set<string>();
-      for (const place of places) opened.add(place);
+      for (const place of saved) opened.add(place);
       this.placesForAnswer.set(run.messageId, opened);
     }
     const until = decision.always === "all" ? "for all Skishes" : decision.always === "agent" ? "from now on" : "for one answer";
-    this.deps.log.record("warn", "host", `The host owner opened ${places.join(", ")} to ${agentName}'s commands ${until}.`);
+    this.deps.log.record("warn", "host", `The host owner opened ${saved.map(describePlace).join(", ")} to ${agentName}'s commands ${until}.`);
     if (decision.always) this.deps.bus.publish({ type: "agents.changed" }, run.personId);
-    return { opened: true, places, until: decision.always ? "always" : "the end of this answer" };
+    return { opened: true, places, mode, until: decision.always ? "always" : "the end of this answer" };
   }
 
   /** Whether ChatGPT subscription image generation is currently signed in and ready. */

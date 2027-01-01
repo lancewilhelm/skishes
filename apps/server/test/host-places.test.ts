@@ -1,10 +1,11 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HostAccessGrant } from "@skishes/protocol";
 import { AgentShell } from "../src/agent-shell.ts";
-import { describeRequestedPlace, hostLimits, SharedHostPlaces } from "../src/host-places.ts";
+import { macHostCommand } from "../src/mac-script-runner.ts";
+import { addPlaces, describeRequestedPlace, hostLimits, SharedHostPlaces } from "../src/host-places.ts";
 import { makeHostTemp } from "../src/host-temp.ts";
 import { RunScopes } from "../src/run-scope.ts";
 import { resolveScriptRunner } from "../src/script-runner.ts";
@@ -151,6 +152,41 @@ describe.if(runner.kind === "mac-sandbox" || runner.kind === "bubblewrap")("host
     expect((await run({ ...ASK, allowed: [join(user, ".ssh/id")] }, "cat .ssh/id")).output).toBe("SSHKEY");
   });
 
+  test("ask: a read-only place can be read but not changed, whether it is blocked itself or inside a blocked folder", async () => {
+    const { run, user, allowed } = computer();
+    const mode = statSync(join(user, ".ssh")).mode;
+    allowed.push(...[".ssh", ".netrc", ".config/gh", ".cargo/credentials.toml"].map((path) => `read-only:${join(user, path)}`));
+    const read = await run(ASK, "cat .ssh/id .netrc .config/gh/hosts .cargo/credentials.toml; ls .ssh; cat .config/other/key .local/share/app/key");
+    expect(read.output).toContain("SSHKEYNETRCGHTOKENCARGOid\n");
+    for (const secret of ["OTHERKEY", "APPKEY"]) expect(read.output).not.toContain(secret);
+    for (const command of [
+      "echo bad > .ssh/id", "echo bad > .ssh/new", "rm .ssh/id", "mv .ssh Documents/moved", "chmod 777 .ssh", "echo bad > .netrc", "rm .netrc",
+      "echo bad > .config/gh/hosts", "echo bad > .config/gh/new", "echo bad > .cargo/credentials.toml", "ln .ssh/id Documents/hard && echo bad > Documents/hard",
+    ]) expect({ command, failed: (await run(ASK, command)).exitCode !== 0 }).toEqual({ command, failed: true });
+    expect(readFileSync(join(user, ".ssh/id"), "utf8")).toBe("SSHKEY");
+    expect(readFileSync(join(user, ".netrc"), "utf8")).toBe("NETRC");
+    expect(readFileSync(join(user, ".config/gh/hosts"), "utf8")).toBe("GHTOKEN");
+    expect(readdirSync(join(user, ".ssh"))).toEqual(["id"]);
+    expect(statSync(join(user, ".ssh")).mode).toBe(mode);
+  });
+
+  test("ask: writable and read-only places work inside each other", async () => {
+    const { run, user } = computer();
+    const inner = { ...ASK, allowed: [`read-only:${join(user, ".config")}`, join(user, ".config/gh")] };
+    expect((await run(inner, "echo new > .config/gh/hosts && cat .config/gh/hosts .config/other/key")).output).toBe("new\nOTHERKEY");
+    expect((await run(inner, "echo bad > .config/other/key")).exitCode).not.toBe(0);
+    // A read-only approval takes nothing away from a writable one around it.
+    const outer = { ...ASK, allowed: [`read-only:${join(user, ".config/gh")}`, join(user, ".config")] };
+    expect((await run(outer, "echo newer > .config/gh/hosts && cat .config/gh/hosts")).output).toBe("newer\n");
+  });
+
+  test("ask: a read-only approval opens neither Skishes' own data nor the whole home folder", async () => {
+    const { run, user, skishes, allowed } = computer();
+    allowed.push(...[skishes, join(skishes, "secrets.json"), user].map((path) => `read-only:${path}`));
+    const result = await run(ASK, `cat ${skishes}/secrets.json .ssh/id`);
+    for (const secret of ["SKISHES", "SSHKEY"]) expect(result.output).not.toContain(secret);
+  });
+
   test("both levels block Skishes' own data, and leave the agent its own folders", async () => {
     const { run, skishes, user, allowed } = computer();
     // Not even a saved approval opens it.
@@ -210,6 +246,53 @@ describe("places that an agent asks for", () => {
     for (const refused of [user, "/", skishes, join(skishes, "secrets.json"), join(user, "Documents"), join(user, ".gone"), "~/.ssh", "services"]) {
       expect(check(refused)).toHaveProperty("problem");
     }
+  });
+
+  test("read-only ones ask again before they become writable, and named places cannot be read-only", () => {
+    const { user, skishes } = computer();
+    const gh = join(user, ".config/gh");
+    const check = (allowed: string[], place: string, mode?: "read-only" | "writable") => {
+      const limits = hostLimits({ grant: ASK, allowed, folders: { writable: [], readable: [] }, skishesHome: skishes, userHome: user, platform: "darwin" })!;
+      return describeRequestedPlace(place, limits, skishes, { userHome: user, platform: "darwin", mode });
+    };
+    expect(check([], gh, "read-only")).toHaveProperty("description");
+    expect(check([`read-only:${gh}`], gh, "read-only")).toHaveProperty("problem");
+    expect(check([`read-only:${gh}`], gh, "writable")).toHaveProperty("description");
+    expect(check([`read-only:${gh}`], gh)).toHaveProperty("description");
+    expect(check([gh], gh, "read-only")).toHaveProperty("problem");
+    expect(check([gh], join(user, ".config"), "read-only")).toHaveProperty("description");
+    expect(check([], "keychain", "read-only")).toMatchObject({ problem: expect.stringContaining("read-only") });
+    expect(addPlaces([`read-only:${gh}`, "/a"], [join(user, ".config")])).toEqual(["/a", join(user, ".config")]);
+    expect(addPlaces([gh], [`read-only:${gh}`])).toEqual([gh, `read-only:${gh}`]);
+  });
+
+  test("a socket cannot be read-only, because a program answers behind it", () => {
+    const { user, skishes } = computer();
+    const path = join(user, ".ssh/agent");
+    const server = Bun.listen({ unix: path, socket: { data() {} } });
+    try {
+      const limits = hostLimits({ grant: ASK, allowed: [], folders: { writable: [], readable: [] }, skishesHome: skishes, userHome: user })!;
+      expect(describeRequestedPlace(path, limits, skishes, { userHome: user, mode: "read-only" })).toHaveProperty("problem");
+      expect(describeRequestedPlace(path, limits, skishes, { userHome: user })).toHaveProperty("description");
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("macOS: a read-only place gets no write rule", () => {
+    const { user, skishes } = computer();
+    const policy = (place: string) => {
+      const limits = hostLimits({ grant: ASK, allowed: [place], folders: { writable: [], readable: [] }, skishesHome: skishes, userHome: user, platform: "darwin" })!;
+      const args = macHostCommand("true", { network: true, limits });
+      const ids = args.flatMap((arg) => arg.match(/^(P\d+)=(.*)$/)?.slice(1, 3) ?? []);
+      const names = ids.filter((_, index) => ids[index + 1] === join(user, ".ssh"));
+      return args[args.indexOf("-p") + 1]!.split("\n").filter((line) => names.some((name) => line.includes(`"${name}"`)));
+    };
+    const readOnly = policy(`read-only:${join(user, ".ssh")}`);
+    expect(readOnly.findIndex((line) => line.startsWith("(deny file-read* file-write*"))).toBe(0);
+    expect(readOnly.some((line) => line.startsWith("(allow file-read* "))).toBe(true);
+    expect(readOnly.some((line) => line.startsWith("(allow file-write*") || line.startsWith("(allow network"))).toBe(false);
+    expect(policy(join(user, ".ssh")).some((line) => line.startsWith("(allow file-write*"))).toBe(true);
   });
 
   test("full access without protection has no limits, and an old shared list that is broken allows nothing", () => {
