@@ -66,6 +66,21 @@ export interface McpAttachment {
   bytes: Uint8Array;
 }
 
+/** Something that a server offers for reading, such as a file or a record. */
+export interface McpResourceDefinition {
+  uri: string;
+  name: string;
+  description?: string;
+  mimeType?: string;
+}
+
+/** A prompt template that a server offers. */
+export interface McpPromptDefinition {
+  name: string;
+  description?: string;
+  arguments?: Array<{ name: string; description?: string; required?: boolean }>;
+}
+
 export interface McpCallOptions {
   onProgress?: (progress: { progress: number; total?: number; message?: string }) => void;
   /** Asks the person when the server needs input during the call. Without it, Skishes cancels the request. */
@@ -81,6 +96,12 @@ export interface McpTransport {
     inputSchema?: Record<string, unknown>,
     options?: McpCallOptions,
   ): Promise<McpToolOutput>;
+  /** The server's resources, or none when it does not offer any. */
+  listResources(target: McpConnectionTarget): Promise<McpResourceDefinition[]>;
+  readResource(target: McpConnectionTarget, uri: string): Promise<McpToolOutput>;
+  /** The server's prompt templates, or none when it does not offer any. */
+  listPrompts(target: McpConnectionTarget): Promise<McpPromptDefinition[]>;
+  getPrompt(target: McpConnectionTarget, name: string, args?: Record<string, string>): Promise<McpToolOutput>;
   /** Closes the session kept for a key, such as a removed connection's. */
   close?(sessionKey: string): Promise<void>;
   closeAll?(): Promise<void>;
@@ -290,7 +311,7 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number; q
   const context = new AsyncLocalStorage<RequestContext>();
   const idleMs = options?.idleMs ?? SESSION_IDLE_MS;
   const quietMs = options?.quietMs ?? CALL_TIMEOUT_MS;
-  const api: McpTransport = { list, call, close, closeAll };
+  const api: McpTransport = { list, call, listResources, readResource, listPrompts, getPrompt, close, closeAll };
 
   function fingerprintOf(target: McpConnectionTarget): string {
     return JSON.stringify([target.endpoint, target.token ?? null, target.headers ?? {}, target.allowLocal === true,
@@ -649,8 +670,7 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number; q
 
   async function call(target: McpConnectionTarget, name: string, args: Record<string, unknown>,
     inputSchema?: Record<string, unknown>, callOptions?: McpCallOptions): Promise<McpToolOutput> {
-    // The HTTP transport also checks its whole request, but a command server's input has no other limit.
-    if (Buffer.byteLength(JSON.stringify(args)) > MAX_REQUEST_BYTES) throw new McpClientError("The MCP request is too large to send.", 400);
+    checkRequestSize(args);
     // Passing the approved definition enables modern parameter headers and prevents the SDK from
     // automatically refreshing a changed definition and retrying the call.
     const definition = specTypeSchemas.Tool["~standard"].validate({ name, inputSchema: inputSchema ?? { type: "object" } });
@@ -700,15 +720,7 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number; q
         mapFailure: (mapped, cause, deadline) => {
           if (entry.sent === 0) return mapped;
           // The server answered with an error, so the outcome is known.
-          if (cause instanceof ProtocolError) {
-            const detail = cause.message.replace(/^MCP error -?\d+:\s*/u, "").slice(0, 300);
-            try {
-              checkForSecrets(detail, secretsOf(target));
-            } catch (error) {
-              return error;
-            }
-            return new McpClientError(`The MCP server answered with an error: ${detail}`);
-          }
+          if (cause instanceof ProtocolError) return serverError(cause, target);
           // The server answered, and Skishes refused to show the result or could not read it.
           if (entry.answered || (cause instanceof SdkError && cause.code === SdkErrorCode.InvalidResult)) return mapped;
           if (target.signal?.aborted) return new McpOutcomeUnknownError("The MCP call was cancelled after Skishes sent it.");
@@ -729,7 +741,84 @@ export function createMcpTransport(options?: { fetch?: Fetch; idleMs?: number; q
     }
   }
 
+  /** Runs a request that only reads, so a lost session may send it again. The result has the limit of a tool's result. */
+  async function read<T>(target: McpConnectionTarget, timeoutMs: number, what: string, operation: (client: Client, request: RequestOptions) => Promise<T>,
+    shown: (result: T) => unknown = (result) => result): Promise<T> {
+    return run(target, timeoutMs, async (client, request) => {
+      const result = await operation(client, request);
+      if (Buffer.byteLength(checkForSecrets(shown(result), secretsOf(target))) > MAX_TOOL_RESULT_BYTES) {
+        throw new McpClientError(`The MCP server's ${what} is too large to show.`);
+      }
+      return result;
+    }, { mapFailure: (mapped, cause) => cause instanceof ProtocolError ? serverError(cause, target) : mapped });
+  }
+
+  /** What the model and the person see of a result: its data, and its files' names and types. */
+  const shownOutput = ({ data, attachments }: McpToolOutput) => [data, attachments?.map(({ name, mimeType }) => [name, mimeType])];
+
+  function listResources(target: McpConnectionTarget): Promise<McpResourceDefinition[]> {
+    return read(target, REQUEST_TIMEOUT_MS, "list of resources", async (client, request) => {
+      if (!client.getServerCapabilities()?.resources) return [];
+      const { resources } = await client.listResources(undefined, { ...request, cacheMode: "bypass" });
+      if (resources.length > MAX_CATALOG_TOOLS) throw new McpClientError("The MCP server returned too many resources.");
+      return resources.map(({ uri, name, description, mimeType }) => ({
+        uri, name, ...(description ? { description: description.slice(0, MAX_TOOL_DESCRIPTION_CHARS) } : {}), ...(mimeType ? { mimeType } : {}),
+      }));
+    });
+  }
+
+  async function readResource(target: McpConnectionTarget, uri: string): Promise<McpToolOutput> {
+    checkRequestSize(uri);
+    return read(target, CALL_TIMEOUT_MS, "resource", async (client, request) => {
+      if (!client.getServerCapabilities()?.resources) throw new McpClientError("This MCP server does not offer resources.", 400);
+      const { contents } = await client.readResource({ uri }, { ...request, cacheMode: "bypass" });
+      return normalizeResult({ content: contents.map((resource) => ({ type: "resource" as const, resource })) });
+    }, shownOutput);
+  }
+
+  function listPrompts(target: McpConnectionTarget): Promise<McpPromptDefinition[]> {
+    return read(target, REQUEST_TIMEOUT_MS, "list of prompts", async (client, request) => {
+      if (!client.getServerCapabilities()?.prompts) return [];
+      const { prompts } = await client.listPrompts(undefined, { ...request, cacheMode: "bypass" });
+      if (prompts.length > MAX_CATALOG_TOOLS) throw new McpClientError("The MCP server returned too many prompts.");
+      return prompts.map((prompt) => ({
+        name: prompt.name,
+        ...(prompt.description ? { description: prompt.description.slice(0, MAX_TOOL_DESCRIPTION_CHARS) } : {}),
+        ...(prompt.arguments?.length ? { arguments: prompt.arguments.map(({ name, description, required }) => ({
+          name, ...(description ? { description: description.slice(0, MAX_TOOL_DESCRIPTION_CHARS) } : {}), ...(required ? { required } : {}),
+        })) } : {}),
+      }));
+    });
+  }
+
+  async function getPrompt(target: McpConnectionTarget, name: string, args: Record<string, string> = {}): Promise<McpToolOutput> {
+    checkRequestSize({ name, args });
+    return read(target, CALL_TIMEOUT_MS, "prompt", async (client, request) => {
+      if (!client.getServerCapabilities()?.prompts) throw new McpClientError("This MCP server does not offer prompts.", 400);
+      const { description, messages } = await client.getPrompt({ name, arguments: args }, request);
+      const output = normalizeResult({ content: messages.map(({ role, content }) =>
+        content.type === "text" ? { ...content, text: `[${role}] ${content.text}` } : content) });
+      return description ? { ...output, data: { description, ...output.data } } : output;
+    }, shownOutput);
+  }
+
   return api;
+}
+
+/** The HTTP transport also checks its whole request, but a command server's input has no other limit. */
+function checkRequestSize(value: unknown): void {
+  if (Buffer.byteLength(JSON.stringify(value)) > MAX_REQUEST_BYTES) throw new McpClientError("The MCP request is too large to send.", 400);
+}
+
+/** The server's own error, unless it holds private connection information. */
+function serverError(cause: ProtocolError, target: McpConnectionTarget): unknown {
+  const detail = cause.message.replace(/^MCP error -?\d+:\s*/u, "").slice(0, 300);
+  try {
+    checkForSecrets(cause.message, secretsOf(target));
+  } catch (error) {
+    return error;
+  }
+  return new McpClientError(`The MCP server answered with an error: ${detail}`);
 }
 
 /** The server answered the first Streamable HTTP request with 400, 404, or 405, as a 2024 SSE server does. */
@@ -824,7 +913,7 @@ function checkForSecrets(value: unknown, secrets: string[]): string {
   return serialized;
 }
 
-function normalizeResult(result: CallToolResult): McpToolOutput {
+function normalizeResult(result: Pick<CallToolResult, "content" | "structuredContent" | "isError">): McpToolOutput {
   const text: string[] = [];
   const attachments: McpAttachment[] = [];
   let attachedBytes = 0;

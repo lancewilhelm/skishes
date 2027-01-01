@@ -34,6 +34,8 @@ export class FakeSlack extends FakeService {
   readonly botName = "skishes-test-bot";
   readonly messages: FakeSlackMessage[] = [];
   readonly calls: string[] = [];
+  /** Display names for users.info, by user ID. An unknown user gets an error. */
+  readonly names = new Map<string, string>();
   readonly files = new Map<string, { bytes: Uint8Array; type: string }>();
   private readonly envelopes: Envelope[] = [];
   private readonly server: Server<undefined>;
@@ -118,6 +120,29 @@ export class FakeSlack extends FakeService {
     return message;
   }
 
+  /** Someone writes in a channel. Slack sends each event type that the app subscribed to. */
+  sendChannel(
+    channel: string,
+    userId: string,
+    text: string,
+    options: { threadTs?: string; events?: Array<"message" | "app_mention"> } = {},
+  ): FakeSlackMessage {
+    const message: FakeSlackMessage = {
+      channel, ts: this.ts(), user: userId, text, blocks: [], history: [text],
+      ...(options.threadTs ? { thread_ts: options.threadTs } : {}),
+    };
+    this.messages.push(message);
+    const { history: _history, ...event } = message;
+    for (const type of options.events ?? ["message"]) {
+      this.deliver("events_api", {
+        type: "event_callback",
+        event_id: `Ev${++this.counter}`,
+        event: { type, ...(type === "message" ? { channel_type: "channel" } : {}), ...event },
+      });
+    }
+    return message;
+  }
+
   /** The person presses a button on a bot message. */
   pressButton(userId: string, messageTs: string, actionId: string, value: string): void {
     const message = this.messages.find((m) => m.ts === messageTs);
@@ -196,6 +221,10 @@ export class FakeSlack extends FakeService {
         return Response.json({ ok: true, user_id: this.botUserId, user: this.botName, bot_id: this.botId, team: "Fake team" });
       case "conversations.open":
         return Response.json({ ok: true, channel: { id: this.dmChannelFor(String(body.users)) } });
+      case "users.info": {
+        const name = this.names.get(url.searchParams.get("user") ?? "");
+        return Response.json(name ? { ok: true, user: { profile: { display_name: name } } } : { ok: false, error: "user_not_found" });
+      }
       case "chat.postMessage": {
         const text = String(body.text ?? "");
         const message: FakeSlackMessage = {
@@ -239,6 +268,8 @@ export class FakeSlack extends FakeService {
     switch (action) {
       case "dm":
         return Response.json(this.sendDm(String(body.userId), String(body.text), body.threadTs ? { threadTs: String(body.threadTs) } : {}));
+      case "channel":
+        return Response.json(this.sendChannel(String(body.channelId), String(body.userId), String(body.text), body.threadTs ? { threadTs: String(body.threadTs) } : {}));
       case "press":
         this.pressButton(String(body.userId), String(body.messageTs), String(body.actionId), String(body.value));
         return Response.json({ ok: true });

@@ -2,6 +2,7 @@ import {
   type ConnectionState,
   type ConnectionSummary,
   type CreateConnectionRequest,
+  MAX_SHARED_CHANNELS,
   type MemoryEntry,
   memoryBlockLabel,
   type Message,
@@ -18,12 +19,16 @@ import type { MemoryBackend, ProposalSettled } from "../memory.ts";
 import type { PendingRequestService } from "../requests.ts";
 import type { SecretStore } from "../secrets.ts";
 import type { Store, StoredConnection } from "../store.ts";
-import type { InboundEvent, MessageRef, MessagingAdapter, Posted, ReplyTarget } from "./adapter.ts";
+import type { InboundEvent, MessageRef, MessagingAdapter, Posted, ReplyTarget, SharedChannels } from "./adapter.ts";
 import { DiscordAdapter } from "./discord.ts";
 import { LiveReply } from "./reply.ts";
 import { SlackAdapter } from "./slack.ts";
 
 const PLATFORM_NAMES: Record<MessagingPlatform, string> = { discord: "Discord", slack: "Slack" };
+/** A Discord ID is a number. A Slack channel's ID starts with C, or G for an older private channel, and never D, a direct message. */
+const CHANNEL_IDS: Record<MessagingPlatform, RegExp> = { discord: /^\d{15,25}$/, slack: /^[CG][A-Z0-9]{6,20}$/ };
+/** The longest speaker name that goes in front of a message from a shared channel. */
+const MAX_SPEAKER_LENGTH = 80;
 const LINK_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
 /** At most this many memory cards follow one answer. More would crowd the conversation. */
 const MAX_MEMORY_CARDS = 5;
@@ -79,16 +84,26 @@ interface MemoryCard {
   settled: ProposalSettled | null;
 }
 
+/** A bot conversation's current turn. */
+interface BotTurn {
+  connectionId: string;
+  target: ReplyTarget;
+  reply: LiveReply;
+  /** Whether other people can read the conversation. Cards then go to the person's direct message. */
+  shared: boolean;
+}
+
 /**
  * Runs each person's Discord and Slack bots. It keeps one socket per enabled connection,
  * turns a linked person's direct messages into turns in Skishes threads, streams the answers
  * back, posts approval cards, and delivers scheduled task results when the person asked for it.
+ * It also answers in the shared channels that the person listed, where anyone may talk to the bot.
  */
 export class ConnectionService {
   private readonly running = new Map<string, Running>();
   private readonly linkCodes = new Map<string, string>();
   /** Threads whose current turn a bot started: the streaming answer, and where approval cards go. */
-  private readonly turns = new Map<string, { connectionId: string; target: ReplyTarget; reply: LiveReply }>();
+  private readonly turns = new Map<string, BotTurn>();
   private readonly cards = new Map<string, Card>();
   /** Memory cards by proposal ID. A proposal can have one card on each of the agent's bots. */
   private readonly memoryCards = new Map<string, MemoryCard[]>();
@@ -114,7 +129,10 @@ export class ConnectionService {
           return;
         }
         case "message.completed":
-          if (event.notify !== false) void this.onCompleted(event.message, personId);
+          // A turn for someone else in a shared channel notifies nobody, but its answer still goes to the channel.
+          if (event.notify !== false || (event.message.role === "assistant" && this.turns.has(event.message.threadId))) {
+            void this.onCompleted(event.message, personId);
+          }
           return;
         case "requests.changed":
           void this.syncCards(event.threadId);
@@ -161,13 +179,24 @@ export class ConnectionService {
   update(id: string, patch: UpdateConnectionRequest, personId: string): ConnectionSummary {
     const current = this.require(id, personId);
     const tokens = readTokens(current.platform, patch);
+    const before = this.sharedChannels(id);
+    const channels: SharedChannels = {
+      channelIds: patch.allowedChannelIds === undefined ? before.channelIds : readChannelIds(current.platform, patch.allowedChannelIds),
+      mentionOnly: typeof patch.channelMentionOnly === "boolean" ? patch.channelMentionOnly : before.mentionOnly,
+    };
+    if (patch.allowedChannelIds !== undefined && channels.channelIds.length && !this.mayShare(current)) {
+      throw new ChatError(400, "A private Skish cannot answer in shared channels.");
+    }
+    const channelsChanged = JSON.stringify(channels) !== JSON.stringify(before);
+    if (channelsChanged) this.options.store.saveHostSetting(channelsKey(id), channels);
     if (tokens.botToken || tokens.appToken) this.saveTokens(current, tokens);
     const updated = this.options.store.updateConnection(id, {
       ...(typeof patch.enabled === "boolean" ? { enabled: patch.enabled } : {}),
       ...(typeof patch.deliverScheduled === "boolean" ? { deliverScheduled: patch.deliverScheduled } : {}),
     })!;
     if (!updated.enabled) this.halt(id);
-    else if (!this.running.has(id) || tokens.botToken || tokens.appToken) {
+    else if (!this.running.has(id) || tokens.botToken || tokens.appToken || channelsChanged) {
+      // Discord learns which messages the bot wants only when it connects.
       this.halt(id);
       this.launch(updated);
     }
@@ -200,6 +229,7 @@ export class ConnectionService {
     this.halt(connection.id);
     this.linkCodes.delete(connection.id);
     this.options.store.deleteConnection(connection.id);
+    this.options.store.db.run("DELETE FROM host_settings WHERE key = ?", [channelsKey(connection.id)]);
     for (const key of tokenKeys(connection.id)) this.options.secrets.delete(key, connection.personId);
     this.options.bus.publish({ type: "secrets.changed" }, connection.personId);
     this.publish(connection);
@@ -211,7 +241,23 @@ export class ConnectionService {
     return connection;
   }
 
+  /** The shared channels that the person listed for a connection, or none. */
+  private sharedChannels(id: string): SharedChannels {
+    const saved = this.options.store.hostSetting(channelsKey(id));
+    return saved === null ? { channelIds: [], mentionOnly: true } : (JSON.parse(saved) as SharedChannels);
+  }
+
+  /** A private Skish never talks in a shared channel, and neither does one that Skishes cannot read. */
+  private mayShare(connection: StoredConnection): boolean {
+    try {
+      return this.options.agents.get(connection.agentId, connection.personId)?.locked === false;
+    } catch {
+      return false;
+    }
+  }
+
   private summary(connection: StoredConnection): ConnectionSummary {
+    const channels = this.sharedChannels(connection.id);
     const run = this.running.get(connection.id);
     let linkCode: string | null = null;
     if (connection.linkedUserId === null) {
@@ -225,6 +271,8 @@ export class ConnectionService {
       enabled: connection.enabled,
       linkedUserId: connection.linkedUserId,
       deliverScheduled: connection.deliverScheduled,
+      allowedChannelIds: [...channels.channelIds],
+      channelMentionOnly: channels.mentionOnly,
       state: run?.state ?? "off",
       error: run?.error ?? (connection.enabled && this.options.held?.()
         ? "Offline until the host owner activates this restored copy."
@@ -261,6 +309,7 @@ export class ConnectionService {
     const botToken = this.options.secrets.getValue(botKey, connection.personId);
     const appToken = this.options.secrets.getValue(appKey, connection.personId);
     const agent = this.agentName(connection.agentId, connection.personId) ?? "this agent";
+    const channels = this.sharedChannels(connection.id);
     const interval = this.options.editIntervalMs !== undefined ? { editIntervalMs: this.options.editIntervalMs } : {};
     const adapter: MessagingAdapter =
       connection.platform === "discord"
@@ -268,11 +317,13 @@ export class ConnectionService {
             token: botToken ?? "",
             apiBase: this.options.discordApiBase ?? null,
             commandDescription: `Start a new conversation with ${agent}`,
+            channels,
             ...interval,
           })
         : new SlackAdapter({
             botToken: botToken ?? "",
             appToken: appToken ?? "",
+            channels,
             apiBase: this.options.slackApiBase ?? null,
             ...interval,
           });
@@ -322,10 +373,17 @@ export class ConnectionService {
     const connection = this.options.store.getConnection(connectionId);
     if (!connection?.enabled) return;
     const platform = PLATFORM_NAMES[connection.platform];
-    const links = connection.linkedUserId === null && event.kind === "message" && this.matchesLinkCode(connection.id, event.text);
+    const shared = event.kind === "message" ? event.shared : undefined;
+    if (shared) {
+      // The person may have changed the list, or unlinked their account, since the adapter took the message.
+      // A link code never works here, because everyone in the channel can read it.
+      const { channelIds } = this.sharedChannels(connection.id);
+      if (connection.linkedUserId === null || !channelIds.includes(shared.channelId) || !this.mayShare(connection)) return;
+    }
+    const links = !shared && connection.linkedUserId === null && event.kind === "message" && this.matchesLinkCode(connection.id, event.text);
 
     // Anyone who finds the bot can write to it, so an event from a stranger ends here, before Skishes saves anything.
-    if (!links && (connection.linkedUserId === null || event.userId !== connection.linkedUserId)) {
+    if (!shared && !links && (connection.linkedUserId === null || event.userId !== connection.linkedUserId)) {
       const what = event.kind === "message" ? "message" : event.kind === "decision" ? "button press" : "command";
       // Never log what a stranger wrote.
       console.log(
@@ -442,6 +500,9 @@ export class ConnectionService {
       }
     }
     if (!threadId && !event.text.trim() && event.files.length === 0) return;
+    const { shared } = event;
+    // People talk over an answer in a channel. Only someone who asked the bot hears that it is busy.
+    if (shared && !shared.mentioned && threadId && this.turns.has(threadId)) return;
 
     try {
       if (!threadId) {
@@ -473,14 +534,16 @@ export class ConnectionService {
 
       const boundThread = threadId;
       const reply = new LiveReply(adapter, event.reply, (posted) => {
-        for (const key of posted.keys) store.bindConversation(connection.id, key, boundThread);
+        // A channel's posts are found by the channel alone, so a forwarded one cannot carry its thread into a direct message.
+        if (!shared) for (const key of posted.keys) store.bindConversation(connection.id, key, boundThread);
       });
       // Register the turn before it starts, because a harness can stream or ask for approval at once.
       if (this.turns.has(threadId)) throw new ChatError(409, "Wait for the current answer to finish.");
-      this.turns.set(threadId, { connectionId: connection.id, target: event.reply, reply });
+      this.turns.set(threadId, { connectionId: connection.id, target: event.reply, reply, shared: shared !== undefined });
       reply.begin();
       try {
-        chat.send(threadId, event.text, attachmentIds, { personId: connection.personId });
+        const spoken = shared ? await this.channelMessage(connection, adapter, event, threadId) : { text: event.text };
+        chat.send(threadId, spoken.text, attachmentIds, { personId: connection.personId, ...(spoken.trigger ? { trigger: spoken.trigger } : {}) });
       } catch (error) {
         this.turns.delete(threadId);
         await reply.finish(error instanceof Error ? error.message : String(error));
@@ -492,6 +555,40 @@ export class ConnectionService {
       if (!(error instanceof ChatError)) throw error;
       await adapter.post(event.reply, error.message);
     }
+  }
+
+  /**
+   * A shared channel's message as the agent reads it, and how far its turn is trusted. Skishes puts
+   * the name of anyone but the linked person in front. Once someone else has spoken in the channel's
+   * thread, its turns run like a message from another agent, and not like the person's own chat:
+   * memory changes and changes to tasks and agents wait for the person, and granted MCP tools are off.
+   */
+  private async channelMessage(
+    connection: StoredConnection,
+    adapter: MessagingAdapter,
+    event: Extract<InboundEvent, { kind: "message" }>,
+    threadId: string,
+  ): Promise<{ text: string; trigger?: "agent" }> {
+    const { store } = this.options;
+    const othersKey = `others:${threadId}`;
+    if (event.userId === connection.linkedUserId) {
+      return { text: event.text, ...(store.findConversation(connection.id, othersKey) ? { trigger: "agent" as const } : {}) };
+    }
+    const found = event.shared?.speaker ?? (await adapter.displayName?.(event.userId)) ?? "";
+    // A name cannot close its own brackets and pass for another speaker's.
+    const name = found.replace(/[[\]\p{C}\s]+/gu, " ").trim().slice(0, MAX_SPEAKER_LENGTH) || event.userId;
+    const text = `[${name}]: ${event.text}`.trim();
+    store.bindConversation(connection.id, othersKey, threadId);
+    // Someone else wrote this, so later steps in the thread treat it as they treat a web page.
+    store.recordOutsideRead({ threadId, kind: "web", tool: "shared_channel", text });
+    return { text, trigger: "agent" };
+  }
+
+  /** Where a turn's cards go. A card can quote private details, so a shared channel never shows one. */
+  private async cardTarget(turn: BotTurn, adapter: MessagingAdapter): Promise<ReplyTarget | null> {
+    if (!turn.shared) return turn.target;
+    const linked = this.options.store.getConnection(turn.connectionId)?.linkedUserId;
+    return linked ? adapter.direct(linked) : null;
   }
 
   /** Tells the agent's feed that a bot conversation started a new thread. */
@@ -516,7 +613,7 @@ export class ConnectionService {
       const adapter = this.running.get(turn.connectionId)?.adapter;
       if (!adapter) return;
       await turn.reply.finish(finalText(message, adapter));
-      await this.postMemoryCards(turn.connectionId, adapter, turn.target, message.threadId, message.id);
+      await this.postMemoryCards(turn.connectionId, adapter, () => this.cardTarget(turn, adapter), message.threadId, message.id, !turn.shared);
       return;
     }
     if (!personId || (message.role !== "assistant" && message.role !== "card") || (message.status !== "complete" && message.status !== "failed")) return;
@@ -534,7 +631,7 @@ export class ConnectionService {
         });
         await track(run, delivery.finish(notice ? message.text : `**${thread.title}**\n\n${finalText(message, adapter)}`));
         // The run's memory proposals follow its result. A failed run's card stands in for its answer.
-        if (!notice) await this.postMemoryCards(connection.id, adapter, target, thread.id, message.role === "assistant" ? message.id : null);
+        if (!notice) await this.postMemoryCards(connection.id, adapter, async () => target, thread.id, message.role === "assistant" ? message.id : null);
       } catch (error) {
         console.error(
           `Skishes could not deliver a scheduled result to ${PLATFORM_NAMES[connection.platform]}: ${error instanceof Error ? error.message : error}`,
@@ -545,14 +642,16 @@ export class ConnectionService {
 
   /**
    * Posts a card with Approve and Reject for each memory proposal that an answer made, after the
-   * answer. `messageId` null takes every waiting proposal in the thread.
+   * answer. `messageId` null takes every waiting proposal in the thread. Without `continues`, a reply
+   * to a card does not continue the thread, so that a private reply stays out of a shared channel's.
    */
   private async postMemoryCards(
     connectionId: string,
     adapter: MessagingAdapter,
-    target: ReplyTarget,
+    findTarget: () => Promise<ReplyTarget | null>,
     threadId: string,
     messageId: string | null,
+    continues = true,
   ): Promise<void> {
     // The bot stopped, or the host shut down, while the answer was posted.
     const run = this.running.get(connectionId);
@@ -562,6 +661,8 @@ export class ConnectionService {
         .listThreadProposals(threadId)
         .filter((proposal) => messageId === null || sourceMessage(proposal) === messageId)
         .filter((proposal) => !this.memoryCards.get(proposal.id)?.some((card) => card.connectionId === connectionId));
+      const target = proposals.length ? await findTarget() : null;
+      if (!target) return;
       for (const proposal of proposals.slice(0, MAX_MEMORY_CARDS)) {
         const card: MemoryCard = { connectionId, message: null, settled: null };
         this.memoryCards.set(proposal.id, [...(this.memoryCards.get(proposal.id) ?? []), card]);
@@ -569,7 +670,7 @@ export class ConnectionService {
           const posted = await postCard(adapter, target, memoryCardText(proposal, Infinity), memoryCardText(proposal), proposal.id, "memory");
           card.message = posted;
           // A reply to the card continues the answer's thread.
-          for (const key of posted.keys) this.options.store.bindConversation(connectionId, key, threadId);
+          if (continues) for (const key of posted.keys) this.options.store.bindConversation(connectionId, key, threadId);
           return posted;
         };
         let posted: Posted;
@@ -626,11 +727,16 @@ export class ConnectionService {
         const placeholder: Card = { connectionId: turn.connectionId, title: request.title, message: null };
         this.cards.set(request.id, placeholder);
         try {
+          const target = await this.cardTarget(turn, adapter);
+          if (!target) {
+            this.cards.delete(request.id);
+            continue;
+          }
           placeholder.message =
             request.kind === "approval"
-              ? await postCard(adapter, turn.target, approvalText(request), approvalText(request, CUT_ROW), request.id, "request")
+              ? await postCard(adapter, target, approvalText(request), approvalText(request, CUT_ROW), request.id, "request")
               : await adapter.post(
-                  turn.target,
+                  target,
                   request.kind === "question"
                     ? [...request.questions.map((item) => `• ${item.question}`), "Open this thread in Skishes to answer."].join("\n")
                     : `**${request.title}** needs a private answer. Open this thread in Skishes to answer it.`,
@@ -683,6 +789,26 @@ async function track<T>(run: Running, post: Promise<T>): Promise<T> {
 
 function tokenKeys(connectionId: string): [string, string] {
   return [`connection.${connectionId}.bot_token`, `connection.${connectionId}.app_token`];
+}
+
+/** The host setting that holds a connection's shared channels. */
+function channelsKey(connectionId: string): string {
+  return `connection-channels:${connectionId}`;
+}
+
+function readChannelIds(platform: MessagingPlatform, value: unknown): string[] {
+  if (!Array.isArray(value) || !value.every((id): id is string => typeof id === "string")) {
+    throw new ChatError(400, "Give the shared channels as a list of channel IDs.");
+  }
+  const ids = [...new Set(value.map((id) => id.trim()).filter(Boolean))];
+  if (ids.length > MAX_SHARED_CHANNELS) throw new ChatError(400, `A bot can answer in at most ${MAX_SHARED_CHANNELS} shared channels.`);
+  const wrong = ids.find((id) => !CHANNEL_IDS[platform].test(id));
+  if (wrong !== undefined) {
+    throw new ChatError(400, `"${wrong.slice(0, 40)}" is not a ${PLATFORM_NAMES[platform]} channel ID. ${
+      platform === "discord" ? "It is a long number, such as 123456789012345678." : "It starts with C or G, such as C0123456789."
+    }`);
+  }
+  return ids;
 }
 
 function readTokens(

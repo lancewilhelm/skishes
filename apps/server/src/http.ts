@@ -1070,7 +1070,11 @@ export function startHttp(options: HttpOptions): Server<undefined> {
         return json(
           options.connections.update(
             req.params.id!,
-            pickFields(body, { enabled: "boolean", deliverScheduled: "boolean", botToken: "string", appToken: "string" }),
+            {
+              ...pickFields(body, { enabled: "boolean", deliverScheduled: "boolean", channelMentionOnly: "boolean", botToken: "string", appToken: "string" }),
+              // The service checks the list, so that a wrong one is an error and not ignored.
+              ...(body.allowedChannelIds !== undefined ? { allowedChannelIds: body.allowedChannelIds as string[] } : {}),
+            },
             ctx.person.id,
           ),
         );

@@ -1760,6 +1760,9 @@ export type StreamEvent =
 /** Whether a connection's bot is online. */
 export type ConnectionState = "off" | "connecting" | "connected" | "error";
 
+/** How many shared channels one bot may answer in. */
+export const MAX_SHARED_CHANNELS = 20;
+
 /** One agent's link to its own Discord or Slack bot. It never carries the bot's tokens. */
 export interface ConnectionSummary {
   id: string;
@@ -1771,6 +1774,13 @@ export interface ConnectionSummary {
   linkedUserId: string | null;
   /** Whether this agent's scheduled task results also go to the bot's direct message. */
   deliverScheduled: boolean;
+  /**
+   * The server channels where anyone may talk to the bot. Empty, which is the default, means that the
+   * bot answers only the linked person's direct messages.
+   */
+  allowedChannelIds: string[];
+  /** Whether the bot answers in those channels only when a message mentions it. On by default. */
+  channelMentionOnly: boolean;
   state: ConnectionState;
   /** Why the bot is offline, in plain words. */
   error: string | null;
@@ -1793,6 +1803,9 @@ export interface CreateConnectionRequest {
 export interface UpdateConnectionRequest {
   enabled?: boolean;
   deliverScheduled?: boolean;
+  /** Replaces the list of shared channels, up to `MAX_SHARED_CHANNELS`. */
+  allowedChannelIds?: string[];
+  channelMentionOnly?: boolean;
   botToken?: string;
   appToken?: string;
 }

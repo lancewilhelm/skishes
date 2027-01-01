@@ -579,3 +579,94 @@ test("accepts a broad server's tools and refuses definitions that are too many o
   await expect(catalogOf([1_000, 70_000])).rejects.toThrow("tool tool_1 describes its input with more than 64 KB");
   await expect(catalogOf(Array(36).fill(60_000))).rejects.toThrow("more than 2048 KB");
 });
+
+/** A fixture that offers resources and prompts, and answers their methods with `results`. */
+function serveContent(era: "modern" | "legacy", results: Record<string, unknown>, capabilities: object = { tools: {}, resources: {}, prompts: {} }) {
+  return serveFixture({ era, override: (_request, method, id) => {
+    const extra = era === "modern" ? { resultType: "complete", ttlMs: 0, cacheScope: "private" } : {};
+    const rpc = (result: object) => Response.json({ jsonrpc: "2.0", id, result: { ...result, ...extra } });
+    if (method === "server/discover" && era === "modern") return rpc({ supportedVersions: ["2026-07-28"], capabilities, _meta: { "io.modelcontextprotocol/serverInfo": serverInfo } });
+    if (method === "initialize") return Response.json({ jsonrpc: "2.0", id, result: { protocolVersion: "2025-11-25", serverInfo, capabilities } });
+    const result = results[method];
+    if (result instanceof Error) return Response.json({ jsonrpc: "2.0", id, error: { code: -32002, message: result.message } });
+    return result ? rpc(result) : undefined;
+  } });
+}
+
+for (const era of ["modern", "legacy"] as const) {
+  test(`lists and reads resources and prompts over ${era} Streamable HTTP`, async () => {
+    const fixture = serveContent(era, {
+      "resources/list": { resources: [{ uri: "notes://a", name: "A", description: "First", mimeType: "text/plain", size: 3 }] },
+      "resources/read": { contents: [
+        { uri: "notes://a", text: "Hello" },
+        { uri: "notes://a/pic.png", mimeType: "image/png", blob: Buffer.from("png").toString("base64") },
+      ] },
+      "prompts/list": { prompts: [{ name: "greet", description: "Say hi", arguments: [{ name: "who", required: true }] }] },
+      "prompts/get": { description: "Say hi", messages: [
+        { role: "user", content: { type: "text", text: "Greet Sam." } },
+        { role: "assistant", content: { type: "text", text: "Hi Sam!" } },
+      ] },
+    });
+    try {
+      expect(await fixture.transport.listResources(target)).toEqual([{ uri: "notes://a", name: "A", description: "First", mimeType: "text/plain" }]);
+      expect(await fixture.transport.readResource(target, "notes://a")).toEqual({
+        isError: false,
+        data: { text: "[Resource notes://a]\nHello" },
+        attachments: [{ name: "pic.png", mimeType: "image/png", bytes: new Uint8Array(Buffer.from("png")) }],
+      });
+      expect(await fixture.transport.listPrompts(target)).toEqual([{ name: "greet", description: "Say hi", arguments: [{ name: "who", required: true }] }]);
+      expect(await fixture.transport.getPrompt(target, "greet", { who: "Sam" })).toEqual({
+        isError: false, data: { description: "Say hi", text: "[user] Greet Sam.\n[assistant] Hi Sam!" },
+      });
+    } finally {
+      await fixture.close();
+    }
+  });
+}
+
+test("a server without resources or prompts gets no request for them", async () => {
+  const fixture = serveFixture();
+  try {
+    expect(await fixture.transport.listResources(target)).toEqual([]);
+    expect(await fixture.transport.listPrompts(target)).toEqual([]);
+    await expect(fixture.transport.readResource(target, "notes://a")).rejects.toMatchObject({ message: "This MCP server does not offer resources." });
+    await expect(fixture.transport.getPrompt(target, "greet")).rejects.toMatchObject({ message: "This MCP server does not offer prompts." });
+    expect(fixture.requests.every(({ method }) => method === "server/discover")).toBe(true);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("resources and prompts that echo a credential or are too large are not shown", async () => {
+  const reads = (transport: ReturnType<typeof createMcpTransport>) => [
+    () => transport.listResources(target), () => transport.readResource(target, "notes://a"),
+    () => transport.listPrompts(target), () => transport.getPrompt(target, "greet"),
+  ];
+  const content = (text: string) => ({
+    "resources/list": { resources: [{ uri: "notes://a", name: text }] },
+    "resources/read": { contents: [{ uri: "notes://a", text }] },
+    "prompts/list": { prompts: [{ name: text }] },
+    "prompts/get": { messages: [{ role: "user", content: { type: "text", text } }] },
+  });
+  const failed = new Error(`Denied ${fixtureToken}`);
+  const cases: Array<[Record<string, unknown>, string]> = [
+    [content(`Bearer ${fixtureToken}`), "private connection information"],
+    [{ "resources/list": failed, "resources/read": failed, "prompts/list": failed, "prompts/get": failed }, "private connection information"],
+    [content("x".repeat(257 * 1024)), "too large to show"],
+  ];
+  for (const [results, message] of cases) {
+    const fixture = serveContent("modern", results);
+    try {
+      for (const read of reads(fixture.transport)) await expect(read()).rejects.toThrow(message);
+    } finally {
+      await fixture.close();
+    }
+  }
+  const fixture = serveContent("modern", { "resources/read": new Error("No such note.") });
+  try {
+    await expect(fixture.transport.readResource(target, "notes://b")).rejects.toThrow("The MCP server answered with an error: No such note.");
+    await expect(fixture.transport.readResource(target, "x".repeat(129 * 1024))).rejects.toThrow("too large to send");
+  } finally {
+    await fixture.close();
+  }
+});

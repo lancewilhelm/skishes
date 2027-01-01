@@ -526,6 +526,41 @@ export class McpConnections {
       (target) => this.transport.call(target, tool.name, args, tool.inputSchema, options));
   }
 
+  /** The connections whose resources and prompts this agent may read here: those with a tool that the person granted it. */
+  readable(scope: ChatScope): Array<{ id: string; name: string }> {
+    return [...new Map(this.list(scope).map(({ connection }) => [connection.id, connection])).values()];
+  }
+
+  listResources(run: RunContext, connectionId: string) {
+    return this.read(run, connectionId, (target) => this.transport.listResources(target));
+  }
+
+  readResource(run: RunContext, connectionId: string, uri: string) {
+    return this.read(run, connectionId, (target) => this.transport.readResource(target, uri));
+  }
+
+  listPrompts(run: RunContext, connectionId: string) {
+    return this.read(run, connectionId, (target) => this.transport.listPrompts(target));
+  }
+
+  getPrompt(run: RunContext, connectionId: string, name: string, args: Record<string, string>) {
+    return this.read(run, connectionId, (target) => this.transport.getPrompt(target, name, args));
+  }
+
+  /** Runs a request that only reads from a connection, and checks the agent's access again before each send. */
+  private async read<T>(run: RunContext, connectionId: string, send: (target: McpConnectionTarget) => Promise<T>): Promise<{ connection: { id: string; name: string }; result: T }> {
+    const allowed = () => {
+      this.requireAvailable(run);
+      const found = this.allowedTools(run.personId, run.agentId).find(({ connection }) => connection.id === connectionId);
+      // The same answer for a connection that does not exist, so that an agent cannot probe for others.
+      if (!found) throw new McpClientError("That MCP connection is unavailable to this agent.", 403);
+      return found.connection;
+    };
+    const connection = allowed();
+    const result = await this.withServer(run.personId, connection, { signal: run.signal, beforeSend: () => void allowed() }, send);
+    return { connection: { id: connection.id, name: connection.name }, result };
+  }
+
   private requireEnabled(personId: string): void {
     if (this.held()) throw new McpClientError("MCP servers stay off on this restored copy until the host owner activates it.", 403);
     if (!this.hostEnabled() || !this.personEnabled(personId)) throw new McpClientError("MCP access is off for this person or host.", 403);
