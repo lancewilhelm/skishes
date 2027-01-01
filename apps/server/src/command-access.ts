@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { homedir } from "node:os";
+import { isAbsolute, join, resolve } from "node:path";
 import type { EffectiveAccess } from "@skishes/protocol";
 import type { Agent, AgentAccess, Agents } from "./agents.ts";
 import { lanAuthority, type CommandAccess } from "./command-proxy.ts";
@@ -8,8 +9,10 @@ import type { ScriptRunner } from "./script-runner.ts";
 
 /**
  * Reads a person's grants from their host-owned folder, outside the workspaces that their
- * agents can write. Only `lan` applies. `fullAccess` is converted when the host starts (see
- * `migrateFullAccess`) and grants nothing on its own.
+ * agents can write. `lan` applies to proxied commands. `extraPaths` and `inheritHostPath` only
+ * change where host commands look for programs: they grant no access to a folder, so a limited
+ * command still cannot run a program in a private place. `fullAccess` is converted when the host
+ * starts (see `migrateFullAccess`) and grants nothing on its own.
  */
 export function readCommandAccess(people: string, personId: string): CommandAccess | undefined {
   const value = readFile(join(people, personId, "command-access.json"));
@@ -18,7 +21,21 @@ export function readCommandAccess(people: string, personId: string): CommandAcce
   if (!Array.isArray(lan) || !lan.every((entry): entry is string => typeof entry === "string")) {
     throw new Error("command-access.json expects a list of private addresses in lan.");
   }
-  return { lan: lan.map(lanAuthority) };
+  const extraPaths = "extraPaths" in value ? value.extraPaths : [];
+  if (!Array.isArray(extraPaths)) throw new Error("command-access.json expects a list of folders in extraPaths.");
+  const inheritHostPath = "inheritHostPath" in value ? value.inheritHostPath : false;
+  if (typeof inheritHostPath !== "boolean") throw new Error("command-access.json expects true or false in inheritHostPath.");
+  return { lan: lan.map(lanAuthority), extraPaths: [...new Set(extraPaths.map(toolFolder))], inheritHostPath };
+}
+
+/** Checks one folder for `PATH`. `~` is the host user's home folder. The folder does not have to exist. */
+function toolFolder(entry: unknown): string {
+  const path = typeof entry === "string" ? entry.replace(/^~(?=\/|$)/, () => homedir()) : "";
+  // A colon separates the folders in PATH, so it cannot be part of one.
+  if (!isAbsolute(path) || /[:\p{Cc}]/u.test(path)) {
+    throw new Error("Each folder in extraPaths in command-access.json needs a full path, or one that starts with ~/, without colons or control characters.");
+  }
+  return resolve(path);
 }
 
 function readFile(path: string): Record<string, unknown> | undefined {

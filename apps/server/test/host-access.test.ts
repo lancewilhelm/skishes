@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { accessRows, describeAccess, SkishesApiError, SkishesClient, type HostAccessEntry } from "@skishes/protocol";
@@ -368,7 +368,7 @@ describe("the move from full access to per-agent host access", () => {
     // The file keeps the LAN grant and drops full access, with its permissions intact.
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ lan: ["192.168.1.20:8080"] });
     expect(statSync(path).mode & 0o777).toBe(0o600);
-    expect(readCommandAccess(people, "default")).toEqual({ lan: ["192.168.1.20:8080"] });
+    expect(readCommandAccess(people, "default")).toEqual({ lan: ["192.168.1.20:8080"], extraPaths: [], inheritHostPath: false });
     // It runs once. A second start changes nothing, and a later revocation stays revoked.
     agents.setHostAccess("online", null, "default");
     expect(migrateFullAccess(people, agents, now)).toEqual([]);
@@ -404,6 +404,31 @@ describe("the move from full access to per-agent host access", () => {
     expect(agents.get("default", "default")!.hostAccess).toEqual({ source: "file", grantedAt: null, level: "full", protectSkishes: false, allowed: [] });
     writeFileSync(file, JSON.stringify({ ...raw, hostAccess: "yes" }));
     expect(() => agents.get("default", "default")).toThrow();
+  });
+});
+
+describe("tool folders in command-access.json", () => {
+  function read(value: unknown) {
+    const people = join(tempHome(), "people");
+    mkdirSync(join(people, "default"), { recursive: true });
+    writeFileSync(join(people, "default", "command-access.json"), JSON.stringify(value));
+    return readCommandAccess(people, "default");
+  }
+
+  test("folders are expanded and listed once, and a file without them still works", () => {
+    expect(read({ lan: ["10.0.0.5:80"] })).toEqual({ lan: ["10.0.0.5:80"], extraPaths: [], inheritHostPath: false });
+    expect(read({ extraPaths: ["~/.bun/bin", "~", "/opt/go/bin", "/opt/go/bin/", join(homedir(), ".bun/bin")], inheritHostPath: true })).toEqual({
+      lan: [], extraPaths: [join(homedir(), ".bun/bin"), homedir(), "/opt/go/bin"], inheritHostPath: true,
+    });
+  });
+
+  test("malformed settings are refused", () => {
+    for (const entry of ["", "bin", "./bin", "~other/bin", "/a:/b", "/a\0b", "/a\nb", 7, null]) {
+      expect(() => read({ extraPaths: [entry] })).toThrow("needs a full path");
+    }
+    expect(() => read({ extraPaths: "/opt/go/bin" })).toThrow("a list of folders in extraPaths");
+    expect(() => read({ inheritHostPath: "yes" })).toThrow("true or false in inheritHostPath");
+    expect(() => read({ lan: "10.0.0.5:80", extraPaths: [] })).toThrow("private addresses in lan");
   });
 });
 

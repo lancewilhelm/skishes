@@ -3,9 +3,14 @@ import { createServer, request, type IncomingHttpHeaders } from "node:http";
 import { BlockList, connect, createServer as createTcpServer, isIP, type Server, type Socket } from "node:net";
 import { networkInterfaces } from "node:os";
 
-/** A person's grants for proxied commands. Host access is a separate grant on each agent. */
+/** A person's settings for commands. Host access is a separate grant on each agent. */
 export interface CommandAccess {
+  /** Private addresses that proxied commands may reach. */
   lan: readonly string[];
+  /** Folders of installed tools that host commands also search. Sandboxed commands ignore them. */
+  extraPaths?: readonly string[];
+  /** Whether host commands also search the folders on the `PATH` of Skishes itself. */
+  inheritHostPath?: boolean;
 }
 
 /** Addresses that stay blocked unless a grant names the exact IP and port. */
