@@ -25,6 +25,8 @@ const UPLOAD = "https://gmail.googleapis.com/upload/gmail/v1/users/me";
 function createFakeGoogleFetch() {
   const calls: FakeGoogleCall[] = [];
   const hugeStream = { chunks: 0, cancelled: false };
+  /** Makes each answer to a POST request to Gmail claim to be larger than the limit. */
+  const hugePosts = { on: false };
   let tokenCounter = 0;
 
   const handler = async (input: string, init?: RequestInit): Promise<Response> => {
@@ -50,6 +52,10 @@ function createFakeGoogleFetch() {
           expires_in: 3600,
         });
       }
+    }
+
+    if (hugePosts.on && method === "POST") {
+      return new Response("{}", { headers: { "content-length": String(41 * 1024 * 1024) } });
     }
 
     if (input === "https://gmail.googleapis.com/gmail/v1/users/me/profile") {
@@ -161,7 +167,7 @@ function createFakeGoogleFetch() {
     return Response.json({ error: { message: `Unhandled fake Google URL: ${method} ${input}` } }, { status: 404 });
   };
 
-  return { calls, handler, hugeStream };
+  return { calls, handler, hugeStream, hugePosts };
 }
 
 function startApp(googleFetch: (input: string, init?: RequestInit) => Promise<Response>) {
@@ -824,9 +830,21 @@ describe("Gmail pages and attachments", () => {
       const refused = await callTool(turn, "gmail_download_attachment", { messageId: "msg-1", attachmentId });
       expect(refused.isError).toBe(true);
       expect(refused.text).toContain("larger than 40 MB");
+      expect(refused.text).not.toContain("already have completed");
     }
     expect(google.hugeStream.cancelled).toBe(true);
     expect(google.hugeStream.chunks).toBeLessThan(45);
+    await finish();
+  });
+
+  test("an oversized answer to a change warns that Google may already have made it", async () => {
+    const { google, turn, finish } = await mailTurn();
+    google.hugePosts.on = true;
+    const refused = await callTool(turn, "gmail_create_draft", { to: "friend@example.com", subject: "Hi", body: "Hello" });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("larger than 40 MB");
+    expect(refused.text).toContain("Google may already have completed this action, so check before you try it again.");
+    expect(google.calls.filter(({ url, method }) => method === "POST" && url.endsWith("/drafts"))).toHaveLength(1);
     await finish();
   });
 

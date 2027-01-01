@@ -1,7 +1,8 @@
+import { isIP } from "node:net";
 import { SETTINGS_SECTIONS, settingsPath, WEB_PROVIDER_IDS, type LocalSearch, type WebProviderId, type WebSearchSettings } from "@skishes/protocol";
+import { isPublicHost } from "../command-proxy.ts";
 import { isBlockedUrl, SHIPPED_BLOCKED_SITES } from "./blocked-sites.ts";
 import { combineResults } from "./combine.ts";
-import { isLanGrant } from "./local.ts";
 import { PageCache } from "./page-cache.ts";
 import { bylineText, TIME_LIMITS, WebProviderError, type TimeLimit, type WebPage, type WebProvider, type WebResult } from "./provider.ts";
 import type { WebSearchConfig } from "./settings.ts";
@@ -203,7 +204,8 @@ export class WebSearch {
     const characters = start + maxCharacters;
     const found = new Map<string, WebPage>();
     const lan = personId ? this.options.lanForPerson?.(personId) ?? [] : [];
-    const local = urls.filter((url) => isLanGrant(new URL(url), lan));
+    const isLocal = await Promise.all(urls.map(isLocalAddress));
+    const local = urls.filter((_, index) => isLocal[index]);
     const open = urls.filter((url) => !local.includes(url));
     if (cache) {
       for (const url of open) {
@@ -214,8 +216,8 @@ export class WebSearch {
     const failures: string[] = [];
     const reasons = new Map<string, string[]>();
     const stubs = new Map<string, WebPage>();
-    // A granted local address never goes to another service. This computer reads it, also when the owner's order
-    // leaves it out, because that needs no search engine.
+    // A local address never goes to another service, with or without a grant. This computer reads it or refuses it,
+    // also when the owner's order leaves it out, because that needs no search engine.
     const rounds: [WebProviderId, string[]][] = [["local", local], ...this.options.config.order().map((id): [WebProviderId, string[]] => [id, open])];
     for (const [id, asked] of rounds) {
       const waiting = asked.filter((url) => !found.has(url));
@@ -332,6 +334,12 @@ function pageBlock(page: WebPage, start: number, maxCharacters: number): string 
   const range = page.complete ? `[Showing characters ${start}–${end} of ${total}.` : `[Showing characters ${start}–${end}. The page may go on.`;
   const more = end < total || !page.complete ? ` To read on, call web_fetch with start=${end}.]` : "]";
   return `${header}${text}\n${range}${more}`;
+}
+
+/** Whether a URL names a private, reserved, or own IP address. It looks up no host name, so nothing leaves the host. */
+async function isLocalAddress(value: string): Promise<boolean> {
+  const url = new URL(value);
+  return isIP(url.hostname.replace(/^\[|\]$/g, "")) !== 0 && !(await isPublicHost(url));
 }
 
 function pageUrl(value: unknown): string {

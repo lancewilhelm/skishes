@@ -97,17 +97,21 @@ export class LocalProvider implements WebProvider {
     const reaches = new Map(urls.map((url) => [url, { lan, usedLan: false } as Reach]));
     const attempts = new Map(await Promise.all(urls.map(async (url) => [url, await this.fetchPage(url, signal, reaches.get(url)!)] as const)));
     const browser = this.options.browser();
-    const again = urls.filter((url) => {
+    // Only a page whose own address is granted gets a grant in the browser, and only that one. Anything else could hand
+    // the home network to scripts: a public site may answer the browser differently than it answered Skishes, and one
+    // local device must not reach another. A public page that led to a local address is not opened again at all,
+    // because the browser could not follow it there.
+    const groups = new Map<string, string[]>();
+    for (const url of urls) {
       const attempt = attempts.get(url)!;
-      return "reason" in attempt && attempt.tryBrowser;
-    });
-    // Only pages that led to a granted address get the grants. The scripts of any other page could otherwise reach the
-    // home network, and the browser does not say where a page ended up, so its text could land in the shared cache.
-    const publicPages = again.filter((url) => !reaches.get(url)!.usedLan);
-    const lanPages = again.filter((url) => reaches.get(url)!.usedLan);
-    for (const [group, granted] of [[publicPages, []], [lanPages, lan]] as const) {
-      if (!browser || group.length === 0) continue;
-      const opened = await browser(group, signal, granted).catch((error: unknown) => {
+      if (!("reason" in attempt) || !attempt.tryBrowser) continue;
+      const grant = grantFor(new URL(url), lan);
+      if (!grant && reaches.get(url)!.usedLan) continue;
+      groups.set(grant ?? "", [...(groups.get(grant ?? "") ?? []), url]);
+    }
+    for (const [grant, group] of groups) {
+      if (!browser) break;
+      const opened = await browser(group, signal, grant ? [grant] : []).catch((error: unknown) => {
         signal.throwIfAborted();
         console.error("Page browser:", error);
         return [] as BrowserPage[];
@@ -202,7 +206,7 @@ export class LocalProvider implements WebProvider {
   /** Follows redirects itself, so that every address on the way is checked. */
   private async follow(url: URL, signal: AbortSignal, accept: string, reach: Reach): Promise<{ response: Response; url: URL }> {
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      const granted = isLanGrant(url, reach.lan);
+      const granted = grantFor(url, reach.lan) !== undefined;
       // A grant does not open this computer's own addresses, so a granted one is checked too.
       const allowed = granted
         ? await dialAddress(url, portOf(url), reach.lan).then(() => true, () => false)
@@ -236,9 +240,9 @@ function portOf(url: URL): number {
   return Number(url.port || (url.protocol === "http:" ? 80 : 443));
 }
 
-/** Whether a grant names this URL's exact IP address and port. A host name never matches, so DNS cannot lead to one. */
-export function isLanGrant(url: URL, lan: readonly string[]): boolean {
-  return lan.includes(`${url.hostname}:${portOf(url)}`);
+/** The grant that names this URL's exact IP address and port. A host name never matches, so DNS cannot lead to one. */
+function grantFor(url: URL, lan: readonly string[]): string | undefined {
+  return lan.find((grant) => grant === `${url.hostname}:${portOf(url)}`);
 }
 
 const CHECK_REASON = "The site wants proof that a person is reading it.";

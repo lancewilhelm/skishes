@@ -16,12 +16,12 @@ const SHELL = `<div id="root"></div><script src="/app.js"></script>`;
 const story = "The porch light is on and the door is locked. ".repeat(8);
 
 /** Reads literal addresses with the real check, and `.example` names as public, without a network. */
-function reader(pages: Record<string, () => Response>) {
+function reader(pages: Record<string, () => Response>, text = pageText) {
   const asked: string[] = [];
   const opened: { urls: string[]; lan: readonly string[] }[] = [];
   const provider = new LocalProvider({
     searxng: () => "http://127.0.0.1:1",
-    text: pageText,
+    text,
     browser: () => async (urls, _signal, lan): Promise<BrowserPage[]> => {
       opened.push({ urls, lan });
       return urls.map((url) => ({ url, status: 200, html: html(`<p>${story}</p>`) }));
@@ -85,18 +85,37 @@ describe("this computer's reader", () => {
     expect(asked.every((url) => url.startsWith(DASHBOARD))).toBe(true);
   });
 
-  test("gives the browser the grants only for pages that led to a granted address", async () => {
+  test("gives the browser only the one grant that a requested address names", async () => {
+    const other = "http://10.77.0.9/";
     const { provider, opened } = reader({
       [DASHBOARD]: page(SHELL),
+      [`${DASHBOARD}lights`]: page(SHELL),
+      [other]: page(SHELL),
       "https://app.example/": page(SHELL),
-      "https://link.example/": redirect(DASHBOARD),
-    });
-    const { pages } = await provider.read([DASHBOARD, "https://app.example/", "https://link.example/"], 3_000, signal, [GRANT, "10.77.0.9:80"]);
+      // The real parser starts a process for each page, and this test reads eight.
+    }, async (body) => ({ title: "Home", markdown: body.includes(story) ? story : "" }));
+    const urls = [DASHBOARD, "https://app.example/", other, `${DASHBOARD}lights`];
+    const { pages } = await provider.read(urls, 3_000, signal, [GRANT, "10.77.0.9:80", "10.77.0.10:80"]);
     expect(opened).toEqual([
+      { urls: [DASHBOARD, `${DASHBOARD}lights`], lan: [GRANT] },
       { urls: ["https://app.example/"], lan: [] },
-      { urls: [DASHBOARD, "https://link.example/"], lan: [GRANT, "10.77.0.9:80"] },
+      { urls: [other], lan: ["10.77.0.9:80"] },
     ]);
-    expect(pages.map(({ url, lan }) => [url, lan ?? false])).toEqual([[DASHBOARD, true], ["https://app.example/", false], ["https://link.example/", true]]);
+    expect(pages.map(({ url, lan }) => [url, lan ?? false])).toEqual(urls.map((url) => [url, url !== "https://app.example/"]));
+  });
+
+  test("never opens a public address that led to a local page in the browser", async () => {
+    const { provider, opened } = reader({
+      [DASHBOARD]: page(SHELL),
+      [`${DASHBOARD}busy`]: () => new Response("", { status: 403 }),
+      "https://link.example/": redirect(DASHBOARD),
+      "https://busy.example/": redirect(`${DASHBOARD}busy`),
+    });
+    expect(await reasons(provider, ["https://link.example/", "https://busy.example/"], [GRANT])).toEqual([
+      "Skishes found no text on the page.",
+      "The site answered with HTTP 403.",
+    ]);
+    expect(opened).toEqual([]);
   });
 });
 
@@ -155,5 +174,25 @@ describe("web_fetch", () => {
       await expect(read(`${DASHBOARD}gone`, "sam")).rejects.toThrow("HTTP 404");
       expect(exaAsked).toEqual([]);
     }
+  });
+
+  test("never sends an ungranted or revoked local address to another service", async () => {
+    const urls = [
+      DASHBOARD, "http://10.77.0.5:22/?token=1", "http://172.20.77.1/", "http://192.168.77.1/", "http://100.64.7.7/", "http://[fd12:3456::7]/",
+      "http://127.0.0.1:4280/", "http://2130706433/", "http://[::1]/", "http://169.254.169.254/", "http://[fe80::1]/",
+      "http://0.0.0.0/", "http://198.51.100.7/", "http://[::ffff:10.77.0.5]/",
+    ];
+    for (const order of [["exa"], ["exa", "local"], ["local", "exa"]]) {
+      const { read, asked, exaAsked } = household({}, order);
+      for (const url of urls) await expect(read(url, "alex")).rejects.toThrow(REFUSED);
+      expect(asked).toEqual([]);
+      expect(exaAsked).toEqual([]);
+    }
+  });
+
+  test("still asks another service for a public IP address", async () => {
+    const { read, exaAsked } = household({}, ["exa"]);
+    await expect(read("http://1.1.1.1/", "sam")).rejects.toThrow();
+    expect(exaAsked.join()).toContain("http://1.1.1.1/");
   });
 });

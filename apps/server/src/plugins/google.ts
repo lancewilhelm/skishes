@@ -440,7 +440,7 @@ export class GoogleAccount {
       },
     });
     if (res.status === 204) return {} as T;
-    const text = await readBoundedText(res, name);
+    const text = await readBoundedText(res, name, init.method);
     let parsed: Record<string, unknown> = {};
     if (text) {
       try {
@@ -601,10 +601,16 @@ export class GoogleAccount {
   }
 }
 
-/** Reads an answer as text, and stops as soon as it is larger than `MAX_RESPONSE_BYTES`. */
-async function readBoundedText(res: Response, name: string): Promise<string> {
+/**
+ * Reads an answer as text, and stops as soon as it is larger than `MAX_RESPONSE_BYTES`. The error says when the
+ * request's `method` may have changed something, so that nobody sends the same mail twice.
+ */
+async function readBoundedText(res: Response, name: string, method = "GET"): Promise<string> {
+  const mayHaveRun = method !== "GET" && method !== "HEAD"
+    ? " Google may already have completed this action, so check before you try it again."
+    : "";
   const tooLarge = () =>
-    new ChatError(413, `${name} sent an answer larger than ${MAX_RESPONSE_BYTES / 1024 / 1024} MB, so Skishes stopped reading it.`);
+    new ChatError(413, `${name} sent an answer larger than ${MAX_RESPONSE_BYTES / 1024 / 1024} MB, so Skishes stopped reading it.${mayHaveRun}`);
   const reader = res.body?.getReader();
   if (!reader) return "";
   const chunks: Uint8Array[] = [];
