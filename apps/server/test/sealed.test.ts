@@ -105,7 +105,7 @@ describe("a private Skish is sealed from other Skishes", () => {
     const { client, journal } = await hostWithLockedSkish();
     expect((await client.createThread()).agentId).toBe("default");
     await expect(client.createScheduledTask(journal.id, { name: "Check", script: "scripts/check.sh", schedule: { type: "interval", everyMinutes: 60 } }))
-      .rejects.toMatchObject({ status: 400 });
+      .rejects.toMatchObject({ status: 400, message: expect.stringContaining("its encrypted vault has no runnable workspace") });
   });
 
   test("Run scheduled tasks while locked keeps the vault open after Lock, until the host restarts", async () => {

@@ -473,7 +473,7 @@ function TaskForm({
             value={script}
             onChange={(e) => setScript(e.target.value)}
             placeholder="For example, scripts/check-mail.sh"
-            maxLength={500}
+            maxLength={2000}
           />
           <p className="field-note">
             With a prompt too, {agent.name} wakes only when the script prints something.

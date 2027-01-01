@@ -8,15 +8,18 @@ export interface CommandAccess {
   lan: readonly string[];
 }
 
+/** Addresses that stay blocked unless a grant names the exact IP and port. */
 const privateLan = new BlockList();
 privateLan.addSubnet("10.0.0.0", 8);
 privateLan.addSubnet("172.16.0.0", 12);
 privateLan.addSubnet("192.168.0.0", 16);
+// Tailscale gives its peers addresses in this shared range.
+privateLan.addSubnet("100.64.0.0", 10);
 privateLan.addSubnet("fc00::", 7, "ipv6");
 
 const reserved = new BlockList();
 for (const [address, prefix] of [
-  ["0.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16],
+  ["0.0.0.0", 8], ["127.0.0.0", 8], ["169.254.0.0", 16],
   ["192.0.0.0", 24], ["192.0.2.0", 24], ["192.88.99.0", 24], ["198.18.0.0", 15],
   ["198.51.100.0", 24], ["203.0.113.0", 24], ["224.0.0.0", 4], ["240.0.0.0", 4],
 ] as const) reserved.addSubnet(address, prefix);
@@ -53,7 +56,8 @@ function destination(value: string, tunnel: boolean): URL {
 
 class DestinationDenied extends Error {}
 
-async function dialAddress(url: URL, port: number, lan: readonly string[]): Promise<string> {
+/** Returns the address to dial, or refuses a destination that is neither public nor granted. */
+export async function dialAddress(url: URL, port: number, lan: readonly string[]): Promise<string> {
   const host = bareHost(url.hostname);
   const family = isIP(host);
   const addresses = family ? [{ address: host, family }] : await lookup(host, { all: true });

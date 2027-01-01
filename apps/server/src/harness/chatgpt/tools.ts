@@ -20,6 +20,8 @@ const MAX_READ_CHARS = 100_000;
 /** The host reads a file into memory at once, so a huge one, such as a disk image, must not reach it. */
 const MAX_READ_FILE_BYTES = 20_000_000;
 const MAX_SEARCH_FILE_BYTES = 2_000_000;
+/** How many of the files that a search skipped for their size it names. */
+const MAX_SKIPPED_NAMES = 5;
 /** How long a search runs before other work on the host gets a turn. */
 const SEARCH_SLICE_MS = 10;
 /** How long a search may spend on matching a pattern that has repeats, in all files together. */
@@ -383,6 +385,8 @@ async function searchContent(
   pause: () => Promise<void> | void,
 ): Promise<string> {
   const results: string[] = [];
+  const skipped: string[] = [];
+  let skippedCount = 0;
   const only = typeof args.file_glob === "string" && args.file_glob ? anywhere(args.file_glob) : null;
   const maxFileBytes = oneFile ? DEFAULT_MAX_SPILL_BYTES : MAX_SEARCH_FILE_BYTES;
   for (const file of oneFile ? [base] : files.walk(base)) {
@@ -393,6 +397,8 @@ async function searchContent(
       if (oneFile) {
         throw new ToolError(`${files.show(file)} is too large to search (${size.toLocaleString("en-US")} bytes). Use read_file with offset and limit instead.`);
       }
+      skippedCount++;
+      if (skipped.length < MAX_SKIPPED_NAMES) skipped.push(files.show(file));
       continue;
     }
     const bytes = files.read(file, maxFileBytes);
@@ -409,7 +415,14 @@ async function searchContent(
     for (const [index, line] of matches) results.push(`${files.show(file)}:${index + 1}:${line}`);
     if (results.length >= limit) break;
   }
-  return results.length ? results.join("\n") : "No matches.";
+  const note = skippedCount ? skippedNote(skipped, skippedCount) : "";
+  if (!results.length) return note ? `No matches. ${note}` : "No matches.";
+  return [...results, ...(note ? [note] : [])].join("\n");
+}
+
+function skippedNote(names: string[], count: number): string {
+  const more = count > names.length ? `, and ${count - names.length} more` : "";
+  return `Skipped ${count === 1 ? "1 file" : `${count} files`} larger than ${MAX_SEARCH_FILE_BYTES / 1_000_000} MB: ${names.join(", ")}${more}`;
 }
 
 /** Matches a glob without a slash in any folder. */

@@ -879,6 +879,26 @@ describe("Skishes' agent loop tools", () => {
     expect((await runTool("search_files", { pattern: "(" }, context)).output).toContain("not a valid regular expression");
   });
 
+  test("a folder search names the files that it skipped for their size", async () => {
+    const workspace = agentWorkspace();
+    const context = { roots: [workspace], home: workspace, signal: new AbortController().signal } as unknown as Parameters<typeof runTool>[2];
+    const search = async (args: Record<string, unknown>) => (await runTool("search_files", args, context)).output;
+    const large = "needle\n".repeat(300_000);
+    mkdirSync(join(workspace, "logs"));
+    writeFileSync(join(workspace, "logs", "app.log"), large);
+    expect(await search({ pattern: "needle" })).toBe("No matches. Skipped 1 file larger than 2 MB: logs/app.log");
+
+    writeFileSync(join(workspace, "note.md"), "a needle\n");
+    expect(await search({ pattern: "needle" })).toBe("note.md:1:a needle\nSkipped 1 file larger than 2 MB: logs/app.log");
+    // A file that the glob leaves out was not skipped for its size.
+    expect(await search({ pattern: "needle", file_glob: "*.md" })).toBe("note.md:1:a needle");
+
+    for (let index = 0; index < 6; index++) writeFileSync(join(workspace, "logs", `${index}.log`), large);
+    const many = await search({ pattern: "absent" });
+    expect(many).toMatch(/^No matches\. Skipped 7 files larger than 2 MB: .*, and 2 more$/);
+    expect(many.match(/logs\//g)).toHaveLength(5);
+  });
+
   test("refuses a file that is too large for the host's memory, without reading it", async () => {
     const workspace = agentWorkspace();
     writeFileSync(join(workspace, "disk.img"), "");

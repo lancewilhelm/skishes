@@ -33,11 +33,11 @@ const TICK_MS = 15_000;
 const MISSED_GRACE_MS = 5 * 60_000;
 const MAX_TASK_NAME = 80;
 const MAX_TASK_SCRIPT = 2_000;
-const SCRIPT_TIMEOUT_MS = 60_000;
-const LOCKED_SCRIPT = "A private Skish cannot run a workspace script, because it has no files. Give the task a prompt instead.";
+const SCRIPT_TIMEOUT_MS = 300_000;
+const LOCKED_SCRIPT = "A private Skish cannot run a workspace script, because its encrypted vault has no runnable workspace. Give the task a prompt instead.";
 
 /** Bytes of a script's stdout that Skishes keeps and passes to the agent. */
-const MAX_SCRIPT_OUTPUT = 32_000;
+const MAX_SCRIPT_OUTPUT = 128_000;
 /** An error shows short output whole, or its first and last bytes. */
 const ERROR_DETAIL = { whole: 1_600, head: 900, tail: 600 };
 const SHUTTING_DOWN = "Skishes stopped before this run finished.";
