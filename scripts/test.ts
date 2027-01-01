@@ -7,8 +7,9 @@ import { join } from "node:path";
 const temp = mkdtempSync(join(tmpdir(), "skishes-tests-"));
 // A host's own folders hold sockets, and macOS limits the length of their paths, so these stay close to /tmp.
 const hostTemp = mkdtempSync("/tmp/skt-");
+// Bun allows each test 5 seconds. Tests that hash passwords or shrink images came close to that on a busy computer.
 const tests = Bun.spawn(
-  [process.execPath, "test", "--parallel", "--preload", join(import.meta.dir, "test-setup.ts"), ...process.argv.slice(2)],
+  [process.execPath, "test", "--parallel", "--timeout", "20000", "--preload", join(import.meta.dir, "test-setup.ts"), ...process.argv.slice(2)],
   { env: { ...process.env, TMPDIR: temp, SKISHES_TEST_HOST_TEMP: hostTemp }, stdio: ["inherit", "inherit", "inherit"] },
 );
 // Wait for the tests to stop before the folders go.

@@ -85,6 +85,12 @@ jobs:
 
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
+
+      # The first start of Chromium on a new runner took 9 to 29 seconds, and later ones take less than one.
+      # The browser tests wait 12 seconds, so this start comes before them.
+      - name: Start Chromium once
+        run: timeout 120 chromium --headless=new --no-sandbox --disable-gpu --user-data-dir="$(mktemp -d)" --dump-dom about:blank
+
       - run: bun run test
 
       - name: Build
