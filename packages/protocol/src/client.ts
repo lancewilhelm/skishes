@@ -1086,6 +1086,15 @@ export class SkishesClient {
     );
   }
 
+  /** Cancels the check-in that an answer planned, or brings it back. Returns the answer with the check-in as it is now. */
+  setCheckIn(threadId: string, messageId: string, active: boolean): Promise<Message> {
+    return this.request(
+      "POST",
+      `/api/threads/${encodeURIComponent(threadId)}/messages/${encodeURIComponent(messageId)}/check-in`,
+      { active },
+    );
+  }
+
   /**
    * Uploads a file to a thread (pending for the next message) or directly onto an existing message.
    */

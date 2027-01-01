@@ -3,6 +3,28 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2027-01-01. A Skish can check in on its own, and this is on by default
+
+When a person leaves something open, such as "I'll see how it feels and tell you tonight", a Skish can
+plan to come back to that conversation. [Check-ins](automations.md#check-ins) describes how it works.
+
+- **On by default.** Until now, agents stayed quiet unless a person turned on proactive behavior. Lance
+  chose to have this one on from the start, because it only continues a conversation that the person began.
+  Each Skish has a **Check-ins** switch under **Tools**.
+- **Not a scheduled task.** A scheduled task runs in a thread of its own, does not see the conversation, and
+  reports with a card. A check-in runs in the same conversation, so it knows whether the person already
+  answered, and it arrives as an ordinary message. A reminder stays a scheduled task, because a check-in
+  may say nothing.
+- **Visible while it waits.** A faint line under the answer says when the Skish may write, shows what it plans to
+  ask, and cancels it. We compared this with a small time beside the message buttons, which did not explain
+  itself, and a row above the message box, which stayed in view all day.
+- **It only reads.** A check-in has no commands, file access, MCP servers, or tools that change something, and it cannot ask
+  for approval. Nobody may be there, and the conversation may hold text from an email or a web page.
+- **It does not chain.** Only an answer to the person can plan one, so a Skish that gets no reply does not ask again.
+- **Saved with the message.** The plan is a field of the answer that made it (schema 59), so it moves into a private Skish's
+  vault, and is deleted, together with the conversation. The turn's answer stays hidden until the Skish
+  decides to write, so a silent, failed, or interrupted check-in never shows.
+
 ## 2027-01-01. Wave 3 Tier 2: native PDFs, session-scoped tainting, Computers v2, shared channels, MCP resources/prompts, app bridges, and background processes
 
 **Five larger capability slices closed the remaining major workflow gaps (leaving memory backend redesign for separate design review and keeping voice cloning out of scope):**

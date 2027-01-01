@@ -504,6 +504,8 @@ export interface Message {
   work?: GroupWorkMark;
   /** A group chat that the agent suggested with this answer. It starts only if the person starts it. */
   groupSuggestion?: GroupSuggestion;
+  /** A moment when the agent plans to write again on its own, planned with this answer. */
+  checkIn?: CheckIn;
   /**
    * The other side's reactions, oldest first: the person's on an assistant message or a report
    * card, and the agents' on a user message. Left out when there are none.
@@ -533,6 +535,23 @@ export interface GroupSuggestion {
   /** The group, once the person started it. */
   threadId?: string;
   /** When the person decided, in Unix milliseconds. */
+  resolvedAt?: number;
+}
+
+/**
+ * A moment when an agent comes back to a conversation on its own. It reads the conversation again
+ * then, and writes only if there is still something to ask. A conversation waits for one at a time.
+ */
+export interface CheckIn {
+  /** When the agent comes back, in Unix milliseconds. */
+  at: number;
+  /** What the agent plans to ask, in a sentence that the person can read. */
+  note: string;
+  /** A check-in is `done` once it ran, the agent dropped it, or a newer one took its place. */
+  status: "waiting" | "cancelled" | "done";
+  /** How many times it ran and failed. */
+  failures?: number;
+  /** When the person cancelled it, in Unix milliseconds. */
   resolvedAt?: number;
 }
 
@@ -1720,6 +1739,8 @@ export type StreamEvent =
   | { type: "message.reactions"; threadId: string; messageId: string; reactions: MessageReaction[] }
   /** The person started or turned down the group that a message suggests. */
   | { type: "message.suggestion"; threadId: string; messageId: string; suggestion: GroupSuggestion }
+  /** An answer's check-in was planned, cancelled, or finished. */
+  | { type: "message.check-in"; threadId: string; messageId: string; checkIn: CheckIn }
   /** Agents were added, changed, or removed. */
   | { type: "agents.changed" }
   /** A harness signed in or out. */

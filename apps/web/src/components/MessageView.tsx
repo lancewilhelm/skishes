@@ -25,6 +25,7 @@ import { AgentDelegations, ReceivedAgentMessage, StartedGroupNotice } from "./Ag
 import { AgentLink, followPlace } from "./AgentLink.tsx";
 import { Attachments } from "./Attachments.tsx";
 import { EmojiGlyph } from "./EmojiGlyph.tsx";
+import { CheckInLine } from "./CheckInLine.tsx";
 import { ErrorNotice } from "./AuthScreen.tsx";
 import { FeedCard } from "./FeedCard.tsx";
 import { GroupSuggestionCard } from "./GroupSuggestionCard.tsx";
@@ -250,6 +251,7 @@ function saysNothing(message: Message): boolean {
     message.status === "complete" &&
     !message.text.trim() &&
     !message.groupSuggestion &&
+    message.checkIn?.status !== "waiting" &&
     message.attachments.length === 0 &&
     message.activities.every((activity) => activity.kind === "reasoning")
   );
@@ -468,6 +470,7 @@ function AssistantMessage({
           <GroupSuggestionCard threadId={message.threadId} messageId={message.id} suggestion={message.groupSuggestion} />
         </div>
       )}
+      {message.checkIn && complete && <CheckInLine threadId={message.threadId} messageId={message.id} checkIn={message.checkIn} />}
       {message.status === "failed" && (
         <ErrorNotice error={message.error ?? "Skishes could not answer."}>
           {canRetry && (

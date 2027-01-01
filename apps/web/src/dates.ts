@@ -53,6 +53,22 @@ export function formatDayTime(at: number, options: DayTimeOptions = {}): string 
   return inSentence ? `on ${day} at ${time}` : `${day} ${time}`;
 }
 
+/**
+ * When an agent may check in: "May check in around 9 PM", "May check in tomorrow around 9:30 AM", or
+ * "May check in on Thu, Jan 7 around 9 AM". Once the time has passed, it says "soon".
+ */
+export function formatCheckIn(at: number, { now = Date.now(), locale }: DateOptions = {}): string {
+  if (at <= now) return "May check in soon";
+  const moment = new Date(at);
+  const twelveHour = new Intl.DateTimeFormat(locale, { hour: "numeric" }).resolvedOptions().hour12;
+  // "9 PM" reads better than "9:00 PM", but "21" is not a time.
+  const time = twelveHour && moment.getMinutes() === 0 ? moment.toLocaleTimeString(locale, { hour: "numeric" }) : formatTime(at, { locale });
+  if (sameDay(at, now)) return `May check in around ${time}`;
+  if (relativeDay(at, now) === "Tomorrow") return `May check in tomorrow around ${time}`;
+  const day = moment.toLocaleDateString(locale, { weekday: "short", month: "short", day: "numeric", ...yearIfOther(at, now) });
+  return `May check in on ${day} around ${time}`;
+}
+
 /** The date alone: "Dec 7", or "Nov 30, 2025" for another year. */
 export function formatDate(at: number, { now = Date.now(), locale }: DateOptions = {}): string {
   return new Date(at).toLocaleDateString(locale, { month: "short", day: "numeric", ...yearIfOther(at, now) });

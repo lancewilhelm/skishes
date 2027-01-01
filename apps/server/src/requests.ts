@@ -136,6 +136,10 @@ export class PendingRequestService {
     },
   ): Promise<ApprovalDecision> {
     run.signal?.throwIfAborted();
+    // The person may not see the check-in at all, so nothing in it can wait for them.
+    if (run.trigger === "check-in") {
+      throw new ChatError(403, "A check-in cannot ask for approval. Write to the person about it instead.");
+    }
     const surfaceThreadId = run.surfaceThreadId ?? run.threadId;
     const surfaceAgentId = run.surfaceAgentId ?? run.agentId;
     const delegated = surfaceThreadId !== run.threadId;
