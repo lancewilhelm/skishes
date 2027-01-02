@@ -104,7 +104,7 @@ function expectSandboxed(res: Response) {
   expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
   expect(res.headers.get("cache-control")).toBe("private, no-store");
   const csp = res.headers.get("content-security-policy") ?? "";
-  expect(csp).toStartWith("sandbox allow-scripts allow-forms;");
+  expect(csp).toStartWith("sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox;");
   expect(csp).toContain("default-src 'none'");
   expect(csp).not.toContain("allow-same-origin");
 }

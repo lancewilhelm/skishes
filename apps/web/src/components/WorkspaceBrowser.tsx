@@ -20,6 +20,7 @@ import {
 import { DownloadLink, fileTypeLabel, formatFileSize } from "./Attachments.tsx";
 import { Icon } from "./Icon.tsx";
 import { MarkdownBody } from "./MarkdownBody.tsx";
+import { PAGE_SANDBOX } from "../page-sandbox.ts";
 import { errorMessage } from "../errors.ts";
 import { formatDayTime } from "../dates.ts";
 import { EmptyState, Loading } from "./EmptyState.tsx";
@@ -399,7 +400,7 @@ function PreviewBody({ agentId, file, kind }: { agentId: string; file: Workspace
   }
   if (kind === "html") {
     // The host serves workspace HTML as a sandboxed page with no network, as it does for widgets.
-    return <iframe className="workspace-preview-frame" src={file.url} sandbox="allow-scripts allow-forms" title={file.name} />;
+    return <iframe className="workspace-preview-frame" src={file.url} sandbox={PAGE_SANDBOX} title={file.name} />;
   }
   if (kind === "pdf") {
     return <iframe className="workspace-preview-frame" src={file.url} title={file.name} />;

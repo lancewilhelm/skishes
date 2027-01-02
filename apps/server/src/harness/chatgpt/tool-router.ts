@@ -35,6 +35,7 @@ export const HTML_WIDGET_GUIDE =
   "A widget is one self-contained .html file with inline CSS, inline JavaScript, and all of its data. Attach it with attach_file, and Skishes shows it inside the reply. " +
   "These rules are only for widgets in a reply. A saved page for the Pages tab (apps/<slug>/index.html) opens on its own and follows the page instructions instead. " +
   "The page cannot load anything from the network: no CDN scripts, no fetch, and no remote images or fonts. " +
+  "Ordinary links to websites work and open in a new tab. " +
   "Skishes shows the page with no frame around it, so leave the html and body backgrounds transparent, add no outer card, border, or title banner, and use Skishes' colors: var(--skishes-text), --skishes-muted, --skishes-line, --skishes-surface, --skishes-accent, and --skishes-link. " +
   "Support light and dark themes with prefers-color-scheme, and describe what the page shows in your reply, because the CLI and messaging apps show only the text.";
 
@@ -48,6 +49,7 @@ export const PAGE_DESIGN_GUIDE =
   "- The page is offline, so it cannot load web fonts. Choose type from system font stacks, such as ui-serif, Georgia, ui-rounded, ui-sans-serif, ui-monospace, and the widths and weights that they offer.\n" +
   "- Keep Skishes' neutral colors so that the page fits the light and dark themes: var(--skishes-bg) for the background, --skishes-surface, --skishes-text, --skishes-muted, and --skishes-line. " +
   "Choose the page's accent colors yourself, for both themes with prefers-color-scheme, and make text on them readable in both. Do not use --skishes-accent as a fill, because it matches the text color.\n" +
+  "- Ordinary links to websites work and open in a new tab, so link each item to its source with <a href=\"https://...\">.\n" +
   "- Draw icons as inline SVG, because the page cannot load an icon library.\n" +
   "- You cannot take a screenshot of the page, so review your plan and code against the guide instead.\n\n" +
   frontendDesign;

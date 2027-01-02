@@ -1076,7 +1076,8 @@ describe("pages of an agent whose commands have no internet access", () => {
     app.agents.update("default", { network: false });
     for (const address of addresses) {
       const res = await fetch(address);
-      expectWidgetHeaders(res);
+      // The page cannot open a tab either, because an address can carry data.
+      expectWidgetHeaders(res, { tabs: false });
       // No frame-src, so that `default-src 'none'` covers the inner frame.
       expect(res.headers.get("content-security-policy")).not.toContain("frame-src");
       const text = await res.text();
@@ -1093,13 +1094,13 @@ describe("pages of an agent whose commands have no internet access", () => {
   });
 });
 
-function expectWidgetHeaders(res: Response) {
+function expectWidgetHeaders(res: Response, { tabs = true } = {}) {
   expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
   expect(res.headers.get("content-disposition")).toStartWith("inline;");
   expect(res.headers.get("x-content-type-options")).toBe("nosniff");
   expect(res.headers.get("cache-control")).toBe("private, no-store");
   const csp = res.headers.get("content-security-policy") ?? "";
-  expect(csp).toStartWith("sandbox allow-scripts allow-forms;");
+  expect(csp).toStartWith(tabs ? "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox;" : "sandbox allow-scripts allow-forms;");
   expect(csp).toContain("default-src 'none'");
   expect(csp).toContain("form-action 'none'");
   expect(csp).not.toContain("allow-same-origin");
