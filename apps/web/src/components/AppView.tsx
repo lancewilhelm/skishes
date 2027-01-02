@@ -20,6 +20,7 @@ import {
 } from "../store.ts";
 import { Conversation } from "./ChatView.tsx";
 import { Icon, type IconName } from "./Icon.tsx";
+import { PAGE_SANDBOX } from "../page-sandbox.ts";
 import { errorMessage } from "../errors.ts";
 import { Loading } from "./EmptyState.tsx";
 
@@ -128,7 +129,7 @@ function AppFrame({ agentId, slug, version, title }: { agentId: string; slug: st
       ref={frame}
       className="app-frame"
       title={title}
-      sandbox="allow-scripts allow-forms"
+      sandbox={PAGE_SANDBOX}
       src={`${api.appUrl(agentId, slug, version ?? undefined)}?bridge=${token}`}
     />
   );

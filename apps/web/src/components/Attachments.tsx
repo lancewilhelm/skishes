@@ -1,5 +1,6 @@
 import type { Attachment } from "@skishes/protocol";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { PAGE_SANDBOX } from "../page-sandbox.ts";
 import { keepAsApp } from "../store.ts";
 import { Icon } from "./Icon.tsx";
 
@@ -119,7 +120,7 @@ function WidgetAttachment({ attachment }: { attachment: Attachment }) {
       <iframe
         ref={frame}
         src={attachment.url}
-        sandbox="allow-scripts allow-forms"
+        sandbox={PAGE_SANDBOX}
         title={attachment.name}
         loading="lazy"
         style={{ height }}

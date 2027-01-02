@@ -1966,13 +1966,13 @@ widget in its reply text, which is what the CLI and messaging apps show.
 Every HTML file that Skishes serves, from an attachment or from a workspace, runs in a
 sandbox:
 
-- The response has a `Content-Security-Policy` with `sandbox allow-scripts allow-forms`,
-  so the page runs in an opaque origin even when someone opens its address in a new tab.
+- The response has a `Content-Security-Policy` with `sandbox allow-scripts allow-forms
+  allow-popups allow-popups-to-escape-sandbox`, so the page runs in an opaque origin even when someone opens its address in a new tab.
   It cannot read Skishes' session cookie or call Skishes' API.
 - The policy allows inline scripts, inline styles, and `data:` and `blob:` images and
   fonts. It blocks `fetch`, remote images, remote scripts, and form submissions. The page
   can still handle a form's `submit` event in JavaScript.
-- The web app embeds the page in an `iframe` with `sandbox="allow-scripts allow-forms"`.
+- The web app embeds the page in an `iframe` with the same `sandbox` value.
   Skishes adds a short script that reports the page's height so that the frame fits its
   content. The script also reports when the pointer enters or leaves the page, so the web
   app can show the widget's buttons even when the browser runs the frame in its own process.
@@ -1988,11 +1988,13 @@ download it appear just under the widget's bottom-right corner when the person p
 the widget, and they always show on touch screens. They sit outside the page so that they
 never cover its own controls. The usual chat spacing starts below the buttons.
 
+- A link to another website opens in an ordinary new tab, outside the sandbox. Skishes adds a short
+  script that sets this for every such link, because many websites refuse to load in a frame.
 - A page can still navigate its own frame to another address. An agent with **Internet for
   commands** on already has network access through its tools, so this gives a misled agent no
   new way to send data out.
 - When **Internet for commands** is off, Skishes puts the page in a frame inside another page, and
-  the outer page's policy stops that frame from going to any address. Links to parts of the same
+  the outer page's policy stops that frame from going to any address and from opening a tab. Links to parts of the same
   page still work. A link to a website shows the browser's "blocked" page. This does not stop every
   channel: browsers have no policy for WebRTC, and Chrome opens a connection to the other host,
   without sending a request, before it blocks the page.

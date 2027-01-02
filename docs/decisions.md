@@ -3,6 +3,19 @@
 A short record of decisions and why they were made. Add an entry when a decision changes
 how Skishes is built or used. Newest first.
 
+## 2027-01-02. Links on pages open in a new tab
+
+**A link to another website on a Skish's page or widget opens in an ordinary new tab.** Before, the
+sandbox blocked new tabs, and a plain link loaded inside the page's frame, where many websites refuse to
+load. An events page could not open its own events.
+
+- **The sandbox gains `allow-popups` and `allow-popups-to-escape-sandbox`.** Without the second one, the
+  website would run in the page's sandbox, without its cookies or storage. The page itself keeps its opaque origin.
+- **This gives a page no new way to send data out.** It could already move its own frame to any address.
+- **Agents without internet access, and private Skishes, stay as they were.** Their pages can neither
+  leave the frame nor open a tab, because an address can carry data.
+- **Skishes sets the link's target itself,** so pages that exist already work without a change.
+
 ## 2027-01-01. A Skish can check in on its own, and this is on by default
 
 When a person leaves something open, such as "I'll see how it feels and tell you tonight", a Skish can

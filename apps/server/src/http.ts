@@ -180,9 +180,12 @@ const PING_MS = 15_000;
 const PRIVATE_FILE_CACHE = "private, no-store";
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const VOICE_CALL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-/** HTML runs as a widget in an opaque origin: inline code and data only, no network, no forms. */
+/**
+ * HTML runs as a widget in an opaque origin: inline code and data only, no network, no forms. It
+ * can open another website in a new tab, which is an ordinary tab outside the sandbox.
+ */
 const WIDGET_CSP =
-  "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
+  "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
   "img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'";
 /**
  * The widget policy, widened to the origins that the person allowed for one app. Nothing else
@@ -194,8 +197,8 @@ function appCsp(origins: readonly string[]): string {
   const list = origins.join(" ");
   return `${WIDGET_CSP.replace("img-src data: blob:", `img-src data: blob: ${list}`)}; connect-src ${list}`;
 }
-/** The policy of a page that may not leave its frame. `default-src` covers `frame-src`, and `base-uri` allows `SEALED_BASE`. */
-const sealedCsp = (csp: string) => csp.replace("base-uri 'none'", "base-uri about:");
+/** The policy of a page that may not leave its frame or open a tab. `default-src` covers `frame-src`, and `base-uri` allows `SEALED_BASE`. */
+const sealedCsp = (csp: string) => csp.replace(" allow-popups allow-popups-to-escape-sandbox", "").replace("base-uri 'none'", "base-uri about:");
 /** Keeps `#part` links inside a sealed page. Otherwise they would point at the page around it. */
 const SEALED_BASE = '<base href="about:srcdoc">';
 /**
@@ -228,6 +231,16 @@ const WIDGET_SCRIPT =
   "let inside=false;const point=(next)=>{if(next===inside)return;inside=next;parent.postMessage({type:\"skishes:widget-pointer\",inside},\"*\");};" +
   "document.addEventListener(\"mouseover\",()=>point(true));" +
   "document.addEventListener(\"mouseout\",(e)=>{if(!e.relatedTarget)point(false);});})();</script>";
+/**
+ * Opens a page's links to other websites in a new tab, because many sites refuse to load in a
+ * frame. It sets the link's target before the page's own click handlers run, so a page can still
+ * handle the click itself. A sealed page does not get it, because it cannot open a tab.
+ */
+const OUTSIDE_LINKS_SCRIPT =
+  "<script>addEventListener(\"click\",(event)=>{" +
+  "const link=event.composedPath().find((node)=>node instanceof Element&&node.matches(\"a[href],area[href]\"));" +
+  "if(!link||!/^https?:$/.test(link.protocol)||link.origin===location.origin)return;" +
+  "link.target=\"_blank\";link.rel=\"noopener noreferrer\";},true);</script>";
 
 /**
  * The doctype at the start of a page, after any whitespace and comments, or the empty start
@@ -2257,14 +2270,14 @@ function readRange(header: string | null, size: number): { start: number; end: n
  * can use `window.skishes` at once. No referrer leaves the page, so the address of the page,
  * with its bridge token, never reaches the next page that the frame shows.
  *
- * A page can still move its own frame to another address, with data in that address. When the
+ * A page can still open a tab on, or move its own frame to, another address, with data in that address. When the
  * agent's commands have no internet access, or the agent is private, the page goes inside a frame
- * that cannot be moved.
+ * that cannot be moved and cannot open tabs.
  */
 function pageResponse(html: string, name: string, agent: Agent | null, bridge = "", origins: readonly string[] = []): Response {
   const sealed = !agent?.access.network || agent.locked;
   const start = (sealed ? SEALED_BASE : "") + bridge;
-  const page = (start ? html.replace(LEADING_DOCTYPE, (doctype) => doctype + start) : html) + WIDGET_THEME_STYLE + WIDGET_SCRIPT;
+  const page = (start ? html.replace(LEADING_DOCTYPE, (doctype) => doctype + start) : html) + WIDGET_THEME_STYLE + WIDGET_SCRIPT + (sealed ? "" : OUTSIDE_LINKS_SCRIPT);
   return new Response(sealed ? sealedPage(page, name) : page, {
     headers: {
       "referrer-policy": "no-referrer",

@@ -606,6 +606,7 @@ uninstalls its voice model, the agent speaks in another voice until you choose a
 In the agent's **Profile**, open **Access** to change **Internet for commands**. Sign in to
 Skishes to use the switch. Changes apply when you save the profile and start the next answer.
 New agents have networking on by default. Web search works with command networking off.
+With it on, a link to another website on the agent's pages and HTML files opens in a new tab.
 With it off, the agent's pages and HTML files also cannot open another website, so a link to one
 shows the browser's "blocked" page.
 
